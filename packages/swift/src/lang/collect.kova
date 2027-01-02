@@ -424,7 +424,7 @@ fn (w: mut Program)->link_extension(id: u32, last: bool) bool {
     w->declare_nested(w.types_in(d.node), id, subject, d.file)
     if w.nominals[info].opened != S_NEW {
         let members: u32 = w->members_in(d.node)
-        w->open_part(id, subject, members)
+        w->open_part(id, subject, members, w.left_in(id))
         if w.nominals[info].opened == S_KNOWN {
             for one in w->wrapped_statics(subject, id) {
                 w->declare_storage(subject, one)
@@ -1516,49 +1516,114 @@ pub fn (w: mut Program)->open(decl: u32) {
     }
     w.nominals[info].opened = S_BUSY
     let members: u32 = w->members_in(w.decl(decl).node)
-    w->open_part(decl, decl, members)
+    w->open_part(decl, decl, members, w.left_in(decl))
     for i in 0..<w.nominals[info].extensions.len() {
         let x: u32 = w.nominals[info].extensions[i]
         let more: u32 = w->members_in(w.decl(x).node)
-        w->open_part(x, decl, more)
+        w->open_part(x, decl, more, w.left_in(x))
     }
     w.nominals[info].opened = S_KNOWN
     w->synthesize(decl)
 }
 
-fn (w: mut Program)->open_part(parent: u32, subject: u32, list: u32) {
+// `left`: what was left unread among them, see `left_in`
+fn (w: mut Program)->open_part(parent: u32, subject: u32, list: u32, left: u32) {
     let file: u32 = w.decl(parent).file
-    let info: usize = usize(w.decl(subject).info)
+    var next: usize = 0
     for i in 0..<w.p.tree.count(list) {
         let item: u32 = w.p.tree.item(list, i)
         let n: Node = w.node(item)
-        let first: u32 = u32(w.decls.len())
-        if n.kind == Nk.Function && w.is_managed(n.b) && w.field(n.c, FN_BODY) == 0 {
-            w->give_managed_body(item)
+        for next < w.p.tree.count(left) && w.p.tree.item(left, next + 1) < n.at {
+            w->leave_unread(
+                subject,
+                parent,
+                w.p.tree.item(left, next),
+                w.p.tree.item(left, next + 1),
+            )
+            next += 2
         }
-        match n.kind {
-            Nk.Function, Nk.Init, Nk.Deinit, Nk.Subscript => w->declare_plain(item, parent, file)
-            Nk.Var => w->declare_vars(item, parent, file, 0)
-            Nk.EnumCase => {
-                for k in 0..<w.p.tree.count(n.a) {
-                    let one: u32 = w.p.tree.item(n.a, k)
-                    let flags: u32 = w.flags_of(n.b) | D_STATIC
-                    let made: u32 = w->declare(
-                        Dk.Case,
-                        one,
-                        w.node(one).a,
-                        n.b,
-                        parent,
-                        file,
-                        flags,
-                    )
-                    w.nominals[info].cases->push(made)
-                }
+        w->open_member(item, parent, subject, file)
+    }
+    for next < w.p.tree.count(left) {
+        w->leave_unread(subject, parent, w.p.tree.item(left, next), w.p.tree.item(left, next + 1))
+        next += 2
+    }
+}
+
+fn (w: mut Program)->open_member(item: u32, parent: u32, subject: u32, file: u32) {
+    let n: Node = w.node(item)
+    let info: usize = usize(w.decl(subject).info)
+    let first: u32 = u32(w.decls.len())
+    if n.kind == Nk.Function && w.is_managed(n.b) && w.field(n.c, FN_BODY) == 0 {
+        w->give_managed_body(item)
+    }
+    match n.kind {
+        Nk.Function, Nk.Init, Nk.Deinit, Nk.Subscript => w->declare_plain(item, parent, file)
+        Nk.Var => w->declare_vars(item, parent, file, 0)
+        Nk.EnumCase => {
+            for k in 0..<w.p.tree.count(n.a) {
+                let one: u32 = w.p.tree.item(n.a, k)
+                let flags: u32 = w.flags_of(n.b) | D_STATIC
+                let made: u32 = w->declare(Dk.Case, one, w.node(one).a, n.b, parent, file, flags)
+                w.nominals[info].cases->push(made)
             }
-            _ => continue
         }
-        for id in first..<u32(w.decls.len()) {
-            w->member(subject, id)
+        _ => return
+    }
+    for id in first..<u32(w.decls.len()) {
+        w->member(subject, id)
+    }
+}
+
+// What the members of a library's type or extension were read without: for each its name and where
+// it begins, or 0
+fn (w: Program).left_in(place: u32) u32 {
+    return w.field(w.node(w.decl(place).node).c, TY_TYPES)
+}
+
+// Puts one among the members of a type that is read only if somebody asks for its name.
+fn (w: mut Program)->leave_unread(subject: u32, parent: u32, name: u32, at: u32) {
+    let key: u64 = pair(subject, name)
+    w.left->push(Left{ at: at, parent: parent, next: w.members.get(key) ?? 0 })
+    w.members->put(key, WAITS | (u32(w.left.len()) - 1))
+}
+
+// The last declared of the members of that name that an open type has, or 0; the others are behind
+// it, each at the `next` of the one after it. What was left unread of them is read for that.
+pub fn (w: mut Program)->first_member(decl: u32, name: u32) u32 {
+    let key: u64 = pair(decl, name)
+    var at: u32 = w.members.get(key) ?? 0
+    if at < WAITS {
+        return at
+    }
+    var all = List<Left>.new()
+    for at >= WAITS {
+        all->push(w.left[usize(at & ~WAITS)])
+        at = all[all.len() - 1].next
+    }
+    w.members->put(key, at)
+    for let one = all->pop() {
+        let first: u32 = u32(w.decls.len())
+        let item: u32 = w.p->member_left(one.at, w.node(w.decl(one.parent).node).end - 1)
+        w->say_failure()
+        w->open_member(item, one.parent, decl, w.decl(one.parent).file)
+        if first == u32(w.decls.len()) || w.decl(first).name != name {
+            panic("${w.place_of(one.at)}: something else than was seen")
+        }
+    }
+    return w.members.get(key) ?? 0
+}
+
+// Reads all that is left of a type, for who looks at every line.
+pub fn (w: mut Program)->read_all_left(decl: u32) {
+    var parts = List<u32>.from([decl])
+    parts->append(w.nominal(decl).extensions)
+    for part in parts {
+        let left: u32 = w.left_in(part)
+        var k: usize = 0
+        for k < w.p.tree.count(left) {
+            w->first_member(decl, w.p.tree.item(left, k))
+            k += 2
         }
     }
 }
@@ -1566,9 +1631,8 @@ fn (w: mut Program)->open_part(parent: u32, subject: u32, list: u32) {
 // Puts a declaration among the members of a type.
 fn (w: mut Program)->member(subject: u32, id: u32) {
     let d: Decl = w.decl(id)
-    let key: u64 = pair(subject, d.name)
-    w.decls[usize(id)].next = w.members.get(key) ?? 0
-    w.members->put(key, id)
+    w.decls[usize(id)].next = w->first_member(subject, d.name)
+    w.members->put(pair(subject, d.name), id)
     if d.kind == Dk.Var && (d.flags & (D_STATIC | D_COMPUTED | D_REQUIREMENT | D_OVERRIDE)) == 0 {
         w.nominals[usize(w.decl(subject).info)].fields->push(id)
     } else if (d.flags & D_STATIC) == 0 && w.init_accessor(id) != 0 {

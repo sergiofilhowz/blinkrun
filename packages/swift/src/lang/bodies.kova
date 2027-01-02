@@ -2713,7 +2713,7 @@ fn (w: mut Program)->case_named(n: Node, type: u32) [2]u32 {
             let decl: u32 = w.types.at(at).a
             if w.decl(decl).kind == Dk.Enum {
                 w->open(decl)
-                var one: u32 = w.members.get(pair(decl, n.b)) ?? 0
+                var one: u32 = w->first_member(decl, n.b)
                 for one != 0 {
                     if w.decl(one).kind == Dk.Case {
                         return [one, at]
@@ -3210,7 +3210,7 @@ fn (w: mut Program)->asked_builder(decl: u32) u32 {
         }
         let protocol: u32 = c.protocol
         w->open(protocol)
-        var at: u32 = w.members.get(pair(protocol, d.name)) ?? 0
+        var at: u32 = w->first_member(protocol, d.name)
         for at != 0 {
             let a: Decl = w.decl(at)
             if (a.flags & D_REQUIREMENT) != 0 && a.kind == d.kind {

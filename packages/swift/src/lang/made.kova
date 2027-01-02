@@ -6,7 +6,7 @@ import std::utf8
 pub fn (w: mut Program)->members_of(decl: u32, name: u32) List<u32> {
     w->open(decl)
     var out = List<u32>.new()
-    var at: u32 = w.members.get(pair(decl, name)) ?? 0
+    var at: u32 = w->first_member(decl, name)
     for at != 0 {
         out->push(at)
         at = w.decl(at).next
@@ -28,7 +28,7 @@ pub fn (w: Program).globals_beside(decl: u32, name: u32) List<u32> {
 // A member of that name, or 0: of a protocol, what it asks for.
 pub fn (w: mut Program)->member_named(decl: u32, name: u32) u32 {
     w->open(decl)
-    let first: u32 = w.members.get(pair(decl, name)) ?? 0
+    let first: u32 = w->first_member(decl, name)
     var at: u32 = first
     for at != 0 {
         if (w.decl(at).flags & D_REQUIREMENT) != 0 {

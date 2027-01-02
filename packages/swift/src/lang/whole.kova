@@ -27,9 +27,11 @@ pub fn (w: mut Program)->check_modules(modules: []u32) usize {
         if d.kind != Dk.Module && modules.contains(w.files[usize(d.file)].module) {
             if d.kind.is_type() {
                 w->open(id)
+                w->read_all_left(id)
             }
             if d.kind == Dk.Extension && d.info != 0 {
                 w->open(d.info)
+                w->read_all_left(d.info)
             }
         }
         id += 1
