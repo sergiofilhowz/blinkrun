@@ -1092,7 +1092,7 @@ extension UIBarButtonItem {
         case .undo?: return String(system: "undo")
         case .redo?: return String(system: "redo")
         case .close?: return String(system: "close")
-        default: return symbol.map { String(system: SymbolWords.of($0)) }
+        default: return symbol.map(SymbolWords.button)
         }
     }
     var symbol: String? {

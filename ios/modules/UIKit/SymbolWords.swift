@@ -8,6 +8,8 @@
     public static func of(_ n: String) -> String { said(n, \.0) }
     /// and UIKit has only a sentence's first, and none where it says what it does.
     public static func low(_ n: String) -> String { said(n, \.1) }
+    /// A button of the system's in a bar is called as what it does, which a few languages write another way than SwiftUI.
+    public static func button(_ n: String) -> String { let high = Symbol.isKnown(n) ? sentence(n[...]).capitalized(with: Locale(identifier: "en")) : n, w = String(system: high); return w == high ? of(n) : w }
 
     private typealias Words = [Substring: Substring]
     /// What they do, what they look like, and the parts of others. They are unpacked when somebody asks for the first time.
