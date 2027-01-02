@@ -275,6 +275,43 @@ import XCTest
         XCTAssertEqual(wide("1111", kNumberSpacingType, kProportionalNumbersSelector), wide("1111", nil), accuracy: 0.001)
         XCTAssertEqual([kStylisticAltSixOnSelector, kStylisticAltTwentyOffSelector, kUpperCaseSmallCapsSelector, kContextualAlternatesOffSelector], [12, 41, 1, 1])
     }
+    /// The foot of a letter is where the line is, and pens go to whole pixels for large letters and to halves for small ones, unless the context says otherwise.
+    func testPensStandOnPixels() {
+        /// How dark the row is that the stem of an `l` goes through, pixel by pixel, and the column in its middle from there on down.
+        func stem(_ size: CGFloat, _ at: CGPoint, _ change: (CGContext) -> Void = { _ in }) -> (left: CGFloat, foot: CGFloat) {
+            let g = CGContext(data: nil, width: 60, height: 60, bitsPerComponent: 8, bytesPerRow: 240, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            change(g)
+            g.textPosition = at
+            CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: "l", attributes: [.font: UIFont.systemFont(ofSize: size)])), g)
+            let p = Pixels(UIImage(cgImage: g.makeImage()!)), y: CGFloat = 60 - at.y.rounded(.down) - 6
+            let first = (0..<60).first { p.at(CGFloat($0), y)[3] > 0 }!, below = (Int(y)..<60).last { p.at(CGFloat(first + 2), CGFloat($0))[3] > 0 }!
+            return (CGFloat(first + 1) - CGFloat(p.at(CGFloat(first), y)[3]) / 255, 60 - CGFloat(below) - CGFloat(p.at(CGFloat(first + 2), CGFloat(below))[3]) / 255)
+        }
+        let still = stem(40, CGPoint(x: 10, y: 20))
+        XCTAssertEqual(still.foot, 20, accuracy: 0.01)
+        XCTAssertEqual(stem(40, CGPoint(x: 10.9, y: 20.9)).left, still.left, accuracy: 0.01)
+        XCTAssertEqual(stem(40, CGPoint(x: 10.9, y: 20.9)).foot, 20, accuracy: 0.01)
+        let small = stem(28, CGPoint(x: 10, y: 20))
+        XCTAssertEqual(stem(28, CGPoint(x: 10.6, y: 20)).left, small.left + 0.5, accuracy: 0.01)
+        XCTAssertEqual(stem(28, CGPoint(x: 10.6, y: 20)) { $0.setShouldSubpixelPositionFonts(false) }.left, small.left, accuracy: 0.01)
+        let exact = stem(40, CGPoint(x: 10.3, y: 20.4)) { $0.setShouldSubpixelQuantizeFonts(false) }
+        XCTAssertEqual(exact.left, still.left + 0.3, accuracy: 0.02)
+        XCTAssertEqual(exact.foot, 20.4, accuracy: 0.02)
+    }
+    /// Letters that are drawn to clip let what comes after them through, and nothing beside them.
+    func testLettersClip() {
+        let p = Pixels(UIGraphicsImageRenderer(size: CGSize(width: 60, height: 60)).image { c in
+            let g = c.cgContext
+            (g.textMatrix, g.textPosition) = (CGAffineTransform(scaleX: 1, y: -1), CGPoint(x: 10, y: 50))
+            g.setTextDrawingMode(.clip)
+            CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: "l", attributes: [.font: UIFont.systemFont(ofSize: 40, weight: .black)])), g)
+            g.setFillColor(UIColor.red.cgColor)
+            g.fill(CGRect(x: 0, y: 0, width: 60, height: 60))
+        })
+        XCTAssertEqual(p.at(16, 40), [255, 0, 0, 255])
+        XCTAssertEqual(p.at(40, 40)[3], 0)
+        XCTAssertEqual(p.at(16, 55)[3], 0)
+    }
 }
 private extension UIFont { var serifs: UIFont { UIFont(descriptor: fontDescriptor.withDesign(.serif)!, size: 0) } }
 

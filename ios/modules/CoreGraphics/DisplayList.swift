@@ -290,32 +290,47 @@ public final class DisplayList: @unchecked Sendable {
             if let tint { put(tint) }
         }
     }
-    public func letters(_ font: any ListFont, size: CGFloat, _ all: [ListLetter], _ ink: Ink, line: CGFloat? = nil, blend: CGBlendMode = .normal, opacity: CGFloat = 1) {
+    /// How letters stand, until `restore` or until it is said anew: at the nearest px as on an iPhone, where their pens are, or on whole px however small they are.
+    public enum Stand: UInt32, Sendable { case near, exact, whole }
+    /// `fine`: how many px a unit has here in the picture that a layer keeps of what comes now. Letters stand on those px, and are laid down with them.
+    public func stand(_ how: Stand, fine: CGFloat = 0) { op(21) { words.append(how.rawValue); put(fine) } }
+    /// What a layer draws, which stands on the px of its own picture.
+    @_spi(Modules) public func kept(fine: CGFloat, _ body: () -> Void) {
+        let from = words.count
+        save()
+        stand(.near, fine: fine)
+        let begun = words.count
+        body()
+        let isNothing = words.count == begun
+        restore()
+        if isNothing { words.removeLast(words.count - from) }
+    }
+    public func letters(_ font: any ListFont, size: CGFloat, _ all: [ListLetter], _ ink: Ink, line: CGFloat? = nil, blend: CGBlendMode = .normal, opacity: CGFloat = 1, smooth: Bool = true) {
         var letters: [ListLetter] = [], pictures: [ListLetter] = []
         for one in all where !one.text.isEmpty {
             guard let b = font.listPicture(one.text) else { letters.append(one); continue }
             // What is an emoji here may be no more than a sign to the font that has it.
             pictures.append(ListLetter(one.text.utf16.count == 1 ? one.text + "\u{FE0F}" : one.text, x: one.x + b.minX, y: one.y - b.minY, advance: b.width))
         }
-        if !letters.isEmpty { self.letters(font, size, letters, ink, line, false, blend, opacity) }
-        if !pictures.isEmpty { self.letters(font, size, pictures, ink, line, true, blend, opacity) }
+        if !letters.isEmpty { self.letters(font, size, letters, ink, line, false, blend, opacity, smooth) }
+        if !pictures.isEmpty { self.letters(font, size, pictures, ink, line, true, blend, opacity, true) }
     }
     /// `pictures`: each is in a square whose left end and foot are at its place, and which is as wide as it is.
-    private func letters(_ font: any ListFont, _ size: CGFloat, _ all: [ListLetter], _ ink: Ink, _ line: CGFloat?, _ pictures: Bool, _ blend: CGBlendMode, _ opacity: CGFloat) {
+    private func letters(_ font: any ListFont, _ size: CGFloat, _ all: [ListLetter], _ ink: Ink, _ line: CGFloat?, _ pictures: Bool, _ blend: CGBlendMode, _ opacity: CGFloat, _ smooth: Bool) {
         op(12) {
             words.append(number(font)); put(size)
             words.append((font.listKind == 0 ? 0 : 1) | (line == nil ? 0 : 2) | (pictures ? 4 : 0))
             if let line { put(line) }
-            put(blend); put(opacity); put(ink, true)
+            put(blend); put(opacity); put(ink, smooth)
             words.append(UInt32(all.count))
             var text: [UInt8] = []
             for one in all { let bytes = Array(one.text.utf8); words.append(UInt32(bytes.count)); put(one.x, one.y, one.advance); text += bytes }
             put(text)
         }
     }
-    public func glyphs(_ font: any ListFont, size: CGFloat, _ all: [(CGGlyph, CGPoint)], _ ink: Ink, blend: CGBlendMode = .normal, opacity: CGFloat = 1) {
+    public func glyphs(_ font: any ListFont, size: CGFloat, _ all: [(CGGlyph, CGPoint)], _ ink: Ink, blend: CGBlendMode = .normal, opacity: CGFloat = 1, smooth: Bool = true) {
         guard !all.isEmpty else { return }
-        op(13) { words.append(number(font)); put(size); put(blend); put(opacity); put(ink, true); words.append(UInt32(all.count)); for (g, p) in all { words.append(UInt32(g)); put(p.x, p.y) } }
+        op(13) { words.append(number(font)); put(size); put(blend); put(opacity); put(ink, smooth); words.append(UInt32(all.count)); for (g, p) in all { words.append(UInt32(g)); put(p.x, p.y) } }
     }
     private func number(_ font: any ListFont) -> UInt32 { let id = Painter.number(font.listName); fonts[id] = font; return id }
     /// Another list, painted here.

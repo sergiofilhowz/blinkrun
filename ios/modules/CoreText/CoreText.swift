@@ -333,7 +333,8 @@ public final class CTRun: _CFKind, @unchecked Sendable {
         rule("NSUnderline", ink(kCTUnderlineColorAttributeName, "NSUnderlineColor"), source.underline.position)
         let line = number(looks[.init(kCTStrokeWidthAttributeName as String)]).map { CGFloat($0) } ?? 0, edge = ink(kCTStrokeColorAttributeName, "NSStrokeColor")
         if let edge { ctx.setStrokeColor(edge) }
-        if line != 0 { ctx.setLineWidth(abs(line) * source.size / 100) }
+        // With a line along them letters are where the line is.
+        if line != 0 { ctx.setLineWidth(abs(line) * source.size / 100); ctx.setShouldSubpixelQuantizeFonts(false) }
         if font.file != nil {
             let glyphs = r.map { self.glyphs[$0] }, spots = r.map { CGPoint(x: places[$0], y: ups[$0]) }
             if line <= 0 { ctx.add(.glyphs(glyphs, spots, font: font)) }
@@ -344,7 +345,7 @@ public final class CTRun: _CFKind, @unchecked Sendable {
             if line <= 0 { ctx.add(.letters(font, font.size, letters, line: nil, up: true)) }
             if line != 0 { ctx.add(.letters(font, font.size, letters, line: abs(line) * source.size / 100, up: true)) }
         }
-        ctx.restoreGState()
+        ctx.restoreButClips()
         if looks[.init("NSStrikethrough")] != nil { ctx.saveGState(); if off != 0 { ctx.textPosition.y += off }; ctx.setFillColor(ink(kCTForegroundColorAttributeName, "NSColor") ?? .black); rule("NSStrikethrough", ink("NSStrikethroughColor" as CFString, "NSStrikethroughColor"), source.strike); ctx.restoreGState() }
         ctx.textPosition = at
     }

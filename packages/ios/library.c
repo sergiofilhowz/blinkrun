@@ -222,6 +222,9 @@ IN_A_ROW modules_UIKit_Wheels_swift[] = {
 IN_A_ROW modules_UIKit_VisualFormat_swift[] = {
 #embed "../../ios/modules/UIKit/VisualFormat.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_Viewports_swift[] = {
+#embed "../../ios/modules/UIKit/Viewports.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_ViewMore_swift[] = {
 #embed "../../ios/modules/UIKit/ViewMore.swift" suffix(,)
 10};
@@ -5060,6 +5063,7 @@ static const struct {
     {"modules/UIKit/Vectors.swift", modules_UIKit_Vectors_swift, sizeof modules_UIKit_Vectors_swift - 1},
     {"modules/UIKit/View.swift", modules_UIKit_View_swift, sizeof modules_UIKit_View_swift - 1},
     {"modules/UIKit/ViewMore.swift", modules_UIKit_ViewMore_swift, sizeof modules_UIKit_ViewMore_swift - 1},
+    {"modules/UIKit/Viewports.swift", modules_UIKit_Viewports_swift, sizeof modules_UIKit_Viewports_swift - 1},
     {"modules/UIKit/VisualFormat.swift", modules_UIKit_VisualFormat_swift, sizeof modules_UIKit_VisualFormat_swift - 1},
     {"modules/UIKit/Wheels.swift", modules_UIKit_Wheels_swift, sizeof modules_UIKit_Wheels_swift - 1},
     {"modules/UIKit/WritingTools.swift", modules_UIKit_WritingTools_swift, sizeof modules_UIKit_WritingTools_swift - 1},
