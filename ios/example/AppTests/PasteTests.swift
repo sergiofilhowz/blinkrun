@@ -25,8 +25,10 @@ import XCTest
         do { _ = try await load(bytes, NSString.self); XCTFail() } catch { XCTAssertEqual((error as NSError).domain, NSItemProvider.errorDomain) }
         let own = Card("Ann"), p = NSItemProvider(object: own)
         XCTAssertEqual(p.registeredTypeIdentifiers, ["com.example.card", "public.utf8-plain-text"])
-        let same = try await load(p, Card.self), words = try await load(p, NSString.self)
-        XCTAssertTrue(same === own)
+        // Another one is made of its bytes, also where nobody left the app.
+        let other = try await load(p, Card.self), words = try await load(p, NSString.self)
+        XCTAssertFalse(other === own)
+        XCTAssertEqual((other as? Card)?.name, "read card Ann")
         XCTAssertEqual(words as? NSString, "Ann")
         let raw = NSItemProvider(item: Data("x".utf8) as NSData, typeIdentifier: "com.example.card"), read = try await load(raw, Card.self)
         XCTAssertEqual((read as? Card)?.name, "read x")
@@ -42,6 +44,45 @@ import XCTest
         b.color = .red
         XCTAssertEqual(b.color, .red)
         UIPasteboard.remove(withName: b.name)
+    }
+    /// Measured: a link is words too, and words that are a link are one; a picture has three types, and the first says most.
+    func testWhatIsKeptAsWhat() async throws {
+        let b = UIPasteboard.withUniqueName()
+        defer { UIPasteboard.remove(withName: b.name) }
+        XCTAssertEqual(b.changeCount, 2)
+        b.url = URL(string: "https://example.com")
+        XCTAssertEqual(b.types, ["public.url", "public.utf8-plain-text"])
+        XCTAssertEqual(b.string, "https://example.com")
+        b.string = "https://example.com/x"
+        XCTAssertEqual(b.types, ["public.utf8-plain-text", "public.url"])
+        XCTAssertEqual(b.url, URL(string: "https://example.com/x"))
+        b.string = "words"
+        XCTAssertFalse(b.hasURLs)
+        b.image = picture()
+        XCTAssertEqual(b.types, ["com.apple.uikit.image", "public.png", "public.jpeg"])
+        let i = try await load(b.itemProviders[0], UIImage.self) as? UIImage
+        XCTAssertEqual(i?.size, CGSize(width: 10, height: 6))
+        b.setData(Data("d".utf8), forPasteboardType: "public.utf8-plain-text")
+        XCTAssertEqual(b.value(forPasteboardType: "public.utf8-plain-text") as? String, "d")
+        XCTAssertEqual(b.changeCount, 7)
+    }
+    /// Words with their looks are still that when they come back, and a file is a place as well.
+    func testWhatGoesByItself() async throws {
+        let bold = NSAttributedString(string: "bold", attributes: [.font: UIFont.boldSystemFont(ofSize: 20)]), p = NSItemProvider(object: bold)
+        XCTAssertEqual(p.registeredTypeIdentifiers, ["com.apple.uikit.attributedstring", "com.apple.rtfd", "com.apple.flat-rtfd", "public.utf8-plain-text"])
+        let back = try await load(p, NSAttributedString.self) as? NSAttributedString
+        XCTAssertEqual((back?.attribute(.font, at: 0, effectiveRange: nil) as? UIFont)?.pointSize, 20)
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("red.png")
+        try picture().pngData()!.write(to: u)
+        let f = NSItemProvider(contentsOf: u)!
+        XCTAssertEqual(f.registeredTypeIdentifiers, ["public.png", "public.file-url", "public.url"])
+        XCTAssertNil(f.suggestedName)
+        let name = await withCheckedContinuation { k in _ = f.loadFileRepresentation(forTypeIdentifier: "public.png") { u, _ in k.resume(returning: u?.lastPathComponent) } }
+        XCTAssertEqual(name, "PNG image.png")
+        let broken = NSItemProvider()
+        broken.registerDataRepresentation(forTypeIdentifier: "public.png", visibility: .all) { $0(Data([1, 2, 3]), nil); return nil }
+        let (none, why) = await withCheckedContinuation { k in _ = broken.loadObject(ofClass: UIImage.self) { o, e in k.resume(returning: (o == nil, e == nil)) } }
+        XCTAssertTrue(none && why)
     }
     private final class Takes: UIView {
         var got: [NSItemProvider] = []

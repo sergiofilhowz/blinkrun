@@ -14,6 +14,10 @@
     var moving: SymbolMoving?
     /// Whether what is written now is a gradient alone that something is cut out of.
     var isCut = false
+    /// Whether what is below can't be seen: in a `drawingGroup`.
+    var isAlone = false
+    /// How opaque and how blurred is what lies on a glass that comes or goes.
+    var onGlass: (share: CGFloat, blur: CGFloat)?
     /// How opaque each thing is put down. What fades a group fades each part of it by itself, unless something makes them one.
     var fade: CGFloat = 1
     func cut(_ b: Box) {
@@ -49,6 +53,8 @@ struct Dye {
     /// A gradient is a layer of its own where it fills a box or an ellipse, and is drawn by another hand along lines, in letters and in other shapes: in 8 straight steps from colour to colour, and a turn around a point isn't stretched to the room there.
     /// Where something is cut out of a turn (`isCut`) it is the layer's but for that.
     var apart: ((CGRect, Bool) -> Ink)?
+    /// What shapes have instead, where that isn't what words have: the levels on a material.
+    var shape: [ListFilter]?
     func ink(_ r: CGRect, isCut: Bool = false) -> Ink { if let apart { apart(r, isCut) } else { layer(r) } }
     func layer(_ r: CGRect) -> Ink {
         switch own {
@@ -114,6 +120,13 @@ extension EnvironmentValues {
     }
     func dye(_ s: any ShapeStyle) -> Dye {
         func plain(_ c: UIColor) -> Dye { Dye(own: .color(c.resolvedColor(with: traits).cgColor)) }
+        /// A level of the words that nobody gave another ink.
+        func words(_ level: Int) -> Dye {
+            guard let m = backgroundMaterial else { return plain(Self.words[min(4, level)]) }
+            let dark = colorScheme == .dark, shape = Looks.lit([.fill, .secondFill, .thirdFill][min(2, level)], on: m.level, dark: dark)
+            // The first is nearly the same on all of them.
+            return level == 0 ? Dye(own: .color(CGColor(gray: dark ? 0.971 : 0.033, alpha: 1)), shape: shape) : Dye(own: .material(Looks.lit([.second, .third, .fourth, .thirdFill][min(4, level) - 1], on: m.level, dark: dark)), shape: shape)
+        }
         switch s {
         case let c as Color: return Dye(own: .color(c.resolve(in: self).cgColor))
         case let c as Color.Resolved: return Dye(own: .color(c.cgColor))
@@ -124,7 +137,7 @@ extension EnvironmentValues {
         case let h as HierarchicalShapeStyle: return foregrounds.count > 1 ? dye(foregrounds[min(h.level, foregrounds.count - 1)]) : dye(named(h.level))
         case let d as Deeper:
             // What is said in a row of a list is black made paler, elsewhere the words' own colours.
-            guard let first = d.of.first ?? (told["inList"] != nil && told["inHead"] == nil ? Color(uiColor: .label) : nil) else { return plain(Self.words[min(4, d.level)]) }
+            guard let first = d.of.first ?? (told["inList"] != nil && told["inHead"] == nil ? Color(uiColor: .label) : nil) else { return words(d.level) }
             if d.level < d.of.count { return dye(d.of[d.level]) }
             switch first {
             case is ForegroundStyle: return foregrounds.count > 1 ? dye(foregrounds[min(d.level, foregrounds.count - 1)]) : dye(Deeper(level: d.level, of: foregrounds))
@@ -145,7 +158,7 @@ extension EnvironmentValues {
             under.opacity *= [1, 0.5, 0.25, 0.18, 0.18][min(4, d.level)]
             return under
         case is BackgroundStyle: return (told["backgroundStyle"]?.first as? any ShapeStyle).map { dye($0) } ?? plain(.systemBackground)
-        case is FillShapeStyle: return plain(.systemFill)
+        case is FillShapeStyle: return backgroundMaterial.map { Dye(own: .material(Looks.lit(.fill, on: $0.level, dark: colorScheme == .dark))) } ?? plain(.systemFill)
         case is TintShapeStyle: return dye(tint_)
         // Whatever the tint is
         case is SelectionShapeStyle: return dye(Color.accentColor)
@@ -153,7 +166,7 @@ extension EnvironmentValues {
         case is LinkShapeStyle: return plain(.link)
         case is WindowBackgroundShapeStyle: return plain(.systemBackground)
         // Stronger than UIKit's and than a `Divider`
-        case is SeparatorShapeStyle: return plain(Self.line)
+        case is SeparatorShapeStyle: return backgroundMaterial.map { Dye(own: .material(Looks.lit(.line, on: $0.level, dark: colorScheme == .dark))) } ?? plain(Self.line)
         case let m as Material: return Dye(own: .material(Looks.material(m.level, dark: colorScheme == .dark)))
         case let g as Gradient: return dye(LinearGradient(gradient: g, startPoint: .top, endPoint: .bottom))
         case let g as AnyGradient: return dye(LinearGradient(any: g, startPoint: .top, endPoint: .bottom))
@@ -288,7 +301,8 @@ extension Pen {
     func dye(_ s: any ShapeStyle, _ e: EnvironmentValues) -> Dye { if let w = node?.ways?[0], let now = w.now() as? any ShapeStyle { return e.dye(now) }; return e.dye(s) }
     func fill(_ s: Outline, in room: CGRect, _ d: Dye, _ e: EnvironmentValues, rule: CGPathFillRule = .winding, smooth: Bool = true) {
         for one in d.shadows where !one.inner { list.shadow(s, CGSize(width: one.x, height: one.y), sigma: one.radius, one.color.resolve(in: e).cgColor, rule: rule) }
-        if case .material(let all) = d.own { material(all, in: s, rule, d.opacity * fade) }
+        if let all = d.shape { material(all, in: s, rule, d.opacity * fade) }
+        else if case .material(let all) = d.own { material(all, in: s, rule, d.opacity * fade) }
         else {
             let isBox = if case .path = s { false } else { !isCut }
             within(room, d) { list.fill(s, isBox ? d.layer(room) : d.ink(room, isCut: isCut), rule: rule, blend: d.blend.core, opacity: d.share, smooth: smooth) }
@@ -306,11 +320,12 @@ extension Pen {
     }
     /// Half gone it is mixed with what it was made from.
     func material(_ all: [ListFilter], in s: Outline, _ rule: CGPathFillRule, _ share: CGFloat) {
+        if isAlone { return list.fill(s, .color(.black), rule: rule, opacity: share) }
         if share < 1 { list.layer(opacity: share, bounds: s.bounds) }
         list.backdrop(all, in: s, rule)
         if share < 1 { list.restore() }
     }
-    func stroke(_ s: Outline, in room: CGRect, _ d: Dye, _ line: StrokeStyle, smooth: Bool = true) { within(room, d) { list.stroke(s, d.ink(room), ListLine(line), blend: d.blend.core, opacity: d.share, smooth: smooth) } }
+    func stroke(_ s: Outline, in room: CGRect, _ d: Dye, _ line: StrokeStyle, smooth: Bool = true) { within(room, d) { list.stroke(s, d.shape.map { .below($0, room) } ?? d.ink(room), ListLine(line), blend: d.blend.core, opacity: d.share, smooth: smooth) } }
     private func within(_ room: CGRect, _ d: Dye, _ body: () -> Void) {
         guard d.ends else { return body() }
         list.save()
@@ -351,7 +366,7 @@ extension Box {
     private final func draw(_ pen: Pen) {
         switch self {
         case let b as PressBox where b.node?.isAway == true: break
-        case let b as Marked where b === MenuReader.lifted && !MenuReader.isLifting: break
+        case _ where MenuReader.hides(self): break
         case let b as Marked: b.look(pen)
         case let b as any Drawn: b.look(pen)
         case let b as RowBox: b.look(pen)
@@ -368,7 +383,8 @@ extension Box {
             for (_, one) in (b.left + b.all).enumerated().sorted(by: { ($0.element.depth, $0.offset) < ($1.element.depth, $1.offset) }) { one.write(pen) }
         case let b as LazyStack:
             for one in b.own.left { one.write(pen) }
-            for one in b.own.all { if let seen = pen.seen, !one.frame.insetBy(dx: -80, dy: -80).intersects(seen) { continue }; one.write(pen) }
+            for one in b.own.all { if let seen = pen.seen, !one.frame.insetBy(dx: -80, dy: -80).intersects(seen) { continue }; if one.depth == 0 { one.write(pen) } }
+            for (_, one) in b.own.all.enumerated().filter({ $0.element.depth != 0 }).sorted(by: { ($0.element.depth, $0.offset) < ($1.element.depth, $1.offset) }) { one.write(pen) }
         case let b as Filling_: b.all.first?.write(pen)
         case let b as Inset where b.isBar:
             b.own.write(pen)
@@ -467,6 +483,13 @@ extension Marked {
         case "hidden": break
         case "matchedTransitionSource": pen.live { [weak self] in if let self, v[0] as? ZoomKey != ZoomSource.away || ZoomSource.away == nil { own.write($0) } }
         case "glassPool": let near = number(0); pen.live { [own] in $0.one { pen in GlassPool.draw(into: pen.list, spacing: near) { var p = pen; p.list = $0; own.write(p) } } }
+        case "glassed":
+            guard let g = pen.onGlass, let l = own as? Layered else { return own.write(pen) }
+            var p = pen
+            p.onGlass = nil
+            for one in l.other { one.write(p) }
+            p.fade *= g.share
+            p.layer(filters: g.blur > 0 ? [.blur(g.blur)] : []) { l.own.write($0) }
         case "glassUnion":
             guard let pool = list.follower as? GlassPool, let id = v[0] as? [AnyHashable] else { return own.write(pen) }
             let before = pool.union
@@ -503,7 +526,9 @@ extension Marked {
         case "colorMultiply": let c = (v[0] as! Color).resolve(in: e); change(.colors([CGFloat(c.red), 0, 0, 0, 0, 0, CGFloat(c.green), 0, 0, 0, 0, 0, CGFloat(c.blue), 0, 0, 0, 0, 0, CGFloat(c.opacity), 0]))
         case "hueRotation": change(.hue((v[0] as! Angle).radians))
         case "blendMode": pen.layer(blend: (v[0] as! BlendMode).core) { own.write($0) }
-        case "compositingGroup", "drawingGroup": pen.layer { own.write($0) }
+        case "compositingGroup": pen.layer { own.write($0) }
+        // It is drawn where nothing is below: a material finds only the dark there.
+        case "drawingGroup": pen.layer { var p = $0; p.isAlone = true; if v[0] as! Bool { p.list.fill(.rect(p.snap(frame)), .color(.black)) }; own.write(p) }
         case "projectionEffect", "rotation3DEffect":
             if let t = solid { turn3(t, pen) } else { own.write(pen) }
         default: if let effect { seen(effect, pen) } else { own.write(pen) }
@@ -569,14 +594,8 @@ extension Marked {
     private var effect: (any VisualEffect)? {
         let v = node?.ways == nil ? values : node!.now(values)
         if name == "visualEffect" { return (v[0] as! (EmptyVisualEffect, GeometryProxy) -> any VisualEffect)(EmptyVisualEffect(), GeometryProxy(self)) }
-        if name == "scrollTransition" { return (v[2] as! (EmptyVisualEffect, ScrollTransitionPhase) -> any VisualEffect)(EmptyVisualEffect(), phase(v[1] as? Axis)) }
+        if name == "scrollTransition" { return (v[0] as! Crossing).effect(self) }
         return nil
-    }
-    /// Where it is on its way through the scroll view: wholly in sight, or partly gone at one of the ends.
-    private func phase(_ a: Axis?) -> ScrollTransitionPhase {
-        guard let room = scrolledRoom else { return .identity }
-        let a = a ?? .vertical, from = a == .vertical ? room.minY : room.minX, to = a == .vertical ? room.maxY : room.maxX, size = frame.size[a]
-        return from > 0.5 && from > size - to ? .topLeading : to < size - 0.5 ? .bottomTrailing : .identity
     }
     /// The changes of an effect, the last one said around the others.
     /// A change around a place of the frame. Where the leading end is the right one all of it is seen in a mirror.

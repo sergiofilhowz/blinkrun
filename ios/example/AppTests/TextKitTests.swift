@@ -180,6 +180,33 @@ import XCTest
         XCTAssertEqual(one?.bounds, picture.bounds)
         XCTAssertEqual(one?.image?.size, CGSize(width: 4, height: 3))
     }
+    /// As an iPhone ends them: none of these could have been found one line after the other.
+    func testGermanParagraphsHaveTheirLinesChosenAllAtOnce() {
+        func lines(_ whole: String, _ width: CGFloat, _ style: UIFont.TextStyle = .body, _ alignment: NSTextAlignment = .natural, language: String = "de") -> String {
+            let p = NSMutableParagraphStyle(), storage = NSTextContentStorage(), layout = NSTextLayoutManager(), box = NSTextContainer(size: CGSize(width: width, height: 10_000))
+            (p.alignment, box.lineFragmentPadding) = (alignment, 0)
+            storage.addTextLayoutManager(layout)
+            layout.textContainer = box
+            storage.attributedString = NSAttributedString(string: whole.replacingOccurrences(of: "|", with: ""), attributes: [.font: UIFont.preferredFont(forTextStyle: style), .paragraphStyle: p, NSAttributedString.Key("NSLanguage"): language])
+            var found: [String] = []
+            layout.enumerateTextLayoutFragments(from: layout.documentRange.location, options: .ensuresLayout) { f in
+                for l in f.textLineFragments { found.append((l.attributedString.string as NSString).substring(with: l.characterRange)) }
+                return true
+            }
+            return found.joined(separator: "|")
+        }
+        let update = "Mit der neuen Aktualisierung |können Sie Benachrichtigun|gen einzeln einstellen, Daten|schutzeinstellungen prüfen |und Ihre Wiedergabelisten |auf allen Geräten gleichzeitig |bearbeiten."
+        XCTAssertEqual(lines(update, 230), update)
+        XCTAssertEqual(lines(update, 230, language: "de-CH"), update)
+        XCTAssertEqual(lines(update, 230, language: "nl"), "Mit der neuen Aktualisierung |können Sie |Benachrichtigungen einzeln |einstellen, |Datenschutzeinstellungen |prüfen und Ihre |Wiedergabelisten auf allen |Geräten gleichzeitig |bearbeiten.")
+        let morning = "Am nächsten Morgen ging er früh aus |dem Haus, lief die lange Straße bis |zum Bahnhof hinunter und kaufte sich |am Zeitungsstand eine Wochenzeitung |und ein Butterbrot."
+        XCTAssertEqual(lines(morning, 300), morning)
+        // Centred words are cut only where one is wider than all of a line, and heavy ones between the words that they are made of.
+        let centred = "Mit der neuen |Aktualisierung |können Sie |Benachrichtigungen |einzeln einstellen, |Datenschutzeinstel|lungen prüfen und |Ihre Wiedergabelisten |auf allen Geräten |gleichzeitig |bearbeiten."
+        XCTAssertEqual(lines(centred, 170, .body, .center), centred)
+        let heavy = "Die Geschwindigkeits|begrenzung auf der |Autobahn gilt für |Kraftfahrzeugführer ohne |Krankenversicherungskarte |und Sondergenehmigung"
+        XCTAssertEqual(lines(heavy, 230, .headline), heavy)
+    }
     func testWhereLinesEndGoesByTheStrategyAndTheFactor() {
         // A last word isn't left alone under one line.
         let s = "The quick brown fox jumps over"

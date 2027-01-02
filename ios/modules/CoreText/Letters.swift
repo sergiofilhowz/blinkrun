@@ -194,7 +194,7 @@ enum Letters {
     /// By size: the part of the way from small letters to large ones, what comes to every width with that, and what comes to it for the size alone, which is a whole
     /// number of 2048ths: nothing past it counts.
     static let systemSizes: [(size: CGFloat, large: CGFloat, more: CGFloat, track: CGFloat)] = [(6, 0, 0, 134.45), (8, 0, 0, 104.55), (10, 0, 0, 76.4), (13, 0, 0, 40.55), (15, 0, 0, 20.5), (16, 0, 0, 12.5), (17, 0, 0, 0), (19, 0.0909, 0.7273, -4.25), (20, 0.2364, 5.0909, -18.05), (22, 0.5273, 13.8182, -28.15), (23, 0.6727, 18.1818, -29.1), (24, 0.8182, 22.5455, -30.85), (28, 1, 24, -24.95), (32, 1, 24, -26.85), (36, 1, 24, -31.98), (40, 1, 24, -33.8), (44, 1, 24, -35.5), (48, 1, 24, -37.5), (60, 1, 24, -43.5), (72, 1, 24, -49.5), (80, 1, 24, -52.5)]
-    static let serifSizes: [(size: CGFloat, large: CGFloat, more: CGFloat, track: CGFloat)] = [(10, -0.5179, -8.2864, 39.5), (12, -0.5179, -8.2864, 20.15), (17, 0, 0, 0), (20, 0.3103, 4.9648, -12.1), (28, 1, 16, -16.04), (33, 1.431, 22.896, -18.5), (34, 1.5172, 24.2752, -19.45), (48, 2.7241, 43.5856, -19.45)]
+    static let serifSizes: [(size: CGFloat, large: CGFloat, more: CGFloat, track: CGFloat)] = [(10, -0.5179, -8.2864, 39.5), (12, -0.5179, -8.2864, 20.15), (17, 0, 0, 0), (20, 0.3103, 4.9648, -12.1), (28, 1, 16, -16.04), (33, 1.431, 22.896, -18.5), (34, 1.5172, 24.2752, -19.45), (48, 2.6096, 41.7536, -21)]
     static let roundedSizes: [(size: CGFloat, large: CGFloat, more: CGFloat, track: CGFloat)] = [(10, 1, 17, 71.5), (13, 1, 17, 35.5), (15, 1, 17, 15.5), (17, 1, 17, -0.7), (22, 1, 17, -14), (29, 1, 17, -20.5), (34, 1, 17, -22.65), (48, 1, 17, -30.5)]
     /// How much of the large letters there is at a size, and what comes to each width.
     static func placed(_ size: CGFloat, _ all: [(size: CGFloat, large: CGFloat, more: CGFloat, track: CGFloat)]) -> (large: CGFloat, more: CGFloat) {
@@ -202,5 +202,7 @@ enum Letters {
         let (a, b) = (all[i - 1], all[i]), part = (size - a.size) / (b.size - a.size)
         return (a.large + (b.large - a.large) * part, a.more + (b.more - a.more) * part + (a.track + (b.track - a.track) * part).rounded(.towardZero))
     }
+    /// What of that is only space behind each letter.
+    static func tracked(_ size: CGFloat, _ all: [(size: CGFloat, large: CGFloat, more: CGFloat, track: CGFloat)]) -> CGFloat { CTFont.between(size, all.map { ($0.size, $0.track) }) / 2048 }
     static func numbers(_ text: String) -> [UInt16] { let d = [UInt8](Data(base64Encoded: text)!); return stride(from: 0, to: d.count, by: 2).map { UInt16(d[$0]) | UInt16(d[$0 + 1]) << 8 } }
 }

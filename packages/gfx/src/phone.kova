@@ -1,5 +1,6 @@
 import gfx::sfnt
 import std::math
+import std::mem
 
 // The fonts as an iPhone names them. None of its own is on this machine: for the system's one of
 // ours is drawn, with letters as wide as those, and the others have relatives here that are as wide
@@ -20,21 +21,36 @@ pub struct LetterWidths {
     pub pairs: Map<u32, [4]i16>,
 }
 
+// Letters with serifs, read at the first text that has them: `roman` are as wide as Times's, and
+// `serif` stand for New York and Georgia. Upright and then italic, `roman` bold as well.
+pub struct SerifFiles {
+    pub roman: List<List<u8>>,
+    pub serif: List<List<u8>>,
+}
+
 struct Phone {
-    // Where our own two are declared.
+    // Where our own are declared.
     scope: u32,
     sans: u32,
     mono: u32,
     // The first has the widths of another, see `FontSystem.letters`.
     stands_in: bool,
+    serifs: SerifFiles,
 }
 
 const PHONE_SANS: String = "sans"
 const PHONE_MONO: String = "mono"
+const PHONE_ROMAN: String = "roman"
+const PHONE_SERIF: String = "serif"
+const PHONE_BOOK: String = "book"
 
 // San Francisco's capitals are 1443/2048 of the size high and Inter's 1490/2048.
 const SANS_SHRINK: f32 = 0.9685
 const MONO_SHRINK: f32 = 0.9925
+// The capitals of Source Serif are 670/1000 of the size high, those of New York 1443/2048 and those
+// of Georgia 1419/2048.
+const SERIF_GROWS: f32 = 1.0516
+const BOOK_GROWS: f32 = 1.0341
 
 const PHONE_STYLE: RenderStyle = RenderStyle{
     hinting: Hinting.None,
@@ -49,6 +65,7 @@ const PHONE_STYLE: RenderStyle = RenderStyle{
 pub fn (f: mut FontSystem)->be_phone(
     sans: own List<u8>,
     mono: own List<u8>,
+    serifs: own SerifFiles,
     letters: own ?LetterWidths,
 ) bool {
     let sans_face: ?u32 = f->add_face(own sans)
@@ -61,18 +78,61 @@ pub fn (f: mut FontSystem)->be_phone(
     if letters != null {
         size = SANS_SHRINK
     }
-    f->declare_own(scope, PHONE_SANS, sans_face, size, 1950.0, 494.0)
-    f->declare_own(scope, PHONE_MONO, mono_face, MONO_SHRINK, 1950.0, 494.0)
-    f.phone = Phone{ scope: scope, sans: sans_face, mono: mono_face, stands_in: letters != null }
+    f->declare_own(scope, PHONE_SANS, sans_face, false, size, 1950.0, 494.0)
+    f->declare_own(scope, PHONE_MONO, mono_face, false, MONO_SHRINK, 1950.0, 494.0)
+    f.phone = Phone{
+        scope: scope,
+        sans: sans_face,
+        mono: mono_face,
+        stands_in: letters != null,
+        serifs: own serifs,
+    }
     f.letters = own letters
     f.fallback->clear()
     return true
+}
+
+// Reads the letters with serifs that a family of ours is of, unless they were read.
+fn (f: mut FontSystem)->read_serifs(family: String) {
+    if f.phone == null {
+        return
+    }
+    let scope: u32 = f.phone.scope
+    if family == PHONE_ROMAN {
+        var files: List<List<u8>> = mem::replace(mut f.phone.serifs.roman, List<List<u8>>.new())
+        var italic: bool = false
+        var from: f32 = 1.0
+        var to: f32 = 599.0
+        for let file = files->pop_first() {
+            let face: ?u32 = f->add_face(own file)
+            if face != null {
+                f->declare_from(scope, PHONE_ROMAN, face, italic, from, to)
+            }
+            if italic {
+                from = 600.0
+                to = 1000.0
+            }
+            italic = !italic
+        }
+    } else if family == PHONE_SERIF || family == PHONE_BOOK {
+        var files: List<List<u8>> = mem::replace(mut f.phone.serifs.serif, List<List<u8>>.new())
+        var italic: bool = false
+        for let file = files->pop_first() {
+            let face: ?u32 = f->add_face(own file)
+            if face != null {
+                f->declare_own(scope, PHONE_SERIF, face, italic, SERIF_GROWS, 1950.0, 494.0)
+                f->declare_own(scope, PHONE_BOOK, face, italic, BOOK_GROWS, 1878.0, 449.0)
+            }
+            italic = true
+        }
+    }
 }
 
 fn (f: mut FontSystem)->declare_own(
     scope: u32,
     family: String,
     face: u32,
+    italic: bool,
     size: f32,
     ascent: f32,
     descent: f32,
@@ -84,23 +144,34 @@ fn (f: mut FontSystem)->declare_own(
         line_gap: 0.0,
     }
     let fitted: u32 = f->adjusted_face(face, fit)
+    f->declare_from(scope, family, fitted, italic, 1.0, 1000.0)
+}
+
+fn (f: mut FontSystem)->declare_from(
+    scope: u32,
+    family: String,
+    face: u32,
+    italic: bool,
+    from: f32,
+    to: f32,
+) {
     f->declare(
         scope,
         WebFace{
             family: family.clone(),
-            weight_from: 1.0,
-            weight_to: 1000.0,
-            italic: false,
+            weight_from: from,
+            weight_to: to,
+            italic: italic,
             stretch_from: 100.0,
             stretch_to: 100.0,
             ranges: List<u32>.new(),
-            face: fitted,
+            face: face,
         },
     )
 }
 
-// What is drawn for a name: one of our own two, families of the machine with `|` between them, or
-// "" for a name that no iPhone has.
+// What is drawn for a name: one of our own, families of the machine with `|` between them, or ""
+// for a name that no iPhone has.
 fn phone_family(key: String) String {
     for family in PHONE_FAMILIES {
         for name in family[0].split("|") {
@@ -112,7 +183,7 @@ fn phone_family(key: String) String {
     return ""
 }
 
-const PHONE_FAMILIES: [8][2]String = [
+const PHONE_FAMILIES: [10][2]String = [
     ["system-ui|-apple-system|ui-sans-serif|ui-rounded|-webkit-system-font", PHONE_SANS],
     ["ui-monospace", PHONE_MONO],
     // Both come from Bitstream's Vera.
@@ -125,8 +196,13 @@ const PHONE_FAMILIES: [8][2]String = [
         "liberation sans|arimo",
     ],
     [
-        "times|times new roman|serif|-webkit-standard|ui-serif|georgia|palatino|baskerville|didot|cochin|hoefler text|charter|rockwell|bodoni 72|bodoni 72 oldstyle|cursive|fantasy|snell roundhand|papyrus|zapfino|copperplate|bradley hand|hiragino mincho pron",
-        "liberation serif|tinos",
+        "times|times new roman|serif|-webkit-standard|cursive|fantasy|snell roundhand|papyrus|zapfino|copperplate|bradley hand",
+        "roman|liberation serif|tinos",
+    ],
+    ["ui-serif", PHONE_SERIF],
+    [
+        "georgia|palatino|baskerville|didot|cochin|hoefler text|charter|rockwell|bodoni 72|bodoni 72 oldstyle|hiragino mincho pron",
+        PHONE_BOOK,
     ],
 ]
 
@@ -146,6 +222,10 @@ fn (f: mut FontSystem)->add_phone_family(
         return
     }
     for name in family.split("|") {
+        f->read_serifs(name)
+        if f->add_web_family(phone_scope, name, weight, italic, stretch, wishes, mut found) {
+            return
+        }
         let ids: ?List<u32> = f.families.get(name)
         if ids != null {
             let font: u32 = f->style_face(f.closest(ids, weight, italic, stretch), weight, italic)
@@ -154,7 +234,7 @@ fn (f: mut FontSystem)->add_phone_family(
         }
     }
     var own_name: String = PHONE_SANS
-    if family == PHONE_MONO || family.contains("liberation mono") {
+    if family.contains("liberation mono") {
         own_name = PHONE_MONO
     }
     if f->add_web_family(phone_scope, own_name, weight, italic, stretch, wishes, mut found) {}

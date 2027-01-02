@@ -49,7 +49,8 @@ pub enum Ck implements std::Equality {
     Named,
     // a: type of a value, b: that of the object which stands for it, or the other way round
     Bridge,
-    // a: what a collection has, b: what is to be in the collection that it goes to
+    // a: what a collection has, b: what is to be in the collection that it goes to; or with a `c`
+    // what a closure throws, and the `Never` that it is if nothing else says it
     Element,
     // `&list` is a pointer to a `b`, which is the list, an `a`, or one of what is in it.
     Address,
@@ -308,8 +309,10 @@ pub struct Solver {
     // in this one
     spoilt: bool,
     lost: bool,
-    // Whether no way makes it right, as with a name that isn't there
-    wrong_sure: bool,
+    // How often something was wrong, on whatever way
+    fails: u32,
+    // What no way makes right, as a name that isn't there
+    unfound: List<Unfound>,
     // It was wrong before any type was asked for, and nothing was without one: it follows from
     // nothing.
     wrong_itself: bool,
@@ -404,7 +407,8 @@ pub fn Solver.new(base: u32) Solver {
         wrong_after: 0,
         spoilt: false,
         lost: false,
-        wrong_sure: false,
+        fails: 0,
+        unfound: List<Unfound>.new(),
         wrong_itself: false,
         steps: 0,
         cons_in: EVERYWHERE,
@@ -882,37 +886,32 @@ fn (w: mut Program)->fail_inside(node: u32, text: String) bool {
 }
 
 fn (w: mut Program)->fail_after(known: usize, node: u32, text: String) bool {
-    if w.s.wrong.len() == 0 || (w.s.far && !w.s.wrong_sure && known > w.s.wrong_after) {
+    w.s.fails += 1
+    if w.s.wrong.len() == 0 || (w.s.far && known > w.s.wrong_after) {
         w.s.wrong = text.clone()
         w.s.wrong_node = node
         w.s.wrong_kind = false
         w.s.wrong_after = known
-        w.s.wrong_sure = false
         w.s.wrong_itself = w.s.steps == 0 && !w.s.spoilt && !w->has_lost()
     }
     return false
 }
 
-// The same of something that no way makes right, such as a name that isn't there: what was wrong on
-// one way or another before it says less.
-fn (w: mut Program)->fail_surely(node: u32, text: String) bool {
-    if !w.s.wrong_sure {
-        w.s.wrong = ""
+// What no way makes right, such as a name that isn't there. The search goes on with no type for it,
+// so that all of them are found; that it came out means nothing then.
+fn (w: mut Program)->fail_surely(node: u32, text: String) {
+    for one in w.s.unfound {
+        if one.node == node {
+            return
+        }
     }
-    if w.s.wrong.len() == 0 {
-        w->fail(node, text)
-        w.s.wrong_sure = true
-    }
-    return false
+    w.s.unfound->push(Unfound{ node: node, text: text.clone() })
 }
 
 // Whether what is wrong now is worth more than what was wrong before. The first thing that is wrong
 // on the first way is most often what is wrong.
 fn (w: Program).may_say() bool {
-    return (
-        w.s.wrong.len() == 0
-        || (w.s.far && !w.s.wrong_sure && (w.s.trail.len() << 32) > w.s.wrong_after)
-    )
+    return w.s.wrong.len() == 0 || (w.s.far && (w.s.trail.len() << 32) > w.s.wrong_after)
 }
 
 // Goes on with what is known until nothing more follows. False if it can't be.
@@ -1107,7 +1106,7 @@ fn (w: mut Program)->run(con: u32) bool {
                 w->wait_on(con, p)
                 return true
             }
-            if p == c.b {
+            if p == c.b || (c.c != 0 && w.types.kind(p) != Kd.Var) {
                 return true
             }
             w->cost(SC_UPCAST)
@@ -2029,6 +2028,9 @@ fn (w: mut Program)->relate_nominal(a: u32, b: u32, how: Ck, node: u32) bool {
                     w->cost(SC_UPCAST)
                     w->add(Program.plain(Ck.Convert, p, q, 0, 0, node))
                 } else if w.types.has(p, HAS_VAR) || w.types.has(q, HAS_VAR) {
+                    // `both(words, some)` of a `[T]` and a `T`, where the words are in a `[String]`
+                    // and the other is an `Any`: found in the second search
+                    w.s.numbers = w.s.numbers || (known && w.types.kind(q) == Kd.Var)
                     if !w->relate_parts(p, q, node) {
                         return false
                     }

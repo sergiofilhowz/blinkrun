@@ -1,0 +1,8 @@
+success(Optional(3))
+success(Optional(3))
+success(Optional(4))
+failure(main.E.a)
+Result<Optional<Int>, Never>
+success(1)
+success(7)
+exit 0

@@ -1,0 +1,35 @@
+// What `check` passed over without a word: names in what was checked of which nothing is known. A
+// program that gets to one of them stops there. It is for who works on the compiler
+// (`check --unsaid`): nothing should come out.
+
+// The names and members that stand in an expression that has a type, and have nothing themselves.
+pub fn (w: Program).unsaid() List<u32> {
+    var all = List<[3]u32>.new()
+    for i in 0..<w.p.tree.len() {
+        let n: Node = w.node(u32(i))
+        if n.end <= n.at {
+            continue
+        }
+        let fact: Fact = w.facts.at(u32(i))
+        if fact.type != 0 {
+            all->push([n.at, 0, n.end])
+        } else if fact.pick == 0 && (n.kind == Nk.Name || n.kind == Nk.Member) {
+            all->push([n.at, u32(i), n.end])
+        }
+    }
+    all->sort_by(fn(a: [3]u32, b: [3]u32) bool {
+        return a[0] < b[0] || (a[0] == b[0] && (a[2] > b[2] || (a[2] == b[2] && a[1] < b[1])))
+    })
+    var out = List<u32>.new()
+    var end: u32 = 0
+    for one in all {
+        if one[1] == 0 {
+            if one[2] > end {
+                end = one[2]
+            }
+        } else if one[2] <= end {
+            out->push(one[1])
+        }
+    }
+    return out
+}

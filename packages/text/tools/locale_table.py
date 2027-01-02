@@ -230,12 +230,32 @@ def narrow_money(c, symbol, narrow):
     return '' if (narrow or symbol) == usual else narrow or symbol
 
 
+# The money of a place whose own language isn't meant, as the phone shows it there.
+SIGNS = {n: (c, sign) for n, c, sign in (x.split() for x in '''en_AR ARS $
+en_BD BDT ৳
+en_BN BND $
+en_CL CLP $
+en_CN CNY ¥
+en_CO COP $
+en_CV CVE \u200b
+en_GY GYD $
+en_MX MXN $
+en_MY MYR RM
+en_TR TRY ₺
+en_TW TWD $
+es_CA CAD $'''.split('\n'))}
+
+
 def money(n, out, usual=False):
     narrow, many = clean(get(n, ['Currencies%narrow'], 'curr')), get(n, ['CurrencyPlurals'], 'curr') or {}
     for c, one in sorted((get(n, ['Currencies'], 'curr') or {}).items()):
         # The riyal has had a sign of its own since 2025.
         if one[0] == 'SAR': one = ['\u20c1', *one[1:]]
         if (c in COINS) == usual: out.put('c' + c, [one[0], narrow_money(c, one[0], narrow.get(c)), one[1], plural(many.get(c), ';')])
+    c, sign = SIGNS.get(n, (None, None))
+    if c and (c in COINS) == usual:
+        up = n.rsplit('_', 1)[0]; narrow, many = clean(get(up, ['Currencies%narrow'], 'curr')), get(up, ['CurrencyPlurals'], 'curr') or {}
+        out.put('c' + c, [sign, narrow_money(c, sign, narrow.get(c)), get(up, ['Currencies'], 'curr')[c][1], plural(many.get(c), ';')])
 
 
 def coins(n, out):
@@ -330,7 +350,7 @@ def says(n, part):
     """Whether a file has anything there but where it takes from."""
     own = data.own(n, KINDS[part]) or {}
     if part == 'system': return n in SYSTEM
-    return (part, n) in MEASURED or n in DATED and part == 'calendars' or part == 'words' and apart(n) or any(not k.startswith('%%') and k != 'Version' for k in own)
+    return (part, n) in MEASURED or n in SIGNS and part in ('money', 'coins') or n in DATED and part == 'calendars' or part == 'words' and apart(n) or any(not k.startswith('%%') and k != 'Version' for k in own)
 
 
 @functools.cache
@@ -524,6 +544,9 @@ def patch(n, part, out):
             # `S+` is what of a line is otherwise, and the rest stays.
             # Another calendar's are all of them, so that what it has like the rest comes along.
             if k[-1] == '+': v = '|'.join(a + '~' + b for a, b in sorted((dict(x.split('~', 1) for x in (out.get(k[:-1]) or k[0] == 'y' and out.get('ygeneric:' + k[:-1].split(':')[1]) or '').split('|') if x) | dict(x.split('~', 1) for x in v.split('|'))).items(), key=lambda x: x[0].encode()) if b)
+            # The sign that a place has for a money is nearer than its language's.
+            if part in ('money', 'coins') and up != n and k in out and any(k[1:] in (data.own(x, 'curr') or {}).get('Currencies', {}) or k[1:] in SIGNS.get(x, ()) for x in chain(n)[:chain(n).index(up)]):
+                v = '|'.join([out[k].split('|')[0], *v.split('|')[1:]])
             out[k.rstrip('+')] = v
     # A day and from when to when of it, in places of which the phone has less than CLDR.
     if part == 'core' and n in NO_COMMA: item('D', 8, '{1} {0}')

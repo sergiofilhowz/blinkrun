@@ -222,7 +222,7 @@ public class OutputFilter {
 
 public class InputFilter<D: DataProtocol> {
     private let process: Process, readBlock: (Int) throws -> D?
-    private var noMore = false, over = false
+    private var noMore = false, over = false, begun = false
     public init(_ operation: FilterOperation, using algorithm: Algorithm, bufferCapacity: Int = 65536, readingFrom readBlock: @escaping (Int) throws -> D?) throws {
         process = try Process(operation, algorithm, capacity: bufferCapacity); self.readBlock = readBlock
     }
@@ -247,6 +247,8 @@ public class InputFilter<D: DataProtocol> {
             }
             left = s.pointee.dst_size
         }
-        return left == count ? nil : Data(out.prefix(count - left))
+        // Of nothing at all there is once nothing, before the end.
+        defer { begun = true }
+        return left == count && begun ? nil : Data(out.prefix(count - left))
     }
 }

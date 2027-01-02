@@ -190,12 +190,14 @@ extension AimedGesture: Felt {
 }
 extension GestureStateGesture: Felt {
     func feel() -> Feel<Value> {
-        let inner = own.felt(), cell = state.own, usual = state.first, change = change
-        func back() { cell.value = usual }
+        let inner = own.felt(), cell = state.own, usual = state.first, change = change, reset = state.reset
+        // It goes there as the app says with the value, or with what becomes of it at the end.
+        func set(_ v: State, _ t: Transaction) { if t.animation == nil, !t.disablesAnimations { cell.value = v } else { withTransaction(t) { cell.value = v } } }
+        func back() { var t = Transaction(); reset(cell.quiet, &t); set(usual, t) }
         return Following(wants: { inner.wants }, sure: { inner.sure }, drags: { inner.drags($0) }, pairs: inner.pairs, taps: inner.taps, end: { inner.stop(); back() }) { p in
             let f = inner.follow(p)
             switch f {
-            case .changed(let v): Saying.say { var now = cell.quiet, t = Transaction(); change(v, &now, &t); cell.value = now }
+            case .changed(let v): Saying.say { var now = cell.quiet, t = Transaction(); change(v, &now, &t); set(now, t) }
             case .ended, .failed: Saying.say(back)
             case .waiting: break
             }

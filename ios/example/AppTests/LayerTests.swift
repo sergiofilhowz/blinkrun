@@ -1,6 +1,7 @@
 import CoreText
 import SwiftUI
 import UIKit
+@_spi(Modules) import QuartzCore
 import XCTest
 
 /// The kinds of layers that do more than to hold a picture, and lines and columns as CoreText breaks them.
@@ -72,8 +73,129 @@ import XCTest
         XCTAssertEqual(b.convert(b.bounds, to: up), CGRect(x: 10, y: 10, width: 20, height: 10))
         XCTAssertEqual(a.convert(a.bounds, to: whole), CGRect(x: 10, y: h - 40, width: 20, height: 30))
         XCTAssertTrue(whole.hitTest(CGPoint(x: 15, y: h - 15)) === b)
-        XCTAssertEqual([up, a, whole].map { $0.contentsAreFlipped() }, [true, true, false])
+        XCTAssertEqual([up, a, whole].map { $0.contentsAreFlipped() }, [false, false, true])
     }
+    /// What a layer whose y goes up draws and has around it is turned over with it. A picture is not, but a part of it counts from below.
+    func testWhatIsTurnedOverWithALayer() {
+        let two = UIGraphicsImageRenderer(size: CGSize(width: 20, height: 20), format: Self.plain).image { c in UIColor.green.setFill(); c.fill(CGRect(x: 0, y: 0, width: 20, height: 20)); UIColor.red.setFill(); c.fill(CGRect(x: 0, y: 0, width: 20, height: 10)) }.cgImage!
+        final class Bar: CALayer { override func draw(in c: CGContext) { c.setFillColor(UIColor.blue.cgColor); c.fill(CGRect(x: 0, y: 0, width: 20, height: 5)) } }
+        for over in [false, true] {
+            let line = CAShapeLayer(), bar = Bar(), part = CALayer(), p = picture { all in
+                line.frame = CGRect(x: 0, y: 0, width: 20, height: 20)
+                line.path = CGPath(rect: CGRect(x: 0, y: 0, width: 20, height: 5), transform: nil)
+                bar.frame = CGRect(x: 30, y: 0, width: 20, height: 20)
+                bar.setNeedsDisplay()
+                part.frame = CGRect(x: 60, y: 0, width: 20, height: 20)
+                (part.contents, part.contentsRect) = (two, CGRect(x: 0, y: 0, width: 1, height: 0.5))
+                for l in [line, bar, part] { l.isGeometryFlipped = over; all.addSublayer(l) }
+            }
+            check(p, 10, over ? 17 : 2, [0, 0, 0], "a line, \(over)")
+            check(p, 10, over ? 2 : 17, [255, 255, 255], "beside the line, \(over)")
+            check(p, 40, over ? 17 : 2, [0, 0, 255], "a drawing, \(over)")
+            check(p, 70, 5, over ? [0, 255, 0] : [255, 0, 0], "a part of a picture, \(over)")
+            XCTAssertEqual(bar.contentsAreFlipped(), !over)
+        }
+    }
+    /// A layer's gravity is meant as if y went up: what goes to the top lies below. A view says it as one sees it.
+    func testWhereAPictureGoes() {
+        let dot = UIGraphicsImageRenderer(size: CGSize(width: 10, height: 10), format: Self.plain).image { c in UIColor.red.setFill(); c.fill(CGRect(x: 0, y: 0, width: 10, height: 10)) }.cgImage!
+        for (g, x, y) in [(CALayerContentsGravity.top, 50.0, 95.0), (.bottom, 50, 5), (.topLeft, 5, 95), (.bottomRight, 95, 5), (.left, 5, 50), (.center, 50, 50)] as [(CALayerContentsGravity, CGFloat, CGFloat)] {
+            let p = picture { all in (all.contents, all.contentsGravity) = (dot, g) }
+            check(p, x, y, [255, 0, 0], g.rawValue)
+        }
+        let v = UIImageView(image: UIImage(cgImage: dot))
+        (v.frame, v.contentMode) = (CGRect(x: 0, y: 0, width: 100, height: 100), .topLeft)
+        check(picture { $0.addSublayer(v.layer) }, 5, 5, [255, 0, 0], "a view's top left")
+    }
+    /// What a layer shows while something moves it: also what lies in it, its mask and who holds it. A picture of that has all of it where it is then.
+    func testAPresentationHasAllThatIsInIt() throws {
+        let all = CALayer(), box = plane(.red, CGRect(x: 0, y: 0, width: 20, height: 20)), inner = plane(.blue, CGRect(x: 5, y: 5, width: 10, height: 10)), window = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        func move(_ l: CALayer, _ key: String, _ from: Any, _ to: Any) {
+            let a = CABasicAnimation(keyPath: key)
+            (a.fromValue, a.toValue, a.duration, a.beginTime, a.fillMode, a.isRemovedOnCompletion) = (from, to, 1, 1e-9, .both, false)
+            l.add(a, forKey: key)
+        }
+        all.frame = window.bounds
+        (all.speed, all.timeOffset) = (0, 0.5)
+        move(box, "position.x", 10, 90)
+        move(inner, "transform", NSValue(caTransform3D: CATransform3DIdentity), NSValue(caTransform3D: CATransform3DMakeScale(3, 1, 1)))
+        box.addSublayer(inner)
+        all.addSublayer(box)
+        window.layer.addSublayer(all)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        CATransaction.flush()
+        let shown = try XCTUnwrap(all.presentation()), there = try XCTUnwrap(shown.sublayers?.first)
+        XCTAssertEqual(there.position.x, 50, accuracy: 0.01)
+        XCTAssertEqual(there.sublayers?.first?.transform.m11 ?? 0, 2, accuracy: 0.01)
+        XCTAssertTrue(there.model() === box && there !== box && there.superlayer === shown)
+        XCTAssertEqual(box.position.x, 10)
+        func drawn(_ l: CALayer) -> Pixels { let f = Self.plain; return Pixels(UIGraphicsImageRenderer(size: all.bounds.size, format: f).image { c in UIColor.white.setFill(); c.fill(all.bounds); l.render(in: c.cgContext) }) }
+        let now = drawn(shown), rest = drawn(all)
+        check(now, 10, 10, [255, 255, 255], "where it was")
+        check(now, 42, 10, [0, 0, 255], "what is in it, wider")
+        check(now, 50, 2, [255, 0, 0], "where it is")
+        check(rest, 2, 2, [255, 0, 0], "what its own values say")
+    }
+    /// In the turn in which a layer comes to a screen it is laid out, then drawn, and what it sets itself meanwhile is so at once. Later it moves there.
+    func testALayerIsDrawnInItsTurn() {
+        final class Own: CALayer {
+            var times = 0
+            let line = CAShapeLayer()
+            override func display() { times += 1; if line.superlayer == nil { addSublayer(line) }; line.lineWidth = CGFloat(times) * 40 }
+        }
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 50, height: 50)), one = Own(), out = Own(), held = CALayer()
+        (one.frame, out.frame, held.isHidden) = (window.bounds, window.bounds, true)
+        window.layer.addSublayer(one)
+        window.layer.addSublayer(held)
+        held.addSublayer(out)
+        for l in [one, out] { l.setNeedsDisplay() }
+        XCTAssertEqual(one.times, 0)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        CATransaction.flush()
+        XCTAssertEqual(one.times, 1)
+        XCTAssertNil(one.line.animationKeys())
+        one.setNeedsDisplay()
+        CATransaction.flush()
+        CATransaction.flush()
+        XCTAssertEqual(one.times, 2)
+        XCTAssertEqual(one.line.animationKeys(), ["lineWidth"])
+    }
+    /// What steps from value to value, at the ends of its times.
+    func testKeysAtTheirEnds() throws {
+        func shown(at t: Double, _ a: CAAnimation) throws -> CALayer {
+            let l = CALayer(), all = CAAnimationGroup()
+            (l.speed, l.timeOffset, l.opacity) = (0, t, 0.5)
+            (all.animations, all.duration, all.beginTime, all.fillMode) = ([a], 4, 1e-9, .both)
+            l.add(all, forKey: nil)
+            return try XCTUnwrap(l.presentation())
+        }
+        func steps(_ v: [Float], _ times: [NSNumber], from: Double = 0, _ long: Double) -> CAKeyframeAnimation {
+            let a = CAKeyframeAnimation(keyPath: "opacity")
+            (a.values, a.keyTimes, a.calculationMode, a.beginTime, a.duration) = (v, times, .discrete, from, long)
+            return a
+        }
+        // A single value is as good as none.
+        XCTAssertEqual(try shown(at: 1, steps([0], [0, 1], 4)).opacity, 0.5)
+        XCTAssertEqual(try shown(at: 1, steps([0, 1], [0, 0.5, 1], 4)).opacity, 0)
+        // It is there from its beginning to its end, and neither before nor after.
+        let late = steps([0, 1], [0, 0.5, 1], from: 1, 2)
+        for (t, v) in [(0.5, 0.5), (1.5, 0), (2.5, 1), (3.5, 0.5)] as [(Double, Float)] { XCTAssertEqual(try shown(at: t, late).opacity, v, "at \(t)") }
+        // Along a path as far as there are times: not back along the line that closes it.
+        let way = CAKeyframeAnimation(keyPath: "position"), p = CGMutablePath()
+        p.move(to: .zero)
+        p.addLine(to: CGPoint(x: 10, y: 0))
+        p.addLine(to: CGPoint(x: 10, y: 20))
+        p.closeSubpath()
+        (way.path, way.keyTimes, way.duration) = (p, [0, 0.25, 0.5], 4)
+        for (t, x, y) in [(0.5, 5, 0), (1.5, 10, 10), (3, 10, 20)] as [(Double, CGFloat, CGFloat)] {
+            let at = try shown(at: t, way).position
+            XCTAssertEqual(at.x, x, accuracy: 0.01)
+            XCTAssertEqual(at.y, y, accuracy: 0.01)
+        }
+    }
+    private static var plain: UIGraphicsImageRendererFormat { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }
     /// What is in a plain layer is flattened into it, and what is in this one keeps its distance.
     func testATransformLayerKeepsItsDepth() {
         for holds in [true, false] {
@@ -264,6 +386,43 @@ import XCTest
         XCTAssertEqual(shot { ($0.beginTime, $0.duration) = (now - 5, 20) }, red)
         XCTAssertEqual(shot { $0.beginTime = now + 50 }, none)
         XCTAssertEqual(shot { ($0.beginTime, $0.fillMode) = (now + 50, .backwards) }, red)
+        XCTAssertEqual(shot { ($0.beginTime, $0.speed) = (now + 50, 0) }, none, "one that stands hasn't begun either")
+        XCTAssertEqual(shot { ($0.duration, $0.speed, $0.timeOffset) = (5, 0, 7) }, red, "and has no end")
+        XCTAssertEqual(shot { let m = CALayer(); (m.frame, m.backgroundColor, m.duration) = ($0.bounds, UIColor.black.cgColor, 0.01); $0.mask = m }, red, "a mask is always there")
+    }
+    /// What a layer makes of cells while time goes: where a clock is ahead or behind, and what is changed once it is seen.
+    func testParticlesWhileTimeGoes() {
+        defer { Frame.stands = nil }
+        // One a second, which goes 10 pt in that time: how old those are that are seen after 4.5 s, in tenths.
+        func ages(_ how: (CAEmitterLayer, CAEmitterCell) -> Void, then: ((CAEmitterLayer, CAEmitterCell) -> Void)? = nil) -> [Int] {
+            Frame.stands = 1000
+            let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 10)), l = CAEmitterLayer(), c = CAEmitterCell()
+            w.backgroundColor = .white
+            (l.frame, l.beginTime, l.emitterPosition) = (w.bounds, 1000, CGPoint(x: 1, y: 5))
+            (c.contents, c.contentsScale, c.birthRate, c.lifetime, c.velocity) = (UIGraphicsImageRenderer(size: CGSize(width: 2, height: 10)).image { UIColor.red.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 2, height: 10)) }.cgImage, UIScreen.main.scale, 1, 20, 10)
+            how(l, c)
+            l.emitterCells = [c]
+            w.layer.addSublayer(l)
+            w.isHidden = false
+            func seen() -> [Int] {
+                let p = Pixels(UIGraphicsImageRenderer(size: w.bounds.size, format: .init(for: UITraitCollection(displayScale: 1))).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) })
+                return (0..<99).filter { p.at(CGFloat($0), 5)[1] < 128 && ($0 == 0 || p.at(CGFloat($0) - 1, 5)[1] >= 128) }
+            }
+            Frame.stands = 1001.25
+            _ = seen()
+            then?(l, c)
+            Frame.stands = 1004.5
+            defer { w.isHidden = true }
+            return seen()
+        }
+        XCTAssertEqual(ages({ _, _ in }), [5, 15, 25, 35])
+        XCTAssertEqual(ages({ _, c in c.timeOffset = 0.3 }), [], "ahead, nobody is born yet")
+        XCTAssertEqual(ages({ _, c in c.timeOffset = -1 }), [15, 25, 35], "behind, each comes later and is as old")
+        XCTAssertEqual(ages({ _, c in (c.timeOffset, c.beginTime) = (1, 1) }), [35], "the one of the beginning")
+        XCTAssertEqual(ages({ _, _ in }, then: { l, _ in l.emitterCells = nil }), [])
+        XCTAssertEqual(ages({ _, _ in }, then: { l, c in l.emitterCells = [c.copy() as! CAEmitterCell] }), [5, 15, 25, 35], "a copy is the same cell")
+        XCTAssertEqual(ages({ _, _ in }, then: { _, c in c.velocity = 20 }), [5, 15, 25, 35], "a cell that is seen isn't asked again")
+        XCTAssertEqual(ages({ l, _ in l.birthRate = 0 }, then: { l, _ in l.birthRate = 1 }), [5, 15, 25, 35], "as if it always had")
     }
     /// The same seed gives the same picture, whenever it is asked for.
     func testChanceIsTheSameEachTime() {
@@ -341,5 +500,15 @@ import XCTest
         check(p, 20, 20, [0, 0, 255])
         check(p, 5, 5, [255, 255, 255])
         check(p, 70, 70, [255, 255, 255])
+    }
+
+    func testAGradientInAContextIsOfTheOldScreens() {
+        let g = CAGradientLayer(), device = CGColorSpaceCreateDeviceRGB()
+        g.frame = CGRect(x: 0, y: 0, width: 200, height: 4)
+        (g.startPoint, g.endPoint) = (CGPoint(x: 0, y: 0.5), CGPoint(x: 1, y: 0.5))
+        g.colors = [CGColor(colorSpace: device, components: [0.8, 0, 1, 1])!, CGColor(colorSpace: device, components: [0, 0.118, 1, 1])!]
+        let f = Self.plain, p = Pixels(UIGraphicsImageRenderer(size: g.bounds.size, format: f).image { g.render(in: $0.cgContext) })
+        // Their green is more than either end has: what those screens can't show is cut off.
+        check(p, 100, 2, [101, 52, 255])
     }
 }

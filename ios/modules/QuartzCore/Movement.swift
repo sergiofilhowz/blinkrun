@@ -61,15 +61,18 @@ struct Parts {
     let back: ([Double]) -> Any
     init(_ all: [Double], _ back: @escaping ([Double]) -> Any) { (self.all, self.back) = (all, back) }
 
+    /// A transform, however it was given
+    static func turn(_ v: Any?) -> CATransform3D? {
+        if let t = v as? CATransform3D { return t }
+        if let t = v as? CGAffineTransform { return CATransform3D(t) }
+        return (v as? NSValue).flatMap { $0 is NSNumber ? nil : turn($0.held) }
+    }
     init?(_ v: Any?) {
         if let n = number(v) { self.init([n]) { CGFloat($0[0]) }; return }
         switch v {
         case let p as CGPoint: self.init([p.x, p.y]) { CGPoint(x: $0[0], y: $0[1]) }
         case let s as CGSize: self.init([s.width, s.height]) { CGSize(width: $0[0], height: $0[1]) }
         case let r as CGRect: self.init([r.minX, r.minY, r.width, r.height]) { CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) }
-        case let v as NSValue where String(cString: v.objCType).contains("CGPoint"): self.init(v.cgPointValue)
-        case let v as NSValue where String(cString: v.objCType).contains("CGSize"): self.init(v.cgSizeValue)
-        case let v as NSValue where String(cString: v.objCType).contains("CGRect"): self.init(v.cgRectValue)
         case let c as CGColor: let c = c.rgba; self.init([c.red, c.green, c.blue, c.alpha]) { CGColor(red: $0[0], green: $0[1], blue: $0[2], alpha: $0[3]) }
         case let t as CGAffineTransform: self.init(CATransform3D(t))
         case let t as CATransform3D: let n = t.taken; self.init(n) { CATransform3D(taken: $0) }
@@ -93,10 +96,14 @@ struct Parts {
             let parts = list.compactMap { Parts($0) }
             guard parts.count == list.count else { return nil }
             self.init(parts.flatMap(\.all)) { n in var i = 0; return parts.map { p -> Any in defer { i += p.all.count }; return p.back(Array(n[i..<i + p.all.count])) } }
+        case let v as NSValue where v.held is CGPoint || v.held is CGSize || v.held is CGRect || v.held is CATransform3D || v.held is CGAffineTransform: self.init(v.held)
         default: return nil
         }
     }
+    /// What an NSValue holds, and all else as it is
+    static func open(_ v: Any) -> Any { v is NSNumber ? v : (v as? NSValue)?.held ?? v }
     static func mix(_ a: Any, _ b: Any, _ t: Double) -> Any {
+        let a = open(a), b = open(b)
         if let a = a as? CGImage, let b = b as? CGImage { return Fade(from: a, to: b, at: t) }
         if let a = a as? Mixable { return a.mixed(b, t) }
         // Two that aren't made alike have nothing between them.
@@ -104,6 +111,7 @@ struct Parts {
         return q.back(p.turned(to: q, t, isTurn: a is CATransform3D))
     }
     static func add(_ a: Any, _ b: Any) -> Any {
+        let a = open(a), b = open(b)
         if let a = a as? CATransform3D, let b = b as? CATransform3D { return b.then(a) }
         if let a = a as? Mixable { return a.added(b) }
         guard let p = Parts(a), let q = Parts(b), p.all.count == q.all.count else { return b }
@@ -232,7 +240,8 @@ extension CAAnimation {
         var t = (outside - beginTime) * Double(speed)
         if t < 0 { guard fillMode == .backwards || fillMode == .both else { return nil }; t = 0 }
         let end = t >= whole
-        if end { guard fillMode == .forwards || fillMode == .both else { return nil }; t = whole }
+        // At its very end it is still there.
+        if end { guard t == whole || fillMode == .forwards || fillMode == .both else { return nil }; t = whole }
         guard duration > 0 else { return (1, 0, 0) }
         // What is left out at the start comes after the end.
         let once = duration * (autoreverses ? 2 : 1), begun = t
@@ -280,13 +289,13 @@ extension CALayer {
         due = at
         Frame.after(t) { if due == at { due = .infinity }; Frame.ask() }
     }
-    /// A layer has a time too: before it begins and after its `duration` there is nothing of it, unless it is to be filled.
+    /// A layer has a time too: before it begins and after its `duration` there is nothing of it, unless it is to be filled. A mask is always there.
     var hasTime: Bool {
-        guard beginTime != 0 || duration < .infinity, speed != 0 else { return true }
-        let t = Frame.time, gone = ((superlayer?.below(t) ?? t) - beginTime) * Double(speed), all = repeatDuration > 0 ? repeatDuration : duration * (autoreverses ? 2 : 1) * Double(repeatCount > 0 ? repeatCount : 1)
+        guard beginTime != 0 || duration < .infinity, superlayer?.mask !== self else { return true }
+        let t = Frame.time, since = (superlayer?.below(t) ?? t) - beginTime, gone = since < 0 ? since * max(1e-9, Double(speed)) : since * Double(speed), all = repeatDuration > 0 ? repeatDuration : duration * (autoreverses ? 2 : 1) * Double(repeatCount > 0 ? repeatCount : 1)
         let next = gone < 0 ? -gone : all - gone
-        if next > 0, next < .infinity { Self.wakes(in: next / Double(abs(speed))) }
-        return gone < 0 ? fillMode == .backwards || fillMode == .both : gone < all || fillMode == .forwards || fillMode == .both
+        if next > 0, next < .infinity, speed != 0 { Self.wakes(in: next / Double(abs(speed))) }
+        return gone < 0 ? fillMode == .backwards || fillMode == .both : gone <= all || fillMode == .forwards || fillMode == .both
     }
     /// Puts what its animations say in the place of its values. Gives back what brings those back, or nothing if none is on its way.
     func enact(_ time: CFTimeInterval) -> (() -> Void)? {
@@ -362,10 +371,10 @@ extension CAKeyframeAnimation {
     }
     func at(_ t: Double) -> Any? {
         if let path { return way(path, t).map { CGPoint(x: $0.0.x, y: $0.0.y) } }
-        guard let values, !values.isEmpty else { return nil }
+        // Of a single value it has nothing to say, also where nothing is between two.
+        guard let values, values.count > 1 else { return nil }
         let n = values.count
         if calculationMode == .discrete { return values[piece(t, n) { _ in 1 }.0] }
-        guard n > 1 else { return values[0] }
         var long: [Double] = []
         let (i, u) = piece(t, n - 1, times: &long) { Parts.far(values[$0], values[$0 + 1]) }
         guard isCubic, let a = Parts(values[i]), let b = Parts(values[i + 1]), a.all.count == b.all.count else { return Parts.mix(values[i], values[i + 1], u) }
@@ -395,6 +404,8 @@ extension CAKeyframeAnimation {
             case .close: if from != start { all.append([from, mix(from, start, 1 / 3), mix(from, start, 2 / 3), start]) }; from = start
             }
         }
+        // It stops where the last of the times is, and doesn't go along the line that closes the path if none is given for that.
+        if !isPaced, let k = keyTimes, k.count > 1, k.count <= all.count { all.removeLast(all.count + 1 - k.count) }
         guard !all.isEmpty else { return nil }
         func point(_ c: [CGPoint], _ t: CGFloat) -> CGPoint { let u = 1 - t, k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]; return CGPoint(x: k[0] * c[0].x + k[1] * c[1].x + k[2] * c[2].x + k[3] * c[3].x, y: k[0] * c[0].y + k[1] * c[1].y + k[2] * c[2].y + k[3] * c[3].y) }
         func lengths(_ c: [CGPoint]) -> [CGFloat] { var sum: CGFloat = 0, was = c[0], out: [CGFloat] = [0]; for k in 1...32 { let p = point(c, CGFloat(k) / 32); sum += hypot(p.x - was.x, p.y - was.y); was = p; out.append(sum) }; return out }

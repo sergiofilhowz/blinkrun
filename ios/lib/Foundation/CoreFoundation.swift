@@ -148,9 +148,11 @@ public func CFCopyTypeIDDescription(_ id: CFTypeID) -> CFString! {
 @_foreign public enum CFNumberType: CFIndex, Sendable { case sInt8Type = 1, sInt16Type, sInt32Type, sInt64Type, float32Type, float64Type, charType, shortType, intType, longType, longLongType, floatType, doubleType, cfIndexType, nsIntegerType, cgFloatType }
 /// What it is kept as: one without a sign has room for it in the next larger type.
 public func CFNumberGetType(_ n: CFNumber!) -> CFNumberType {
-    switch String(cString: n.objCType) { case "c", "B": .sInt8Type; case "C", "s": .sInt16Type; case "S", "i": .sInt32Type; case "f": .float32Type; case "d": .float64Type; default: .sInt64Type }
+    if n.isBool { return .charType }
+    if n is NSDecimalNumber { return .doubleType }
+    return switch String(cString: n.objCType) { case "c", "B": .sInt8Type; case "C", "s": .sInt16Type; case "S", "i": .sInt32Type; case "f": .float32Type; case "d": .float64Type; default: .sInt64Type }
 }
-public func CFNumberGetByteSize(_ n: CFNumber!) -> CFIndex { switch CFNumberGetType(n) { case .sInt8Type: 1; case .sInt16Type: 2; case .sInt32Type, .float32Type: 4; default: 8 } }
+public func CFNumberGetByteSize(_ n: CFNumber!) -> CFIndex { switch CFNumberGetType(n) { case .sInt8Type, .charType: 1; case .sInt16Type: 2; case .sInt32Type, .float32Type: 4; default: 8 } }
 public let kCFNumberNaN: CFNumber! = NSNumber(value: Double.nan), kCFNumberPositiveInfinity: CFNumber! = NSNumber(value: Double.infinity), kCFNumberNegativeInfinity: CFNumber! = NSNumber(value: -Double.infinity)
 public func CFNumberIsFloatType(_ n: CFNumber) -> Bool { ["d", "f"].contains(String(cString: n.objCType)) }
 

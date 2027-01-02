@@ -11,6 +11,21 @@ SwiftUI View.hoverEffect: for a pointer
 SwiftUI View.hoverEffectDisabled: for a pointer
 SwiftUI View.onContinuousHover: for a pointer
 SwiftUI View.onHover: for a pointer
+UIKit UIButton.isPointerInteractionEnabled: for a pointer
+UIKit UIButton.pointerStyleProvider: for a pointer
+UIKit UIFocusGuide.*: a remote control's or a keyboard's focus goes by it
+UIKit UIGestureRecognizer.allowedPressTypes: presses of buttons and keys; fingers are touches
+UIKit UIGestureRecognizer.requiresExclusiveTouchType: a finger and a pencil in one gesture; there are fingers only
+UIKit UIKeyCommand.allowsAutomaticLocalization: for keyboards with other letters
+UIKit UIKeyCommand.allowsAutomaticMirroring: for the arrows of a keyboard that is plugged in
+UIKit UILabel.enablesMarqueeWhenAncestorFocused: for a TV's focus
+UIKit UIPanGestureRecognizer.allowedScrollTypesMask: for a trackpad or a wheel
+UIKit UIScrollView.allowsKeyboardScrolling: for a keyboard that is plugged in
+UIKit UITableView.allowsFocusDuringEditing: a keyboard's focus
+UIKit UITableViewCell.focusStyle: a keyboard's focus
+UIKit UITapGestureRecognizer.buttonMaskRequired: the buttons of a mouse
+UIKit UIView.focusEffect: the ring around what has a keyboard's focus
+UIKit UIViewController.restoresFocusAfterTransition: a keyboard's focus
 
 # What only VoiceOver and other helpers hear: a test finds nothing of it.
 SwiftUI View.accessibilityCustomContent: read aloud only
@@ -30,6 +45,10 @@ SwiftUI View.speechAdjustedPitch: read aloud only
 SwiftUI View.speechAlwaysIncludesPunctuation: read aloud only
 SwiftUI View.speechAnnouncementsQueued: read aloud only
 SwiftUI View.speechSpellsOutCharacters: read aloud only
+UIKit UIAccessibilityCustomRotorSearchPredicate.searchDirection: asked by VoiceOver only
+UIKit UIResponder.accessibilityCustomRotors: VoiceOver's rotor
+UIKit UIResponder.accessibilityLanguage: in which voice it is read
+UIKit UIResponder.shouldGroupAccessibilityChildren: the order in which VoiceOver reads
 
 # For an iPad, a Mac, a fold.
 SwiftUI View.inspectorColumnWidth: an inspector is a sheet on a phone
@@ -38,6 +57,34 @@ SwiftUI View.navigationSplitViewStyle: one column shows at a time on a phone
 SwiftUI View.onHingeChange: the phone has none
 SwiftUI View.presentationSizing: measured (ios-stage-1-edges): a sheet of a phone is the same with every one
 SwiftUI View.handlesExternalEvents: which of several windows gets them; a phone has one
+UIKit UIBarButtonItemGroup.alwaysAvailable: whether a bar that its user can change may lose it, which an iPad's can be
+UIKit UIButton.preferredBehavioralStyle: a Mac's way or an iPad's
+UIKit UIKeyboardLayoutGuide.followsUndockedKeyboard: a phone's keyboard can't be taken from its place
+UIKit UIScene.requestingScene: which of several windows asked for another; a phone has one
+UIKit UISceneWindowingBehaviors.*: the buttons of a window
+UIKit UISearchBar.isLookToDictateEnabled: for a headset
+UIKit UISplitViewController.displayModeButtonVisibility: one column shows at a time on a phone
+UIKit UISplitViewController.maximumInspectorColumnWidth: an inspector is a sheet on a phone
+UIKit UISplitViewController.maximumPrimaryColumnWidth: one column shows at a time on a phone
+UIKit UISplitViewController.maximumSupplementaryColumnWidth: one column shows at a time on a phone
+UIKit UISplitViewController.minimumInspectorColumnWidth: an inspector is a sheet on a phone
+UIKit UISplitViewController.minimumPrimaryColumnWidth: one column shows at a time on a phone
+UIKit UISplitViewController.minimumSecondaryColumnWidth: one column shows at a time on a phone
+UIKit UISplitViewController.minimumSupplementaryColumnWidth: one column shows at a time on a phone
+UIKit UISplitViewController.preferredInspectorColumnWidth: an inspector is a sheet on a phone
+UIKit UISplitViewController.preferredPrimaryColumnWidth: one column shows at a time on a phone
+UIKit UISplitViewController.preferredPrimaryColumnWidthFraction: one column shows at a time on a phone
+UIKit UISplitViewController.preferredSecondaryColumnWidth: one column shows at a time on a phone
+UIKit UISplitViewController.preferredSupplementaryColumnWidth: one column shows at a time on a phone
+UIKit UISplitViewController.preferredSupplementaryColumnWidthFraction: one column shows at a time on a phone
+UIKit UISplitViewController.presentsWithGesture: one column shows at a time on a phone, and a stack's own swipe leads back
+UIKit UISplitViewController.primaryBackgroundStyle: a sidebar beside another column
+UIKit UISplitViewController.primaryEdge: one column shows at a time on a phone
+UIKit UISplitViewController.showsSecondaryOnlyButton: one column shows at a time on a phone
+UIKit UITabGroup.allowsReordering: by its user in a sidebar
+UIKit UITabGroup.sidebarActions: in a sidebar
+UIKit UITabGroup.sidebarAppearance: in a sidebar
+UIKit UITextInputAssistantItem.*: the row of buttons over an iPad's keyboard
 SwiftUI View.dialogIcon(): a Mac's dialogs have one
 SwiftUI View.dialogSuppressionToggle(): of a Mac's dialogs; Apple says that it is unused elsewhere
 SwiftUI View.fileDialogConfirmationLabel(): a Mac's panel has such a button
@@ -101,3 +148,35 @@ Foundation URLSessionTask.taskDescription: a word of the app's for itself
 Foundation URLSessionTask.countOfBytesClientExpectsToSend: a guess for when to begin in the background; its progress doesn't take it
 Foundation URLSessionTask.countOfBytesClientExpectsToReceive: a guess for when to begin in the background; its progress doesn't take it
 Foundation URLSessionTask.prefersIncrementalDelivery: a server's pieces come as they do without it
+
+QuartzCore CALayer.drawsAsynchronously: on which thread it is drawn
+QuartzCore CALayer.wantsExtendedDynamicRangeContent: brighter than white, which a picture of the screen doesn't have
+QuartzCore CAMetalLayer.allowsNextDrawableTimeout: how long a frame is waited for
+QuartzCore CAMetalLayer.maximumDrawableCount: how many frames are on their way at once
+UIKit NSLayoutManager.allowsNonContiguousLayout: when a text is laid out, not where
+UIKit UIApplication.applicationIconBadgeNumber: on the app's icon; the home screen isn't there
+UIKit UIApplication.isIdleTimerDisabled: a simulator doesn't fall asleep
+UIKit UIDocumentProperties.*: what has one says `unready` itself
+UIKit UIImageView.preferredImageDynamicRange: brighter than white, which a picture of the screen doesn't have
+UIKit UIInputViewController.hasDictationKey: of keyboards that are apps, for the system's row beneath them
+UIKit UITextDropProposal.useFastSameViewOperations: how quickly words that stay in their field move, not where to
+UIKit UITextInputContext.*: what an app expects next, so that the system gets ready
+UIKit UIUpdateLink.wantsImmediatePresentation: how soon a frame is on the glass
+UIKit UIUpdateLink.wantsLowLatencyEventDispatch: how soon a finger is heard
+UIKit UIViewController.interactionActivityTrackingBaseName: a name in Instruments
+
+# What Apple's own words say is without effect.
+UIKit UIPickerView.showsSelectionIndicator: always shown since iOS 7
+UIKit UISwitch.offImage: without effect since iOS 7
+UIKit UISwitch.onImage: without effect since iOS 7
+UIKit UIPrintInteractionController.showsPageRange: always shown since iOS 10
+
+# It takes a second finger elsewhere on the screen, and whoever drives a simulator has one.
+UIKit UIDropInteraction.allowsSimultaneousDropSessions: two drags at once
+UIKit UITableViewCell.userInteractionEnabledWhileDragging: to touch a cell while another finger carries it
+
+# What is kept to be quicker the next time: a picture is the same with it and without.
+CoreImage CIContext.clearCaches(): it gives memory back
+CoreImage CIContext.reclaimResources(): it gives memory back
+CoreImage CIImage.insertingIntermediate(): where a step is kept for the next time
+ImageIO CGImageSource.CGImageSourceRemoveCacheAtIndex(): it gives memory back
