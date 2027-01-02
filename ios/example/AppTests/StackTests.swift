@@ -393,4 +393,17 @@ private final class Box: UIView {
         room.layoutIfNeeded()
         XCTAssertEqual(said([one, one.contentView, one.contentView.subviews[0], two]), "7 9 70 28 | 0 0 70 28 | 10 4 50 20 | 7 99 70 26")
     }
+    /// Of two that hold on to their width as much as each other the one gives way of whose width a constraint spoke first.
+    func testWhoGivesWayOfTwoAlike() {
+        for hug in [251, 1000] as [Float] { for turned in [false, true] { for swapped in [false, true] {
+            let box = UIView(frame: CGRect(x: 0, y: 0, width: 400, height: 40)), both = ["Big", "small"].map { t in let l = UILabel(); l.text = t; l.translatesAutoresizingMaskIntoConstraints = false; l.setContentHuggingPriority(UILayoutPriority(hug), for: .horizontal); return l }
+            let (a, b) = (both[0], both[1])
+            for l in swapped ? [b, a] : [a, b] { box.addSubview(l) }
+            let all = [a.leadingAnchor.constraint(equalTo: box.leadingAnchor), b.leadingAnchor.constraint(equalTo: a.trailingAnchor), box.trailingAnchor.constraint(equalTo: b.trailingAnchor)]
+            NSLayoutConstraint.activate((turned ? all.reversed() : all) + [a.topAnchor.constraint(equalTo: box.topAnchor), b.topAnchor.constraint(equalTo: box.topAnchor)])
+            box.layoutIfNeeded()
+            let kept = turned ? a : b
+            XCTAssertEqual(kept.frame.width, kept.intrinsicContentSize.width, accuracy: 0.01, "\(hug) \(turned) \(swapped)")
+        } } }
+    }
 }

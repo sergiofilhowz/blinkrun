@@ -2745,6 +2745,9 @@ IN_A_ROW lib_Foundation_Predicate_swift[] = {
 IN_A_ROW lib_Foundation_Ports_swift[] = {
 #embed "../../ios/lib/Foundation/Ports.swift" suffix(,)
 10};
+IN_A_ROW lib_Foundation_PlainPages_swift[] = {
+#embed "../../ios/lib/Foundation/PlainPages.swift" suffix(,)
+10};
 IN_A_ROW lib_Foundation_Places_swift[] = {
 #embed "../../ios/lib/Foundation/Places.swift" suffix(,)
 10};
@@ -4359,6 +4362,7 @@ static const struct {
     {"lib/Foundation/PersonNames.swift", lib_Foundation_PersonNames_swift, sizeof lib_Foundation_PersonNames_swift - 1},
     {"lib/Foundation/PlaceFinder.swift", lib_Foundation_PlaceFinder_swift, sizeof lib_Foundation_PlaceFinder_swift - 1},
     {"lib/Foundation/Places.swift", lib_Foundation_Places_swift, sizeof lib_Foundation_Places_swift - 1},
+    {"lib/Foundation/PlainPages.swift", lib_Foundation_PlainPages_swift, sizeof lib_Foundation_PlainPages_swift - 1},
     {"lib/Foundation/Ports.swift", lib_Foundation_Ports_swift, sizeof lib_Foundation_Ports_swift - 1},
     {"lib/Foundation/Predicate.swift", lib_Foundation_Predicate_swift, sizeof lib_Foundation_Predicate_swift - 1},
     {"lib/Foundation/PredicateCoding.swift", lib_Foundation_PredicateCoding_swift, sizeof lib_Foundation_PredicateCoding_swift - 1},

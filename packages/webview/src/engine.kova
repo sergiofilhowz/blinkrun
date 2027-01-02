@@ -33,8 +33,9 @@ pub struct Engine {
     next_wire: u64,
     errands: List<Errand>,
     questions: Map<u32, Question>,
-    // Whom the app may speak to without HTTPS.
-    guards: Guards,
+    // Whom the app may speak to without HTTPS, as far as it was asked, and who waits for its word.
+    plain: Map<String, bool>,
+    waiting: Map<String, List<Waiting>>,
     next_question: u32,
     // The number of the last piece of any page's picture.
     next_picture: u32,
@@ -102,7 +103,8 @@ fn Engine.new(line: own Line) Engine {
         next_wire: 1,
         errands: List<Errand>.new(),
         questions: Map<u32, Question>.new(),
-        guards: Guards{ .. },
+        plain: Map<String, bool>.new(),
+        waiting: Map<String, List<Waiting>>.new(),
         next_question: 1,
         next_picture: FIRST_PICTURE,
         now: 0,
@@ -396,7 +398,6 @@ fn (e: mut Engine)->obey(word: own List<u8>) {
         APP_STORES => e->open_store(mut r)
         APP_LETTERS => e->take_letters(mut r)
         APP_RULES => e->take_rules(mut r)
-        APP_GUARDS => e.guards = r->guards()
         APP_SAVES => e->save(id, mut r)
         APP_DROPS_SAVED => e->drop_saved(r->word())
         APP_COOKIES,

@@ -474,7 +474,7 @@ struct Stand {
         case .film: PageFilm.hears(&r, in: self)
         case .fills: fills(r.flag())
         case .goesWithin: asksToMove(&r)
-        case .answer, .task, .taskEnds, .cookiesMoved, .kept, .saved, .challenge: break
+        case .answer, .task, .taskEnds, .cookiesMoved, .kept, .saved, .challenge, .plain: break
         }
     }
 
@@ -772,7 +772,6 @@ enum Trouble {
         }
         if known?.1 == NSURLErrorCancelled { return NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled, userInfo: more) }
         more[NSLocalizedDescriptionKey] = known?.2 ?? "unknown error"
-        more[NSURLErrorFailingURLStringErrorKey] = url
         return NSError(domain: NSURLErrorDomain, code: known?.1 ?? -1, userInfo: more)
     }
     private static let all: [(String, Int, String)] = [
