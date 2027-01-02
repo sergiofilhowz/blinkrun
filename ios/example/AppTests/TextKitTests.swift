@@ -876,8 +876,8 @@ import XCTest
         let all = v.textRange(from: v.beginningOfDocument, to: v.endOfDocument)!
         XCTAssertEqual((v as any UITextInput).attributedText?(in: all).string, "one red three")
         XCTAssertEqual(v.textStyling(at: v.selectedTextRange!.start, in: .backward)?[.foregroundColor] as? UIColor, .red)
-        XCTAssertEqual(v.position(within: all, atCharacterOffset: 5).map { v.characterOffset(of: $0, within: all) }, 5)
-        XCTAssertNil(v.position(within: all, atCharacterOffset: 50))
+        // Apple leaves out what goes by a letter's place in a range.
+        XCTAssertNil((v as any UITextInput).characterOffset?(of: v.endOfDocument, within: all))
         // New looks for the chosen ones, which can be taken back.
         v.selectedRange = NSRange(location: 0, length: 3)
         v.updateTextAttributes { $0.merging([.underlineStyle: 1]) { $1 } }
@@ -890,25 +890,53 @@ import XCTest
         let v = UITextView(frame: CGRect(x: 0, y: 0, width: 300, height: 200))
         (v.font, v.text, v.selectedRange) = (.systemFont(ofSize: 17), "one two three", NSRange(location: 4, length: 3))
         func traits(_ i: Int) -> UIFontDescriptor.SymbolicTraits { (v.textStorage.attribute(.font, at: i, effectiveRange: nil) as! UIFont).fontDescriptor.symbolicTraits }
-        XCTAssertFalse(v.canPerformAction(#selector(UIResponder.toggleBoldface(_:)), withSender: nil))
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 400)), bold = #selector(UIResponder.toggleBoldface(_:))
+        w.addSubview(v); w.makeKeyAndVisible(); defer { w.isHidden = true }
         v.allowsEditingTextAttributes = true
-        XCTAssertTrue(v.canPerformAction(#selector(UIResponder.toggleBoldface(_:)), withSender: nil))
-        XCTAssertFalse(v.canPerformAction(#selector(UIResponder.alignCenter(_:)), withSender: nil))
+        // Only where one writes, and if the words may look differently
+        XCTAssertFalse(v.canPerformAction(bold, withSender: nil) || v.canPerformAction(#selector(UIResponder.copy(_:)), withSender: nil))
+        v.becomeFirstResponder()
+        XCTAssertTrue(v.canPerformAction(bold, withSender: nil) && v.canPerformAction(#selector(UIResponder.copy(_:)), withSender: nil))
+        XCTAssertFalse(v.canPerformAction(#selector(UIResponder.selectAll(_:)), withSender: nil))
+        v.allowsEditingTextAttributes = false
+        XCTAssertFalse(v.canPerformAction(bold, withSender: nil))
         v.toggleBoldface(nil)
         v.toggleUnderline(nil)
         XCTAssertTrue(traits(4).contains(.traitBold) && !traits(3).contains(.traitBold) && !traits(7).contains(.traitBold))
         XCTAssertEqual(v.textStorage.attribute(.underlineStyle, at: 5, effectiveRange: nil) as? Int, 1)
         XCTAssertEqual(v.selectedRange, NSRange(location: 4, length: 3))
-        // As not all of these are, all get it, and then none.
+        XCTAssertEqual(v.undoManager?.undoActionName, "Underline")
+        // The last one of them is bold, and so none is, and then all.
         v.selectedRange = NSRange(location: 0, length: 7)
         v.toggleBoldface(nil)
-        XCTAssertTrue(traits(0).contains(.traitBold) && traits(5).contains(.traitBold))
-        v.toggleBoldface(nil)
         XCTAssertFalse(traits(0).contains(.traitBold) || traits(5).contains(.traitBold))
+        v.toggleBoldface(nil)
+        XCTAssertTrue(traits(0).contains(.traitBold) && traits(5).contains(.traitBold))
+        v.increaseSize(nil)
+        XCTAssertEqual((v.textStorage.attribute(.font, at: 2, effectiveRange: nil) as! UIFont).pointSize, 19.72, accuracy: 0.001)
+        v.alignCenter(nil)
+        XCTAssertEqual((v.textStorage.attribute(.paragraphStyle, at: 12, effectiveRange: nil) as? NSParagraphStyle)?.alignment, .center)
         // What is done in one turn goes back at once.
         v.undoManager?.undo()
         XCTAssertFalse(traits(4).contains(.traitBold))
         XCTAssertNil(v.textStorage.attribute(.underlineStyle, at: 5, effectiveRange: nil))
+    }
+    func testRowsOfATableStandByThemselves() {
+        let t = NSTextTable(), m = NSMutableAttributedString()
+        t.numberOfColumns = 2
+        func cell(_ row: Int, _ column: Int, _ words: String, _ width: CGFloat? = nil) {
+            let c = NSTextTableBlock(table: t, startingRow: row, rowSpan: 1, startingColumn: column, columnSpan: 1), p = NSMutableParagraphStyle()
+            if let width { c.setContentWidth(width, type: .absolute) }
+            p.textBlocks = [c]
+            m.append(NSAttributedString(string: words + "\n", attributes: [.paragraphStyle: p, .font: UIFont.systemFont(ofSize: 17)]))
+        }
+        cell(0, 0, "one"); cell(0, 1, "b"); cell(1, 0, "c", 50); cell(1, 1, "d"); cell(2, 1, "alone")
+        let v = UITextView(frame: CGRect(x: 0, y: 0, width: 300, height: 200))
+        v.attributedText = m
+        v.layoutIfNeeded()
+        // Who says no width has as much as another of them, and who is alone in its row has it all.
+        func x(_ i: Int) -> CGFloat { v.caretRect(for: v.position(from: v.beginningOfDocument, offset: i)!).minX }
+        XCTAssertEqual([0, 4, 6, 8, 10].map(x), [4, 149, 4, 54, 4])
     }
     func testWhatATextIsCalledByOthers() throws {
         XCTAssertEqual(NSAttributedString.DocumentType("NSRTF"), .rtf)

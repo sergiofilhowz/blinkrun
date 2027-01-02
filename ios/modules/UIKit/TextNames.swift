@@ -96,10 +96,37 @@ extension NSAttributedString {
     public convenience init(adaptiveImageGlyph g: NSAdaptiveImageGlyph, attributes a: [NSAttributedString.Key: Any] = [:]) { self.init(string: "\u{FFFC}", attributes: a.merging([.adaptiveImageGlyph: g]) { $1 }) }
 }
 
+/// Looks changed a little, as a keyboard or a menu does it
+extension [NSAttributedString.Key: Any] {
+    private var face: UIFont { self[.font] as? UIFont ?? .systemFont(ofSize: 17) }
+    private var paragraph: NSMutableParagraphStyle { (self[.paragraphStyle] as? NSParagraphStyle ?? .default).mutableCopy() as! NSMutableParagraphStyle }
+    func with(_ k: NSAttributedString.Key, _ v: Any) -> Self { var a = self; a[k] = v; return a }
+    func hasTrait(_ t: UIFontDescriptor.SymbolicTraits) -> Bool { face.fontDescriptor.symbolicTraits.contains(t) }
+    func withTrait(_ t: UIFontDescriptor.SymbolicTraits, _ on: Bool) -> Self {
+        let f = face, d = f.fontDescriptor
+        return with(.font, d.withSymbolicTraits(on ? d.symbolicTraits.union(t) : d.symbolicTraits.subtracting(t)).map { UIFont(descriptor: $0, size: f.pointSize) } ?? f)
+    }
+    var isUnderlined: Bool { (self[.underlineStyle] as? Int ?? 0) != 0 }
+    func underlined(_ on: Bool) -> Self { with(.underlineStyle, on ? 1 : 0) }
+    func sized(_ k: CGFloat) -> Self { let f = face; return with(.font, f.withSize(f.pointSize * k)) }
+    func aligned(_ a: NSTextAlignment) -> Self { let p = paragraph; p.alignment = a; return with(.paragraphStyle, p) }
+    func turned(_ d: NSWritingDirection) -> Self { let p = paragraph; p.baseWritingDirection = d; return with(.paragraphStyle, p) }
+}
+extension NSMutableAttributedString {
+    /// Each piece of other looks gets those made of its own.
+    func setAttributes(of r: NSRange, _ f: ([NSAttributedString.Key: Any]) -> [NSAttributedString.Key: Any]) {
+        var all: [(NSRange, [NSAttributedString.Key: Any])] = []
+        enumerateAttributes(in: r) { a, r, _ in all.append((r, a)) }
+        beginEditing()
+        for (r, a) in all { setAttributes(f(a), range: r) }
+        endEditing()
+    }
+}
+
 extension UITextInput {
     /// A caret leans to what comes, but for one at the end of a line that goes on in the next.
     var usualAffinity: UITextStorageDirection {
-        guard let r = selectedTextRange, tokenizer.isPosition(r.end, atBoundary: .line, inDirection: UITextDirection(rawValue: 0)), !tokenizer.isPosition(r.end, atBoundary: .paragraph, inDirection: UITextDirection(rawValue: 1)) else { return .forward }
+        guard let r = selectedTextRange, compare(r.end, to: endOfDocument) != .orderedSame, tokenizer.isPosition(r.end, atBoundary: .line, inDirection: UITextDirection(rawValue: 0)), !tokenizer.isPosition(r.end, atBoundary: .paragraph, inDirection: UITextDirection(rawValue: 1)) else { return .forward }
         return .backward
     }
     func place(in r: UITextRange, _ n: Int) -> UITextPosition? { position(from: r.start, offset: n).flatMap { compare($0, to: r.end) == .orderedDescending || compare($0, to: r.start) == .orderedAscending ? nil : $0 } }
@@ -168,3 +195,10 @@ private final class Written: NSObject, UITextDocumentProxy {
 
 /// What a field gives away of itself, to be as it was later
 struct TextState { let at: [Int]?, holds: Bool }
+
+/// What else may have been said where a word stands
+final class NSTextAlternatives: NSObject {
+    let primaryString: String, alternativeStrings: [String]
+    init(primaryString: String, alternativeStrings: [String]) { (self.primaryString, self.alternativeStrings) = (primaryString, alternativeStrings) }
+    override var description: String { "<NSTextAlternatives: \(ObjectIdentifier(self))> primary <\(primaryString)> alternatives \(alternativeStrings as NSArray)" }
+}

@@ -190,8 +190,12 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
     }
     @discardableResult public func getWhite(_ w: UnsafeMutablePointer<CGFloat>?, alpha a: UnsafeMutablePointer<CGFloat>?) -> Bool {
         let c = cgColor.rgba
-        guard cgColor.pattern == nil, c.red == c.green, c.green == c.blue else { return false }
-        w?.pointee = c.red; a?.pointee = c.alpha
+        guard cgColor.pattern == nil else { return false }
+        a?.pointee = c.alpha
+        // A colour is as light as a grey of the same light, which a printer's white measures.
+        func light(_ v: CGFloat) -> CGFloat { let v = max(0, v); return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        let y = 0.222495 * light(c.red) + 0.716895 * light(c.green) + 0.06061 * light(c.blue)
+        w?.pointee = c.red == c.green && c.green == c.blue ? c.red : y <= 0.0031308 ? 12.92 * y : 1.055 * pow(y, 1 / 2.4) - 0.055
         return true
     }
     @MainActor public func setFill() { UIGraphicsGetCurrentContext()?.setFillColor(cgColor) }

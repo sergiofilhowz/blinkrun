@@ -147,14 +147,18 @@ import CoreGraphics
     open var keyCommands: [UIKeyCommand]? { nil }
     open var undoManager: UndoManager? { next?.undoManager }
     open var editingInteractionConfiguration: UIEditingInteractionConfiguration { .default }
-    @_spi(Modules) public static let edits: Set<String> = ["cut:", "copy:", "paste:", "pasteAndMatchStyle:", "select:", "selectAll:", "delete:", "toggleBoldface:", "toggleItalics:", "toggleUnderline:", "pasteAndGo:", "pasteAndSearch:", "increaseSize:", "decreaseSize:", "makeTextWritingDirectionLeftToRight:", "makeTextWritingDirectionRightToLeft:", "find:", "findAndReplace:", "findNext:", "findPrevious:", "useSelectionForFind:", "duplicate:", "move:", "rename:", "export:", "printContent:", "alignCenter:", "alignJustified:", "alignLeft:", "alignRight:", "newFromPasteboard:", "performClose:", "toggleInspector:", "toggleSidebar:", "showWritingTools:", "updateTextAttributesWithConversionHandler:"]
+    @_spi(Modules) public static let edits: Set<String> = ["cut:", "copy:", "paste:", "pasteAndMatchStyle:", "select:", "selectAll:", "delete:", "toggleBoldface:", "toggleItalics:", "toggleUnderline:", "pasteAndGo:", "pasteAndSearch:", "increaseSize:", "decreaseSize:", "makeTextWritingDirectionLeftToRight:", "makeTextWritingDirectionRightToLeft:", "find:", "findAndReplace:", "findNext:", "findPrevious:", "useSelectionForFind:", "duplicate:", "move:", "rename:", "export:", "print:", "alignCenter:", "alignJustified:", "alignLeft:", "alignRight:", "newFromPasteboard:", "performClose:", "toggleInspector:", "toggleSidebar:"]
+    /// Those that Apple writes for all, though hardly anybody does them, and those that every view knows
+    private static let common: Set<String> = ["showWritingTools:", "captureTextFromCamera:"], finds: Set<String> = ["find:", "findAndReplace:", "findNext:", "findPrevious:"]
     /// Whether this one takes the action itself: any that its class declares, and the standard ones only if another class than this has them.
     open func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        // A view finds only with what finds in it, whatever else is written for that.
+        if let v = self as? UIView, UIResponder.finds.contains(action.name) { return v.interactions.contains { $0 is UIFindInteraction } }
         guard let has = action._holder(in: self) else { return false }
-        return has != UIResponder.self || !UIResponder.edits.contains(action.name)
+        return has != UIResponder.self || !UIResponder.edits.contains(action.name) && !UIResponder.common.contains(action.name)
     }
     /// Apple declares those here and writes none of them.
-    open override func responds(to s: Selector!) -> Bool { s != nil && UIResponder.edits.contains(s.name) && s._holder(in: self) == UIResponder.self ? false : super.responds(to: s) }
+    open override func responds(to s: Selector!) -> Bool { s != nil && UIResponder.edits.contains(s.name) && !(self is UIView && UIResponder.finds.contains(s.name)) && s._holder(in: self) == UIResponder.self ? false : super.responds(to: s) }
     open func target(forAction action: Selector, withSender sender: Any?) -> Any? { canPerformAction(action, withSender: sender) ? self : next?.target(forAction: action, withSender: sender) }
     open func cut(_ sender: Any?) {}
     open func copy(_ sender: Any?) {}
@@ -190,7 +194,7 @@ import CoreGraphics
     open func move(_ sender: Any?) {}
     open func rename(_ sender: Any?) {}
     open func export(_ sender: Any?) {}
-    open func printContent(_ sender: Any?) {}
+    @objc(print:) open func printContent(_ sender: Any?) {}
     open func alignCenter(_ sender: Any?) {}
     open func alignJustified(_ sender: Any?) {}
     open func alignLeft(_ sender: Any?) {}
@@ -268,7 +272,7 @@ import CoreGraphics
     @objc optional func move(_ sender: Any?)
     @objc optional func rename(_ sender: Any?)
     @objc optional func export(_ sender: Any?)
-    @objc optional func printContent(_ sender: Any?)
+    @objc(print:) optional func printContent(_ sender: Any?)
     @objc optional func alignCenter(_ sender: Any?)
     @objc optional func alignJustified(_ sender: Any?)
     @objc optional func alignLeft(_ sender: Any?)
