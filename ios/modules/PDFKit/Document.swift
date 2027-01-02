@@ -109,7 +109,7 @@ open nonisolated class PDFDocument: NSObject, NSCopying, @unchecked Sendable {
                 // By the names that the attributes have, each as what it is.
                 for k in d.all.keys {
                     guard let s = d.text(k) else { continue }
-                    all[k] = k == "CreationDate" || k == "ModDate" ? PDFFile.date(s) as Any? ?? s : k == "Keywords" ? s.components(separatedBy: CharacterSet(charactersIn: ",;")).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } : s
+                    all[k] = k == "CreationDate" || k == "ModDate" ? PDFFile.date(s) as Any? ?? s : k == "Keywords" ? s.components(separatedBy: CharacterSet(charactersIn: ",;")).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } : s as NSString
                 }
             }
             return all
@@ -127,7 +127,7 @@ open nonisolated class PDFDocument: NSObject, NSCopying, @unchecked Sendable {
     }
     open func outlineItem(for s: PDFSelection) -> PDFOutline? {
         guard let p = s.pages.first else { return nil }
-        let here = (index(for: p), -s.bounds(for: p).maxY)
+        let here = (index(for: p), -s.bounds(for: p).minY)
         var best: PDFOutline?
         func go(_ o: PDFOutline) { if let d = o.destination, let q = d.page { let at = (index(for: q), -d.point.y); if at <= here { best = o } }; for i in 0..<o.numberOfChildren { if let c = o.child(at: i) { go(c) } } }
         if let outlineRoot { go(outlineRoot) }
@@ -216,13 +216,19 @@ open nonisolated class PDFDocument: NSObject, NSCopying, @unchecked Sendable {
 
     open var string: String? { read(); return pageCount == 0 ? nil : (0..<pageCount).map { let s = page(at: $0)!.string ?? ""; return s.isEmpty || $0 == pageCount - 1 ? s : s + "\n" }.joined() }
     open var selectionForEntireDocument: PDFSelection? { let s = PDFSelection(document: self); for i in 0..<pageCount { let p = page(at: i)!; if p.numberOfCharacters > 0 { s.take(p, NSRange(location: 0, length: p.numberOfCharacters)) } }; return s.isEmpty ? nil : s }
-    open func selection(from a: PDFPage, at p: CGPoint, to b: PDFPage, at q: CGPoint) -> PDFSelection? { selection(from: a, atCharacterIndex: a.characterIndex(at: p, nearest: true), to: b, atCharacterIndex: b.characterIndex(at: q, nearest: true)) }
+    open func selection(from a: PDFPage, at p: CGPoint, to b: PDFPage, at q: CGPoint) -> PDFSelection? { guard let i = a.words.caret(p), let j = b.words.caret(q) else { return nil }; return select(a, i, b, j) }
     open func selection(from a: PDFPage, atCharacterIndex i: Int, to b: PDFPage, atCharacterIndex j: Int) -> PDFSelection? {
+        guard var i = a.words.place(ofLetter: i), var j = b.words.place(ofLetter: j) else { return nil }
+        if (index(for: a), i) <= (index(for: b), j) { j += 1 } else { i += 1 }
+        return select(a, i, b, j)
+    }
+    /// From before one letter to before another
+    private func select(_ a: PDFPage, _ i: Int, _ b: PDFPage, _ j: Int) -> PDFSelection? {
         var (m, n, i, j) = (index(for: a), index(for: b), i, j)
-        guard m != NSNotFound, n != NSNotFound, i >= 0, j >= 0, i != NSNotFound, j != NSNotFound else { return nil }
+        guard m != NSNotFound, n != NSNotFound else { return nil }
         if (n, j) < (m, i) { (m, n, i, j) = (n, m, j, i) }
         let s = PDFSelection(document: self)
-        for k in m...n { let p = page(at: k)!, from = k == m ? i : 0, to = k == n ? min(j + 1, p.numberOfCharacters) : p.numberOfCharacters; if to > from { s.take(p, NSRange(location: from, length: to - from)) } }
+        for k in m...n { let p = page(at: k)!, from = k == m ? i : 0; s.take(p, NSRange(location: from, length: max(0, (k == n ? j : p.numberOfCharacters) - from))) }
         return s.isEmpty ? nil : s
     }
 

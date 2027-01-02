@@ -19,7 +19,7 @@ open nonisolated class PDFPage: NSObject, NSCopying, @unchecked Sendable {
     /// The one that the file belongs to goes with its pages wherever they go.
     private(set) var file: PDFFile?, picture: UIImage?
     var notes: [PDFAnnotation]?
-    public required override init() { super.init() }
+    public override init() { super.init() }
     public convenience init?(image: UIImage) { self.init(image: image, options: [:]) }
     public convenience init?(image i: UIImage, options o: [ImageInitializationOption: Any]) {
         self.init()
@@ -124,38 +124,40 @@ open nonisolated class PDFPage: NSObject, NSCopying, @unchecked Sendable {
         return w
     }
     open var numberOfCharacters: Int { words.text.length }
-    open var string: String? { file == nil ? nil : words.string }
+    open var string: String? { file == nil || words.string.isEmpty ? nil : words.string }
     open var attributedString: NSAttributedString? {
         let w = words, all = NSMutableAttributedString(string: w.string)
         var i = 0
         while i < w.looks.count {
             var j = i
             while j < w.looks.count, w.looks[j] == w.looks[i] || w.looks[j] < 0 { j += 1 }
-            if w.looks[i] >= 0 { let (f, size, _) = w.fonts[Int(w.looks[i])]; all.addAttribute(.font, value: UIFont(name: f.name, size: size) ?? .systemFont(ofSize: size), range: NSRange(location: i, length: j - i)) }
+            if w.looks[i] >= 0 {
+                let k = w.fonts[Int(w.looks[i])], ink = k.ink ?? CGColor(gray: 0, alpha: 1)
+                all.addAttributes([.font: UIFont(name: k.font.name == "ZapfDingbats" ? "ZapfDingbatsITC" : k.font.name, size: k.size) ?? UIFont(name: "Helvetica", size: k.size)!, .foregroundColor: UIColor(cgColor: ink), NSAttributedString.Key("kCPfillColor"): ink, NSAttributedString.Key("CTBaselineOffset"): k.rise as NSNumber], range: NSRange(location: i, length: j - i))
+            }
             i = j
         }
         return all
     }
-    open func characterBounds(at i: Int) -> CGRect { words.boxes.indices.contains(i) && !words.boxes[i].isNull ? words.boxes[i] : .zero }
-    open func characterIndex(at p: CGPoint) -> Int { words.index(at: p) ?? NSNotFound }
-    func characterIndex(at p: CGPoint, nearest: Bool) -> Int { words.nearest(p) ?? NSNotFound }
+    open func characterBounds(at i: Int) -> CGRect { words.place(ofLetter: i).map { words.rooms[$0] } ?? .zero }
+    open func characterIndex(at p: CGPoint) -> Int { words.index(at: p).map(words.letter) ?? NSNotFound }
     private func chosen(_ r: NSRange?) -> PDFSelection? { r.flatMap { $0.length > 0 ? PDFSelection(document, self, $0) : nil } }
     open func selection(for r: NSRange) -> PDFSelection? { r.location == NSNotFound ? nil : chosen(NSIntersectionRange(r, NSRange(location: 0, length: numberOfCharacters))) }
-    /// The letters whose middle is in the room.
+    /// The letters whose middle is in the room; also of a page without any it is a selection, in which nothing is.
     open func selection(for r: CGRect) -> PDFSelection? {
-        let w = words
-        var s: PDFSelection?, from: Int?
+        let w = words, s = PDFSelection(document, self, NSRange(location: 0, length: 0))
+        var from: Int?
         for i in 0...w.boxes.count {
             let isIn = i < w.boxes.count && (w.boxes[i].isNull ? from != nil && w.text.character(at: i) != 10 : r.contains(CGPoint(x: w.boxes[i].midX, y: w.boxes[i].midY)))
-            if isIn { if from == nil { from = i } } else if let f = from { let n = NSRange(location: f, length: i - f); if let s { s.take(self, n) } else { s = PDFSelection(document, self, n) }; from = nil }
+            if isIn { if from == nil { from = i } } else if let f = from { s.take(self, NSRange(location: f, length: i - f)); from = nil }
         }
         return s
     }
-    open func selectionForWord(at p: CGPoint) -> PDFSelection? { chosen(words.index(at: p).flatMap(words.word)) }
-    open func selectionForLine(at p: CGPoint) -> PDFSelection? { chosen(words.index(at: p).flatMap(words.line)) }
+    open func selectionForWord(at p: CGPoint) -> PDFSelection? { chosen(words.nearest(p).flatMap(words.word)) }
+    open func selectionForLine(at p: CGPoint) -> PDFSelection? { chosen(words.nearest(p).flatMap(words.line)) }
     open func selection(from a: CGPoint, to b: CGPoint) -> PDFSelection? {
-        guard let i = words.nearest(a), let j = words.nearest(b) else { return nil }
-        return chosen(NSRange(location: min(i, j), length: abs(i - j) + 1))
+        guard let i = words.caret(a), let j = words.caret(b) else { return nil }
+        return chosen(NSRange(location: min(i, j), length: abs(i - j)))
     }
 
     open var dataRepresentation: Data? { let d = PDFDocument(); let p = copy() as! PDFPage; d.insert(p, at: 0); return d.dataRepresentation() }

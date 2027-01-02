@@ -22,7 +22,7 @@ import CoreGraphics
     }
     /// `width` is without the spaces it was broken at, `full` with them as far as there is room, `whole` with all. `hyphen` is where the one stands that a cut word ends in; `ending` how a paragraph ends
     /// that has one line because its style says so. `named` is the room that a font by name wants under it. `uncut` is how wide a line with dots would be that broke as others do. `hang` is how far the blanks of a line that is read from the right go out past its left end.
-    public struct Line { public var page = 0, range: Range<Int>, x: CGFloat = 0, top: CGFloat, height: CGFloat, ascent: CGFloat, descent: CGFloat, width: CGFloat, below: CGFloat, gap: CGFloat, after: CGFloat, full: CGFloat, whole: CGFloat, hang: CGFloat = 0, space: Space?, hyphen: CGFloat?, ending: NSLineBreakMode?, gone: Range<Int>?, indent: CGFloat, named: CGFloat, edge: CGFloat?, lead: CGFloat, uncut: CGFloat = 0; public var baseline: CGFloat { top + height - below } }
+    public struct Line { public var page = 0, range: Range<Int>, x: CGFloat = 0, top: CGFloat, height: CGFloat, ascent: CGFloat, descent: CGFloat, width: CGFloat, below: CGFloat, gap: CGFloat, after: CGFloat, full: CGFloat, whole: CGFloat, hang: CGFloat = 0, isShorn = false, space: Space?, hyphen: CGFloat?, ending: NSLineBreakMode?, gone: Range<Int>?, indent: CGFloat, named: CGFloat, edge: CGFloat?, lead: CGFloat, uncut: CGFloat = 0; public var baseline: CGFloat { top + height - below } }
     /// The ground and the borders of a table or a cell, `deep` ones in others. `whole` is a table with its margins.
     struct Box { var rect: CGRect, whole: CGRect?, border: [CGFloat], inks: [CGColor], ground: CGColor?, deep: Int }
     private(set) var boxes: [Box] = []
@@ -46,6 +46,8 @@ import CoreGraphics
         mutating func turn(to n: Int) { guard pages.indices.contains(n) else { return }; let p = pages[n]; (width, around, pad, lines, cutting) = (p.width, p.around, p.pad, n == pages.count - 1 ? p.lines : 0, p.cutting) }
         /// Whether a paragraph that is read from the right stands there, as where one writes. Words that are only shown stand where others do.
         public var sides = false
+        /// Whether all of them stand at the right, as in a label that one reads from there.
+        public var ends = false
         /// Where letters after a tab stand: at the next of these places, or after the last of them at so many times a width.
         public var stops: [(at: CGFloat, alignment: NSTextAlignment, ends: CharacterSet?)] = Self.usual, interval: CGFloat = 0
         /// How much of a line has words when the next one isn't cut in two, for paragraphs that don't say it themselves and for this one.
@@ -69,8 +71,8 @@ import CoreGraphics
         /// The room that a font wants under its letters: between two lines, which that of a font by name isn't, or under every line whatever its font is, or nowhere.
         public enum Leading { case between, all, none }
         public var leading = Leading.between
-        /// Where the dots are that stand for the rest of a text, and which way they go.
-        var dots: (at: Int, level: UInt8)?
+        /// Which way the letters go and how wide they are, where a longer text says it that they were a part of.
+        var ways: Ways?, wide: [CGFloat]?
         private static let usual = (1...12).map { (CGFloat($0) * 28, NSTextAlignment.left, CharacterSet?.none) }
         public init() {}
         public init(_ p: NSParagraphStyle?) {
@@ -95,7 +97,7 @@ import CoreGraphics
         func of(_ p: NSParagraphStyle?) -> Way {
             var w = Way(p)
             w.pages = pages
-            (w.width, w.lines, w.pitch, w.around, w.pad, w.sharesRows, w.sides, w.isLabel, w.isNewer, w.usualHyphens, w.mayEnd, w.gaps, w.asLettersAre, w.leading, w.cutting, w.isOlder, w.keepsWords) = (width, lines, pitch, around, pad, sharesRows, sides, isLabel, isNewer, usualHyphens, mayEnd, gaps, asLettersAre, leading, cutting, isOlder, keepsWords)
+            (w.width, w.lines, w.pitch, w.around, w.pad, w.sharesRows, w.sides, w.ends, w.isLabel, w.isNewer, w.usualHyphens, w.mayEnd, w.gaps, w.asLettersAre, w.leading, w.cutting, w.isOlder, w.keepsWords) = (width, lines, pitch, around, pad, sharesRows, sides, ends, isLabel, isNewer, usualHyphens, mayEnd, gaps, asLettersAre, leading, cutting, isOlder, keepsWords)
             if w.hyphens == 0 { w.hyphens = usualHyphens }
             if isLabel { w.ending = nil; if p == nil { w.strategy = .standard } }
             w.indent(p)
@@ -127,9 +129,8 @@ import CoreGraphics
         var way = way
         /// The place among the styles of the one that holds where a paragraph starts.
         func styled(_ i: Int) -> Int { var (low, high) = (0, styles.count - 1); while low < high { let mid = (low + high) / 2; if styles[mid].end > i { high = mid } else { low = mid + 1 } }; return low }
-        ways = styles.isEmpty ? Ways(units, way: way.start) : Ways(units, ways: { styles[styled($0)].way.start }, turned: styles.contains { $0.way.start == 2 })
-        if let d = way.dots, ways != nil { ways!.put(d.level, at: d.at) }
-        advances = Self.advances(units, runs, ways)
+        ways = way.ways ?? (styles.isEmpty ? Ways(units, way: way.start) : Ways(units, ways: { styles[styled($0)].way.start }, turned: styles.contains { $0.way.start == 2 }))
+        advances = way.wide ?? Self.advances(units, runs, ways, second: way.isOlder || way.isNewer || way.isLabel)
         if let hidden { for i in units.indices where hidden[i] { advances[i] = 0 } }
         pens = [CGFloat](repeating: 0, count: units.count + 1)
         var fonts: [(end: Int, ascent: CGFloat, descent: CGFloat, leading: CGFloat, isSystem: Bool, size: CGFloat)] = [], end = 0
@@ -239,9 +240,17 @@ import CoreGraphics
         }
         /// What there was before the first line of a paragraph, for the case that it is to end earlier.
         var before: (at: Int, spot: Int, top: CGFloat, widest: CGFloat, wide: CGFloat, rowTop: CGFloat, bottom: CGFloat, run: Int)?, first = 0, pushed = -1
-        /// A last word alone under one line gets the word before it for company, and two letters of Chinese or Japanese get one. Takes the first line back, and says where it ends then.
+        /// Whether some letters of Chinese or Japanese are one word or less, by where words begin in what stands before them.
+        func isWord(_ from: Int, _ to: Int) -> Bool {
+            guard to - from <= 6, units[from..<to].allSatisfy({ (0x3000...0x9FFF).contains($0) || (0xFF00...0xFF60).contains($0) }) else { return false }
+            let start = max(0, from - 24), s = NSString(string: String(decoding: units[start..<to], as: UTF16.self))
+            var begins = false
+            s.enumerateSubstrings(in: NSRange(location: 0, length: s.length), options: [.byWords, .substringNotRequired]) { _, r, _, _ in if r.location > from - start { begins = true } }
+            return !begins
+        }
+        /// A last word alone under one line gets the word before it for company, or a letter of it in Chinese and Japanese. Takes the first line back, and says where it ends then.
         func pushes(_ from: Int, _ to: Int) -> Int? {
-            guard way.strategy.contains(.pushOut), lines.count == first + 1, let b = before, pushed != b.at, way.around == nil, !may.isEmpty, from < to, !(from + 1..<max(from + 1, to)).contains(where: { may[$0] && breaks($0) }) || to - from == 2 && units[from..<to].allSatisfy({ (0x3040...0x9FFF).contains($0) }) else { return nil }
+            guard way.strategy.contains(.pushOut), lines.count == first + 1, let b = before, pushed != b.at, way.around == nil, !may.isEmpty, from < to, !(from + 1..<max(from + 1, to)).contains(where: { may[$0] && breaks($0) }) || isWord(from, to) else { return nil }
             guard let end = (b.at + 1..<max(b.at + 1, b.spot)).last(where: { may[$0] && breaks($0) }), pens[b.spot] - pens[end] + pens[to] <= room else { return nil }
             (top, widest, wide, rowTop, bottom, run, row, fresh) = (b.top, b.widest, b.wide, b.rowTop, b.bottom, b.run, [], true)
             lines.removeLast(); lying.removeLast()
@@ -256,26 +265,38 @@ import CoreGraphics
         /// more, and the other one what is left. The letters stand beside each other as they did, and no blank is beside the dots.
         func shorter(_ r: Range<Int>, _ mode: NSLineBreakMode) -> (gone: Range<Int>, width: CGFloat, asked: CGFloat) {
             let end = r.first { [10, 13, 0x2028, 0x2029].contains(units[$0]) } ?? r.upperBound, font = one(at: max(r.lowerBound, end - 1))?.font
-            // They stand for the first letter that is gone, and are as wide as it where it is Chinese. Room for them is kept by the first letter that is past the edge,
+            // They stand for the first letter that is gone, and come from the font that wrote it. Room for them is kept by the first letter that is past the edge,
             // or past the middle, and it is this room that a view asks for.
-            let usual = font?.advance(0x2026) ?? 0, large = font?.advance(0x4E00) ?? 0
-            func broad(_ i: Int) -> CGFloat { i < end && Self.isChinese(units[i]) ? large : usual }
-            var front = r.lowerBound, back = end, wide: CGFloat = 0, rest: CGFloat = 0, kept = broad(r.lowerBound)
+            func broad(_ i: Int) -> CGFloat { font.map { f in (i < end ? Self.dots(of: f, for: units[i]) : nil) ?? f.advance(0x2026) } ?? 0 }
+            /// Whether a letter begins there: a syllable of an Indian script is one, with all its consonants.
+            func begins(_ i: Int) -> Bool {
+                guard i > r.lowerBound, i < end, units[i] >= 0x900, units[i] < 0x1100 else { return true }
+                var from = i; while from > r.lowerBound, units[from - 1] >= 0x900, units[from - 1] < 0x1100 { from -= 1 }
+                var at = from; for c in String(decoding: units[from..<min(end, i + 16)], as: UTF16.self) where at < i { at += c.utf16.count }
+                return at == i
+            }
+            var alone = false, front = r.lowerBound, back = end, wide: CGFloat = 0, rest: CGFloat = 0, kept = broad(r.lowerBound)
             if mode != .byTruncatingHead {
                 var i = front, pen: CGFloat = 0
                 while i < end, pen + advances[i] <= (mode == .byTruncatingMiddle ? room / 2 : room) { pen += advances[i]; i += 1 }
+                // A blank that fits before it is the first that is gone.
+                while i > front, units[i - 1] == 0x20 || units[i - 1] == 9 { i -= 1 }
                 kept = broad(i)
+                let isKit = way.isOlder || way.isNewer || way.isLabel
                 var most = room - kept
-                if mode == .byTruncatingMiddle { most = most / 2 + 0.25 }
+                if mode == .byTruncatingMiddle { most = most / 2 + (isKit ? 0.25 : 0.6) }
                 while front < end, wide + advances[front] <= most { wide += advances[front]; front += 1 }
+                while !begins(front) { front -= 1; wide -= advances[front] }
+                // The middle has a letter before the dots where there is room for one; SwiftUI has only the dots then.
+                if !isKit, mode == .byTruncatingMiddle, front == r.lowerBound { alone = true } else if mode == .byTruncatingMiddle, front == r.lowerBound, front < end, advances[front] + broad(front + 1) <= room { repeat { wide += advances[front]; front += 1 } while front < end && (advances[front] == 0 || !begins(front)) }
                 while mode == .byTruncatingTail, front > r.lowerBound, wide + broad(front) > room { front -= 1; wide -= advances[front] }
                 while front > r.lowerBound, units[front - 1] == 0x20 || units[front - 1] == 9 { front -= 1; wide -= advances[front] }
             }
             let dots = broad(front)
-            if mode != .byTruncatingTail {
+            if mode != .byTruncatingTail, !alone {
                 while back > front, wide + rest + advances[back - 1] <= room - dots { back -= 1; rest += advances[back] }
                 // An accent isn't parted from its letter.
-                while back < end, advances[back] == 0 || units[back] == 0x20 || units[back] == 9 { rest -= advances[back]; back += 1 }
+                while back < end, advances[back] == 0 || units[back] == 0x20 || units[back] == 9 || !begins(back) { rest -= advances[back]; back += 1 }
             }
             // The dots stand for the first letter that is gone, and the others are behind them.
             for k in front..<back { advances[k] = k == front ? dots : 0 }
@@ -357,6 +378,11 @@ import CoreGraphics
                     // What begins past the edge stands at it.
                     if wrapped { for k in i + 1..<max(i + 1, end) { pens[k] = room - 0.001 } }
                     close(at, end, wrapped ? room - 0.001 : seen, indent, last: true, cut: true)
+                // Where not even the dots fit, words that are drawn have none: their letters stop at the edge.
+                case _ where wrapped && !way.isOlder && !way.isNewer && !way.isLabel && (one(at: at)?.font.advance(0x2026) ?? 0) > room:
+                    for k in i + 1..<max(i + 1, end) { pens[k] = room - 0.001 }
+                    close(at, end, room - 0.001, indent, last: true, cut: true)
+                    if refused == nil { lines[lines.count - 1].isShorn = true }
                 case let mode:
                     let uncut = min(room - 0.001, wrapped && spot > at ? pens[spot] : seen), kept = shorter(at..<end, mode), isView = !way.isOlder && !way.isNewer
                     close(at, end, min(room, isView ? kept.asked : kept.width), indent, last: true, cut: true, gone: kept.gone)
@@ -398,7 +424,7 @@ import CoreGraphics
         size = CGSize(width: widest, height: bottom)
         if free.isFinite { bare -= free }
         for (i, one) in lying.enumerated() {
-            let rest = one.alignment == .center ? 0.5 : one.alignment == .right || one.leftward && one.right && (one.alignment == .natural || one.alignment == .justified && one.last) ? 1 : CGFloat(0)
+            let rest = one.alignment == .center ? 0.5 : one.alignment == .right || (one.leftward && one.right || way.ends) && (one.alignment == .natural || one.alignment == .justified && one.last) ? 1 : CGFloat(0)
             if rest > 0 { lines[i].x += ((way.width.isFinite ? one.edge : widest) - lines[i].x - lines[i].width) * rest; if way.width.isFinite { lines[i].full = max(lines[i].width, min(lines[i].full, one.edge - lines[i].x)) } }
             if lines[i].hang > 0 { lines[i].hang = one.alignment == .justified && !one.last ? 0 : max(0, min(lines[i].hang, lines[i].x - (way.isOlder ? one.from : lines[i].space?.from ?? 0))) }
         }
@@ -531,9 +557,17 @@ import CoreGraphics
         if truncated, let last = l.lines.last { l.lines[l.lines.count - 1].range = last.range.lowerBound..<end }
         return l
     }
-    /// A letter beside which dots are as wide as it is.
-    static func isChinese(_ c: UInt16) -> Bool { (0x3400...0x9FFF).contains(c) || (0xF900...0xFAFF).contains(c) }
-    static func advances(_ given: [UInt16], _ runs: [Run], _ ways: Ways? = nil) -> [CGFloat] {
+    /// How wide dots are that stand for a letter of a font with dots of its own: as wide as it is where it fills a square. Nil where they are the usual ones.
+    static func dots(of f: CTFont, for c: UInt16) -> CGFloat? {
+        switch c {
+        case 0x3400...0x9FFF, 0xF900...0xFAFF: f.advance(0x4E00)
+        case 0xAC00...0xD7A3, 0x1100...0x11FF, 0x3131...0x318E: f.advance(0xAC00)
+        case 0x620...0x64A, 0x671...0x6D5: f.size * 1318 / 2048
+        case 0x3000...0x312F, 0xFF00...0xFFEF: Writers.name(of: UInt32(c)) == Writers.name(of: 0x4E00) ? f.advance(0x4E00) : nil
+        default: nil
+        }
+    }
+    static func advances(_ given: [UInt16], _ runs: [Run], _ ways: Ways? = nil, second: Bool = true) -> [CGFloat] {
         var units = given, out = [CGFloat](repeating: 0, count: units.count), at = 0, after = false, flag = false, picture = false, last: Int?
         for run in runs {
             let end = min(units.count, at + run.count), kerned = run.room == nil
@@ -555,12 +589,12 @@ import CoreGraphics
                 out[at] = after ? 0 : w == 0 ? 0 : w + run.kern
                 // What isn't seen doesn't keep two letters apart. Pictures are made one by what joins them.
                 if c >= 0xAD, CTFont.isUnseen(UInt32(c)) { after = c == 0x200D && picture; picture = picture || c == 0xFE0F; at += 1; continue }
-                // Of two letters that go to the left it is the second one that moves.
+                // Of two letters that go to the left UIKit's views move the second one.
                 if kerned, c >= 0x900, c < 0x1800, let last, last > 0, units[last] >= 0x94D {
                     let more = run.font.joint(UInt32(units[last - 1]), UInt32(units[last]), UInt32(c), joiner: last + 1 < at ? UInt32(units[last + 1]) : 0)
                     if out[at] + more >= 0 { out[at] += more } else { out[last - 1] += out[at] + more; out[at] = 0 }
                 }
-                if kerned, run.pairs, let last { out[ways?.isLeftward(at) == true && ways!.isLeftward(last) ? at : last] += run.font.kern(UInt32(units[last]), UInt32(c)) }
+                if kerned, run.pairs, let last { out[second && ways?.isLeftward(at) == true && ways!.isLeftward(last) ? at : last] += run.font.kern(UInt32(units[last]), UInt32(c)) }
                 last = at
                 picture = c >= 0x2000 && run.font.isPicture(UInt32(c)); after = false; flag = false; at += 1
             }
@@ -653,7 +687,10 @@ extension NSAttributedString {
         way.pitch = units.isEmpty ? nil : (attribute(.pitch, at: 0, effectiveRange: nil) as? HeldPitch)?.pitch
         more(&way)
         if way.isLabel || way.usualHyphens > 0 { way = way.of(styles.first?.style) } else { way.indent(styles.first?.style) }
-        if !way.isNewer, styles.contains(where: { $0.style?.cells.isEmpty == false }) { return tabled(width, atMost, usual, hidden, way, Ways(units, ways: { i in way.of(styles.first { $0.end > i }?.style).start }, turned: styles.contains { $0.style?.baseWritingDirection == .rightToLeft }), more) }
+        if !way.isNewer, styles.contains(where: { $0.style?.cells.isEmpty == false }) {
+            let ways = Ways(units, ways: { i in way.of(styles.first { $0.end > i }?.style).start }, turned: styles.contains { $0.style?.baseWritingDirection == .rightToLeft })
+            return withoutActuallyEscaping(more) { tabled(width, atMost, usual, hidden, way, ways, $0) }
+        }
         var all = TextLines(units, runs, way, hidden: hidden, styles: styles.count < 2 ? [] : styles.map { ($0.end, way.of($0.style)) })
         if !way.isOlder, !way.isLabel, styles.contains(where: { $0.style?.textLists.isEmpty == false }) { all.marks = Self.marks(units, styles) }
         return all

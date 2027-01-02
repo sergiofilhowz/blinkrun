@@ -1,6 +1,6 @@
 @_spi(Modules) import QuartzCore
 import SwiftUI
-import UIKit
+@_spi(Modules) import UIKit
 import XCTest
 @testable import App
 
@@ -29,6 +29,13 @@ import XCTest
         return Asks.all.isEmpty ? [] : [2, 4, 8, 12, 18].map { Asks.all[$0] }
     }
     private func alike(_ a: [Double], _ b: [Double], _ line: UInt = #line) { XCTAssertEqual(a.count, b.count, line: line); for (x, y) in zip(a, b) { XCTAssertEqual(x, y, accuracy: 1e-5, line: line) } }
+    private struct Up: KeyframeTrackContent { let to: CGFloat; var body: some KeyframeTrackContent<CGFloat> { LinearKeyframe(to, duration: 1); MoveKeyframe(0) } }
+    private struct UpAndOn: Keyframes { typealias Value = CGFloat; var body: some Keyframes<CGFloat> { KeyframeTrack { Up(to: 10); LinearKeyframe(4, duration: 1) } } }
+    func testKeyframesThatAnAppMakesATypeOf() {
+        let t = KeyframeTimeline(initialValue: CGFloat(0)) { UpAndOn() }
+        XCTAssertEqual(t.duration, 2)
+        XCTAssertEqual([0.5, 0.9, 1.5, 2].map { t.value(time: $0) }, [5, 9, 2, 4])
+    }
     func testALayerGetsACopyOfAnAnimation() throws {
         let one = CAKeyframeAnimation(keyPath: "opacity"), l = CALayer()
         (one.values, one.keyTimes, one.duration) = ([0, 1, 0], [0, 0.25, 1], 2)
@@ -98,6 +105,47 @@ import XCTest
         Frame.stands = 1001.1
         XCTAssertEqual(left(w), 200)
         w.isHidden = true
+    }
+    /// An animation that has a closure is for what that makes of the view alone: the view itself changes as all around it does.
+    func testAnAnimationWithABodyIsForWhatItsBodySays() {
+        struct Parts: View {
+            @ObservedObject var say: Say
+            let own: Bool
+            var body: some View {
+                let bar = Color.black.frame(width: 20, height: 20).offset(x: own ? say.x : 0)
+                Group {
+                    if say.on { bar.animation(.linear(duration: 1)) { $0.offset(x: own ? 0 : say.x) } } else { bar.transaction { t in t.animation = .linear(duration: 2) } body: { view in view.animation(nil) { $0 }.offset(x: own ? 0 : say.x) } }
+                }.frame(width: 300, height: 20, alignment: .topLeading)
+            }
+        }
+        for (on, half) in [(true, 50), (false, 25)] {
+            for own in [false, true] {
+                let say = Say()
+                say.on = on
+                let w = window(Parts(say: say, own: own))
+                Frame.stands = 1000
+                _ = seen(w)
+                say.x = 100
+                turn()
+                Frame.stands = 1000.5
+                XCTAssertEqual(left(w), own ? 100 : half, "\(on) \(own)")
+                Frame.stands = 1003
+                XCTAssertEqual(left(w), 100)
+                w.isHidden = true
+            }
+        }
+        // An offset isn't moved by what is said under it.
+        struct Under: View { @ObservedObject var say: Say; var body: some View { Color.black.frame(width: 20, height: 20).animation(.linear(duration: 1), value: say.x).offset(x: say.x).frame(width: 300, height: 20, alignment: .topLeading) } }
+        let say = Say(), w = window(Under(say: say))
+        Frame.stands = 1000
+        _ = seen(w)
+        say.x = 100
+        turn()
+        Frame.stands = 1000.5
+        XCTAssertEqual(left(w), 100)
+        w.isHidden = true
+        let size = UIHostingController(rootView: Color.black.frame(width: 10, height: 10).transaction { _ in } body: { $0.padding(20).animation(.default) { $0.padding(5) } }).sizeThatFits(in: CGSize(width: 300, height: 300))
+        XCTAssertEqual(size, CGSize(width: 60, height: 60))
     }
     /// Digits that stay go as everything else does; new ones are where they are to be at once.
     func testDigitsThatRoll() throws {
@@ -231,6 +279,109 @@ import XCTest
         XCTAssertEqual(seen(w).at(50, 5)[0], 0)
         Frame.stands = 1000.5
         XCTAssertEqual(Double(seen(w).at(50, 5)[0]), 127, accuracy: 2)
+        w.isHidden = true
+    }
+    /// A red view that turns blue, a quarter of the way on: what is seen near its left and its right edge, and beside it.
+    private func quarter(_ go: (UIView) -> Void) -> [[Int]] {
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 100)), v = UIView(frame: CGRect(x: 100, y: 20, width: 100, height: 60))
+        w.backgroundColor = .white
+        v.backgroundColor = .red
+        w.addSubview(v)
+        w.isHidden = false
+        Frame.stands = 1000
+        go(v)
+        v.backgroundColor = .blue
+        Frame.stands = 1000.25
+        defer { w.isHidden = true }
+        let p = seen(w)
+        return [110, 190, 210].map { p.at($0, 50).prefix(3).map(Int.init) }
+    }
+    func testALayerPushesAndRevealsAndMovesIn() {
+        func pass(_ type: CATransitionType, _ from: CATransitionSubtype) -> [String] {
+            quarter { let t = CATransition(); (t.type, t.subtype, t.duration, t.timingFunction) = (type, from, 1, CAMediaTimingFunction(name: .linear)); $0.layer.add(t, forKey: nil) }.map { $0.min()! > 250 ? "-" : $0[2] > $0[0] ? "new" : "old" }
+        }
+        XCTAssertEqual(pass(.push, .fromLeft), ["new", "old", "old"])
+        XCTAssertEqual(pass(.moveIn, .fromLeft)[1...], ["old", "-"])
+        XCTAssertEqual(pass(.reveal, .fromLeft), ["new", "old", "old"])
+    }
+    func testAViewTurnsOver() {
+        // Its left side is as high as it was and its right one far; once it has turned, the new one's left side is the far one. Measured on a phone.
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 300)), v = UIView(frame: CGRect(x: 65, y: 40, width: 170, height: 220))
+        w.backgroundColor = .white
+        v.backgroundColor = UIColor(red: 1, green: 0, blue: 0, alpha: 1)
+        w.addSubview(v)
+        w.isHidden = false
+        Frame.stands = 1000
+        UIView.transition(with: v, duration: 1, options: [.transitionFlipFromLeft, .curveLinear]) { v.backgroundColor = UIColor(red: 0, green: 0, blue: 1, alpha: 1) }
+        /// Its left and its right edge from its middle, how high it is there, and its colour.
+        func plate(_ t: Double) -> [Int] {
+            Frame.stands = 1000 + t
+            let p = seen(w), on = (0..<300).filter { p.at(Double($0) + 0.5, 150.5)[1] < 128 }
+            func high(_ x: Int) -> Int { (0..<300).filter { p.at(Double(x) + 0.5, Double($0) + 0.5)[1] < 128 }.count }
+            let c = p.at(Double(on.first! + on.last!) / 2, 150.5)
+            return [on.first! - 150, on.last! + 1 - 150, high(on.first!), high(on.last!), Int(c[0]), Int(c[2])]
+        }
+        for (t, apple) in [(0.25, [-60, 50, 220, 182, 159, 0]), (0.4, [-26, 20, 220, 172, 102, 0]), (0.6, [-21, 26, 172, 220, 0, 102]), (0.85, [-67, 76, 194, 220, 0, 198])] {
+            XCTAssertLessThanOrEqual(zip(plate(t), apple).map { abs($0 - $1) }.max()!, 1, "\(t): \(plate(t))")
+        }
+        w.isHidden = true
+    }
+    func testAScreenComesByTurningOver() {
+        let w = UIWindow(frame: UIScreen.main.bounds), a = UIViewController(), b = UIViewController()
+        (a.view.backgroundColor, b.view.backgroundColor) = (UIColor(red: 1, green: 0, blue: 0, alpha: 1), UIColor(red: 0, green: 0, blue: 1, alpha: 1))
+        (b.modalPresentationStyle, b.modalTransitionStyle) = (.fullScreen, .flipHorizontal)
+        w.rootViewController = a
+        w.isHidden = false
+        turn()
+        /// Whether red or blue is seen at its left edge, in its middle and at its right one.
+        func row() -> String { let p = Pixels(UIScreen.main.picture()); return [2, 200, 400].map { x in let c = p.at(x, 430); return c[1] > 20 || c[0] < 20 && c[2] < 20 ? "-" : c[0] > c[2] ? "a" : "b" }.joined() }
+        func goes(_ go: () -> Void) -> [String] {
+            Frame.stands = 1000
+            go()
+            turn()
+            defer { Frame.stands = nil; RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.85)) }
+            return [0.01, 0.25, 0.5, 0.74].map { Frame.stands = 1000 + $0; return row() }
+        }
+        var over = 0
+        XCTAssertEqual(goes { a.present(b, animated: true) { over += 1 } }, ["aaa", "-a-", "-b-", "bbb"])
+        XCTAssertEqual([over, a.view.window == nil ? 1 : 0], [1, 1])
+        XCTAssertEqual(row(), "bbb")
+        XCTAssertEqual(goes { a.dismiss(animated: true) { over += 1 } }, ["bbb", "-b-", "-a-", "aaa"])
+        XCTAssertEqual([over, b.view.window == nil ? 1 : 0, b.view.layer.away ? 1 : 0], [2, 1, 0])
+        XCTAssertEqual(row(), "aaa")
+        w.isHidden = true
+    }
+    func testATransitionGoesFromWhatWasSeenLast() {
+        // It is added once all is another already.
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 100)), v = UIView(frame: CGRect(x: 100, y: 20, width: 100, height: 60)), l = UILabel(frame: CGRect(x: 0, y: 0, width: 50, height: 60))
+        w.backgroundColor = .white
+        let old = UIView(frame: v.bounds)
+        old.backgroundColor = .red
+        old.addSubview(l)
+        (l.text, l.font, l.textColor) = ("III", .boldSystemFont(ofSize: 40), .black)
+        v.addSubview(old)
+        w.addSubview(v)
+        w.isHidden = false
+        for _ in 0..<20 where old.layer.needsLayout() || w.layer.needsLayout() { turn() }
+        turn()
+        Frame.stands = 1000
+        l.text = ""
+        old.backgroundColor = .green
+        old.removeFromSuperview()
+        let new = UIView(frame: v.bounds)
+        new.backgroundColor = .blue
+        v.addSubview(new)
+        let t = CATransition()
+        (t.type, t.subtype, t.duration, t.timingFunction) = (.reveal, .fromLeft, 1, CAMediaTimingFunction(name: .linear))
+        v.layer.add(t, forKey: nil)
+        XCTAssertEqual(v.subviews, [new])
+        XCTAssertEqual(l.text, "")
+        XCTAssertEqual(old.backgroundColor, .green)
+        XCTAssertNil(old.layer.superlayer)
+        Frame.stands = 1000.25
+        let p = seen(w)
+        // The words, the red that was there, and the blue that comes from under it
+        XCTAssertEqual([(125..<175).map { p.at(Double($0) + 0.5, 50.5) }.min { $0[0] < $1[0] }!, p.at(190, 50), p.at(110, 50)].map { $0.prefix(3).map { $0 > 128 ? 1 : 0 } }, [[0, 0, 0], [1, 0, 0], [0, 0, 1]], "\([130, 190, 110].map { p.at($0, 50) })")
         w.isHidden = true
     }
 }

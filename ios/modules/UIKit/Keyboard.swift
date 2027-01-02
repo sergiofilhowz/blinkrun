@@ -13,10 +13,13 @@ import CoreGraphics
     public private(set) static var window: UIWindow?
     /// What the app has over the keys
     static var over: UIView? { stand.over }
+    /// Where they are, with that
+    static var place: CGRect? { room }
     /// Where it begins in a window, with what the app has over the keys.
     public static func top(in w: UIWindow?) -> CGFloat { let end = w?.bounds.maxY ?? .infinity; return isThere ? min(room!.minY, end) : end }
     /// The next letter is a large one, as a text begins or a sentence does: also one that a real keyboard has.
     static var writesLarge: Bool { stand.keys.writesLarge }
+    public static func looks() { stand.keys.look() }
     /// Whoever had the focus may be gone with its window.
     public static var isThere: Bool { room != nil && holder != nil && at?.isHidden == false && at?.first === holder }
     private static var room: CGRect?, turn = 0
@@ -37,21 +40,34 @@ import CoreGraphics
         let goesOn = first != nil && first !== holder
         holder = first
         defer { if goesOn { (first as? UIView)?.nearest(UITableView.self)?.keysCame() } }
-        let own = first?.inputView ?? first?.inputViewController?.view, over = first.flatMap { r in sequence(first: r, next: \.next).lazy.compactMap(\.inputAccessoryView).first(where: { _ in true }) }
+        let own = first?.inputView ?? first?.inputViewController?.view, giver = first.flatMap { r in sequence(first: r, next: \.next).first { $0.inputAccessoryView != nil } }, over = giver?.inputAccessoryView
         // Text that is only read can be chosen, and asks for no keys.
         let takes = (first as? UITextView)?.isEditable == false ? nil : first as? any UIKeyInput
         (takes as? any UITextInput)?.inputDelegate = stand.ears
         let whole = UIScreen.main.bounds
         guard let first, takes != nil || own != nil || over != nil else { if room != nil { go(to: nil, from: whole) }; return }
         stand.keys.ask(isOn && own == nil ? takes : nil)
-        stand.fill(own: own, over: over)
-        let w = window ?? { let w = Glass(frame: whole); w.windowLevel = UIWindow.Level(10_000_000); w.addSubview(stand); window = w; return w }()
+        stand.fill(own: own, over: over, of: giver)
+        let w = ready()
         let dark: UIUserInterfaceStyle = switch takes?.keyboardAppearance { case .dark: .dark; case .light: .light; default: (first as? UIView)?.traitCollection.userInterfaceStyle ?? .unspecified }
         if w.overrideUserInterfaceStyle != dark { w.overrideUserInterfaceStyle = dark }
         stand.frame = whole
         let high = stand.place()
         if high > 0 { go(to: CGRect(x: 0, y: whole.maxY - high, width: whole.width, height: high), from: whole) } else if room != nil { go(to: nil, from: whole) }
     }
+    /// One lets the focus go. Who has the bar that a field was in takes it again then, so that the bar stays. (That it stays is known; who has the focus then is a guess.)
+    static func left(by r: UIResponder, _ goes: () -> Void) {
+        guard moves == 0, let v = r as? UIView, let bar = stand.over, v.isDescendant(of: bar), let giver = stand.giver, giver !== bar, giver.canBecomeFirstResponder else { return goes() }
+        moves += 1
+        goes()
+        giver.becomeFirstResponder()
+        moves -= 1
+    }
+    /// A bar that has the field in it that is to get the focus stands there already before it has it.
+    static func lends(_ bar: UIView) {
+        if window == nil || bar.window == nil { let w = ready(); stand.fill(own: nil, over: bar); w.isHidden = false }
+    }
+    private static func ready() -> UIWindow { window ?? { Shells.hasEffects = true; let w = Glass(frame: UIScreen.main.bounds); w.windowLevel = UIWindow.Level(10_000_000); w.addSubview(stand); window = w; return w }() }
     /// How long it is on its way
     static let long = 0.3833
     /// What is changed while this is told goes as the keys do, whatever it asks for itself.
@@ -103,10 +119,14 @@ private final class Stand: UIView {
     let keys = KeysView(), ears = Ears()
     private var own: UIView?
     private(set) var over: UIView?
+    /// Who wants that there. After a field in it he is asked, as if it stood in his own window.
+    private(set) weak var giver: UIResponder?
+    override var next: UIResponder? { if let giver, (giver as? UIView)?.isDescendant(of: self) != true { return giver }; return super.next }
     override var part: AskedPart? { AskedPart(nil, subviews.filter { $0 !== over }) }
-    init() { super.init(frame: .zero); ears.keys = keys }
+    init() { super.init(frame: .zero); ears.keys = keys; autoresizesSubviews = false }
     required init?(coder: NSCoder) { unready() }
-    func fill(own: UIView?, over: UIView?) {
+    func fill(own: UIView?, over: UIView?, of giver: UIResponder? = nil) {
+        self.giver = giver
         func change(_ was: UIView?, _ now: UIView?) { guard was !== now else { return }; if was?.superview === self { was?.removeFromSuperview() }; if let now { addSubview(now) } }
         change(self.own, own)
         change(self.over, over)
@@ -116,6 +136,8 @@ private final class Stand: UIView {
     }
     private func high(_ v: UIView) -> CGFloat {
         let s = v.intrinsicContentSize.height
+        // One that says that its height may change is as high as what is in it, whatever it was made with.
+        if v.autoresizingMask.contains(.flexibleHeight) || !v.translatesAutoresizingMaskIntoConstraints { let fit = v.constraints.isEmpty ? s : v.systemLayoutSizeFitting(CGSize(width: bounds.width, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height; if fit > 0 { return fit } }
         return v.constraints.isEmpty && s > 0 && v.frame.height == 0 ? s : v.frame.height > 0 ? v.frame.height : v.systemLayoutSizeFitting(CGSize(width: bounds.width, height: 0)).height
     }
     /// Puts all in its place and says how high it is.
@@ -135,6 +157,9 @@ private final class Stand: UIView {
     }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { let v = super.hitTest(p, with: event); return v === self ? nil : v }
 }
+/// What is written into and isn't text of the app's, as a page of the web: what stands before the caret is all that the keys have to know. It says itself, by
+/// `Keyboard.looks()`, when that is another.
+@_spi(Modules) @MainActor public protocol WrittenElsewhere: UIKeyInput { var before: String { get } }
 /// Hears when the text or the caret is another, for the letters to be large or small.
 private final class Ears: UITextInputDelegate {
     weak var keys: KeysView?
@@ -177,8 +202,9 @@ final class KeysView: UIView {
         letGo()
         look()
     }
-    var writesLarge: Bool { input is any UITextInput && shift == .once }
+    var writesLarge: Bool { (input is any UITextInput || input is any WrittenElsewhere) && shift == .once }
     private var before: String {
+        if let i = input as? any WrittenElsewhere { return i.before }
         guard let i = input as? any UITextInput, let r = i.selectedTextRange, let t = i.textRange(from: i.beginningOfDocument, to: r.start) else { return "" }
         return i.text(in: t) ?? ""
     }
@@ -484,11 +510,14 @@ final class KeysView: UIView {
                 let name = Self.names[input?.returnKeyType ?? .default] ?? "Return"
                 one = piece(k, .button, String(system: name).lowercased(), name == "Next" ? "Next:" : name == "Continue" ? nil : name, enabled: input?.enablesReturnKeyAutomatically != true || input!.hasText)
             case .space: one = piece(k, .key, "space", "space")
-            case .emoji: one = piece(k, .button, "Emoji", "emoji")
+            case .emoji:
+                let r = CGRect(x: 8.477, y: bounds.height - (lies ? 65.301 : 68.301), width: 68.085, height: 68.735)
+                beside.insert(AskedPiece(self, .button, "Emoji", r, in: [AskedPiece(self, .staticText, "", CGRect(origin: r.origin, size: .zero), isOn: true)]), at: 0)
+                continue
             case .talk: beside += [voice(low, true), voice(low, true)]; continue
             case .word: continue
             }
-            if case .emoji = k.does {} else { whole = whole.union(cell(k.r)) }
+            whole = whole.union(cell(k.r))
             keys.append(one)
         }
         guard !whole.isNull else { return nil }
@@ -514,17 +543,25 @@ final class KeysView: UIView {
             keys = out
         }
         let r = lies ? CGRect(x: bounds.midX - 362, y: bounds.height - (isPad ? 171 : 180), width: 724, height: isPad ? 168 : 177) : CGRect(x: 0, y: whole.minY - 7, width: bounds.width, height: whole.height + (isPad ? 11 : 10))
+        func box(_ r: CGRect, _ all: [NSObject]) -> NSObject { AskedPiece(self, .other, r, in: all) }
         // The words over the keys are three buttons, whether they say anything or not.
         var guesses: [NSObject] = []
         if hasRow {
             let row = CGRect(x: lies ? bounds.midX - 362 : 0, y: 0, width: lies ? 724 : bounds.width, height: 44), third = row.width / 3
             let all = isLogin ? [AskedPiece(self, .button, String(system: "Passwords"), row.insetBy(dx: 30, dy: 0), in: [AskedPiece(self, .image, nil, name: "kb-autofill-key", CGRect(x: row.midX - 50.5, y: 14, width: 13, height: 23))])]
                 : words.enumerated().map { i, s in AskedPiece(self, .button, s, CGRect(x: row.minX + CGFloat(i) * third, y: 0, width: third, height: 44)) }
-            let page = AskedPiece(self, .other, nil, name: "CenterPageView", row, in: [AskedPiece(self, .scrollView, nil, row), AskedPiece(self, .other, String(system: "Typing Predictions"), row, in: all)])
-            guesses = [AskedPiece(self, .other, nil, name: "SystemInputAssistantView", row, in: [page])]
+            let words = { AskedPiece(self, .other, String(system: "Typing Predictions"), row, in: $0) }, scroll = AskedPiece(self, .scrollView, nil, row)
+            let parts = Asked.isDeep ? [box(row.insetBy(dx: 0, dy: -600), [scroll]), Shells.deep(2, row, [words([Shells.deep(2, row, all, box)])], box)] : [scroll, words(all)]
+            let page = AskedPiece(self, .other, nil, name: "CenterPageView", row, in: parts)
+            guesses = [AskedPiece(self, .other, nil, name: "SystemInputAssistantView", row, in: [Asked.isDeep ? box(row, [page]) : page])]
+        }
+        // What is in the corners is beside the keys on a phone that lies, and under them on one that stands.
+        if Asked.isDeep {
+            let low = CGRect(x: 0, y: r.minY, width: bounds.width, height: bounds.height - r.minY), back = CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height + 1)
+            let board = box(r, [AskedPiece(self, .keyboard, r, in: [box(r, [AskedPiece(self, .other, nil, name: "UIKeyboardLayoutStar Preview", r, in: keys)])])]), corners = box(low, beside)
+            return AskedPart(.other, guesses + [Shells.deep(3, back, [], box)] + (lies ? [corners, board] : [board, corners]))
         }
         let board = [AskedPiece(self, .keyboard, r, in: [AskedPiece(self, .other, nil, name: "UIKeyboardLayoutStar Preview", r, in: keys)])]
-        // What is in the corners is beside the keys on a phone that lies, and under them on one that stands.
         return AskedPart(.other, guesses + (lies ? beside + board : board + beside))
     }
     /// Each key is heard and found by its name.

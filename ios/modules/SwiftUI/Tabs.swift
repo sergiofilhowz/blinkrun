@@ -66,7 +66,7 @@ extension TabViewStyle where Self == DefaultTabViewStyle { public nonisolated st
 extension TabViewStyle where Self == PageTabViewStyle { public nonisolated static var page: Self { Self() }; public nonisolated static func page(indexDisplayMode: PageTabViewStyle.IndexDisplayMode) -> Self { Self(indexDisplayMode: indexDisplayMode) } }
 
 /// Has a row of tabs of its own.
-@MainActor protocol Tabbed: Node { var hasRow: Bool { get }; func isNamed(_ i: Int) -> Bool }
+@MainActor protocol Tabbed: Node { var hasRow: Bool { get }; var seeks: Bool { get }; func isNamed(_ i: Int) -> Bool }
 extension TabView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { TabsNode<Selection, Content>(Self.self, up, host, env) } }
 
 /// What the row shows of a tab.
@@ -76,7 +76,8 @@ struct TabFace: Equatable {
     var told: String { badge.map { n in Int(n).map { String(system: "{0} items", one: "{0} item", $0) } ?? n } ?? "" }
 }
 /// Has a row of tabs that gets small, or large again, as somebody scrolls.
-@MainActor protocol Shrinking: Node { func scrolled(_ v: UIScrollView) }
+@MainActor protocol Shrinking: Node { func scrolled(_ v: UIScrollView); func goes(_ v: UIScrollView, _ now: UIScrollView.Going) }
+extension Shrinking { func goes(_ v: UIScrollView, _ now: UIScrollView.Going) {} }
 
 final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shrinking {
     private var view: TabView<S, C>?, kid: Node?, row: Node?, at = 0, faces: [TabFace] = [], scheme: ColorScheme?, count = 0
@@ -134,8 +135,10 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
         return S.self == Int.self ? i as? S : nil
     }
     private func tag(_ i: Int) -> S? { tag(tabs[i], i) }
-    /// A tab that nobody gave a value goes by its picture, among others that do.
-    func isNamed(_ i: Int) -> Bool { i < tabs.count && tabs.count > 1 && !faces.contains { $0.own != nil } && Self.said(tabs[i], "tag") == nil && tabs[i].node?.ups().prefix { $0 !== self }.contains { $0 is any Sleeper } != true }
+    /// Whether one of them is for a search
+    var seeks: Bool { faces.contains { $0.isSearch } }
+    /// A tab that nobody gave a value goes by its picture, among others, where none has a picture of the app's own.
+    func isNamed(_ i: Int) -> Bool { i < tabs.count && tabs.count > 1 && !(faces.count > 5 && i == most) && !faces.contains { $0.own != nil } && Self.said(tabs[i], "tag") == nil && tabs[i].node?.ups().prefix { $0 !== self }.contains { $0 is any Sleeper } != true }
     private static func face(_ b: Box) -> TabFace {
         var f = TabFace()
         func look(_ b: Box) { if let t = b as? TextBox { f.words += t.string.string } else if let p = b as? PictureBox, f.picture == nil, f.own == nil { f.picture = p.image.symbolName; if f.picture == nil { f.own = p.image.barred } }; b.inside.forEach(look) }
@@ -147,7 +150,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
     override func again() {
         guard let view else { return }
         var inner = env
-        for name in ["tabViewStyle", "largeTitle", "drawer", "inStack", "oldStack", "column", "stackName", "tabAccessory", "tabBarMinimizeBehavior", "tabViewSearchActivation", "searchLink", "shrinks"] { inner[told: name] = nil }
+        for name in ["tabViewStyle", "largeTitle", "barSlides", "drawer", "inStack", "oldStack", "column", "stackName", "tabAccessory", "tabBarMinimizeBehavior", "tabViewSearchActivation", "searchLink", "shrinks"] { inner[told: name] = nil }
         if shrinks != nil { inner[told: "shrinks"] = [WeakNode(node: self)] }
         if env.told["tabViewSearchActivation"] != nil { inner[told: "searchLink"] = [SearchLink(own: link, turn: link.now)] }
         func open<V: View>(_ v: V) { kid = grow(kid, v, inner, self) }
@@ -311,7 +314,7 @@ private struct MoreList: UIViewControllerRepresentable {
         let c = context.coordinator
         c.pick = pick
         c.items = faces.map { f in
-            let i = UITabBarItem(title: f.words, image: f.picture.flatMap { UIImage(systemName: Symbol.isKnown($0 + ".fill") ? $0 + ".fill" : $0) } ?? f.own?.uiKit, selectedImage: nil)
+            let i = UITabBarItem(title: f.words, image: f.picture.flatMap { UIImage(systemName: Symbol.isKnown($0 + ".fill") ? $0 + ".fill" : $0) } ?? f.own?.uiKit(context.environment), selectedImage: nil)
             i.badgeValue = f.badge
             return i
         }

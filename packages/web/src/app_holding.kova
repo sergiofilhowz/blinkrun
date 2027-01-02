@@ -1,0 +1,462 @@
+import css
+import dom::names
+import gfx
+import jsvm
+import paint
+import std
+import std::math
+
+// A finger that stays on a page in a web view of an app: on a link or a picture the phone shows a
+// menu, and words are chosen, which then have a handle at both ends. The page says what is there,
+// the menus and the handles are the app's.
+
+pub struct AppHeld {
+    // Where it is: what is chosen there is that frame's.
+    pub frame: u32,
+    // Addresses, "" for none.
+    pub link: String,
+    pub picture: String,
+    // The lines of the link, or the picture, in the page.
+    pub boxes: List<Rect>,
+    pub has_words: bool,
+    // What can be written into.
+    pub is_field: bool,
+}
+
+// What a finger does to what is chosen.
+pub enum AppChoice implements std::Equality {
+    // The word there, and with it all up to another one.
+    Word,
+    OnToWord,
+    // One of the ends goes there.
+    Start,
+    End,
+    All,
+    Nothing,
+    // The caret of what has the keys, and that of a tap, which goes to an end of the word.
+    Caret,
+    Tap,
+}
+
+pub struct AppChosen {
+    pub words: String,
+    // Line by line, in the page.
+    pub boxes: List<Rect>,
+    // Of what has the keys and is written into: where the next letter goes, if nothing is chosen;
+    // the colour that the page gives the caret; what stands before it, which the letters to come go
+    // by; and whether there is any text.
+    pub is_written: bool = false,
+    pub box: Rect = Rect{ x: 0.0, y: 0.0, width: 0.0, height: 0.0 },
+    pub caret: ?Rect = null,
+    pub caret_color: ?gfx::Color = null,
+    pub before: String = "",
+    pub has_text: bool = false,
+}
+
+// What is at a place in the page. A page that keeps the finger for itself has nothing there.
+pub fn (t: mut Tab)->app_holds(at: Point) AppHeld {
+    t->ensure_layout()
+    return t.page.held_at(at, t.page.scroll_offset(t.page.document))
+}
+
+// `corner`: what is added to a place in this window for one in the page.
+fn (p: Page).held_at(at: Point, corner: Point) AppHeld {
+    var out = AppHeld{
+        frame: p.frame,
+        link: "",
+        picture: "",
+        boxes: List<Rect>.new(),
+        has_words: false,
+        is_field: false,
+    }
+    let here = Point{ x: at.x - corner.x, y: at.y - corner.y }
+    let node: u32 = p.pointed(here)
+    let i: ?usize = p.child_at(node)
+    if i != null {
+        return p.children[i].tab.page.held_at(at, p.inner_corner(node, corner))
+    }
+    if node == 0 || p.input.touched.is_taken || p.input.touched.slider != 0 {
+        return out
+    }
+    out.is_field = p.is_text_field(node) || p.is_editable(node)
+    if out.is_field {
+        return out
+    }
+    let text: u32 = p.hit_text(here)
+    let link: u32 = p.link_around(node, p.document)
+    out.has_words = text != 0 && p.is_selectable(text) && (link != 0 || p.starts_selection(node))
+    let style: ?css::Style = p.style_or_none(node)
+    if style != null && !p.styled.engine.tables.calls_out(style) {
+        return out
+    }
+    if p.dom.is_html(node, TAG_IMG) {
+        out.picture = p.html_image_element_current_src(node)
+    }
+    if link != 0 {
+        out.link = p.html_hyperlink_element_utils_href(link)
+    }
+    if out.picture != "" {
+        out.boxes->push(p.rect(node).moved(corner))
+    } else if link != 0 {
+        for q in p.own_quads(link) {
+            out.boxes->push(p.out_bounds(q.bounds()).moved(corner))
+        }
+    }
+    return out
+}
+
+fn (r: Rect).moved(by: Point) Rect {
+    return Rect{ x: r.x + by.x, y: r.y + by.y, width: r.width, height: r.height }
+}
+
+// What is added to a place in the window of the frame that an element shows, if `corner` is that of
+// this one.
+fn (p: Page).inner_corner(owner: u32, corner: Point) Point {
+    let place: Rect = p.rect(owner)
+    let inset: Point = p.point_in_frame(owner, Point{ x: place.x, y: place.y })
+    return Point{ x: corner.x + place.x - inset.x, y: corner.y + place.y - inset.y }
+}
+
+fn (p: Page).corner_of(frame: u32, corner: Point) ?Point {
+    if p.frame == frame {
+        return corner
+    }
+    for child in p.children {
+        let found: ?Point = child.tab.page.corner_of(frame, p.inner_corner(child.owner, corner))
+        if found != null {
+            return found
+        }
+    }
+    return null
+}
+
+pub fn (t: mut Tab)->app_chooses(frame: u32, how: AppChoice, at: Point) {
+    t->ensure_layout()
+    let corner: ?Point = t.page.corner_of(frame, t.page.scroll_offset(t.page.document))
+    if corner == null || !t->enter(frame) {
+        return
+    }
+    let tab: ?mut Tab = mut t->frame_tab_mut(frame)
+    if tab != null {
+        let here = Point{ x: at.x - corner.x, y: at.y - corner.y }
+        tab.page->choose_by_finger(mut tab.vm, how, here)
+        tab.page->after_task(mut tab.vm)
+    }
+    t->leave(frame)
+}
+
+fn (p: mut Page)->choose_by_finger(vm: mut jsvm::Vm, how: AppChoice, at: Point) {
+    // No tap comes of this finger any more.
+    p.input.touched.is_taken = true
+    match how {
+        AppChoice.Nothing => {
+            p->select_nothing()
+            return
+        }
+        AppChoice.All => {
+            p->select_everything(mut vm, true)
+            return
+        }
+        AppChoice.Word => {
+            p->choose_word(mut vm, at)
+            return
+        }
+        AppChoice.Caret, AppChoice.Tap => {
+            let root: u32 = p.written_into()
+            var place: Position = p.pointed_place(at, root)
+            if root == 0 || place.node == 0 {
+                return
+            }
+            if how == AppChoice.Tap {
+                place = p.end_of_word(place)
+            }
+            p->choose(place, place)
+            return
+        }
+        _ => {}
+    }
+    let now: ?PlaceRange = p.chosen_range()
+    if now == null {
+        return
+    }
+    let place: Position = p.pointed_place(at, p.caret_root(now.start.node))
+    if place.node == 0 || !p.has_same_root(place, now.start) {
+        return
+    }
+    match how {
+        AppChoice.Start => {
+            if p.compare_places(place, now.end) < 0 {
+                p->choose(place, now.end)
+            }
+        }
+        AppChoice.End => {
+            if p.compare_places(now.start, place) < 0 {
+                p->choose(now.start, place)
+            }
+        }
+        _ => {
+            let word: PlaceRange = p.word_around(place)
+            if p.compare_places(word.end, now.end) > 0 {
+                p->choose(now.start, word.end)
+            } else if p.compare_places(word.start, now.start) < 0 {
+                p->choose(word.start, now.end)
+            }
+        }
+    }
+}
+
+// The end of the word around a place that is nearer: `wordBoundaryForPositionWithoutCrossingLine`.
+fn (p: Page).end_of_word(place: Position) Position {
+    let word: PlaceRange = p.word_around(place)
+    if word.start.node != place.node || word.end.node != place.node {
+        return place
+    }
+    if place.offset - word.start.offset < word.end.offset - place.offset {
+        return word.start
+    }
+    return word.end
+}
+
+fn (p: mut Page)->choose_word(vm: mut jsvm::Vm, at: Point) {
+    let node: u32 = p.pointed(at)
+    let root: u32 = p.root_pressed(node)
+    let span: PlaceRange = p.whole_range(node) ?? p.word_around(p.pointed_place(at, root))
+    if !span.is_empty() && p->ask_selectstart(mut vm, node, at) {
+        p->choose(span.start, span.end)
+    }
+}
+
+// What is chosen in a frame, and what of it is written into.
+pub fn (t: mut Tab)->app_chosen(frame: u32) AppChosen {
+    var out = AppChosen{ words: "", boxes: List<Rect>.new(), .. }
+    t->ensure_layout()
+    let corner: ?Point = t.page.corner_of(frame, t.page.scroll_offset(t.page.document))
+    if corner == null || !t->enter(frame) {
+        return out
+    }
+    let tab: ?mut Tab = mut t->frame_tab_mut(frame)
+    if tab != null {
+        out.words = tab.page->selection_to_string()
+        out.boxes = tab.page.chosen_lines()
+        tab.page.tell_written(mut out)
+        for r in mut out.boxes {
+            r.* = r.moved(corner)
+        }
+        out.box = out.box.moved(corner)
+        let caret: ?Rect = out.caret
+        if caret != null {
+            out.caret = caret.moved(corner)
+        }
+    }
+    t->leave(frame)
+    return out
+}
+
+// The field or the editing host that has the keys, 0 for none. Days are chosen, not written.
+fn (p: Page).written_into() u32 {
+    let field: u32 = p.focused_field()
+    if field != 0 {
+        if p.is_input(field) && p.input_kind(field).is_temporal() {
+            return 0
+        }
+        return field
+    }
+    let node: u32 = p.input.focus.node
+    if node != 0 && p.is_editable(node) {
+        return p.editing_host(node)
+    }
+    return 0
+}
+
+const MOST_BEFORE: u32 = 200
+
+fn (p: Page).tell_written(out: mut AppChosen) {
+    let root: u32 = p.written_into()
+    let now: ?PlaceRange = p.chosen_range()
+    if root == 0 || now == null || p.caret_root(now.start.node) != root {
+        return
+    }
+    out.is_written = true
+    out.box = p.rect(root)
+    let to: u32 = now.start.offset
+    let from: u32 = to - math::min(to, MOST_BEFORE)
+    if p.is_text_field(root) {
+        let text: String = p.field_text(root)
+        out.has_text = text.len() > 0
+        if !p.is_input_of(root, InputKind.Password) {
+            out.before = utf16_part(text, from, to)
+        }
+    } else {
+        out.has_text = true
+        if p.dom.is_text(now.start.node) {
+            out.before = utf16_part(p.dom.node(now.start.node).data, from, to)
+        }
+    }
+    if !now.is_empty() || p.is_off(root) || p.dom.has_attribute(root, names::READONLY) {
+        return
+    }
+    let caret: Rect = p.shown_caret(now.start, root)
+    let middle: f64 = caret.y + caret.height / 2.0
+    if caret.height <= 0.0 || middle < out.box.y || middle > out.box.y + out.box.height {
+        return
+    }
+    out.caret = caret
+    let style: ?css::Style = p.style_or_none(root)
+    if style != null && !style.caret_color_auto {
+        out.caret_color = paint::color_of(style.caret_color)
+    }
+}
+
+// The words alone, without the boxes around them.
+fn (p: Page).chosen_lines() List<Rect> {
+    var out = List<Rect>.new()
+    let now: ?PlaceRange = p.chosen_range()
+    if now == null || now.is_empty() {
+        return out
+    }
+    if p.is_text_field(now.start.node) {
+        if p.written_into() == now.start.node {
+            p.push_field_lines(now, mut out)
+        }
+        return out
+    }
+    var parts = List<RectState>.new()
+    let stop: u32 = p.past_last_in(now.end)
+    var node: u32 = p.first_in(now.start)
+    for node != 0 && node != stop {
+        if p.dom.is_text(node) && p.is_selectable(node) {
+            var from: u32 = 0
+            var to: u32 = p.length_of(node)
+            if node == now.start.node {
+                from = now.start.offset
+            }
+            if node == now.end.node {
+                to = now.end.offset
+            }
+            if from < to {
+                p.append_text_rects(node, from, to, mut parts)
+            }
+        }
+        node = p.dom.next_in_tree(node, 0)
+    }
+    for r in parts {
+        out->push(Rect{ x: r.x, y: r.y, width: r.width, height: r.height })
+    }
+    return out
+}
+
+// From one caret to the other, as far as the field shows it: the lines between both are as wide as
+// it is.
+fn (p: Page).push_field_lines(now: PlaceRange, out: mut List<Rect>) {
+    let a: Rect = p.caret_rect(now.start)
+    let b: Rect = p.caret_rect(now.end)
+    let box: Rect = p.rect(now.start.node)
+    let right: f64 = box.x + box.width
+    let end: f64 = a.y + a.height
+    var all = List<Rect>.new()
+    if b.y < end {
+        all->push(Rect{ x: a.x, y: a.y, width: b.x - a.x, height: a.height })
+    } else {
+        all->push(Rect{ x: a.x, y: a.y, width: right - a.x, height: a.height })
+        if b.y > end {
+            all->push(Rect{ x: box.x, y: end, width: box.width, height: b.y - end })
+        }
+        all->push(Rect{ x: box.x, y: b.y, width: b.x - box.x, height: b.height })
+    }
+    for r in all {
+        let left: f64 = math::max(r.x, box.x)
+        let top: f64 = math::max(r.y, box.y)
+        let wide: f64 = math::min(r.x + r.width, right) - left
+        let high: f64 = math::min(r.y + r.height, box.y + box.height) - top
+        if wide > 0.0 && high > 0.0 {
+            out->push(Rect{ x: left, y: top, width: wide, height: high })
+        }
+    }
+}
+
+// What the phone's own menus do to what is chosen, or to a field: "Copy", "Cut", "Paste", as the
+// keys do it.
+pub fn (t: mut Tab)->app_edits(frame: u32, what: String) {
+    if !t->enter(frame) {
+        return
+    }
+    let tab: ?mut Tab = mut t->frame_tab_mut(frame)
+    if tab != null {
+        tab.page->run_key_command(mut tab.vm, what)
+        tab.page->after_task(mut tab.vm)
+    }
+    t->leave(frame)
+}
+
+// ---- the phone's pasteboard ----------------------------------------------------------------------
+
+// Counts what the pages of the context have copied.
+pub fn (t: Tab).clipboard_turn() u32 {
+    return t.page.shared.clipboard_turn
+}
+
+pub fn (t: Tab).clipboard() List<ClipboardEntry> {
+    var out = List<ClipboardEntry>.new()
+    for entry in t.page.shared.clipboard {
+        out->push(entry.clone())
+    }
+    return out
+}
+
+// What somebody else has copied.
+pub fn (t: mut Tab)->put_clipboard(entries: own List<ClipboardEntry>) {
+    t.page.shared.clipboard = own entries
+}
+
+// The ground of what is chosen, which goes by the tint of the app's view.
+pub fn (t: mut Tab)->color_choice(ground: gfx::Color) {
+    t.page->color_choice(ground)
+}
+
+fn (p: mut Page)->color_choice(ground: gfx::Color) {
+    p.options.chosen_ground = ground
+    for child in mut p.children {
+        child.tab.page->color_choice(ground)
+    }
+}
+
+// One number for all that is marked in the page and isn't told by its version: what is chosen and
+// highlighted, and in which colour, and what was put into its controls.
+fn (p: Page).marks_now() u64 {
+    var all: u64 = u64(p.input.looks)
+    let ground: ?gfx::Color = p.options.chosen_ground
+    if ground != null {
+        for part in [_]f32([ground.r, ground.g, ground.b, ground.a]) {
+            all = mixed(all, u32(part * 255.0))
+        }
+    }
+    if p.selection.range != 0 {
+        all = mixed_range(all, p.ranges.slab.at(p.selection.range))
+    }
+    let field: u32 = p.focused_field()
+    if field != 0 {
+        let at: FieldSelection = p.field_selection(field)
+        all = mixed(mixed(mixed(all, field), at.start), at.end)
+    }
+    for it in p.highlights.registry {
+        let one: HighlightState = p.highlights.slab.at(it.highlight)
+        all = mixed(mixed(all, it.highlight), u32(one.priority + 0x10000))
+        for range in one.ranges {
+            all = mixed_range(all, p.ranges.slab.at(range))
+        }
+    }
+    for child in p.children {
+        all = (all *% MIXES) +% child.tab.page.marks_now()
+    }
+    return all
+}
+
+const MIXES: u64 = 0x100_0000_01B3
+
+fn mixed(sum: u64, one: u32) u64 {
+    return (sum ^ u64(one)) *% MIXES +% 1
+}
+
+fn mixed_range(sum: u64, r: RangeState) u64 {
+    return mixed(mixed(mixed(mixed(sum, r.start.node), r.start.offset), r.end.node), r.end.offset)
+}

@@ -40,6 +40,7 @@ public struct CFRange: Equatable, Sendable {
 }
 public func CFRangeMake(_ location: Int, _ length: Int) -> CFRange { CFRange(location: location, length: length) }
 
+public let kCFAbsoluteTimeIntervalSince1970: CFTimeInterval = 978307200, kCFAbsoluteTimeIntervalSince1904: CFTimeInterval = 3061152000
 public func CFAbsoluteTimeGetCurrent() -> CFAbsoluteTime { Date().timeIntervalSinceReferenceDate }
 public typealias CFErrorDomain = CFString
 public func CFErrorCreate(_ a: CFAllocator!, _ domain: CFErrorDomain!, _ code: CFIndex, _ userInfo: CFDictionary!) -> CFError! { NSError(domain: domain as String, code: code, userInfo: userInfo.map { $0 as NSDictionary } as? [String: Any] ?? [:]) }
@@ -203,6 +204,16 @@ public func CFStringTokenizerGetCurrentTokenRange(_ t: CFStringTokenizer!) -> CF
 public func CFStringTokenizerCopyCurrentTokenAttribute(_ t: CFStringTokenizer!, _ what: CFOptionFlags) -> CFTypeRef! { unready("what a CFStringTokenizer says of a word besides where it is") }
 
 public typealias CFStringEncoding = UInt32
+public enum CFStringEncodings: CFIndex, Sendable {
+    case dosLatinUS = 0x400, dosGreek = 0x405, dosBalticRim, dosLatin1 = 0x410, dosGreek1, dosLatin2, dosCyrillic, dosTurkish, dosPortuguese, dosIcelandic, dosHebrew, dosCanadianFrench, dosArabic, dosNordic, dosRussian, dosGreek2, dosThai
+    case dosJapanese = 0x420, dosChineseSimplif, dosKorean, dosChineseTrad, windowsLatin2 = 0x501, windowsCyrillic, windowsGreek, windowsLatin5, windowsHebrew, windowsArabic, windowsBalticRim, windowsVietnamese
+    case isoLatin2 = 0x202, isoLatin3, isoLatin4, isoLatinCyrillic, isoLatinArabic, isoLatinGreek, isoLatinHebrew, isoLatin5, isoLatin6, isoLatinThai
+    case GB_2312_80 = 0x630, GBK_95, GB_18030_2000, ISO_2022_JP = 0x820, EUC_JP = 0x920, EUC_CN = 0x930, EUC_TW, EUC_KR = 0x940, shiftJIS = 0xA01, KOI8_R, big5, macRomanLatin1, HZ_GB_2312, big5_HKSCS_1999, VISCII, KOI8_U, big5_E
+}
+/// Those that Foundation has a number of its own for.
+private let encodings: [(CFStringEncoding, UInt)] = [(0, 30), (0x500, 12), (0x201, 5), (0xB01, 2), (0x600, 1), (0x08000100, 4), (0xBFF, 7), (0x100, 10), (0x202, 9), (0x920, 3), (0xA01, 8), (0x420, 8), (0x501, 15), (0x502, 11), (0x503, 13), (0x504, 14), (0x820, 21), (0x21, 6)]
+public func CFStringConvertEncodingToNSStringEncoding(_ e: CFStringEncoding) -> UInt { encodings.first { $0.0 == e }?.1 ?? UInt(e) | 0x80000000 }
+public func CFStringConvertNSStringEncodingToEncoding(_ e: UInt) -> CFStringEncoding { encodings.first { $0.1 == e }?.0 ?? CFStringEncoding(truncatingIfNeeded: e & 0x7FFFFFFF) }
 public enum CFStringBuiltInEncodings: CFStringEncoding, Sendable {
     case macRoman = 0, windowsLatin1 = 0x500, isoLatin1 = 0x201, nextStepLatin = 0xB01, ASCII = 0x600, unicode = 0x100, UTF8 = 0x8000100, nonLossyASCII = 0xBFF
     case UTF16BE = 0x10000100, UTF16LE = 0x14000100, UTF32 = 0xC000100, UTF32BE = 0x18000100, UTF32LE = 0x1C000100

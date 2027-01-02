@@ -110,6 +110,18 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
     final var _told: ObservableObjectPublisher?
     /// Something will be different: the property in this place, or any of them if it is below 0.
     open func _willChange(_ i: Int) { _told?.send() }
+    /// It gets other values at once, and not by being set. What those hear then who watch a key of it isn't known yet.
+    final func _changes(by what: String) { if _isWatched(self) { unready("what those are told who watch a key of a managed object that \(what) changes") } }
+    /// Tells who watches keys of it, all of them or those in these places, around a change that comes at once. The first key hears first
+    /// that something will be different, and last that it is.
+    final func _tells(_ places: [Int]? = nil, _ change: () -> Void) {
+        guard let told = _dynamicTold, _isWatched(self) else { change(); return }
+        let all = entity._all, names = places.map { $0.map { all[$0].name } } ?? all.map(\.name)
+        for n in names { told(self, n, true) }
+        change()
+        // Whoever heard of it may have been the last to watch.
+        for n in names.reversed() { _dynamicTold?(self, n, false) }
+    }
     public final var objectWillChange: ObservableObjectPublisher { if let _told { return _told }; let p = ObservableObjectPublisher(); _told = p; return p }
 
     // MARK: What happens to it
@@ -129,13 +141,19 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
     open func _isLost(_ c: NSManagedObjectContext?) {}
     /// Becomes what the store has of it.
     final func _fire() {
-        guard let c = _context else { if _state.contains(.gone) { _isLost(nil) }; _state.remove(.fault); _values = entity._beginning; return }
+        guard let c = _context else {
+            // One whose context is gone stays a fault, and has nothing.
+            if _state.contains(.gone) { _isLost(nil); if _values.isEmpty { _values = entity._nothing }; return }
+            _state.remove(.fault)
+            _values = entity._beginning
+            return
+        }
         guard let r = c._newest(self) else {
             _isLost(c)
             guard c.shouldDeleteInaccessibleFaults else { fatalError("CoreData could not fulfill a fault for '\(_id)'") }
             _state.remove(.fault)
             _state.insert(.gone)
-            _values = entity._all.map { $0 is NSRelationshipDescription && ($0 as! NSRelationshipDescription).isToMany ? .many(nil) : .none }
+            _values = entity._nothing
             c._lost(self)
             return
         }
@@ -203,16 +221,14 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
         if _state.contains(.fault) { _fire() }
         let p = entity._all[i]
         if let r = p as? NSRelationshipDescription { _relate(i, r, v); return }
-        let told = _tells
-        let old = told ? _plain(i) : nil
+        _dynamicTold?(self, p.name, true)
         _touch(i)
         _values[i] = v
-        if told { _dynamicTold?(self, p.name, old as Any, _plain(i) as Any) }
+        _dynamicTold?(self, p.name, false)
     }
-    private final var _tells: Bool { _dynamicTold != nil }
     /// Sets a relationship: who isn't on the other side any more hears of it, and who is there now.
     private func _relate(_ i: Int, _ r: NSRelationshipDescription, _ v: _Kept) {
-        let old = _tells ? _plain(i) : nil
+        _dynamicTold?(self, r.name, true)
         if r.isToMany {
             let was = _many(i)
             var now: [NSManagedObject] = []
@@ -234,7 +250,7 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
             _values[i] = v
             if was !== now, let back = r.inverseRelationship { was?._lose(back, self); now?._gain(back, self) }
         }
-        if _tells { _dynamicTold?(self, r.name, old as Any, _plain(i) as Any) }
+        _dynamicTold?(self, r.name, false)
     }
     private func _belongs(_ o: NSManagedObject, _ r: NSRelationshipDescription) {
         if let a = _context, let b = o._context, a !== b { fatalError("Illegal attempt to establish a relationship '\(r.name)' between objects in different contexts (source = \(self) , destination = \(o))") }
@@ -263,35 +279,35 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
         let i = r._at
         if r.isToMany {
             guard case .many(let m?) = _get(i), m.place(o) != nil else { return }
-            let told = _tells, old = told ? _plain(i) : nil
+            _dynamicTold?(self, r.name, true)
             _touch(i)
             let c = _own(m, i)
             c.remove(o, ordered: r._keepsOrder)
-            if told { _dynamicTold?(self, r.name, old as Any, _plain(i) as Any) }
+            _dynamicTold?(self, r.name, false)
         } else if _one(i) === o {
-            let told = _tells, old = told ? _plain(i) : nil
+            _dynamicTold?(self, r.name, true)
             _touch(i)
             _values[i] = .none
-            if told { _dynamicTold?(self, r.name, old as Any, NSNull()) }
+            _dynamicTold?(self, r.name, false)
         }
     }
     final func _gain(_ r: NSRelationshipDescription, _ o: NSManagedObject) {
         if _state.contains(.fault) { _fire() }
         let i = r._at
-        let told = _tells
         if r.isToMany {
             guard case .many(let m) = _get(i), m?.place(o) == nil else { return }
-            let old = told ? _plain(i) : nil
+            _dynamicTold?(self, r.name, true)
             _touch(i)
             if let m { _own(m, i).add(o) } else { _values[i] = .many(_Many([o])) }
-            if told { _dynamicTold?(self, r.name, old as Any, _plain(i) as Any) }
+            _dynamicTold?(self, r.name, false)
         } else {
             let was = _one(i)
             if was === o { return }
+            _dynamicTold?(self, r.name, true)
             _touch(i)
             _values[i] = .one(o)
             if let was, let back = r.inverseRelationship { was._lose(back, self) }
-            if told { _dynamicTold?(self, r.name, was as Any, o) }
+            _dynamicTold?(self, r.name, false)
         }
     }
     /// The list that may be changed: what it was before the event stays as it is.
@@ -324,14 +340,14 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
         for x in all { guard let o = x as? NSManagedObject else { wrong() }; m.add(o) }
         return .many(m)
     }
-    open override func value(forKey key: String) -> Any? { if let i = entity._place(key) { return _plain(i) }; return super.value(forKey: key) }
+    open override func value(forKey key: String) -> Any? { if let i = entity._place(key) { return _plain(i).map { $0 as AnyObject } }; return super.value(forKey: key) }
     open override func setValue(_ v: Any?, forKey key: String) {
         guard let i = entity._place(key) else { return super.setValue(v, forKey: key) }
         _set(i, _taken(v, entity._all[i]))
     }
     open override func value(forUndefinedKey key: String) -> Any? { fatalError("[<\(NSStringFromClass(type(of: self))) 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))> valueForUndefinedKey:]: the entity \(entity.name ?? "") is not key value coding-compliant for the key \"\(key)\".") }
     open override func setValue(_ value: Any?, forUndefinedKey key: String) { fatalError("[<\(NSStringFromClass(type(of: self))) 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))> setValue:forUndefinedKey:]: the entity \(entity.name ?? "") is not key value coding-compliant for the key \"\(key)\".") }
-    open func primitiveValue(forKey key: String) -> Any? { guard let i = entity._place(key) else { return value(forUndefinedKey: key) }; return _plain(i) }
+    open func primitiveValue(forKey key: String) -> Any? { guard let i = entity._place(key) else { return value(forUndefinedKey: key) }; return _plain(i).map { $0 as AnyObject } }
     open func setPrimitiveValue(_ v: Any?, forKey key: String) {
         guard let i = entity._place(key) else { return setValue(v, forUndefinedKey: key) }
         if _state.contains(.fault) { _fire() }
@@ -359,12 +375,10 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
         }
         super.didChangeValue(forKey: key)
     }
-    open func willChangeValue(forKey key: String, withSetMutation m: NSKeyValueSetMutationKind, using objects: Set<AnyHashable>) { willChangeValue(forKey: key) }
-    open func didChangeValue(forKey key: String, withSetMutation m: NSKeyValueSetMutationKind, using objects: Set<AnyHashable>) { didChangeValue(forKey: key) }
-    open func mutableSetValue(forKey key: String) -> NSMutableSet { guard let i = entity._place(key) else { return value(forUndefinedKey: key) as! NSMutableSet }; return LiveSet(self, i) }
-    open func mutableOrderedSetValue(forKey key: String) -> NSMutableOrderedSet { guard let i = entity._place(key) else { return value(forUndefinedKey: key) as! NSMutableOrderedSet }; return LiveOrderedSet(self, i) }
-    open func dictionaryWithValues(forKeys keys: [String]) -> [String: Any] { Dictionary(keys.map { ($0, value(forKey: $0) ?? NSNull()) }) { $1 } }
-    open func setValuesForKeys(_ all: [String: Any]) { for (k, v) in all { setValue(v is NSNull ? nil : v, forKey: k) } }
+    open override func willChangeValue(forKey key: String, withSetMutation m: NSKeyValueSetMutationKind, using objects: Set<AnyHashable>) { willChangeValue(forKey: key) }
+    open override func didChangeValue(forKey key: String, withSetMutation m: NSKeyValueSetMutationKind, using objects: Set<AnyHashable>) { didChangeValue(forKey: key) }
+    open override func mutableSetValue(forKey key: String) -> NSMutableSet { guard let i = entity._place(key) else { return value(forUndefinedKey: key) as! NSMutableSet }; return LiveSet(self, i) }
+    open override func mutableOrderedSetValue(forKey key: String) -> NSMutableOrderedSet { guard let i = entity._place(key) else { return value(forUndefinedKey: key) as! NSMutableOrderedSet }; return LiveOrderedSet(self, i) }
 
     open func hasFault(forRelationshipNamed key: String) -> Bool {
         guard let i = entity._place(key), let r = entity._all[i] as? NSRelationshipDescription else { return false }
@@ -391,6 +405,7 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
         }
     }
     open func committedValues(forKeys keys: [String]?) -> [String: Any] {
+        willAccessValue(forKey: nil)
         guard let r = _row else { return [:] }
         var out: [String: Any] = [:]
         for k in keys ?? entity._all.map(\.name) {
@@ -430,7 +445,6 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
         return "{\n" + entity._all.indices.map { "    \(entity._all[$0].name) = \(one($0));\n" }.joined() + "}"
     }
 }
-@_foreign public enum NSKeyValueSetMutationKind: UInt, Sendable { case union = 1, minus, intersect, set }
 extension NSRelationshipDescription { final var _keepsOrder: Bool { isOrdered || entity.managedObjectModel?._isSwiftData ?? false } }
 
 /// What is at a key of an object, for who wants to change it in place

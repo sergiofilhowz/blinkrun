@@ -24,7 +24,7 @@ test "a project of Xcode 27" {
     testing::expect(app.text_at("productType") == APPLICATION)
     let phases: List<String> = app.texts_at("buildPhases")
     testing::expect(x.files_of(phases[0]) == "/s/App/One.swift /s/App/Two.swift")
-    testing::expect(phases[1] == "R1")
+    testing::expect(phases.len() == 3 && phases[2] == "R1")
     testing::expect(x.files_of("R1") == "/s/App")
     testing::expect(x.place_of("P1") == "")
     let shared: List<String> = app.texts_at("fileSystemSynchronizedGroups")

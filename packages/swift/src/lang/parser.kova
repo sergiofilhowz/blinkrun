@@ -39,11 +39,16 @@ pub struct Failure {
     pub wanted: String,
     // Nothing is wanted there: it is nested deeper than is read.
     pub deep: bool,
+    // `wanted` is all there is to say.
+    pub whole: bool = false,
 }
 
 pub fn (f: Failure).said() String {
     if f.deep {
         return "structure nesting level exceeded maximum of ${DEEPEST}"
+    }
+    if f.whole {
+        return f.wanted.clone()
     }
     return "wanted ${f.wanted}"
 }
@@ -61,6 +66,8 @@ pub struct Parser {
     // Where the next token is looked for, and where the part of the file that is read ends
     at: usize,
     limit: usize,
+    // What is read is the body of something, and not a whole file.
+    inside: bool,
     last_end: u32,
     // Where the token ends that is before the `try` and the `await` that this one follows
     before: u32,
@@ -104,6 +111,7 @@ pub fn Parser.new(src: own String, atoms: own Atoms, config: own Config) Parser 
         tok: NO_TOKEN,
         at: 0,
         limit: size,
+        inside: false,
         last_end: 0,
         before: 0,
         depth: 0,
@@ -195,6 +203,7 @@ pub fn (p: mut Parser)->file() u32 {
 
 pub fn (p: mut Parser)->file_at(from: u32, to: u32) u32 {
     p->begin(from, to)
+    p.inside = false
     if p.byte(p.at) == '#' && p.byte(p.at + 1) == '!' {
         for p.at < p.limit && p.src[p.at] != '\n' {
             p.at += 1
@@ -211,6 +220,7 @@ pub fn (p: mut Parser)->file_at(from: u32, to: u32) u32 {
 fn (p: mut Parser)->begin(from: u32, to: u32) {
     p.at = usize(from)
     p.limit = usize(to)
+    p.inside = true
     p.tok = NO_TOKEN
     // What comes first is after nothing of what was read before.
     p.tok.end = from
@@ -279,16 +289,24 @@ pub fn (p: mut Parser)->body(node: u32) u32 {
 
 pub fn (p: mut Parser)->fail(at: u32, wanted: String) {
     if p.failure == null {
-        p.failure = Failure{ at: at, wanted: wanted.clone(), deep: false }
+        p.failure = Failure{ at: at, wanted: wanted.clone(), deep: false, .. }
     }
     p.tok = Token{ kind: Tk.End, at: at, end: at, atom: 0, fresh: true, quoted: false }
     p.at = p.src.len()
     p.limit = 0
 }
 
+// The same where more is known than what is wanted
+fn (p: mut Parser)->fail_saying(at: u32, text: String) {
+    if p.failure == null {
+        p.failure = Failure{ at: at, wanted: text.clone(), deep: false, whole: true }
+    }
+    p->fail(at, "")
+}
+
 fn (p: mut Parser)->fail_deep() {
     if p.failure == null {
-        p.failure = Failure{ at: p.tok.at, wanted: "", deep: true }
+        p.failure = Failure{ at: p.tok.at, wanted: "", deep: true, .. }
     }
     p->fail(p.tok.at, "")
 }

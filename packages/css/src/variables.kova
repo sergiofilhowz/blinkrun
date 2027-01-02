@@ -25,6 +25,16 @@ pub fn (t: StyleTables).variable(set: u32, name: u32) u32 {
     return t.registered_initial(name)
 }
 
+// `-webkit-touch-callout`, which the engine keeps as if it were a custom property: what is within
+// an element has it from there.
+const TOUCH_CALLOUT: String = "--webkit-touch-callout"
+
+// Whether the phone may show a menu of a link or a picture that a finger holds.
+pub fn (t: StyleTables).calls_out(style: Style) bool {
+    let name: ?u32 = t.text_index.get(TOUCH_CALLOUT)
+    return name == null || t.texts[usize(t.variable(style.variables, name))] != "none"
+}
+
 fn find_variable(items: List<Variable>, name: u32) ?u32 {
     var low: usize = 0
     var high: usize = items.len()

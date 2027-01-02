@@ -43,3 +43,4 @@
 8 fr nil
 ["-",{"Foundation.NumberFormatSymbol":1},"€",{"Foundation.NumberFormatSymbol":3},"1",{"Foundation.NumberFormatPart":0},".",{"Foundation.NumberFormatSymbol":2},"50",{"Foundation.NumberFormatPart":1}]
 [-]sign[€]currency[1]integer[.]decimalSeparator[50]fraction
+exit 0

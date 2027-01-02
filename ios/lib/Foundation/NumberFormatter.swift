@@ -143,6 +143,16 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
 
     open class func localizedString(from n: NSNumber, number style: Style) -> String { let f = NumberFormatter(); f.numberStyle = style; return f.string(from: n) ?? "" }
     open override func getObjectValue(_ out: UnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: UnsafeMutablePointer<NSString?>?) -> Bool { guard let n = number(from: s) else { return false }; out?.pointee = n; return true }
+    /// What of a text there is a number in, which is said back
+    open func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, range: UnsafeMutablePointer<NSRange>?) throws {
+        let all = s as NSString, part = range.map { all.substring(with: $0.pointee) } ?? s
+        var end = part.endIndex
+        while true {
+            if let n = number(from: String(part[..<end])) { out?.pointee = n; range?.pointee.length = part[..<end].utf16.count; return }
+            guard end > part.startIndex else { throw CocoaError(.formatting, userInfo: [NSLocalizedDescriptionKey: "The value “\(s)” is invalid."]) }
+            end = part.index(before: end)
+        }
+    }
     open override func string(for v: Any?) -> String? { (v as? NSNumber ?? v.flatMap(boxed) as? NSNumber).flatMap(string(from:)) }
     /// Measures have all the digits that tell a number from its neighbours, and not 15 at most.
     var exact = false

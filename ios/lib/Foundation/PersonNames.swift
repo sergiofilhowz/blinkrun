@@ -22,6 +22,32 @@ public struct PersonNameComponents: Hashable, Codable, Sendable, CustomStringCon
         public func format(_ c: PersonNameComponents) -> String { writer.string(from: c) }
     }
 }
+/// The parts of a name, as Objective-C keeps them
+open class NSPersonNameComponents: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    fileprivate var held = PersonNameComponents()
+    public override init() {}
+    init(_ c: PersonNameComponents) { held = c }
+    open class var supportsSecureCoding: Bool { true }
+    public required init?(coder c: NSCoder) {
+        func part(_ k: String) -> String? { c.decodeObject(forKey: "NS." + k) as? String }
+        held = PersonNameComponents(namePrefix: part("namePrefix"), givenName: part("givenName"), middleName: part("middleName"), familyName: part("familyName"), nameSuffix: part("nameSuffix"), nickname: part("nickname"), phoneticRepresentation: (c.decodeObject(forKey: "NS.phoneticRepresentation") as? NSPersonNameComponents)?.held)
+    }
+    open func encode(with c: NSCoder) {
+        for (k, x) in [("namePrefix", namePrefix), ("givenName", givenName), ("middleName", middleName), ("familyName", familyName), ("nameSuffix", nameSuffix), ("nickname", nickname)] { c.encode(x, forKey: "NS." + k) }
+        c.encode(held.phoneticRepresentation.map(NSPersonNameComponents.init), forKey: "NS.phoneticRepresentation")
+    }
+    open var namePrefix: String? { get { held.namePrefix } set { held.namePrefix = newValue } }
+    open var givenName: String? { get { held.givenName } set { held.givenName = newValue } }
+    open var middleName: String? { get { held.middleName } set { held.middleName = newValue } }
+    open var familyName: String? { get { held.familyName } set { held.familyName = newValue } }
+    open var nameSuffix: String? { get { held.nameSuffix } set { held.nameSuffix = newValue } }
+    open var nickname: String? { get { held.nickname } set { held.nickname = newValue } }
+    open var phoneticRepresentation: PersonNameComponents? { get { held.phoneticRepresentation } set { held.phoneticRepresentation = newValue } }
+    public func copy(with zone: NSZone? = nil) -> Any { NSPersonNameComponents(held) }
+    open override func isEqual(_ o: Any?) -> Bool { (o as? NSPersonNameComponents)?.held == held }
+    open override var hash: Int { held.hashValue }
+}
+extension PersonNameComponents: ObjectBridged { public func _bridgeToObjectiveC() -> NSPersonNameComponents { NSPersonNameComponents(self) }; public static func from(_ o: NSPersonNameComponents) -> PersonNameComponents? { o.held } }
 extension FormatStyle where Self == PersonNameComponents.FormatStyle { public static func name(style: PersonNameComponents.FormatStyle.Style) -> Self { Self(style: style) } }
 
 open class PersonNameComponentsFormatter: Formatter, @unchecked Sendable {

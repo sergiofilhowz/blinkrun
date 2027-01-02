@@ -43,21 +43,50 @@ struct OverView: View {
     @State private var sheet = false
     @State private var cover = false
     @State private var low = false
+    @State private var pressed = 0
     var body: some View {
         VStack(spacing: 20) {
             Text("Behind it")
-            Button("Below") {}
+            Button("Below") { pressed += 1 }.accessibilityValue("\(pressed)")
             Menu("Menu") { Button("One") {}; Button("Two") {} }
             Button("Sheet") { sheet = true }
             Button("Cover") { cover = true }
             Button("Low") { low = true }
         }
         .sheet(isPresented: $low) { Text("On the low one").presentationDetents([.medium, .large]).presentationBackgroundInteraction(.enabled) }
-        .sheet(isPresented: $sheet) { Text("On the sheet") }
+        .sheet(isPresented: $sheet) { VStack(spacing: 60) { Text("On the sheet"); Button("Away") { sheet = false } } }
         .fullScreenCover(isPresented: $cover) { Text("On the cover") }
     }
 }
 
+/// A little of much that has views of the system's own around it: rows with a header, bars, tabs, and what comes over them.
+struct TreeView: View {
+    @State private var sheet = false
+    @State private var balloon = false
+    @State private var asks = false
+    var body: some View {
+        TabView {
+            Tab("Rows", systemImage: "star") {
+                NavigationStack {
+                    List {
+                        Section("Some") { Text("One"); Text("Two") }
+                        Button("Three") {}
+                    }
+                    .navigationTitle("Tree")
+                    .toolbar { Button("Add", systemImage: "plus") {} }
+                }
+            }
+            Tab("Ways", systemImage: "heart") {
+                VStack(spacing: 30) {
+                    Button("Sheet") { sheet = true }.sheet(isPresented: $sheet) { Text("On the sheet") }
+                    Button("Balloon") { balloon = true }.popover(isPresented: $balloon) { Text("In the balloon").padding().presentationCompactAdaptation(.popover) }
+                    Button("Ask") { asks = true }.alert("Sure?", isPresented: $asks) { Button("Yes") {} }
+                    Menu("Menu") { Button("In it") {} }
+                }
+            }
+        }
+    }
+}
 /// Something to scroll, and somewhere to go from it.
 struct RowsView: View {
     var body: some View {
@@ -95,14 +124,22 @@ struct AuditedView: UIViewControllerRepresentable {
 }
 /// A page with a form, and another behind a link.
 struct PageView: UIViewRepresentable {
-    final class Pages: NSObject, WKURLSchemeHandler {
+    final class Pages: NSObject, WKURLSchemeHandler, WKUIDelegate {
         func webView(_ web: WKWebView, start task: any WKURLSchemeTask) {
             task.didReceive(URLResponse(url: task.request.url!, mimeType: "text/html", expectedContentLength: -1, textEncodingName: "utf-8"))
             let isLast = task.request.url!.path == "/last"
-            task.didReceive(Data((isLast ? "<title>Last</title><p>The last page</p>" : "<title>Other</title><p>Another page</p><p><a href=last>On</a></p>").utf8))
+            task.didReceive(Data((isLast ? "<title>Last</title><p>The last page</p>" : "<title>Other</title><p>Another page</p><p><a href=last>On</a></p><p><button onclick=\"navigator.clipboard.writeText('from a script').then(() => said.textContent = 'written')\">Write</button></p><p id=said></p><p><input aria-label=Field></p>").utf8))
             task.didFinish()
         }
         func webView(_ web: WKWebView, stop task: any WKURLSchemeTask) {}
+        // The app's own menu of a link
+        private func say(_ t: String, _ web: WKWebView) { web.evaluateJavaScript("said.textContent += ' \(t)'") { _, _ in } }
+        func webView(_ web: WKWebView, contextMenuConfigurationForElement e: WKContextMenuElementInfo, completionHandler: @escaping @MainActor (UIContextMenuConfiguration?) -> Void) {
+            guard e.linkURL?.path == "/last" else { return completionHandler(nil) }
+            completionHandler(UIContextMenuConfiguration { usual in UIMenu(children: [UIAction(title: "Ours of \(usual.count > 0)") { [weak self] _ in self?.say("ours", web) }]) })
+        }
+        func webView(_ web: WKWebView, contextMenuWillPresentForElement e: WKContextMenuElementInfo) { say("comes", web) }
+        func webView(_ web: WKWebView, contextMenuDidEndForElement e: WKContextMenuElementInfo) { say("ends", web) }
     }
     func makeCoordinator() -> Pages { Pages() }
     func makeUIView(context: Context) -> WKWebView {
@@ -110,7 +147,8 @@ struct PageView: UIViewRepresentable {
         c.setURLSchemeHandler(context.coordinator, forURLScheme: "pages")
         let web = WKWebView(frame: .zero, configuration: c)
         web.allowsBackForwardNavigationGestures = true
-        web.loadHTMLString(["parts": Self.parts, "choices": Self.choices][UserDefaults.standard.string(forKey: "page") ?? ""] ?? Self.form, baseURL: nil)
+        web.uiDelegate = context.coordinator
+        web.loadHTMLString(["parts": Self.parts, "choices": Self.choices, "holds": Self.holds][UserDefaults.standard.string(forKey: "page") ?? ""] ?? Self.form, baseURL: nil)
         return web
     }
     func updateUIView(_ web: WKWebView, context: Context) {}
@@ -139,6 +177,19 @@ struct PageView: UIViewRepresentable {
         <script>
         for (const e of [fruit, many, day, file]) for (const k of ['input', 'change', 'blur'])
           e.addEventListener(k, () => said.textContent = (said.textContent == 'nothing' ? '' : said.textContent + ' ') + e.id + ' ' + k + (k == 'change' ? ' ' + [...(e.selectedOptions ?? [e])].map(o => o.value) : ''))
+        </script>
+        """
+    /// What a finger that stays finds
+    private static let holds = """
+        <title>Holds</title><meta name=viewport content="width=device-width">
+        <p id=said>said</p>
+        <p><a href="pages://app/other">Theirs</a></p><p><a href="pages://app/last">Ours</a></p>
+        <p style="-webkit-touch-callout: none; -webkit-user-select: none"><a href="pages://app/last" onclick="event.preventDefault(); tell('kept')">Kept</a></p>
+        <p id=words onclick="tell('words')" style="font-size: 30px">word</p>
+        <p><input aria-label=Field id=field></p>
+        <script>
+        const tell = t => said.textContent += ' ' + t
+        document.addEventListener('copy', () => tell('copy'))
         </script>
         """
     private static let form = """

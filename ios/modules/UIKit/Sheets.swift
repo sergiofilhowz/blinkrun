@@ -14,6 +14,7 @@ final class Stage: UIView {
     init(_ c: UIViewController, _ way: Way, in window: UIWindow) {
         (shown, self.way, hall) = (c, way, window)
         super.init(frame: window.bounds)
+        if way == .popover || (c as? UIAlertController)?.preferredStyle == .actionSheet && c.popoverPresentationController?.sourceView != nil { Shells.hasEffects = true }
         autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addSubview(plate)
         plate.layer.masksToBounds = true
@@ -26,8 +27,16 @@ final class Stage: UIView {
     }
     required init?(coder: NSCoder) { unready() }
     override func layoutSubviews() { super.layoutSubviews(); if mover == nil { place() } }
-    /// A snapshot has what is under a question, and under a sheet only what can be used there.
-    var hidesBelow: Bool { !goes && way != .question && !isOpen }
+    private var wide: CGRect { CGRect(x: -bounds.width, y: -bounds.height, width: bounds.width * 3, height: bounds.height * 3) }
+    /// What dims all that a sheet lies over is there once more, beside what it dims.
+    var dims: NSObject? {
+        guard way == .sheet, shown?.sheetPresentationController != nil, Asked.seesBelow || !hidesBelow else { return nil }
+        return isGlass && !isOpen ? AskedPiece(self, .other, String(system: "dismiss popup"), name: "PopoverDismissRegion", wide) : AskedPiece(self, .other, wide, in: [])
+    }
+    /// Something with an arrow is shown.
+    var isArrowed: Bool { way == .popover || isBalloon }
+    /// A snapshot has nothing of what is under it, but for what can be used under a sheet.
+    var hidesBelow: Bool { !goes && !isOpen }
     override var part: AskedPart? {
         guard let c = shown, let view = c.viewIfLoaded else { return nil }
         // A tap beside what is shown sends it away.
@@ -35,17 +44,32 @@ final class Stage: UIView {
             let p = plate.frame, free = p.minY > safeAreaInsets.top + 20 ? CGPoint(x: bounds.midX, y: (safeAreaInsets.top + p.minY) / 2) : CGPoint(x: bounds.midX, y: (p.maxY + bounds.maxY) / 2)
             return AskedPiece(self, .other, String(system: "dismiss popup"), name: "PopoverDismissRegion", r, point: convert(free, to: nil))
         }
+        func box(_ r: CGRect, _ all: [NSObject]) -> NSObject { AskedPiece(self, .other, r, in: all) }
+        // Between a balloon, which has its arrow in it, and what it shows
+        func balloon(_ r: CGRect, _ all: [NSObject]) -> [NSObject] {
+            guard Asked.isDeep else { return all }
+            let p = plate.frame, body = CGRect(origin: r.origin, size: p.size)
+            let low = Shells.deep(2, body, [box(CGRect(origin: r.origin, size: .zero), [Shells.deep(2, body, [Shells.deep(2, p, all, box)], box)])], box)
+            return [Shells.deep(3, r, [low], box)]
+        }
+        // The arrow of a balloon is a part of it.
+        let all = tip.map { plate.frame.union(CGRect(origin: $0, size: .zero)) } ?? plate.frame
         switch way {
         case .question:
             let q = (view as! QuestionView).asked
-            return AskedPart(.other, isBalloon ? [region(bounds), AskedPiece(self, .popover, plate.frame, in: [q])] : [q])
+            if isBalloon { return AskedPart(.other, [region(bounds), AskedPiece(self, .popover, all, in: balloon(all, [q]))]) }
+            return AskedPart(.other, (Asked.isDeep && Asked.seesBelow ? [box(bounds, []), box(bounds, [])] : []) + [q])
         case .popover:
-            // Its arrow is a part of it.
-            let all = tip.map { plate.frame.union(CGRect(origin: $0, size: .zero)) } ?? plate.frame
-            return AskedPart(.other, [region(bounds), AskedPiece(self, .popover, all, in: [view])])
+            return AskedPart(.other, [region(bounds), AskedPiece(self, .popover, all, in: balloon(all, [view]))])
         case .sheet:
             guard let s = c.sheetPresentationController else { return AskedPart(.other, [view]) }
-            var all: [NSObject] = isGlass && !isOpen ? [region(CGRect(x: -bounds.width, y: -bounds.height, width: bounds.width * 3, height: bounds.height * 3))] : []
+            var all: [NSObject] = isGlass && !isOpen ? [region(wide)] : []
+            if Asked.isDeep {
+                // Under one that leaves the rest to be used it is there only with all else that is under it.
+                if all.isEmpty, hidesBelow || Asked.seesBelow { all = [box(wide, [])] }
+                let r = plate.frame, grip = grab.map { AskedPiece(plate, .button, String(system: "Sheet Grabber"), value: s.now?.identifier == .large ? String(system: "Expanded") : String(system: "Half screen"), $0) }
+                return AskedPart(.other, all + [box(r, (grip.map { [$0] } ?? []) + [box(r, [view])] + (isGlass ? [lining == nil ? Shells.glass(r, box) : box(r, [])] : []))])
+            }
             if let r = grab { all.append(AskedPiece(plate, .button, String(system: "Sheet Grabber"), value: s.now?.identifier == .large ? String(system: "Expanded") : String(system: "Half screen"), r)) }
             return AskedPart(.other, all + [view])
         }
@@ -205,7 +229,7 @@ final class Stage: UIView {
         self.push = push
         how.delegate?.presentationControllerWillDismiss(how)
         c.leftByHand()
-        c.presentingViewController?.dismiss(animated: true) { how.delegate?.presentationControllerDidDismiss(how) }
+        c.presentingViewController?.dismiss(animated: true) { how.delegate?.presentationControllerDidDismiss(how); if let p = how as? UIPopoverPresentationController { (p.delegate as? any UIPopoverPresentationControllerDelegate)?.popoverPresentationControllerDidDismissPopover(p) } }
     }
     private var push = 0.0
 
@@ -316,10 +340,12 @@ final class Stage: UIView {
         defer { if share < 1, way != .sheet { list.restore() } }
         let r = plate.frame, k = r.width / plate.bounds.width, shape = Outline.rounded(r, plate.corners.map { $0 * k }, smooth: true)
         Looks.glass(into: list, tip.map { .path(Looks.balloon(r, plate.corners[0] * k, $0)) } ?? shape, as: way == .sheet ? .sheet : way == .popover || (shown?.viewIfLoaded as? QuestionView)?.isBalloon == true ? .balloon : .question, dark: dark)
+        if way == .popover, let c = shown?.popoverPresentationController?.backgroundColor { list.fill(tip.map { .path(Looks.balloon(r, plate.corners[0] * k, $0)) } ?? shape, .color(Looks.ink(c, traitCollection))) }
     }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
         if let grab, isUserInteractionEnabled, grab.contains(convert(p, to: plate)) { return self }
         let v = super.hitTest(p, with: event)
+        if v === self, way == .popover, let through = shown?.popoverPresentationController?.passthroughViews { for one in through where one.window === window { if let hit = one.hitTest(convert(p, to: one), with: event) { return hit } } }
         return v === self && shade == 0 && way == .sheet ? nil : v
     }
     /// A tap next to it sends it away, unless it is a question that has to be answered.
@@ -334,7 +360,8 @@ final class Stage: UIView {
         guard !plate.frame.contains(p) else { return }
         if let a = c as? UIAlertController { if a.preferredStyle == .actionSheet { a.answer(a.actions.first { $0.style == .cancel }) }; return }
         guard let how = c.presentationController else { return }
-        guard !c.isModalInPresentation, how.delegate?.presentationControllerShouldDismiss(how) != false else { how.delegate?.presentationControllerDidAttemptToDismiss(how); return }
+        let floats = (how as? UIPopoverPresentationController).flatMap { p in (p.delegate as? any UIPopoverPresentationControllerDelegate).map { (p, $0) } }
+        guard !c.isModalInPresentation, how.delegate?.presentationControllerShouldDismiss(how) != false, floats.map({ $1.popoverPresentationControllerShouldDismissPopover($0) }) != false else { how.delegate?.presentationControllerDidAttemptToDismiss(how); return }
         sendAway(c, how)
     }
 }
@@ -445,11 +472,32 @@ extension UIViewController {
     var stage: Stage? { { var at = viewIfLoaded; while let v = at { if let s = v as? Stage, s.shown === self { return s }; at = v.superview }; return nil }() }
     var stageWay: Stage.Way? {
         if self is UIAlertController { return .question }
-        switch modalPresentationStyle {
+        switch standing {
         case .automatic, .pageSheet, .formSheet: return .sheet
-        case .popover: let p = popoverPresentationController!; return (p.delegate?.adaptivePresentationStyle(for: p, traitCollection: traitCollection) ?? .automatic) == .none ? .popover : .sheet
+        case .popover: return adapted == .popover ? .popover : .sheet
         default: return nil
         }
+    }
+    /// In which way it is presented, whatever it asked for
+    var standing: UIModalPresentationStyle { adapted ?? modalPresentationStyle }
+    /// Asks what becomes of a popover or a sheet where there is little room. The app may have another controller come in its place.
+    func adapts(in t: UITraitCollection) -> UIViewController? {
+        guard !isStandIn else { return nil }
+        guard [.automatic, .popover, .pageSheet, .formSheet].contains(toldStyle), !(self is UIAlertController), let how = presentationController, let d = how.delegate else { adapted = nil; return nil }
+        let said = d.adaptivePresentationStyle(for: how, traitCollection: t), floats = modalPresentationStyle == .popover
+        adapted = said == .none ? (floats ? .popover : nil) : said == .automatic || said == .popover ? nil : said
+        guard said != .none, let other = d.presentationController(how, viewControllerForAdaptivePresentationStyle: adapted ?? .formSheet), other !== self else { return nil }
+        // What is asked for from then on is the other one. Its own delegate is asked no more.
+        (other.adapted, other.modalPresentationStyle) = (nil, adapted ?? .automatic)
+        other.isStandIn = true
+        if other.presentationController?.delegate == nil { other.presentationController?.delegate = d }
+        return other
+    }
+    /// Says how it comes, just before it does.
+    func tellsHow() {
+        guard !(self is UIAlertController), let how = presentationController, let d = how.delegate else { return }
+        if let p = how as? UIPopoverPresentationController, adapted == .popover { (d as? any UIPopoverPresentationControllerDelegate)?.prepareForPopoverPresentation(p) }
+        d.presentationController(how, willPresentWithAdaptiveStyle: adapted == .popover ? .none : adapted ?? (modalPresentationStyle == .popover ? .formSheet : .none), transitionCoordinator: transitionCoordinator)
     }
 }
 extension UISheetPresentationController {
@@ -461,17 +509,18 @@ extension UISheetPresentationController {
 extension UIPopoverPresentationController {
     /// Under what it comes from or over it, where there is room, with an arrow that ends there; else in its middle.
     func place(_ size: CGSize, in s: UIView, safe: UIEdgeInsets, end: CGFloat) -> (CGRect, tip: CGPoint?) {
-        let all = CGRect(x: 0, y: safe.top, width: s.bounds.width, height: end - safe.top), from = (sourceView.map { let r = follows?() ?? sourceRect; return $0.convert(r.isNull ? $0.bounds : r, to: s) } ?? all).intersection(all), arrow: CGFloat = 13
-        let x = max(10, min(all.maxX - 10 - size.width, from.midX - size.width / 2)), at = max(x + 34 + 15, min(x + size.width - 34 - 15, from.midX))
+        let m = popoverLayoutMargins, all = CGRect(x: 0, y: safe.top + max(0, m.top - 10), width: s.bounds.width, height: end - safe.top - max(0, m.top - 10) - max(0, m.bottom - 10)), from = (sourceView.map { let r = follows?() ?? sourceRect; return $0.convert(r.isNull ? $0.bounds : r, to: s) } ?? all).intersection(all), arrow: CGFloat = 13
+        let x = max(m.left, min(all.maxX - m.right - size.width, from.midX - size.width / 2)), at = max(x + 34 + 15, min(x + size.width - 34 - 15, from.midX))
         func px(_ y: CGFloat) -> CGFloat { (y * 3).rounded() / 3 }
         // Over it, under it, after it or before it: wherever its middle can be that of what it comes from, and else where it has to move aside.
         let y = max(all.minY, min(all.maxY - size.height, from.midY - size.height / 2)), beside = max(y + 34 + 15, min(y + size.height - 34 - 15, from.midY))
-        let ways: [(fits: Bool, mid: Bool, CGRect, CGPoint)] = [
-            (from.minY - arrow - size.height >= all.minY, x == from.midX - size.width / 2, CGRect(x: x, y: from.minY - arrow - size.height, width: size.width, height: size.height), CGPoint(x: at, y: from.minY)),
-            (from.maxY + arrow + size.height <= all.maxY, x == from.midX - size.width / 2, CGRect(x: x, y: from.maxY + arrow, width: size.width, height: size.height), CGPoint(x: at, y: from.maxY)),
-            (from.maxX + arrow + size.width <= all.maxX - 10, y == from.midY - size.height / 2, CGRect(x: from.maxX + arrow, y: y, width: size.width, height: size.height), CGPoint(x: from.maxX, y: beside)),
-            (from.minX - arrow - size.width >= 10, y == from.midY - size.height / 2, CGRect(x: from.minX - arrow - size.width, y: y, width: size.width, height: size.height), CGPoint(x: from.minX, y: beside))]
-        if let w = ways.first(where: { $0.fits && $0.mid }) ?? ways.first(where: { $0.fits }) { return (w.2, w.3) }
+        let ways: [(fits: Bool, mid: Bool, CGRect, CGPoint, to: UIPopoverArrowDirection)] = [
+            (from.minY - arrow - size.height >= all.minY, x == from.midX - size.width / 2, CGRect(x: x, y: from.minY - arrow - size.height, width: size.width, height: size.height), CGPoint(x: at, y: from.minY), .down),
+            (from.maxY + arrow + size.height <= all.maxY, x == from.midX - size.width / 2, CGRect(x: x, y: from.maxY + arrow, width: size.width, height: size.height), CGPoint(x: at, y: from.maxY), .up),
+            (from.maxX + arrow + size.width <= all.maxX - m.right, y == from.midY - size.height / 2, CGRect(x: from.maxX + arrow, y: y, width: size.width, height: size.height), CGPoint(x: from.maxX, y: beside), .left),
+            (from.minX - arrow - size.width >= m.left, y == from.midY - size.height / 2, CGRect(x: from.minX - arrow - size.width, y: y, width: size.width, height: size.height), CGPoint(x: from.minX, y: beside), .right)].filter { permittedArrowDirections.contains($0.to) }
+        if let w = ways.first(where: { $0.fits && $0.mid }) ?? ways.first(where: { $0.fits }) { arrowDirection = w.to; return (w.2, w.3) }
+        arrowDirection = []
         return (CGRect(x: x, y: px(max(all.minY, from.midY - size.height / 2 - 0.83)), width: size.width, height: size.height), nil)
     }
 }
@@ -512,16 +561,39 @@ final class QuestionView: UIView {
     var wide: CGFloat { isBalloon ? 240 : 320 }
     private let title = UILabel(), words = UILabel()
     private var buttons: [Answer] = [], plates: [CGRect] = []
-    /// Its words and fields scroll, and so do its answers.
+    /// What is over its answers came closer, for want of room.
+    private var isTight = false
+    /// Its words and fields scroll, and so do its answers. All of it lies in views of glass, which a test finds too.
     var asked: AskedPiece {
-        let end = (buttons.first?.frame.minY ?? bounds.maxY) - 16
+        let end = (buttons.first?.frame.minY ?? bounds.maxY) - 16, all = bounds
+        func box(_ r: CGRect, _ inside: [NSObject] = []) -> AskedPiece { AskedPiece(self, .other, r, in: inside) }
+        func boxes(_ n: Int, _ r: CGRect, _ inside: [NSObject] = []) -> AskedPiece { (1..<n).reduce(box(r, inside)) { one, _ in box(r, [one]) } }
+        let turned = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        func bar(_ name: String, across: Bool = false, _ r: CGRect, _ thumb: CGRect) -> AskedPiece { AskedPiece(self, .other, name + ", " + String(system: "{0} pages", one: "{0} page", 1), value: String(systemPercent: turned && across ? 100 : 0), r, in: [box(thumb)]) }
+        // The bars of what scrolls there are as they were laid out with nothing in it, and keep clear of the corners of what points at something.
+        let clear: CGFloat = isBalloon ? 34 : 0
+        func part(_ r: CGRect, _ inside: [NSObject], isFirst: Bool) -> AskedPiece {
+            let x = turned ? r.minX - (isFirst ? 33 : 24) : r.maxX - 33, high = min(30, r.height / 2), side = isFirst ? 0 : clear, at: CGFloat = isFirst ? -39 : 90, long: CGFloat = isFirst ? 36 : 7
+            func up() -> AskedPiece { bar(String(system: "Vertical scroll bar"), CGRect(x: x, y: r.minY + (isFirst ? min(clear, r.height / 2) : 0), width: 30, height: r.height - min(clear, r.height / 2)), CGRect(x: x + 27, y: r.minY + at, width: 3, height: long)) }
+            func along() -> AskedPiece { bar(String(system: "Horizontal scroll bar"), across: true, CGRect(x: r.minX + side, y: r.maxY - 3 - high, width: r.width - 2 * side, height: high), CGRect(x: r.minX + at, y: r.maxY - 6, width: long, height: 3)) }
+            let line = isFirst && !isBalloon && !isTight ? [box(CGRect(x: r.minX, y: r.maxY - 2, width: r.width, height: 2))] : []
+            return AskedPiece(self, .scrollView, r, in: [box(r, inside)] + line + (isFirst && isBalloon ? [along(), up(), up(), along()] : [up(), along(), up(), along()]))
+        }
         var high: [NSObject] = [title, words].filter { !$0.isHidden }
         if let r = plates.first {
-            let cells = (c.textFields ?? []).enumerated().map { i, f in AskedPiece(self, .cell, CGRect(x: r.minX, y: r.minY + 48 * CGFloat(i), width: r.width, height: 48), in: [f]) }
-            high.append(AskedPiece(self, .collectionView, CGRect(x: 0, y: r.minY, width: bounds.width, height: r.height + 4), in: cells))
+            let fields = c.textFields ?? [], list = CGRect(x: 0, y: r.minY, width: all.width, height: r.height + 4), low = min(30, list.height / 2)
+            let cells = fields.enumerated().map { i, f in
+                let at = CGRect(x: r.minX, y: r.minY + 48 * CGFloat(i), width: r.width, height: 48), line = CGRect(x: 30, y: at.maxY - 1, width: wide - 60, height: 1)
+                return AskedPiece(self, .cell, at, in: [boxes(3, at, [box(at, [box(at), f])] + (i < fields.count - 1 ? [boxes(2, line)] : []))])
+            }
+            let bars = { [bar(String(system: "Vertical scroll bar"), CGRect(x: list.maxX - 33, y: list.minY, width: 30, height: list.height), CGRect(x: list.maxX - 6, y: list.minY + 7, width: 3, height: list.height - 10)), bar(String(system: "Horizontal scroll bar"), across: true, CGRect(x: 0, y: list.maxY - 3 - low, width: list.width, height: low), CGRect(x: 3, y: list.maxY - 6, width: list.width - 6, height: 3))] }
+            high.append(boxes(2, list, [AskedPiece(self, .collectionView, list, in: cells + bars() + bars())]))
         }
-        let parts = [AskedPiece(self, .scrollView, CGRect(x: 0, y: 0, width: bounds.width, height: end), in: high), AskedPiece(self, .scrollView, CGRect(x: 0, y: end, width: bounds.width, height: bounds.height - end), in: buttons)]
-        return AskedPiece(self, isSheet ? .sheet : .alert, c.title ?? c.message, in: parts)
+        let answers = CGRect(x: 0, y: end, width: all.width, height: all.height - end)
+        let parts = (end > 0 ? [part(CGRect(x: 0, y: 0, width: all.width, height: end), high, isFirst: true)] : []) + [part(answers, [box(answers.insetBy(dx: 16, dy: 16), buttons)], isFirst: false)]
+        let screen = CGRect(origin: .zero, size: window?.bounds.size ?? all.size)
+        let glass = isBalloon ? [] : [boxes(3, all, [boxes(2, all, [box(screen)]), box(all, [box(screen)])])]
+        return AskedPiece(self, isSheet ? .sheet : .alert, c.title ?? c.message, in: [boxes(2, all, [box(all), box(all, parts)])] + glass)
     }
     init(_ c: UIAlertController) {
         self.c = c
@@ -539,7 +611,8 @@ final class QuestionView: UIView {
     /// Where there is hardly room for its fields, what is over them comes closer.
     func fit(_ most: CGFloat) -> CGFloat {
         let high = fit(less: 0)
-        return high > most && c.textFields?.isEmpty == false ? fit(less: min(20, high - most)) : high
+        isTight = high > most && c.textFields?.isEmpty == false
+        return isTight ? fit(less: min(20, high - most)) : high
     }
     private func fit(less: CGFloat) -> CGFloat {
         let dark = traitCollection.userInterfaceStyle == .dark
@@ -550,10 +623,12 @@ final class QuestionView: UIView {
         set(title, c.title, .systemFont(ofSize: 17, weight: said ? .semibold : .regular), .label, said ? start : .center, 0)
         set(words, c.message, .systemFont(ofSize: 15), .secondaryLabel, title.isHidden ? .center : start, 2)
         var y: CGFloat = 65 / px - less * 0.4
-        if !title.isHidden { let h = up(title.sizeThatFits(room).height); title.frame = CGRect(x: 30, y: said ? 22 - less * 0.4 : y, width: room.width, height: h); y = title.frame.maxY }
+        if !title.isHidden { let h = up(title.sizeThatFits(room).height); title.frame = CGRect(x: 30, y: said || isBalloon ? 22 - less * 0.4 : y, width: room.width, height: h); y = title.frame.maxY - (isBalloon && !said ? 2 : 0) }
         if !words.isHidden { if !title.isHidden { y += isBalloon ? 23 / px : 22 / px }; words.frame = CGRect(x: 30, y: y, width: room.width, height: up(words.sizeThatFits(room).height)); y = words.frame.maxY + 1 / px }
         plates = []
         let fields = c.textFields ?? []
+        // Over the answers of a balloon that says nothing there is nothing, not even room.
+        if isBalloon, title.isHidden, words.isHidden { y = -4 }
         if !fields.isEmpty { y = (y + 16 - less * 0.6).rounded() }
         if !fields.isEmpty { plates = [CGRect(x: 15, y: y, width: wide - 30, height: 48 * CGFloat(fields.count))] }
         for f in fields {

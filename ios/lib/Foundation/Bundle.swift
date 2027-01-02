@@ -49,6 +49,9 @@ open class Bundle: NSObject, @unchecked Sendable {
     open var builtInPlugInsURL: URL? { bundleURL.appendingPathComponent("PlugIns", isDirectory: true) }
     open var privateFrameworksPath: String? { bundlePath + "/Frameworks" }
     open var privateFrameworksURL: URL? { bundleURL.appendingPathComponent("Frameworks", isDirectory: true) }
+    open var sharedFrameworksPath: String? { bundlePath + "/SharedFrameworks" }
+    open var sharedFrameworksURL: URL? { bundleURL.appendingPathComponent("SharedFrameworks", isDirectory: true) }
+    open var sharedSupportPath: String? { bundlePath + "/SharedSupport" }
     open var sharedSupportURL: URL? { bundleURL.appendingPathComponent("SharedSupport", isDirectory: true) }
     open var appStoreReceiptURL: URL? { bundleURL.appendingPathComponent("StoreKit/sandboxReceipt") }
     open var isLoaded: Bool { true }

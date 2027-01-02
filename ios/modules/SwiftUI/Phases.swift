@@ -4,8 +4,17 @@ import Foundation
 
 // MARK: Keyframes
 
-public protocol Keyframes<Value> { associatedtype Value }
-public protocol KeyframeTrackContent<Value> { associatedtype Value: Animatable = CGFloat; var steps: [KeyframeStep<Value>] { get } }
+/// What an app makes a type of has a body of ours; ours are their own, and the `return` keeps the builder away from them.
+public protocol Keyframes<Value> { associatedtype Value; associatedtype Body: Keyframes where Body.Value == Value; @KeyframesBuilder<Value> var body: Body { get } }
+public protocol KeyframeTrackContent<Value> {
+    associatedtype Value: Animatable = CGFloat
+    associatedtype Body: KeyframeTrackContent where Body.Value == Value
+    @KeyframeTrackContentBuilder<Value> var body: Body { get }
+    var _steps: [KeyframeStep<Value>] { get }
+}
+extension KeyframeTrackContent { public var _steps: [KeyframeStep<Value>] { body._steps } }
+/// Steps one after the other, as a builder joins them.
+public struct KeyframeSteps<Value: Animatable>: KeyframeTrackContent { public let _steps: [KeyframeStep<Value>]; public var body: Self { return self } }
 public struct KeyframeStep<Value> {
     public enum Way { case linear(UnitCurve), cubic, spring(Spring), jump }
     public let to: Value, way: Way
@@ -16,24 +25,24 @@ public struct KeyframeStep<Value> {
     init(_ to: Value, _ duration: TimeInterval?, _ way: Way, push: Value? = nil, pull: Value? = nil) { (self.to, self.duration, self.way, self.push, self.pull) = (to, duration, way, push, pull) }
 }
 @resultBuilder public struct KeyframeTrackContentBuilder<Value: Animatable> {
-    public static func buildExpression<K: KeyframeTrackContent>(_ k: K) -> [KeyframeStep<Value>] where K.Value == Value { k.steps }
-    public static func buildBlock(_ all: [KeyframeStep<Value>]...) -> [KeyframeStep<Value>] { all.flatMap { $0 } }
-    public static func buildArray(_ all: [[KeyframeStep<Value>]]) -> [KeyframeStep<Value>] { all.flatMap { $0 } }
-    public static func buildEither(first: [KeyframeStep<Value>]) -> [KeyframeStep<Value>] { first }
-    public static func buildEither(second: [KeyframeStep<Value>]) -> [KeyframeStep<Value>] { second }
-    public static func buildOptional(_ o: [KeyframeStep<Value>]?) -> [KeyframeStep<Value>] { o ?? [] }
+    public static func buildExpression<K: KeyframeTrackContent>(_ k: K) -> KeyframeSteps<Value> where K.Value == Value { KeyframeSteps(_steps: k._steps) }
+    public static func buildBlock(_ all: KeyframeSteps<Value>...) -> KeyframeSteps<Value> { KeyframeSteps(_steps: all.flatMap(\._steps)) }
+    public static func buildArray(_ all: [KeyframeSteps<Value>]) -> KeyframeSteps<Value> { KeyframeSteps(_steps: all.flatMap(\._steps)) }
+    public static func buildEither(first: KeyframeSteps<Value>) -> KeyframeSteps<Value> { first }
+    public static func buildEither(second: KeyframeSteps<Value>) -> KeyframeSteps<Value> { second }
+    public static func buildOptional(_ o: KeyframeSteps<Value>?) -> KeyframeSteps<Value> { o ?? KeyframeSteps(_steps: []) }
 }
-public struct LinearKeyframe<Value: Animatable>: KeyframeTrackContent { public let steps: [KeyframeStep<Value>]; public init(_ to: Value, duration: TimeInterval, timingCurve: UnitCurve = .linear) { steps = [KeyframeStep(to, duration, .linear(timingCurve))] } }
-public struct CubicKeyframe<Value: Animatable>: KeyframeTrackContent { public let steps: [KeyframeStep<Value>]; public init(_ to: Value, duration: TimeInterval, startVelocity: Value? = nil, endVelocity: Value? = nil) { steps = [KeyframeStep(to, duration, .cubic, push: startVelocity, pull: endVelocity)] } }
-public struct SpringKeyframe<Value: Animatable>: KeyframeTrackContent { public let steps: [KeyframeStep<Value>]; public init(_ to: Value, duration: TimeInterval? = nil, spring: Spring = Spring(), startVelocity: Value? = nil) { steps = [KeyframeStep(to, duration, .spring(spring), push: startVelocity)] } }
-public struct MoveKeyframe<Value: Animatable>: KeyframeTrackContent { public let steps: [KeyframeStep<Value>]; public init(_ to: Value) { steps = [KeyframeStep(to, 0, .jump)] } }
+public struct LinearKeyframe<Value: Animatable>: KeyframeTrackContent { public let _steps: [KeyframeStep<Value>]; public var body: Self { return self }; public init(_ to: Value, duration: TimeInterval, timingCurve: UnitCurve = .linear) { _steps = [KeyframeStep(to, duration, .linear(timingCurve))] } }
+public struct CubicKeyframe<Value: Animatable>: KeyframeTrackContent { public let _steps: [KeyframeStep<Value>]; public var body: Self { return self }; public init(_ to: Value, duration: TimeInterval, startVelocity: Value? = nil, endVelocity: Value? = nil) { _steps = [KeyframeStep(to, duration, .cubic, push: startVelocity, pull: endVelocity)] } }
+public struct SpringKeyframe<Value: Animatable>: KeyframeTrackContent { public let _steps: [KeyframeStep<Value>]; public var body: Self { return self }; public init(_ to: Value, duration: TimeInterval? = nil, spring: Spring = Spring(), startVelocity: Value? = nil) { _steps = [KeyframeStep(to, duration, .spring(spring), push: startVelocity)] } }
+public struct MoveKeyframe<Value: Animatable>: KeyframeTrackContent { public let _steps: [KeyframeStep<Value>]; public var body: Self { return self }; public init(_ to: Value) { _steps = [KeyframeStep(to, 0, .jump)] } }
 
 /// One track of any kind: how long it is, and what it makes of a value some time after its start.
 protocol Tracked { func lasts<Root>(from: Root) -> Double; func put<Root>(_ time: Double, into v: inout Root, from: Root) }
-public struct KeyframeTrack<Root, Value: Animatable>: Keyframes { public typealias Track = Self; let path: AnyKeyPath, steps: [KeyframeStep<Value>] }
+public struct KeyframeTrack<Root, Value: Animatable>: Keyframes { public typealias Track = Self; public var body: Self { return self }; let path: AnyKeyPath, steps: [KeyframeStep<Value>] }
 extension KeyframeTrack {
-    public init(_ path: WritableKeyPath<Root, Value>, @KeyframeTrackContentBuilder<Value> content: () -> [KeyframeStep<Value>]) { self.path = path; steps = content() }
-    public init(@KeyframeTrackContentBuilder<Value> content: () -> [KeyframeStep<Value>]) where Root == Value { path = \Root.self; steps = content() }
+    public init(_ path: WritableKeyPath<Root, Value>, @KeyframeTrackContentBuilder<Value> content: () -> KeyframeSteps<Value>) { self.path = path; steps = content()._steps }
+    public init(@KeyframeTrackContentBuilder<Value> content: () -> KeyframeSteps<Value>) where Root == Value { path = \Root.self; steps = content()._steps }
 }
 extension KeyframeTrack: Tracked {
     func lasts<R>(from: R) -> Double { (path as? WritableKeyPath<R, Value>).map { Self.walk(.infinity, from[keyPath: $0].animatableData, steps).long } ?? 0 }
@@ -90,11 +99,15 @@ extension KeyframeTrack: Tracked {
         }
     }
 }
-public struct AllKeyframes<Value>: Keyframes { let tracks: [any Tracked] }
+public struct AllKeyframes<Value>: Keyframes {
+    let tracks: [any Tracked]
+    public var body: Self { return self }
+    static func tracks<K: Keyframes>(_ k: K) -> [any Tracked] { if let a = k as? AllKeyframes<K.Value> { return a.tracks }; return (k as? any Tracked).map { [$0] } ?? tracks(k.body) }
+}
 @resultBuilder public struct KeyframesBuilder<Value> {
     public static func buildExpression<V: Animatable>(_ t: KeyframeTrack<Value, V>) -> AllKeyframes<Value> { AllKeyframes(tracks: [t]) }
-    public static func buildExpression<K: KeyframeTrackContent>(_ k: K) -> AllKeyframes<Value> where K.Value == Value { AllKeyframes(tracks: [KeyframeTrack<Value, Value>(path: \Value.self, steps: k.steps)]) }
-    @_disfavoredOverload public static func buildExpression<K: Keyframes>(_ k: K) -> AllKeyframes<Value> where K.Value == Value { k as? AllKeyframes<Value> ?? AllKeyframes(tracks: [k as? any Tracked ?? { unready("keyframes that an app makes a type of") }()]) }
+    public static func buildExpression<K: KeyframeTrackContent>(_ k: K) -> AllKeyframes<Value> where K.Value == Value { AllKeyframes(tracks: [KeyframeTrack<Value, Value>(path: \Value.self, steps: k._steps)]) }
+    @_disfavoredOverload public static func buildExpression<K: Keyframes>(_ k: K) -> AllKeyframes<Value> where K.Value == Value { AllKeyframes(tracks: AllKeyframes<Value>.tracks(k)) }
     public static func buildBlock(_ all: AllKeyframes<Value>...) -> AllKeyframes<Value> { AllKeyframes(tracks: all.flatMap(\.tracks)) }
 }
 /// Where a value is along all its tracks.
@@ -104,7 +117,8 @@ public struct KeyframeTimeline<Value> {
     public init(initialValue: Value, @KeyframesBuilder<Value> content: () -> some Keyframes<Value>) { self.init(initialValue, content()) }
     init(_ v: Value, _ k: any Keyframes<Value>) {
         first = v
-        let all = (k as? AllKeyframes<Value>)?.tracks ?? (k as? any Tracked).map { [$0] } ?? unready("keyframes that an app makes a type of")
+        func flat<K: Keyframes>(_ k: K) -> [any Tracked] { AllKeyframes<K.Value>.tracks(k) }
+        let all = flat(k)
         tracks = all
         duration = all.map { $0.lasts(from: v) }.max() ?? 0
     }
@@ -133,7 +147,7 @@ struct Keyframed<Of: View, Value, T: Equatable, V: View>: View {
         if isTold || !repeats { Frame.after(l.duration) { if from == began { rests = l.value(time: l.duration); line = nil } } }
     }
     var body: some View {
-        TimelineView(.animation(paused: line == nil)) { c in content(PlaceholderContentView<Of>(), now(c.date)).environment(\.[told: "placeholder"], [own]) }
+        TimelineView(.animation(paused: line == nil)) { c in content(PlaceholderContentView<Of>(), now(c.date)).holding(own) }
             .onAppear { if !isTold { go() } }
             .onChange(of: trigger) { go() }
     }
@@ -152,7 +166,7 @@ struct PhasesView<Of: View, P: Equatable, T: Equatable, V: View>: View {
         withAnimation(animation(phases[i]), completionCriteria: .removed) { at = i } completion: { if isTold, i == 0 { isGoing = false } else { next() } }
     }
     var body: some View {
-        content(PlaceholderContentView<Of>(), phases[min(at, phases.count - 1)]).environment(\.[told: "placeholder"], [own])
+        content(PlaceholderContentView<Of>(), phases[min(at, phases.count - 1)]).holding(own)
             .onAppear { here = true; if !isTold { next() } }
             .onDisappear { here = false }
             .onChange(of: trigger) { if !isGoing { next() } }

@@ -40,6 +40,13 @@ def finish(q, out, more=False):
     if os.path.exists(notes):
         for l in read(notes).splitlines():
             went[l.split(":")[0]] = l
+        seen = {}
+        for f in os.listdir(out):
+            if f.endswith(".png") and q.has["Ask"]:
+                seen.setdefault(owner(f, [c for c, _ in q.cases]), []).append(open(os.path.join(out, f), "rb").read())
+        for c, all in seen.items():  # a touch that reached nobody, more often than not
+            if len(all) > 2 and len(set(all)) == 1 and c in went:
+                went[c] += "; all its %d pictures are the same" % len(all)
         write(os.path.join(out, "cases.txt"), "\n".join(went.get(c, c + ": nothing came of it") for c, _ in q.cases) + "\n")
     for f in os.listdir(out):
         if f.startswith("asked.") and not (more and f == "asked.cases") or f.endswith((".done", ".over", ".shown")):

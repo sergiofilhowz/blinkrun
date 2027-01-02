@@ -150,6 +150,11 @@ open class FileManager: NSObject, @unchecked Sendable {
         return u
     }
     open func url(forUbiquityContainerIdentifier id: String?) -> URL? { nil }
+    // Nobody is signed in to a cloud: nothing is there.
+    open func isUbiquitousItem(at url: URL) -> Bool { false }
+    open func startDownloadingUbiquitousItem(at url: URL) throws { throw CocoaError(.ubiquitousFileUnavailable, userInfo: [NSURLErrorKey: url]) }
+    open func evictUbiquitousItem(at url: URL) throws { throw CocoaError(.ubiquitousFileUnavailable, userInfo: [NSURLErrorKey: url]) }
+    open func setUbiquitous(_ flag: Bool, itemAt url: URL, destinationURL to: URL) throws { throw CocoaError(.ubiquitousFileUnavailable, userInfo: [NSURLErrorKey: url]) }
     open var ubiquityIdentityToken: (any NSCoding & NSCopying & NSObjectProtocol)? { nil }
 
     // MARK: What is there
@@ -185,6 +190,8 @@ open class FileManager: NSObject, @unchecked Sendable {
         }
     }
     open func displayName(atPath p: String) -> String { Paths.last(p) }
+    /// It is the pool's: good for as long as what runs now does.
+    open func fileSystemRepresentation(withPath p: String) -> UnsafePointer<CChar> { NSString(string: p).fileSystemRepresentation }
     open func componentsToDisplay(forPath p: String) -> [String]? { fileExists(atPath: p) ? Paths.parts(p).map { $0 == "/" ? "/" : $0 } : nil }
 
     // MARK: Folders
@@ -357,7 +364,7 @@ open class FileManager: NSObject, @unchecked Sendable {
         default: type = .typeUnknown
         }
         var out: [FileAttributeKey: Any] = [
-            .type: type.rawValue as NSString, .size: NSNumber(value: UInt64(s[1])), .modificationDate: Files.date(s, 10), .creationDate: Files.date(s, 14), .posixPermissions: NSNumber(value: s[0] & 0o7777), .referenceCount: NSNumber(value: s[4]),
+            .type: type.rawValue as NSString, .size: NSNumber(value: UInt64(s[1])), .modificationDate: Files.date(s, 10), .creationDate: Files.made(p, s), .posixPermissions: NSNumber(value: s[0] & 0o7777), .referenceCount: NSNumber(value: s[4]),
             .systemNumber: NSNumber(value: s[3]), .systemFileNumber: NSNumber(value: UInt64(s[2])), .ownerAccountID: NSNumber(value: s[5]), .groupOwnerAccountID: NSNumber(value: s[6]),
         ]
         if let n = Files.owner(s[5], "/etc/passwd") { out[.ownerAccountName] = n }
@@ -373,6 +380,7 @@ open class FileManager: NSObject, @unchecked Sendable {
         if attributes.isEmpty { return }
         guard let s = Files.stat(p) else { throw CocoaError.file(_native_error(), p, reading: false) }
         if let mode = attributes[.posixPermissions] as? NSNumber { let e = -_native_chmod(p, mode.int32Value); if e != 0 { throw CocoaError.file(e, p, reading: false) } }
+        if let d = attributes[.creationDate] as? Date { Files.setMade(p, d) }
         if let d = attributes[.modificationDate] as? Date { let e = -_native_utimes(p, s[8] * 1_000_000_000 + s[9], Files.nanoseconds(d)); if e != 0 { throw CocoaError.file(e, p, reading: false) } }
     }
     open func attributesOfFileSystem(forPath p: String) throws -> [FileAttributeKey: Any] {

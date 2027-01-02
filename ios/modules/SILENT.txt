@@ -1,0 +1,52 @@
+# What an app may set that does nothing here, and why it does nothing on a phone either: see ios/tools/silent.py.
+# A line each: <module> <type>.<name>: <reason>. Write only what is known: what a phone does show is done, or says `unready`.
+# Once something reads the name, its line has to go.
+
+# Pointers, a keyboard that is plugged in, a pencil: a phone in a simulator without them.
+SwiftUI View.defersSystemGestures: the edges belong to the system's own gestures, which only the home indicator has here; its second swipe isn't shown
+SwiftUI View.focusEffectDisabled: the ring around what has the focus is there with a keyboard that is plugged in
+SwiftUI View.focusScope: a remote control's or a keyboard's focus stays in it
+SwiftUI View.focusSection: a remote control's focus goes by it
+SwiftUI View.hoverEffect: for a pointer
+SwiftUI View.hoverEffectDisabled: for a pointer
+SwiftUI View.onContinuousHover: for a pointer
+SwiftUI View.onHover: for a pointer
+
+# What only VoiceOver and other helpers hear: a test finds nothing of it.
+SwiftUI View.accessibilityCustomContent: read aloud only
+SwiftUI View.accessibilityDirectTouch: for VoiceOver's gestures
+SwiftUI View.accessibilityIgnoresInvertColors: with Smart Invert on, which nobody can turn on here
+SwiftUI View.accessibilityLinkedGroup: for VoiceOver's way from one to the other
+SwiftUI View.accessibilityScrollAction: a swipe of three fingers in VoiceOver
+SwiftUI View.accessibilityTextContentType: how VoiceOver reads
+SwiftUI View.accessibilityZoomAction: VoiceOver's zoom
+SwiftUI View.speechAdjustedPitch: read aloud only
+SwiftUI View.speechAlwaysIncludesPunctuation: read aloud only
+SwiftUI View.speechAnnouncementsQueued: read aloud only
+SwiftUI View.speechSpellsOutCharacters: read aloud only
+
+# For an iPad, a Mac, a fold.
+SwiftUI View.inspectorColumnWidth: an inspector is a sheet on a phone
+SwiftUI View.navigationSplitViewColumnWidth: one column shows at a time on a phone
+SwiftUI View.navigationSplitViewStyle: one column shows at a time on a phone
+SwiftUI View.onHingeChange: the phone has none
+SwiftUI View.presentationSizing: measured (ios-stage-1-edges): a sheet of a phone is the same with every one
+SwiftUI View.handlesExternalEvents: which of several windows gets them; a phone has one
+
+# Outside of the app's picture.
+SwiftUI View.previewDisplayName: for Xcode's canvas
+SwiftUI View.sensoryFeedback: felt, not seen; a simulator does nothing
+SwiftUI View.userActivity: for Handoff and Spotlight on other devices
+SwiftUI View.writingToolsBehavior: a simulator has no Apple Intelligence
+
+# An activity is for other devices, the system's search and Siri: one phone by itself has nobody who takes it up.
+Foundation NSUserActivity.isEligibleForHandoff: another device goes on with it
+Foundation NSUserActivity.isEligibleForPrediction: Siri's suggestions, which nobody sees in a test
+Foundation NSUserActivity.isEligibleForPublicIndexing: a search that everybody shares
+Foundation NSUserActivity.isEligibleForSearch: the system's search, which nobody opens in a test
+Foundation NSUserActivity.referrerURL: told to who goes on with it elsewhere
+Foundation NSUserActivity.requiredUserInfoKeys: what goes along to another device
+Foundation NSUserActivity.supportsContinuationStreams: streams between two devices
+Foundation NSUserActivity.webpageURL: what a device without the app opens instead
+
+Foundation NSFileCoordinator.purposeIdentifier: between an app and its extensions, so that none is told of what it did itself

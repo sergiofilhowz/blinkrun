@@ -89,6 +89,8 @@ struct Hevc {
     alone: bool,
     color_ways: [4]u32,
     rest: List<i32>,
+    // A block as it is foretold, in rows of 32 px.
+    told: List<u16>,
     brought: [2]List<i32>,
 }
 
@@ -520,6 +522,7 @@ fn Hevc.new(film: Film, look: Look, order: i32, pictures: own List<Drawn>) Hevc 
         alone: true,
         color_ways: [0, 0, 0, 0],
         rest: List<i32>.filled(1032, 0),
+        told: List<u16>.filled(1040, 0),
         brought: [List<i32>.filled(4096, 0), List<i32>.filled(4096, 0)],
     }
 }

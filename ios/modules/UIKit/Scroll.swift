@@ -16,6 +16,7 @@ import os
     func scrollViewDidEndZooming(_ v: UIScrollView, with: UIView?, atScale: CGFloat)
     func scrollViewShouldScrollToTop(_ v: UIScrollView) -> Bool
     func scrollViewDidScrollToTop(_ v: UIScrollView)
+    func scrollViewDidChangeAdjustedContentInset(_ v: UIScrollView)
 }
 extension UIScrollViewDelegate {
     public func scrollViewDidScroll(_ v: UIScrollView) {}
@@ -31,6 +32,7 @@ extension UIScrollViewDelegate {
     public func scrollViewDidEndZooming(_ v: UIScrollView, with: UIView?, atScale: CGFloat) {}
     public func scrollViewShouldScrollToTop(_ v: UIScrollView) -> Bool { true }
     public func scrollViewDidScrollToTop(_ v: UIScrollView) {}
+    public func scrollViewDidChangeAdjustedContentInset(_ v: UIScrollView) {}
 }
 
 @MainActor @preconcurrency open class UIScrollView: UIView, UIGestureRecognizerDelegate {
@@ -55,6 +57,9 @@ extension UIScrollViewDelegate {
     }
     /// What was said of its edges: EdgeEffects.swift
     final var edges: EdgeEffects?
+    /// Whether that bar has a large title, folded away or not
+    final var isUnderLarge = false { didSet { if isUnderLarge != oldValue { roomChanged() } } }
+    func roomChanged() {}
     /// A bar over it that gets lower as it is scrolled, and higher again
     weak var bar: UINavigationBar?
     /// What is over it looks for what it goes with.
@@ -63,7 +68,7 @@ extension UIScrollViewDelegate {
         if window != nil, let c = sequence(first: self as UIResponder, next: \.next).lazy.compactMap({ $0 as? UIViewController }).first(where: { _ in true }) { c.navigationController?.outermost.viewIfLoaded?.setNeedsLayout() }
     }
     open var contentSize = CGSize.zero { didSet { changed(\UIScrollView.contentSize, from: oldValue, to: contentSize); bars?.place() } }
-    open var contentInset = UIEdgeInsets.zero { didSet { if contentInset != oldValue { adjustedContentInsetDidChange() } } }
+    open var contentInset = UIEdgeInsets.zero { didSet { if contentInset != oldValue { if Keyboard.place != nil { wasTouched = true }; insetsChanged() } } }
     open var contentInsetAdjustmentBehavior = ContentInsetAdjustmentBehavior.automatic
     open var adjustedContentInset: UIEdgeInsets { var i = restingInset; if refreshControl?.isRefreshing == true { i.top += UIRefreshControl.room }; return i }
     /// Without the room that a refresh control takes for as long as it turns.
@@ -82,7 +87,34 @@ extension UIScrollViewDelegate {
     @_spi(Modules) public var loose = UIEdgeInsets.zero
     /// What its own bars keep clear of: the bars of the screen, and not what the app has put around the content.
     @_spi(Modules) open var roomOfBars: UIEdgeInsets { let i = adjustedContentInset, c = contentInset; return UIEdgeInsets(top: i.top - c.top - loose.top, left: i.left - c.left, bottom: i.bottom - c.bottom, right: i.right - c.right) }
+    /// What fades out at its ends, with all that lies over it there; and how much of the room at its top a large title has.
+    @_spi(Modules) open var roomUnderBars: UIEdgeInsets { roomOfBars }
+    /// The bar over it has nothing in its row.
+    @_spi(Modules) open var isBarFree: Bool {
+        for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.navigationController.map { !$0.isNavigationBarHidden && $0.navigationBar.isFree } == true } }
+        return false
+    }
+    /// Whether what is under that edge fades, where it doesn't go by how far it has scrolled
+    @_spi(Modules) open func fading(at e: UIRectEdge) -> Bool? { nil }
+    /// It goes only from side to side. Bars that are over it then count for nothing.
+    @_spi(Modules) open var isAcross: Bool { mainWay == .horizontal || mainWay == nil && contentSize.width > bounds.width && contentSize.height <= bounds.height && !alwaysBounceVertical }
+    /// Where its content begins, from its own top
+    @_spi(Modules) open var contentTop: CGFloat { -contentOffset.y }
+    /// At the bottom of the screen lies a row of the system's over it: tabs, or buttons.
+    @_spi(Modules) open var isOverRow: Bool {
+        for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.tabBarController?.tabBar.isHidden == false || c.navigationController?.isToolbarHidden == false } }
+        return false
+    }
     open func adjustedContentInsetDidChange() {}
+    private var toldInset = UIEdgeInsets.zero
+    /// Each room is told of once.
+    private func insetsChanged() {
+        let i = adjustedContentInset
+        guard i != toldInset else { return }
+        toldInset = i
+        adjustedContentInsetDidChange()
+        delegate?.scrollViewDidChangeAdjustedContentInset(self)
+    }
     private var wasInset = UIEdgeInsets.zero, wasBars: CGFloat = 0
     /// While a tap takes a bar away or brings it back: what is at the top goes up with it, and doesn't come down again. Measured
     static var isByHand = false
@@ -95,8 +127,8 @@ extension UIScrollViewDelegate {
         guard i != was else { return }
         // Nothing that fits stays pushed up as its room changes.
         defer { if going == .stands, contentSize.height + i.top + i.bottom <= bounds.height, contentOffset.y > -i.top { contentOffset.y = -i.top } }
-        guard contentInsetAdjustmentBehavior != .never else { return wasInset = i }
-        if Self.isByHand, i.top > was.top || abs(contentOffset.y + was.top) > 0.5 { (wasInset, wasBars) = (i, i.top - contentInset.top); return adjustedContentInsetDidChange() }
+        guard contentInsetAdjustmentBehavior != .never else { if abs(contentOffset.x + was.left) < 0.5 { contentOffset.x = -i.left }; return wasInset = i }
+        if Self.isByHand, i.top > was.top || abs(contentOffset.y + was.top) > 0.5 { (wasInset, wasBars) = (i, i.top - contentInset.top); return insetsChanged() }
         let bars = i.top - contentInset.top, had = wasBars
         (wasInset, wasBars) = (i, bars)
         // More room that the app itself asks for is there to be scrolled to.
@@ -104,7 +136,7 @@ extension UIScrollViewDelegate {
         // All else goes up or down with the bar too, unless it is a finger that moves both.
         else if going == .stands, had > 0, bars > 0, bars != had { let to = contentOffset.y + had - bars; contentOffset.y = bars < had ? max(contentOffset.y, min(to, ends.y.upperBound)) : to }
         if abs(contentOffset.x + was.left) < 0.5 { contentOffset.x = -i.left }
-        adjustedContentInsetDidChange()
+        insetsChanged()
     }
     open func setContentOffset(_ p: CGPoint, animated: Bool) {
         guard animated, window != nil, UIView.areAnimationsEnabled else { stops(); contentOffset = p; if animated { DispatchQueue.main.async { self.delegate?.scrollViewDidEndScrollingAnimation(self) } }; return }
@@ -117,7 +149,9 @@ extension UIScrollViewDelegate {
     func marks(_ what: String, _ goes: Bool) { _Signposts.own(goes ? .begin : .end, what, self) }
     private var bars: ScrollBars?
     /// Whether anybody has seen them yet.
-    var hasShownBars: Bool { bars != nil }
+    var hasShownBars: Bool { bars != nil || wasTouched }
+    /// A finger was on it, or the keys took some of its room: its bars know then how long it is.
+    var wasTouched = false
     /// Where the content would be if it gave way to the finger altogether.
     var pulled = CGPoint.zero
     /// Whether a finger has moved it since somebody last wanted to know.

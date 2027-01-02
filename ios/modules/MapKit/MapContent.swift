@@ -103,7 +103,7 @@ public struct Marker<Label: View>: MapContent, KnownMapContent {
     let label: Label, at: CLLocationCoordinate2D, letters: Text?
     public nonisolated init(coordinate: CLLocationCoordinate2D, @ViewBuilder label: () -> Label) { (at, self.label, letters) = (coordinate, label(), nil) }
     nonisolated init(own: Label, _ c: CLLocationCoordinate2D, _ l: Text? = nil) { (label, at, letters) = (own, c, l) }
-    func add(_ to: MapParts, _ look: MapLook) { let l = _label(label); to.add(.marker(l.image?._picture, letters?._said(to.env)), at, l.title, look) }
+    func add(_ to: MapParts, _ look: MapLook) { let l = _label(label); to.add(.marker(l.image?._picture(to.env), letters?._said(to.env)), at, l.title, look) }
 }
 extension Marker where Label == Text {
     public nonisolated init(_ k: LocalizedStringKey, coordinate c: CLLocationCoordinate2D) { self.init(own: Text(k), c) }

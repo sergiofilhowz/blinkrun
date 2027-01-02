@@ -65,7 +65,7 @@ import CoreGraphics
     open func setBackgroundImage(_ i: UIImage?, for s: State) { unready("the pictures of a stepper") }
     open func setDividerImage(_ i: UIImage?, forLeftSegmentState l: State, rightSegmentState r: State) { unready("the pictures of a stepper") }
     open override var part: AskedPart? {
-        func half(_ x: CGFloat, _ name: String, _ on: Bool) -> NSObject { AskedPiece(self, .button, String(system: name), name: name, CGRect(x: x, y: 0, width: 47, height: 32), enabled: on) }
+        func half(_ x: CGFloat, _ name: String, _ on: Bool) -> NSObject { AskedPiece(self, .button, String(system: name), name: name, mirrored(CGRect(x: x, y: 0, width: 47, height: 32), in: CGRect(origin: .zero, size: Looks.stepperSize)), enabled: on) }
         return AskedPart(.stepper, [half(0, "Decrement", isEnabled && less), half(47, "Increment", isEnabled && more)])
     }
 }
@@ -106,7 +106,7 @@ import CoreGraphics
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let t = traitCollection, flip = effectiveUserInterfaceLayoutDirection == .rightToLeft
         if flip { list.save(); list.mirror(in: bounds) }
-        Looks.progress(into: list, in: bounds, part: chase.now(), tint: Looks.ink(progressTintColor ?? tintColor, t), track: trackTintColor.map { Looks.ink($0, t) }, round: progressViewStyle == .default, t)
+        Looks.progress(into: list, in: bounds, part: chase.now(), tint: Looks.ink(progressTintColor ?? tintColor, t), track: trackTintColor.map { Looks.ink($0, t) } ?? (progressViewStyle == .bar ? Looks.ink(.clear, t) : nil), round: progressViewStyle == .default, t)
         if flip { list.restore() }
         if !chase.rests { Frame.moves = true }
     }

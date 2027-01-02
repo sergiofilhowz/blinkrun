@@ -143,7 +143,8 @@ import CoreGraphics
         else if p.title != nil { (p.head, p.headIsSure) = (isPlain ? 28 : 53 / 3.0, isPlain) }
         else if p.asksHead { (p.head, p.headIsSure) = (isPlain ? 28 : 53 / 3.0, false) }
         else if isPlain { p.head = 0 }
-        else if s == 0 { (p.head, p.gap) = (0, 35) } else { p.head = 53 / 3.0 }
+        // Under a large title there is room enough.
+        else if s == 0 { (p.head, p.gap) = (0, isUnderLarge ? 0 : 35) } else { p.head = 53 / 3.0 }
         if isPlain, p.head > 0 { p.gap = pad }
         if f >= 0 { p.foot = p.under != nil || p.asksFoot || !isPlain ? f : 0 }
         else if p.under != nil { (p.foot, p.footIsSure) = (isPlain ? 28 : 52 / 3.0, isPlain) }
@@ -163,6 +164,7 @@ import CoreGraphics
         sure = 0
         setNeedsLayout()
     }
+    override func roomChanged() { if !isPlain { renew() } }
     func moved(from s: Int) { sure = min(sure, s) }
     func line() {
         guard sure < parts!.count else { return }
@@ -415,6 +417,10 @@ import CoreGraphics
         UIView.performWithoutAnimation { (c.layer.cornerRadius, c.layer.maskedCorners, c.layer.masksToBounds) = (r, m, r > 0) }
         c.setNeedsLayout()
     }
+    open override func adjustedContentInsetDidChange() {
+        super.adjustedContentInsetDidChange()
+        if style == .plain, let c = cells[IndexPath(row: 0, section: 0)] { lines(of: c) }
+    }
     /// The lines of a row, which depend on where it is and on the one after it.
     func lines(of c: UITableViewCell) {
         guard let i = indexPath(for: c) ?? nil, let p = parts?[i.section] else { return c.lines(top: false, bottom: false, whole: false) }
@@ -422,7 +428,8 @@ import CoreGraphics
         let last = i.row == p.rows.count - 1, next = cells[IndexPath(row: i.row + 1, section: i.section)], bare = c.isMarked || !last && next?.isMarked == true && !edits || c.isCarried
         c.isLast = last
         switch style {
-        case .plain: c.lines(top: false, bottom: !bare && !(last && p.foot > 0), whole: false)
+        // The very first has one over it too, if the table goes on under a bar and nothing else comes first.
+        case .plain: c.lines(top: i == IndexPath(row: 0, section: 0) && p.head == 0 && tableHeaderView == nil && adjustedContentInset.top > 0 && !c.isMarked, bottom: !bare && !(last && p.foot > 0), whole: false)
         case .grouped: c.lines(top: i.row == 0 && !c.isMarked, bottom: !bare, whole: last)
         case .insetGrouped: c.lines(top: false, bottom: !bare && !last, whole: false)
         }
@@ -463,7 +470,7 @@ import CoreGraphics
     /// How high it says it is, if it does: one of an app's by what it ties in it, one of the table's by its words.
     private func fit(_ v: UIView, _ s: Int) -> CGFloat? {
         guard let h = v as? UITableViewHeaderFooterView else { return nil }
-        if h.isOwn { return h.words(bounds.width) + (h.isFoot ? 43 / 3.0 : s == 0 ? 35 : parts![s].under != nil ? 25 : 53 / 3.0) }
+        if h.isOwn { return h.words(bounds.width) + (h.isFoot ? 43 / 3.0 : s == 0 ? isUnderLarge ? 53 / 3.0 : 35 : parts![s].under != nil ? 25 : 53 / 3.0) }
         let t = h.systemLayoutSizeFitting(CGSize(width: bounds.width, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
         return t > 0 ? snap(t) : nil
     }
@@ -630,7 +637,7 @@ import CoreGraphics
         (down, downAt) = (i, contentOffset)
         waits?.invalidate()
         // A finger that scrolls doesn't light the row that it started on.
-        let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self, let i = down else { return }; if toldSays.has("tableView:contextMenuConfigurationForRowAt:point:") { menus.touched(i, at: p) }; light() } }
+        let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self, let i = self.down else { return }; if self.toldSays.has("tableView:contextMenuConfigurationForRowAt:point:") { self.menus.touched(i, at: p) }; self.light() } }
         waits = w
         RunLoop.main.add(w, forMode: .common)
     }
@@ -781,13 +788,13 @@ extension UITableView: Menued {
     func rowMenu(_ c: UIContextMenuConfiguration, tapped a: MenuMoves) { delegate?.tableView(self, willPerformPreviewActionForMenuWith: c, animator: a) }
     func rowMenu(_ c: UIContextMenuConfiguration, comes: Bool, _ a: MenuMoves) { if comes { delegate?.tableView(self, willDisplayContextMenu: c, animator: a) } else { delegate?.tableView(self, willEndContextMenuInteraction: c, animator: a) } }
     func rowMoves(_ i: IndexPath, at p: CGPoint) -> Bool { isEditing && sides.open == nil && cells[i].map { c in c.handlePlace?.contains(convert(p, to: c)) == true } == true }
-    func rowGoal(_ from: IndexPath, over p: CGPoint, now: IndexPath) -> IndexPath {
+    func rowFinds(_ from: IndexPath, over p: CGPoint, now: IndexPath) -> IndexPath {
         // The place whose middle is nearest, among those that it can have
         let near = indexPathsForVisibleRows ?? []
         func middle(_ i: IndexPath) -> CGFloat { let r = rectForRow(at: i), h = rectForRow(at: from).height; return i > from ? r.maxY - h / 2 : r.minY + h / 2 }
-        guard let best = (near + [from]).min(by: { abs(middle($0) - p.y) < abs(middle($1) - p.y) }), best != now else { return now }
-        return delegate == nil ? best : delegate!.tableView(self, targetIndexPathForMoveFromRowAt: from, toProposedIndexPath: best)
+        return (near + [from]).min { abs(middle($0) - p.y) < abs(middle($1) - p.y) } ?? now
     }
+    func rowAsks(_ from: IndexPath, _ best: IndexPath, now: IndexPath) -> IndexPath { delegate?.tableView(self, targetIndexPathForMoveFromRowAt: from, toProposedIndexPath: best) ?? best }
     func rowsPart(_ from: IndexPath, to: IndexPath) {
         gap = (from, to, rectForRow(at: from).height)
         UIView.animate(springDuration: 0.3, bounce: 0) { self.tile() }
@@ -815,13 +822,15 @@ extension UITableView: Laden, DropPlaces {
     func cargoTold(_ s: Dragging, begins: Bool) {
         guard let d = dragDelegate else { return }
         if !begins { return d.tableView(self, dragSessionDidEnd: s) }
+        s.isRestrictedToDraggingApplication = d.tableView(self, dragSessionIsRestrictedToDraggingApplication: s)
+        s.allowsMoveOperation = d.tableView(self, dragSessionAllowsMoveOperation: s)
         d.tableView(self, dragSessionWillBegin: s)
-        (s.allowsMoveOperation, s.isRestrictedToDraggingApplication) = (d.tableView(self, dragSessionAllowsMoveOperation: s), d.tableView(self, dragSessionIsRestrictedToDraggingApplication: s))
     }
     func cargoState(_ i: IndexPath, _ on: Int) { cells[i]?.dragStateDidChange(.init(rawValue: on)!) }
     var rowMenus: RowMenus { menus }
     func cargoMoves(_ i: IndexPath) -> Bool { sourceSays.has("tableView:moveRowAt:to:") && source?.tableView(self, canMoveRowAt: i) == true }
     var isDock: Bool { dropDelegate != nil }
+    var sorts: Bool { true }
     func dropPlaces(at p: CGPoint) -> [any DropPlace] { dropDelegate != nil || dock.from != nil ? [dock] : [] }
     func dockMay(_ s: Dragging) -> Bool { dropDelegate?.tableView(self, canHandle: s) == true }
     func dockTold(_ s: Dragging, _ e: Dock.Event) {
@@ -842,15 +851,16 @@ extension UITableView: Laden, DropPlaces {
     func dockGets(_ d: Dragging, _ to: IndexPath?, _ from: IndexPath?, _ p: UIDropProposal) { lands { dropDelegate?.tableView(self, performDropWith: RowLanding(d, to, from, p, self)) } }
     /// The place between two rows, or after the last, whose middle is nearest
     func place(for p: CGPoint) -> IndexPath? {
-        let h = openingHigh
-        var near: [(IndexPath, CGFloat)] = []
+        let open = gap?.from == nil ? gap?.to : nil, h = openingHigh
+        var last: IndexPath?
         for i in indexPathsForVisibleRows ?? [] {
-            let r = rectForRow(at: i)
-            near.append((i, r.minY))
-            if i.row == parts![i.section].rows.count - 1 { near.append((IndexPath(row: i.row + 1, section: i.section), r.maxY)) }
+            // Where it is now that the others have made room
+            let down = open.map { i >= $0 } == true ? h : 0
+            if let last, last.section != i.section, p.y < rectForHeader(inSection: i.section).minY + down { break }
+            if p.y <= rectForRow(at: i).midY + down { return i }
+            last = i
         }
-        if near.isEmpty { return parts?.isEmpty == false ? IndexPath(row: 0, section: 0) : nil }
-        return near.min { abs($0.1 + h / 2 - p.y) < abs($1.1 + h / 2 - p.y) }?.0
+        return last.map { IndexPath(row: $0.row + 1, section: $0.section) } ?? (parts?.isEmpty == false ? IndexPath(row: 0, section: 0) : nil)
     }
     private var openingHigh: CGFloat { rowHeight >= 0 ? rowHeight : Self.row }
     func opens(_ i: IndexPath?) { gap = i.map { (nil, $0, openingHigh) }; UIView.animate(springDuration: 0.3, bounce: 0) { self.tile() } }

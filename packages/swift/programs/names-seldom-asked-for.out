@@ -12,3 +12,4 @@ gone
 one-2
 "x"
 ["one-2\n", "\"x\"\n"]
+exit 0

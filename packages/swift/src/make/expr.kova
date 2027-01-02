@@ -325,15 +325,14 @@ fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
             return m->owed(home)
         }
         lang::Nk.Cast => {
-            let to: u32 = m->type_of_node(n.b)
             let v: Val = m->expr(n.a)
             m.node = node
             match n.c {
                 0 => return m->convert(v, type)
-                1 => return m->cast(v, to)
-                2 => return m->unwrap(m->cast(v, to), code::TRAP_CAST)
+                1 => return m->cast_to(v, n.b)
+                2 => return m->unwrap(m->cast_to(v, n.b), code::TRAP_CAST)
                 _ => {
-                    let made: Val = m->cast(v, to)
+                    let made: Val = m->cast_to(v, n.b)
                     return m->has_some(made)
                 }
             }
@@ -778,16 +777,27 @@ fn (m: mut Maker)->base_type(p: lang::Pick) u32 {
     return base
 }
 
+// The member that the code is in
+fn (m: Maker).member_around() u32 {
+    var ctx: u32 = m.frames[m.at].decl
+    for ctx != 0 && m.w.holder(ctx) == 0 {
+        ctx = m.w.decl(ctx).parent
+    }
+    return ctx
+}
+
 // `Self`: of an object, its own class
 fn (m: mut Maker)->self_meta(type: u32) Val {
     let of: u32 = m.w.types.at(type).a
     if !m.is_class(of) {
         return m->meta(of)
     }
-    var ctx: u32 = m.frames[m.at].decl
-    for ctx != 0 && m.w.holder(ctx) == 0 {
-        ctx = m.w.decl(ctx).parent
+    // A closure has it from where it was made.
+    let kept: ?Bind = m.find(m.decl_of(of))
+    if kept != null {
+        return kept.val.as_type(type)
     }
+    let ctx: u32 = m.member_around()
     // In a protocol's extension it is what the caller knows the value as, not what it turns out to
     // be.
     if ctx != 0 && m.w.decl(m.w.subject(m.w.holder(ctx))).kind != lang::Dk.Protocol {
@@ -890,6 +900,9 @@ fn (m: mut Maker)->member(node: u32, n: lang::Node, x: Names, type: u32) Val {
     if p.how == lang::HOW_DYNAMIC {
         return m->dynamic_member(node, n.b, x, m->link(n.a))
     }
+    if p.how == lang::HOW_LOOKED {
+        return m->forced(node, m->read_looked(p.decl, m->link(n.a)))
+    }
     let d: lang::Decl = m.w.decl(p.decl)
     if d.kind == lang::Dk.Generic && (d.flags & lang::D_LET) != 0 {
         m->forget(m->link(n.a))
@@ -904,6 +917,69 @@ fn (m: mut Maker)->member(node: u32, n: lang::Node, x: Names, type: u32) Val {
     }
     let above: bool = m.is_super(n.a) || (m.is_self(n.a) && m.watches(p.decl))
     return m->forced(node, m->read_pick(p, self, type, above))
+}
+
+// Goes to `yes` with the object as one of the class that `member` is of, or to `no`.
+fn (m: mut Maker)->when_of(member: u32, object: Val, yes: u32, no: u32) Val {
+    var class: u32 = m->self_of(member, m->empty_pack())
+    if (m.w.decl(member).flags & lang::D_STATIC) != 0 {
+        class = m.w.types->make(lang::Kd.Meta, class, [])
+    }
+    let out: Val = m->steady(m->cast(object, class))
+    m->when_case(out, CASE_SOME, yes, no)
+    return out
+}
+
+// What is asked of an `AnyObject`: each class that has such a member is tried.
+fn (m: mut Maker)->read_looked(decl: u32, of: Val) Val {
+    let self: Val = m->steady(of)
+    let none: u32 = m->empty_pack()
+    let type: u32 = m.w->optional(m->plain_type(m.w->type_of(decl)))
+    let home: Val = m->home(type)
+    let done: u32 = m.c->label()
+    for one in m.w->namesakes(decl, true) {
+        let yes: u32 = m.c->label()
+        let no: u32 = m.c->label()
+        m->nest()
+        let mark: u32 = m.mark()
+        let object: Val = m->when_of(one, self, yes, no)
+        m.c->put(yes)
+        let class: u32 = m->self_of(one, none)
+        let inner: u32 = m.mark()
+        var v: Val = Val.nothing(lang::T_VOID)
+        if m.w.decl(one).kind == lang::Dk.Var {
+            v = m->read_member(one, none, m->inside(object), class, false)
+        } else {
+            v = m->function_value(one, none, m->inside(object), class, m.w.unwrapped(type))
+        }
+        m->settle(m->convert(v, type), home)
+        m->close(inner)
+        m->leave_to(mark)
+        m.c->jump(done)
+        m.c->put(no)
+        m->close(mark)
+    }
+    // An object of a class where that name has another type has it all the same.
+    for one in m.w->namesakes(decl, false) {
+        let yes: u32 = m.c->label()
+        let no: u32 = m.c->label()
+        m->nest()
+        let mark: u32 = m.mark()
+        m->when_of(one, self, yes, no)
+        m.c->put(yes)
+        m->unready("`${m.w.name_of(m.w.decl(one).name)}` of an object that has it as another type")
+        m.c->put(no)
+        m->close(mark)
+    }
+    if m.w->is_of_every_object(decl) {
+        let name: String = m.w.name_of(m.w.decl(decl).name)
+        m->unready("`${name}` asked of an `AnyObject` whose class isn't below NSObject")
+    } else {
+        m->settle(m->nil(type), home)
+        m.c->jump(done)
+    }
+    m.c->put(done)
+    return m->owed(home)
 }
 
 // What a class may have or not, as an optional.
@@ -1767,6 +1843,7 @@ fn (m: mut Maker)->call_node(node: u32, n: lang::Node, x: Names) Val {
         && c.main.how != lang::HOW_ITEM
         && c.main.how != lang::HOW_SELF
         && c.main.how != lang::HOW_DYNAMIC
+        && c.main.how != lang::HOW_LOOKED
     )
     if named {
         match m.w.decl(c.main.decl).kind {
@@ -1875,7 +1952,30 @@ fn (m: mut Maker)->call_named(node: u32, n: lang::Node, name: lang::Node, c: Nam
     }
     let v: Val = m->call(r, args.clone(), self)
     m->write_back(writes)
+    if is_member && m.w.types.has(whole, lang::HAS_DYNAMIC) {
+        return m->as_itself(p, pack, v)
+    }
     return v
+}
+
+// What a method that gives `Self` gave, called on an `any P` whose objects are of the method's
+// class: an `any P` too.
+fn (m: mut Maker)->as_itself(p: lang::Pick, pack: u32, v: Val) Val {
+    let base: u32 = m->base_type(p)
+    if m.kind_of(base) != lang::Kd.Any {
+        return v
+    }
+    let whole: u32 = m.w->type_of(p.decl)
+    let g: u32 = m.w->generics_of(p.decl)
+    let type: u32 = m->type_with(m.w.types.result(whole), g, pack, base)
+    if type == v.type {
+        return v
+    }
+    let of: u32 = m.w.unwrapped(type)
+    if of != 0 {
+        return m->cast(v, of)
+    }
+    return m->unwrap(m->cast(v, type), code::TRAP_CAST)
 }
 
 // Whether a call of it does nothing that could end what it is called on.

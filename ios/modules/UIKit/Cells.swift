@@ -40,14 +40,7 @@ final class Hairline: UIView {
         addSubview(room)
         isOpaque = false
     }
-    public override init(frame: CGRect) {
-        (style, reuseIdentifier) = (.default, nil)
-        super.init(frame: frame)
-        room.cell = self
-        room.frame = bounds
-        addSubview(room)
-        isOpaque = false
-    }
+    public override convenience init(frame: CGRect) { self.init(style: .default, reuseIdentifier: nil); self.frame = frame }
     public required init?(coder: NSCoder) {
         (style, reuseIdentifier) = (coder.nib?.cellStyle ?? .default, coder.nib?.at["reuseIdentifier"])
         super.init(coder: coder)
@@ -284,12 +277,13 @@ final class Hairline: UIView {
     }
     private var signPart = Chase(0)
     var hasHandle: Bool { edits && moves && (showsReorderControl || table?.isMovable == true) }
+    private var indent: CGFloat { CGFloat(indentationLevel) * indentationWidth }
     private var start: CGFloat { edits && (chooses || sign != .none || indents) ? 44 : 0 }
     private var flips: Bool { effectiveUserInterfaceLayoutDirection == .rightToLeft }
     /// What it leaves free where its content starts, and where it ends.
     private var clear: (lead: CGFloat, end: CGFloat) { let e = table?.free ?? (0, 0); return flips ? (e.right, e.left) : (e.left, e.right) }
     /// Where the sign and the handle are.
-    var signPlace: CGRect? { edits && (chooses || sign != .none) ? CGRect(x: flips ? bounds.width - clear.lead - 44.833 : clear.lead + 19.167, y: bounds.midY - 13, width: 25.667, height: 25.667) : nil }
+    var signPlace: CGRect? { edits && (chooses || sign != .none) ? CGRect(x: flips ? bounds.width - clear.lead - 44.833 - indent : clear.lead + 19.167 + indent, y: bounds.midY - 13, width: 25.667, height: 25.667) : nil }
     var handlePlace: CGRect? { hasHandle ? CGRect(x: flips ? clear.end : bounds.width - clear.end - 52, y: 0, width: 52, height: bounds.height) : nil }
     private func signs(into list: DisplayList, _ scale: CGFloat) {
         let k = signPart.now(), t = traitCollection
@@ -319,8 +313,9 @@ final class Hairline: UIView {
     override var madeFor: UIView? { table }
     private var isGrouped: Bool { table.map { $0.style != .plain } ?? false }
     private var inset: UIEdgeInsets?
+    /// In groups that are edited the line begins with the words where one reads from the right, and further out where one reads from the left: both measured.
     open var separatorInset: UIEdgeInsets {
-        get { inset ?? table.map { t in t.isInsetGiven ? t.separatorInset : UIEdgeInsets(top: 0, left: t.style == .insetGrouped ? edits && start > 0 ? 16 : 20 : 20, bottom: 0, right: t.style == .insetGrouped ? 20 : 16) }.map { var e = $0; if table?.isInsetGiven != true { e.left = pictureEnd ?? e.left + clear.lead; e.right += clear.end }; return e } ?? UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 0) }
+        get { inset ?? table.map { t in t.isInsetGiven ? t.separatorInset : UIEdgeInsets(top: 0, left: t.style == .insetGrouped && edits && start > 0 ? flips ? 16 + start + indent : 16 : 20, bottom: 0, right: t.style == .insetGrouped ? 20 : 16) }.map { var e = $0; if table?.isInsetGiven != true { e.left = pictureEnd ?? e.left + clear.lead; e.right += clear.end }; return e } ?? UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 0) }
         set { inset = newValue; setNeedsLayout() }
     }
     /// Where the words begin that come after a picture.
@@ -339,7 +334,7 @@ final class Hairline: UIView {
             if l == nil { l = Hairline(); addSubview(l!) }
             l!.frame = r()
         }
-        put(&over, top, CGRect(x: 0, y: 0, width: bounds.width, height: 1))
+        put(&over, top, table?.style == .plain ? CGRect(origin: CGPoint(x: line.minX, y: 0), size: line.size) : CGRect(x: 0, y: 0, width: bounds.width, height: 1))
         put(&under, bottom, whole ? CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1) : line)
     }
     private var line: CGRect { let i = separatorInset; return CGRect(x: flips ? i.right : i.left, y: bounds.height - 1, width: max(0, bounds.width - i.left - i.right), height: 1) }
@@ -384,7 +379,7 @@ final class Hairline: UIView {
         }
         let lead = start, m = side
         put(contentView, CGRect(x: free.lead + lead, y: 0, width: max(0, end - free.lead - lead), height: h))
-        let margins = UIEdgeInsets(top: 15, left: flip ? held ? 8 : m : lead > 0 ? 16 : m, bottom: 15, right: flip ? lead > 0 ? 16 : m : held ? 8 : m)
+        let first = (lead > 0 ? 16 : m) + indent, last = held ? 8 : m, margins = UIEdgeInsets(top: 15, left: flip ? last : first, bottom: 15, right: flip ? first : last)
         if contentView.layoutMargins != margins { contentView.layoutMargins = margins }
         if let shown { shown.frame = contentView.bounds; if (content as? UIListContentConfiguration)?.image != nil { shown.layoutIfNeeded() } } else { place(contentView.bounds.size, held) }
     }
@@ -396,17 +391,21 @@ final class Hairline: UIView {
         guard words != nil || more != nil || picture != nil else { return one }
         let flip = flips, w = size.width, h = size.height
         func put(_ v: UIView?, _ r: CGRect) { guard !only, let v else { return }; let r = flip && r != .zero ? CGRect(x: w - r.maxX, y: r.minY, width: r.width, height: r.height) : r; if v.frame != r { v.frame = r } }
-        let indent = CGFloat(indentationLevel) * indentationWidth, lead = (start > 0 ? 16 : 20) + indent, right = held ? 8 : side
-        var x = lead, tall = one
+        let lead = (start > 0 ? 16 : 20) + indent, right = held ? 8 : side
+        var x = lead
+        let tall = one
         if let p = picture {
             if let i = p.image {
-                let s = p.intrinsicContentSize, symbol = i.symbolName != nil, left = (start > 0 ? 16 : side) + indent, column = symbol ? sizes.column : 0, at = left + (column > 0 ? (column - s.width) / 2 : 0), px = max(1, traitCollection.displayScale)
+                let symbol = i.symbolName != nil
+                var s = p.intrinsicContentSize
+                // One that is higher than the row gets as small as that; the row doesn't grow for it.
+                if !symbol, h > 0, s.height > h { s = CGSize(width: s.width * h / s.height, height: h) }
+                let left = (start > 0 ? 16 : side) + indent, column = symbol ? sizes.column : 0, at = left + (column > 0 ? (column - s.width) / 2 : 0), px = max(1, traitCollection.displayScale)
                 // A symbol is put where it is lined up, which leaves out what of it is over and under the letters.
                 var r = p.frame(forAlignmentRect: CGRect(x: at, y: (h - s.height) / 2 - (symbol ? 1 / 6 : 0), width: s.width, height: s.height))
                 r.origin.y = (r.minY * px - 0.01).rounded() / px
                 put(p, r)
                 x = max(left + column, at + s.width) + 15
-                if !symbol { tall = max(tall, s.height + 1) }
             } else { put(p, .zero) }
         }
         let wide = max(0, w - x - right)
@@ -536,6 +535,7 @@ extension Looks {
         addSubview(contentView)
         isOpaque = false
     }
+    public convenience override init(frame: CGRect) { self.init(reuseIdentifier: nil); self.frame = frame }
     public required init?(coder: NSCoder) { super.init(coder: coder); addSubview(contentView); sendSubviewToBack(contentView); isOpaque = false }
     open func prepareForReuse() {}
     weak var table: UITableView?

@@ -112,7 +112,20 @@ enum Files {
         return e < 0 ? (-e, path) : nil
     }
     static func date(_ s: [Int], _ at: Int) -> Date { Date(timeIntervalSinceReferenceDate: Double(s[at] - 978_307_200) + Double(s[at + 1]) / 1e9) }
-    static func nanoseconds(_ d: Date) -> Int { let s = d.seconds; return (s + 978_307_200) * 1_000_000_000 + Int((d.timeIntervalSinceReferenceDate - Double(s)) * 1e9) }
+    /// A date that is further away than a file can say, as `.distantFuture`, is the last that it can.
+    static func nanoseconds(_ d: Date) -> Int {
+        let s = d.seconds
+        guard abs(s) < 8_000_000_000 else { return s < 0 ? -.max : .max }
+        return (s + 978_307_200) * 1_000_000_000 + Int((d.timeIntervalSinceReferenceDate - Double(s)) * 1e9)
+    }
+    /// When it was made. Linux lets nobody change that, so what an app says of it is a mark on the file.
+    static func made(_ path: String, _ s: [Int]) -> Date {
+        guard let m = _native_mark(path, birth), m.count == 8 else { return date(s, 14) }
+        let n = m.reversed().reduce(0) { $0 << 8 | Int($1) }
+        return date([n / 1_000_000_000, n % 1_000_000_000], 0)
+    }
+    static func setMade(_ path: String, _ d: Date) { let n = nanoseconds(d); _ = _native_set_mark(path, birth, (0..<8).map { UInt8(truncatingIfNeeded: n >> ($0 * 8)) }) }
+    private static let birth = "user.blinkrun.made"
     /// Whom a number stands for, as /etc/passwd and /etc/group have it.
     static func owner(_ id: Int, _ file: String) -> String? {
         for line in (read(file) ?? []).split(separator: 10) {
@@ -132,7 +145,7 @@ extension Data {
     public struct WritingOptions: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
-        public static let atomic = Self(rawValue: 1), withoutOverwriting = Self(rawValue: 2)
+        public static let atomic = Self(rawValue: 1), atomicWrite = Self(rawValue: 1), withoutOverwriting = Self(rawValue: 2)
         public static let noFileProtection = Self(rawValue: 0x10000000), completeFileProtection = Self(rawValue: 0x20000000), completeFileProtectionUnlessOpen = Self(rawValue: 0x30000000)
         public static let completeFileProtectionUntilFirstUserAuthentication = Self(rawValue: 0x40000000), completeFileProtectionWhenUserInactive = Self(rawValue: 0x50000000), fileProtectionMask = Self(rawValue: 0xf0000000)
     }

@@ -54,14 +54,44 @@ open class NSObject: NSObjectProtocol, Equatable, Hashable, CustomStringConverti
         while let one = at { if one == type { return true }; at = _native_superclass(one) }
         return false
     }
-    open class var superclass: AnyClass? { _native_superclass(self) }
+    open class func superclass() -> AnyClass? { _native_superclass(self) }
+    open var superclass: AnyClass? { _native_superclass(Swift.type(of: self)) }
     open class func description() -> String { className(self) }
     open class func initialize() {}
 
     // By name: `Runtime.swift` has how.
     open func responds(to selector: Selector!) -> Bool { _message(self, selector.name, 0) != nil }
+    /// Who is asked for what this one hasn't
+    open func forwardingTarget(for selector: Selector!) -> Any? { nil }
+    open class func responds(to selector: Selector!) -> Bool { _classMessage(self, selector.name) != nil }
+    open class func instancesRespond(to selector: Selector!) -> Bool { _answers(self, selector.name) }
     open func value(forKey key: String) -> Any? { key == "self" ? self : (_message(self, key, 1) ?? _message(self, "is" + key.prefix(1).uppercased() + key.dropFirst(), 1)).map { $0(self, nil, nil).map { $0 as AnyObject } } ?? value(forUndefinedKey: key) }
-    open func setValue(_ value: Any?, forKey key: String) { if let set = _message(self, key, 2) { _ = set(self, value, nil) } else { setValue(value, forUndefinedKey: key) } }
+    /// Who watches the key hears of it, also if it isn't `dynamic`.
+    open func setValue(_ value: Any?, forKey key: String) {
+        guard let set = _message(self, key, 2) else { return setValue(value, forUndefinedKey: key) }
+        let value = (value as? NSNumber).map { Self.fit($0, _message(self, key, 1)?(self, nil, nil)) } ?? value
+        if !KeyWatchers.all.isEmpty { KeyWatchers.set(self, key, true); defer { KeyWatchers.set(self, key, false) }; _ = set(self, value, nil) } else { _ = set(self, value, nil) }
+    }
+    /// A number is cut to the kind that the variable has.
+    private static func fit(_ n: NSNumber, _ now: Any?) -> Any {
+        switch now {
+        case is CGFloat: return CGFloat(n.doubleValue)
+        case is Double: return n.doubleValue
+        case is Float: return n.floatValue
+        case is Bool: return n.boolValue
+        case is Int: return n.intValue
+        case is Int32: return n.int32Value
+        case is Int64: return n.int64Value
+        case is Int16: return n.int16Value
+        case is Int8: return n.int8Value
+        case is UInt: return n.uintValue
+        case is UInt32: return n.uint32Value
+        case is UInt64: return n.uint64Value
+        case is UInt16: return n.uint16Value
+        case is UInt8: return n.uint8Value
+        default: return n
+        }
+    }
     open func value(forKeyPath path: String) -> Any? {
         guard let dot = path.firstIndex(of: ".") else { return value(forKey: path) }
         return (value(forKey: String(path[..<dot])) as? NSObject)?.value(forKeyPath: String(path[path.index(after: dot)...]))
@@ -72,8 +102,30 @@ open class NSObject: NSObjectProtocol, Equatable, Hashable, CustomStringConverti
     }
     open func value(forUndefinedKey key: String) -> Any? { _raise(NSExceptionName("NSUnknownKeyException"), "[<\(className(type(of: self))) \(Unmanaged.passUnretained(self).toOpaque())> valueForUndefinedKey:]: this class is not key value coding-compliant for the key \(key).") }
     open func setValue(_ value: Any?, forUndefinedKey key: String) { _raise(NSExceptionName("NSUnknownKeyException"), "[<\(className(type(of: self))) \(Unmanaged.passUnretained(self).toOpaque())> setValue:forUndefinedKey:]: this class is not key value coding-compliant for the key \(key).") }
-    open func willChangeValue(forKey key: String) { KeyWatchers.willChange(self, key) }
-    open func didChangeValue(forKey key: String) { KeyWatchers.didChange(self, key) }
+    open func dictionaryWithValues(forKeys keys: [String]) -> [String: Any] { Dictionary(keys.map { ($0, value(forKey: $0) ?? NSNull()) }) { $1 } }
+    open func setValuesForKeys(_ all: [String: Any]) { for (k, v) in all { setValue(v is NSNull ? nil : v, forKey: k) } }
+    open func mutableArrayValue(forKey key: String) -> NSMutableArray { LiveArray(self, key) }
+    open func mutableSetValue(forKey key: String) -> NSMutableSet { LiveSet(self, key) }
+    open func mutableOrderedSetValue(forKey key: String) -> NSMutableOrderedSet { LiveOrderedSet(self, key) }
+    public final func mutableArrayValue(forKeyPath path: String) -> NSMutableArray { let (o, key) = _last(path); return o.mutableArrayValue(forKey: key) }
+    public final func mutableSetValue(forKeyPath path: String) -> NSMutableSet { let (o, key) = _last(path); return o.mutableSetValue(forKey: key) }
+    public final func mutableOrderedSetValue(forKeyPath path: String) -> NSMutableOrderedSet { let (o, key) = _last(path); return o.mutableOrderedSetValue(forKey: key) }
+    private func _last(_ path: String) -> (NSObject, String) {
+        guard let dot = path.lastIndex(of: ".") else { return (self, path) }
+        return (value(forKeyPath: String(path[..<dot])) as? NSObject ?? self, String(path[path.index(after: dot)...]))
+    }
+
+    // Who watches a key: `Watching.swift` has how.
+    open class func keyPathsForValuesAffectingValue(forKey key: String) -> Set<String> { KeyWatchers.affecting(self, key) }
+    open class func automaticallyNotifiesObservers(forKey key: String) -> Bool { KeyWatchers.tells(self, key) }
+    open func willChangeValue(forKey key: String) { if !KeyWatchers.all.isEmpty { KeyWatchers.will(self, key) } }
+    open func didChangeValue(forKey key: String) { if !KeyWatchers.changing.isEmpty { KeyWatchers.did(self, key) } }
+    open func willChange(_ kind: NSKeyValueChange, valuesAt places: IndexSet, forKey key: String) { if !KeyWatchers.all.isEmpty { KeyWatchers.will(self, key, kind, places) } }
+    open func didChange(_ kind: NSKeyValueChange, valuesAt places: IndexSet, forKey key: String) { if !KeyWatchers.changing.isEmpty { KeyWatchers.did(self, key) } }
+    open func willChangeValue(forKey key: String, withSetMutation m: NSKeyValueSetMutationKind, using objects: Set<AnyHashable>) {
+        if !KeyWatchers.all.isEmpty { KeyWatchers.will(self, key, m == .union ? .insertion : m == .set ? .replacement : .removal, nil, (m, objects)) }
+    }
+    open func didChangeValue(forKey key: String, withSetMutation m: NSKeyValueSetMutationKind, using objects: Set<AnyHashable>) { if !KeyWatchers.changing.isEmpty { KeyWatchers.did(self, key) } }
     open func observeValue(forKeyPath path: String?, of object: Any?, change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) {}
 
     open var classForCoder: AnyClass { type(of: self) }

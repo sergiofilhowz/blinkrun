@@ -47,6 +47,7 @@ import CoreGraphics
         away?.away = true
         (s.who, s.gone, s.fixed, s.margin) = (who, gone, fixed, margin)
         now = s
+        Shells.hasEffects = true
         w.addSubview(s)
         s.layoutIfNeeded()
         s.comes(out: away)
@@ -66,7 +67,7 @@ import CoreGraphics
         }
     }
     /// The menu of a selection: a row over the point, or under it where there is no room.
-    static func words(_ m: UIMenu, at r: CGRect, of v: UIView, by who: AnyObject?, gone: (() -> Void)? = nil) {
+    public static func words(_ m: UIMenu, at r: CGRect, of v: UIView, by who: AnyObject?, gone: (() -> Void)? = nil) {
         guard let w = v.window else { gone?(); return }
         close()
         let s = MenuStage(m, v.convert(r, to: w), in: w, inRow: true)
@@ -75,6 +76,11 @@ import CoreGraphics
         w.addSubview(s)
         s.layoutIfNeeded()
     }
+    public static func later(_ title: String, _ symbol: String, _ what: String) -> UIMenuElement { UIAction(title: title, image: UIImage(systemName: symbol)) { _ in unready(what) as Void } }
+    /// What the phone offers for words that are chosen, wherever they are
+    public static var aboutWords: [[UIMenuElement]] { [[later(String(system: "Look Up"), "info.circle", "looking up a word"), later(String(system: "Translate"), "translate", "a translation"), later(String(system: "Search Web"), "magnifyingglass", "a search in the web for a word")], [later(String(system: "Share…"), "square.and.arrow.up", "sharing a word")]] }
+    /// Groups of the menu of a selection, the first of which has what one does to the words.
+    public static func inline(_ groups: [[UIMenuElement]]) -> [UIMenuElement] { groups.enumerated().filter { !$0.element.isEmpty }.map { UIMenu(options: .displayInline, preferredElementSize: $0.offset == 0 ? .medium : .large, children: $0.element) } }
     public static func close() { guard let s = now else { return }; (now, list) = (nil, nil); s.leaves(); let f = s.gone; s.gone = nil; f?() }
 }
 
@@ -604,6 +610,10 @@ extension Looks {
         let s = Symbol(name), look = Symbol.Look(size: size, weight: weight.rawValue, scale: grade), z = s.size(look)
         s.write(into: list, in: CGRect(x: ((p.x - z.width / 2) * scale).rounded() / scale, y: ((p.y - z.height / 2) * scale).rounded() / scale, width: z.width, height: z.height), look: look, .color(ink))
     }
+    /// A picture of an app's in a row: in the ink of the words if it is only a shape.
+    static func menu(_ e: UIMenuElement?, _ t: UITraitCollection, _ i: UIImage, in r: CGRect, into list: DisplayList) {
+        if i.renderingMode == .alwaysTemplate { menu(e, t, into: list) { i.write(into: list, in: r, tint: $0) } } else { i.write(into: list, in: r) }
+    }
     /// Draws words or a picture of a menu, or its soft words, as a second line has them. What is soft or can't be chosen takes light
     /// from what is behind the glass, or gives it some in the dark, by the same for every colour; the red lets a little of it through.
     static func menu(_ e: UIMenuElement?, soft: Bool = false, _ t: UITraitCollection, into list: DisplayList, _ draw: (CGColor) -> Void) {
@@ -701,7 +711,7 @@ final class MenuRow: UIControl {
         let image = image, x = left + (image == nil && !(own is UIDeferredMenuElement) ? 0 : 36)
         if let image, image.symbolName == nil {
             let s = image.size, k = min(1, 24 / max(s.width, s.height))
-            image.write(into: list, in: CGRect(x: snap(x - 24 - s.width * k / 2), y: snap(mid - s.height * k / 2), width: s.width * k, height: s.height * k))
+            Looks.menu(own, traitCollection, image, in: CGRect(x: snap(x - 24 - s.width * k / 2), y: snap(mid - s.height * k / 2), width: s.width * k, height: s.height * k), into: list)
         }
         Looks.menu(own, traitCollection, into: list) { ink in
             func symbol(_ n: String, _ size: CGFloat, _ weight: UIFont.Weight, _ x: CGFloat, _ y: CGFloat = mid) { Looks.symbol(n, size, weight, at: CGPoint(x: x, y: y), ink, into: list, scale: scale) }
@@ -813,7 +823,7 @@ private final class MenuTile: UIControl {
         if let back { list.fill(kind == .palette ? .rounded(back, 8, smooth: true) : Looks.capsule(back), .color(traitCollection.userInterfaceStyle == .dark ? CGColor(gray: 1, alpha: 0.15) : CGColor(gray: 0, alpha: 0.122))) }
         if let image, image.symbolName == nil {
             let z = image.size, k = min(1, 24 / max(z.width, z.height))
-            image.write(into: list, in: CGRect(x: m.x - z.width * k / 2, y: m.y - z.height * k / 2, width: z.width * k, height: z.height * k))
+            Looks.menu(own, traitCollection, image, in: CGRect(x: m.x - z.width * k / 2, y: m.y - z.height * k / 2, width: z.width * k, height: z.height * k), into: list)
         }
         Looks.menu(own, traitCollection, into: list) { ink in
             if let n = image?.symbolName { let r = spot(n); Looks.symbol(n, 17, .regular, at: CGPoint(x: r.midX, y: r.midY), ink, into: list, scale: scale) }

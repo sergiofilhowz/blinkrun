@@ -5,18 +5,24 @@ import Native
 
 // MARK: Waiting
 
-/// Who waits for something, beginning with who has waited longest; each of them is on the stack that waits. `of` is for what has
-/// no room for a line of its own.
-private struct Waiting { var next: UnsafeMutablePointer<Waiting>?, stack: Int, told: Int, of = 0 }
+/// Who waits for something, beginning with who has waited longest; each of them is on the stack that waits. The first knows the
+/// `last`, but for where `of` says which of many things it waits for, as what it is has no room for a line of its own.
+private struct Waiting { var next: UnsafeMutablePointer<Waiting>?, stack: Int, told: Int, last: UnsafeMutablePointer<Waiting>?, of = 0 }
 private typealias Queue = UnsafeMutablePointer<UnsafeMutablePointer<Waiting>?>
 
 /// Waits to be told, or until a time by the clock of `_now(0)`. Who is told to look does what `begin` says first.
 private func wait(in line: Queue, of: Int = 0, until: UInt64 = .max, begin: () -> Void = {}) -> Bool {
-    var me = Waiting(next: nil, stack: _currentStack(), told: 0, of: of)
+    var me = Waiting(next: nil, stack: _currentStack(), told: 0, last: nil, of: of)
     return withUnsafeMutablePointer(to: &me) { me in
-        var last = line
-        while let one = last.pointee { last = next(one) }
-        last.pointee = me
+        if let first = line.pointee {
+            var at = first.pointee.last ?? first
+            while let one = at.pointee.next { at = one }
+            at.pointee.next = me
+            if first.pointee.last != nil { first.pointee.last = me }
+        } else {
+            line.pointee = me
+            if of == 0 { me.pointee.last = me }
+        }
         begin()
         if until != .max { _wakeAt(me.pointee.stack, until) }
         while me.pointee.told == 0 {
@@ -25,18 +31,28 @@ private func wait(in line: Queue, of: Int = 0, until: UInt64 = .max, begin: () -
         }
         if until != .max { _wakeAt(me.pointee.stack, 0) }
         if me.pointee.told != 0 { return true }
-        last = line
-        while let one = last.pointee, one != me { last = next(one) }
-        last.pointee = me.pointee.next
+        if line.pointee == me { leave(line); return false }
+        let first = line.pointee!
+        var at = first
+        while let one = at.pointee.next, one != me { at = one }
+        at.pointee.next = me.pointee.next
+        if first.pointee.last == me { first.pointee.last = at }
         return false
     }
+}
+/// The first of a line goes, or the one in the middle of a line that is for many things.
+@discardableResult private func leave(_ line: Queue) -> UnsafeMutablePointer<Waiting> {
+    let one = line.pointee!
+    line.pointee = one.pointee.next
+    if let next = one.pointee.next, one.pointee.last != nil { next.pointee.last = one.pointee.last }
+    return one
 }
 private func next(_ one: UnsafeMutablePointer<Waiting>) -> Queue { return UnsafeMutableRawPointer(one).assumingMemoryBound(to: UnsafeMutablePointer<Waiting>?.self) }
 /// Tells the first that waits, or all.
 private func tell(_ line: Queue, all: Bool = false) {
     repeat {
-        guard let one = line.pointee else { return }
-        line.pointee = one.pointee.next
+        if line.pointee == nil { return }
+        let one = leave(line)
         one.pointee.told = 1
         _wake(one.pointee.stack)
     } while all

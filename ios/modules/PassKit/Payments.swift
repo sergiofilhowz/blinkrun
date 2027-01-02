@@ -31,7 +31,7 @@ public struct PKContactField: RawRepresentable, Hashable, Sendable {
 
 open class PKPaymentSummaryItem: NSObject, @unchecked Sendable {
     open var label: String, amount: NSDecimalNumber, type = PKPaymentSummaryItemType.final
-    public override required init() { (label, amount) = ("", .zero); super.init() }
+    public override init() { (label, amount) = ("", .zero); super.init() }
     public convenience init(label: String, amount: NSDecimalNumber) { self.init(); (self.label, self.amount) = (label, amount) }
     public convenience init(label: String, amount: NSDecimalNumber, type: PKPaymentSummaryItemType) { self.init(label: label, amount: amount); self.type = type }
     open override func isEqual(_ o: Any?) -> Bool { guard let o = o as? PKPaymentSummaryItem, Swift.type(of: o) == Swift.type(of: self) else { return false }; return o.label == label && o.amount == amount && o.type == type }

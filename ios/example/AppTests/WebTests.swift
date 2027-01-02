@@ -427,11 +427,11 @@ import Network
         d.heard = []
         await waits { e.web.evaluateJavaScript("b.click()") }
         #expect(d.heard == ["action blob", "to blob.txt 9", "finishes of a blob 9 true"])
-        // An answer that is no page
+        // An answer that is no page: the way there ends before the file begins.
         d.heard = []
         e.kind = "application/octet-stream"
         await waits { e.web.evaluateJavaScript("c.click()") }
-        #expect(Set(d.heard) == ["response application/octet-stream", "fails 102", "to letter.bin 8", "finishes Dear all 8 true"])
+        #expect(d.heard == ["response application/octet-stream", "fails 102", "to letter.bin 8", "finishes Dear all 8 true"])
         // The app's own wish, and what goes wrong
         d.heard = []
         let own = await e.web.startDownload(using: URLRequest(url: URL(string: "app://x/letter.bin")!))
@@ -483,6 +483,22 @@ import Network
         #expect(await has(nil))
         #expect(seen.count == 3)
         _ = watch
+    }
+
+    /// A bar of progress watches the key: it goes up to 1 with each page.
+    @Test func whoWatchesHowFarAPageIs() async throws {
+        let e = Ears()
+        var seen: [(old: Double?, new: Double?, now: Double)] = []
+        let watch = e.web.observe(\.estimatedProgress, options: [.old, .new]) { w, c in MainActor.assumeIsolated { seen.append((c.oldValue, c.newValue, w.estimatedProgress)) } }
+        await e.show("<p>one")
+        for _ in 0 ..< 400 where e.web.estimatedProgress < 1 { try? await Task.sleep(for: .milliseconds(5)) }
+        #expect(seen.last?.new == 1)
+        #expect(seen.allSatisfy { $0.new == $0.now && $0.old != nil })
+        #expect(zip(seen, seen.dropFirst()).allSatisfy { $0.now <= $1.now }, "it never goes back while one page loads")
+        let n = seen.count
+        watch.invalidate()
+        await e.show("<p>two")
+        #expect(seen.count == n, "who has stopped hears nothing")
     }
 
     /// A delegate that says of each page whether its scripts run
@@ -612,6 +628,17 @@ import Network
                 let head = isIn ? "HTTP/1.1 200 OK" : "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"here\""
                 c.send(content: Data("\(head)\r\nContent-Type: text/html\r\nConnection: close\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)".utf8), completion: .contentProcessed { _ in c.cancel() })
             }
+        }
+    }
+    /// What the app lets fingers and elements do beyond what the page itself says
+    @Test func whatTheAppAllowsAPage() async throws {
+        let page = "<meta name=viewport content='width=device-width, maximum-scale=2'><p id=p>Words</p>"
+        for (any, fills) in [(false, false), (true, false), (false, true)] {
+            let ears = Ears { c, _ in (c.ignoresViewportScaleLimits, c.preferences.isElementFullscreenEnabled) = (any, fills) }
+            await ears.show(page)
+            for _ in 0 ..< 200 where ears.web.scrollView.maximumZoomScale == 1 { try? await Task.sleep(for: .milliseconds(5)) }
+            #expect(ears.web.scrollView.maximumZoomScale == (any ? 5 : 2))
+            #expect(try await ears.web.evaluateJavaScript("document.fullscreenEnabled === true") as? Bool == fills)
         }
     }
     final class Names: NSObject, WKNavigationDelegate {
