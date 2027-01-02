@@ -96,7 +96,7 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     var w: lang::Program = all->program(["main"])
     if count == 1 {
         // A file by itself has the program's statements, whatever its name is.
-        w.files[w.files.len() - 1].main = true
+        w->name_main(u32(w.files.len()) - 1)
     }
     w->link()
     w->check_repeats([w->module_named("main")])
