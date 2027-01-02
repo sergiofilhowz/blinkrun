@@ -193,3 +193,5 @@ public final class _Tunnel {
         }
     }
 }
+public func CFNetworkExecuteProxyAutoConfigurationScript(_ script: CFString, _ url: CFURL, _ f: CFProxyAutoConfigurationResultCallback, _ c: UnsafeMutablePointer<CFStreamClientContext>) -> CFRunLoopSource { unready("CFNetworkExecuteProxyAutoConfigurationScript") }
+public func CFNetworkExecuteProxyAutoConfigurationURL(_ script: CFURL, _ url: CFURL, _ f: CFProxyAutoConfigurationResultCallback, _ c: UnsafeMutablePointer<CFStreamClientContext>) -> CFRunLoopSource { unready("CFNetworkExecuteProxyAutoConfigurationURL") }

@@ -414,12 +414,13 @@ struct Cluster {
         }
         stack()
     }
+    var hasLists: Bool { laid.contains { $0.said.list != nil } }
     private func read(_ v: UICollectionView) {
         let isSame = box == v.bounds.size
         box = v.bounds.size
         let n = v.numberOfSections, t = v.traitCollection, old = laid, scale = max(1, t.displayScale)
         laid = (0..<n).map { s in
-            guard let said = one ?? asks?(s, Around(box, .zero, t, section: s, of: n)) else { fatalError("Invalid section definition. Please specify a valid section definition when content is to be rendered for a section. This is a client error.") }
+            guard let said = one ?? asks?(s, Around(box, .zero, t, section: s, of: n, under: v.isUnderLarge)) else { fatalError("Invalid section definition. Please specify a valid section definition when content is to be rendered for a section. This is a client error.") }
             let how = said.contentInsetsReference == .automatic ? configuration.contentInsetsReference : said.contentInsetsReference, a = v.safeAreaInsets, m = v.layoutMargins
             var safe: UIEdgeInsets = switch how {
             case .none: .zero
@@ -519,23 +520,25 @@ struct Cluster {
 
 // MARK: Lists
 
-@_foreign public nonisolated enum UIListSeparatorVisibility: Int, Sendable { case automatic, visible, hidden }
-public struct UIListSeparatorConfiguration: @unchecked Sendable {
-    public typealias Visibility = UIListSeparatorVisibility
+public struct UIListSeparatorConfiguration: Hashable, @unchecked Sendable {
+    public nonisolated enum Visibility: Sendable { case automatic, visible, hidden }
     public static let automaticInsets = NSDirectionalEdgeInsets(top: .greatestFiniteMagnitude, leading: .greatestFiniteMagnitude, bottom: .greatestFiniteMagnitude, trailing: .greatestFiniteMagnitude)
     public var topSeparatorVisibility = Visibility.automatic, bottomSeparatorVisibility = Visibility.automatic, topSeparatorInsets = Self.automaticInsets, bottomSeparatorInsets = Self.automaticInsets, color = UIColor.separator, multipleSelectionColor = UIColor.separator
     public init(listAppearance: UICollectionLayoutListConfiguration.Appearance) {}
     public var visualEffect: UIVisualEffect?
 }
 @MainActor @preconcurrency public struct UICollectionLayoutListConfiguration {
-    @_foreign("UICollectionLayoutListAppearance") public nonisolated enum Appearance: Int, Sendable { case plain, grouped, insetGrouped, sidebar, sidebarPlain; var kind: UIListEnvironment { switch self { case .plain: .plain; case .grouped: .grouped; case .insetGrouped: .insetGrouped; case .sidebar: .sidebar; case .sidebarPlain: .sidebarPlain } } }
-    @_foreign("UICollectionLayoutListHeaderMode") public nonisolated enum HeaderMode: Int, Sendable { case none, supplementary, firstItemInSection }
-    @_foreign("UICollectionLayoutListFooterMode") public nonisolated enum FooterMode: Int, Sendable { case none, supplementary }
+    public nonisolated enum Appearance: Sendable { case plain, grouped, insetGrouped, sidebar, sidebarPlain; var kind: UIListEnvironment { switch self { case .plain: .plain; case .grouped: .grouped; case .insetGrouped: .insetGrouped; case .sidebar: .sidebar; case .sidebarPlain: .sidebarPlain } } }
+    public nonisolated enum HeaderMode: Sendable { case none, supplementary, firstItemInSection }
+    public nonisolated enum FooterMode: Sendable { case none, supplementary }
     public typealias SwipeActionsConfigurationProvider = (IndexPath) -> UISwipeActionsConfiguration?
     public typealias ItemSeparatorHandler = (IndexPath, UIListSeparatorConfiguration) -> UIListSeparatorConfiguration
     public let appearance: Appearance
     public var showsSeparators: Bool, separatorConfiguration: UIListSeparatorConfiguration, itemSeparatorHandler: ItemSeparatorHandler?, backgroundColor: UIColor?
     public var leadingSwipeActionsConfigurationProvider: SwipeActionsConfigurationProvider?, trailingSwipeActionsConfigurationProvider: SwipeActionsConfigurationProvider?
+    /// What of a list is only as wide as its words
+    public struct ContentHuggingElements: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let supplementaryHeader = Self(rawValue: 1) }
+    public var contentHuggingElements: ContentHuggingElements = [] { didSet { if !contentHuggingElements.isEmpty { unready("headers that are only as wide as their words: contentHuggingElements") as Void } } }
     public var headerMode = HeaderMode.none, footerMode = FooterMode.none, headerTopPadding: CGFloat?
     public init(appearance a: Appearance) { (appearance, showsSeparators, separatorConfiguration) = (a, a != .sidebar, UIListSeparatorConfiguration(listAppearance: a)) }
     /// What is behind all rows
@@ -543,12 +546,13 @@ public struct UIListSeparatorConfiguration: @unchecked Sendable {
 }
 /// What the rows of a section have in common
 @MainActor final class ListLook {
-    let conf: UICollectionLayoutListConfiguration, isLastSection: Bool
-    init(_ c: UICollectionLayoutListConfiguration, last: Bool) { (conf, isLastSection) = (c, last) }
+    /// `hasRoom`: it is the first, and a large title leaves enough over it.
+    let conf: UICollectionLayoutListConfiguration, isLastSection: Bool, hasRoom: Bool
+    init(_ c: UICollectionLayoutListConfiguration, last: Bool, hasRoom r: Bool) { (conf, isLastSection, hasRoom) = (c, last, r) }
     var isCards: Bool { conf.appearance == .insetGrouped }
     var isSide: Bool { conf.appearance == .sidebar || conf.appearance == .sidebarPlain }
     /// The room over its header
-    var pad: CGFloat { conf.headerMode == .none ? 0 : conf.headerTopPadding ?? (conf.appearance == .plain || conf.appearance == .sidebarPlain ? 22 : 0) }
+    var pad: CGFloat { conf.headerMode == .none ? 0 : conf.headerTopPadding ?? (!hasRoom && (conf.appearance == .plain || conf.appearance == .sidebarPlain) ? 22 : 0) }
     func row(_ i: Int, of n: Int) -> ListRow { let head = conf.headerMode == .firstItemInSection; return ListRow(look: self, role: .cell, isHeadItem: head && i == 0, isFirst: i == (head ? 1 : 0), isLast: i == n - 1) }
     func end(head: Bool) -> ListRow { ListRow(look: self, role: head ? .head : .foot, isHeadItem: false, isFirst: false, isLast: false) }
 }
@@ -583,10 +587,10 @@ extension NSCollectionLayoutSection {
         let at = e as? Around, first = at.map { $0.section == 0 } ?? true, last = at.map { $0.section == $0.of - 1 } ?? true, side = c.appearance == .sidebar || c.appearance == .sidebarPlain, whole = NSCollectionLayoutDimension.fractionalWidth(1)
         func size(_ h: CGFloat) -> NSCollectionLayoutSize { NSCollectionLayoutSize(widthDimension: whole, heightDimension: .estimated(h)) }
         let s = NSCollectionLayoutSection(group: .horizontal(layoutSize: size(side ? 44 : 52), subitems: [NSCollectionLayoutItem(layoutSize: size(side ? 44 : 52))]))
-        let look = ListLook(c, last: last), edge: CGFloat = c.appearance == .plain || c.appearance == .grouped ? 0 : 16, headed = c.headerMode != .none, footed = c.footerMode == .supplementary
+        let hasRoom = first && at?.isUnderLarge == true, look = ListLook(c, last: last, hasRoom: hasRoom), edge: CGFloat = c.appearance == .plain || c.appearance == .grouped ? 0 : 16, headed = c.headerMode != .none, footed = c.footerMode == .supplementary
         (s.list, s.contentInsetsReference) = (look, edge > 0 ? .safeArea : .none)
         switch c.appearance {
-        case .grouped, .insetGrouped: s.contentInsets = NSDirectionalEdgeInsets(top: headed ? 0 : first ? 35 : 17.5, leading: edge, bottom: footed ? 0 : last ? 20 : 17.5, trailing: edge)
+        case .grouped, .insetGrouped: s.contentInsets = NSDirectionalEdgeInsets(top: headed || hasRoom ? 0 : first ? 35 : 17.5, leading: edge, bottom: footed ? 0 : last ? 20 : 17.5, trailing: edge)
         case .sidebar: s.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: edge, bottom: footed ? 0 : 10, trailing: edge)
         case .sidebarPlain: s.contentInsets = NSDirectionalEdgeInsets(top: c.headerMode == .supplementary || footed && !headed ? 8 : 0, leading: edge, bottom: headed || footed ? 8 : 0, trailing: edge)
         case .plain: break

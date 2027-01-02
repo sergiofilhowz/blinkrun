@@ -17,7 +17,9 @@ open class NSManagedObjectID: NSObject, NSCopying, @unchecked Sendable {
     open var persistentStore: NSPersistentStore? { store }
     open var isTemporaryID: Bool { _key.table < 0 }
     open func uriRepresentation() -> URL { URL(string: _text)! }
-    public final var _text: String { isTemporaryID ? "x-coredata:///\(entity.name ?? "")/t\(NSManagedObjectID.run)\(1 - _key.pk)" : "x-coredata://\(of)/\(entity.name ?? "")/p\(_key.pk)" }
+    public final var _text: String { isTemporaryID ? "x-coredata:///\(entity.name ?? "")/t\(NSManagedObjectID.run)\(1 - _key.pk)" : what.map { "x-coredata://\(NSManagedObjectID._safe(of))/\(entity.name ?? "")/p\(NSManagedObjectID._safe("\($0)"))" } ?? "x-coredata://\(of)/\(entity.name ?? "")/p\(_key.pk)" }
+    public static func _safe(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? s }
+    private final var what: Any? { NSPersistentStore._hasOwn ? store?._said?.all[_key]?.what : nil }
     /// Temporary ones are told apart from those of another run.
     private static let run = UUID().uuidString
     public func copy(with zone: NSZone? = nil) -> Any { self }
@@ -25,11 +27,11 @@ open class NSManagedObjectID: NSObject, NSCopying, @unchecked Sendable {
     open override var hash: Int { Int(truncatingIfNeeded: _key.pk) ^ Int(_key.table) << 40 }
     open override var description: String { "0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16)) <\(_text)>" }
     /// Which one it is among those of its store, or of those that are in none; and the same of what `_text` said.
-    public final var _number: Int64 { _key.pk }
-    public static func _number(_ text: String) -> Int64 { let n = text[(text.lastIndex(of: "/") ?? text.startIndex)...].dropFirst(); return n.first == "p" ? Int64(n.dropFirst()) ?? 0 : 1 - (Int64(n.dropFirst(1 + run.count)) ?? 1) }
+    public final var _number: Int64 { what == nil ? _key.pk : NSManagedObjectID._number(_text) }
+    public static func _number(_ text: String) -> Int64 { let n = text[(text.lastIndex(of: "/") ?? text.startIndex)...].dropFirst(); return n.first == "p" ? Int64(n.dropFirst()) ?? Int64(n.hashValue) : 1 - (Int64(n.dropFirst(1 + run.count)) ?? 1) }
     public final func _is(_ o: NSManagedObjectID) -> Bool { _key == o._key }
 }
-public struct NSSnapshotEventType: OptionSet, Sendable {
+@_foreign public struct NSSnapshotEventType: OptionSet, Sendable {
     public let rawValue: UInt
     public init(rawValue: UInt) { self.rawValue = rawValue }
     public static let undoInsertion = Self(rawValue: 2), undoDeletion = Self(rawValue: 4), undoUpdate = Self(rawValue: 8), rollback = Self(rawValue: 16), refresh = Self(rawValue: 32), mergePolicy = Self(rawValue: 64)
@@ -58,6 +60,8 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
     final var _values: [_Kept] = []
     /// What the store, or the context above, had when it was last asked
     final var _row: _Row?
+    /// The same of a fault: nothing of it is there, but its store knows that somebody goes by this row
+    final var _seen: _Row?
     final var _state: State = []
     final var _marks = _Marks()
     final var _before: Before?
@@ -94,6 +98,7 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
     }
 
     private final class var _entity: NSEntityDescription? { NSPersistentStoreCoordinator._models.reversed().lazy.compactMap { $0()?._entity(of: self) }.first }
+    public final subscript(key: String) -> Any? { get { value(forKey: key) } set { setValue(newValue, forKey: key) } }
     open class func entity() -> NSEntityDescription {
         // Apple's gives nothing here, which Swift can't see: what it is asked for is nothing as well.
         guard let e = _entity else { NSLog("CoreData: error: +[%@ entity] Failed to find a unique match for an NSEntityDescription to a managed object subclass", NSStringFromClass(self)); return NSEntityDescription() }
@@ -159,7 +164,7 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
         }
         guard let r = c._newest(self) else {
             _isLost(c)
-            guard c.shouldDeleteInaccessibleFaults else { fatalError("CoreData could not fulfill a fault for '\(_id)'") }
+            guard c.shouldHandleInaccessibleFault(self, for: _id, triggeredByProperty: nil) else { fatalError("CoreData could not fulfill a fault for '\(_id)'") }
             _state.remove(.fault)
             _state.insert(.gone)
             _values = entity._nothing
@@ -170,9 +175,9 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
             // As long as it is a fault its keys have nothing.
             _values = entity._nothing
             _state.remove(.fault)
-            _tells { (_row, _values) = (r, r.values) }
+            _tells { (_row, _seen, _values) = (r, nil, r.values) }
         } else {
-            (_row, _values) = (r, r.values)
+            (_row, _seen, _values) = (r, nil, r.values)
             _state.remove(.fault)
         }
         _quietly { awakeFromFetch() }
@@ -198,6 +203,7 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
             let now = _Turning.back(b.data, a)
             _values[i] = now
             return now
+        case .any(let t) where _state.contains(.gone): return (t.value as? _Gone).map { $0.object.map { .one($0) } ?? .none } ?? v
         default: return v
         }
     }
@@ -219,6 +225,7 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
     public final func _become(_ e: NSEntityDescription) -> [(Int, _Kept)] {
         var links: [(Int, _Kept)] = []
         for (i, p) in entity._all.enumerated() where p is NSRelationshipDescription {
+            if case .any = _values[i] { _values[i] = _get(i) }
             switch _values[i] { case .one: links.append((i, _values[i])); _values[i] = .none; case .many(let m?) where m.count > 0: links.append((i, _values[i])); _values[i] = .many(nil); default: break }
         }
         if e !== entity { entity = e; _id = NSManagedObjectID(_id, e) }
@@ -453,7 +460,7 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
 
     // MARK: Whether it may be saved
 
-    open func validateValue(_ value: AutoreleasingUnsafeMutablePointer<AnyObject?>, forKey key: String) throws {
+    open override func validateValue(_ value: AutoreleasingUnsafeMutablePointer<AnyObject?>, forKey key: String) throws {
         guard let i = entity._place(key) else { return }
         let bad = _wrong(i, _taken(value.pointee, entity._all[i]), value.pointee)
         if !bad.isEmpty { throw _several(bad) }
@@ -463,7 +470,7 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
     open func validateForUpdate() throws { try _validate() }
     open func validateForDelete() throws { let all = _denied(); if !all.isEmpty { throw _several(all) } }
 
-    open override var description: String { "<\(NSStringFromClass(type(of: self)).split(separator: ".").last ?? ""): 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))> (entity: \(entity.name ?? ""); id: \(_id); data: \(_listed))" }
+    open override var description: String { "<\(entity._objectType == nil || entity.managedObjectModel?._isSwiftData != true ? NSStringFromClass(type(of: self)).split(separator: ".").last ?? "" : "NSManagedObject"): 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))> (entity: \(entity.name ?? ""); id: \(_id); data: \(_listed))" }
     private var _listed: String {
         if isFault { return "<fault>" }
         func one(_ i: Int) -> String {

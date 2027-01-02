@@ -12,8 +12,10 @@ open class RunLoop: NSObject, @unchecked Sendable {
     private static var others: [(thread: Thread, loop: RunLoop)] = []
     open class var main: RunLoop { one }
     @available(*, noasync, message: "currentRunLoop cannot be used from async contexts.") open class var current: RunLoop {
-        if Thread.isMainThread { return one }
-        let t = Thread.current
+        Thread.isMainThread ? one : of(Thread.current)
+    }
+    static func of(_ t: Thread) -> RunLoop {
+        if t.isMainThread { return one }
         if let there = others.first(where: { $0.thread === t }) { return there.loop }
         let made = RunLoop(isMain: false)
         others.append((t, made))
@@ -50,6 +52,9 @@ open class RunLoop: NSObject, @unchecked Sendable {
     }
     func remove(_ timer: Timer) { timers.removeAll { $0.timer === timer } }
     func remove(_ timer: Timer, _ mode: Mode) { if let i = timers.firstIndex(where: { $0.timer === timer }) { timers[i].modes.remove(mode); if timers[i].modes.isEmpty { timers.remove(at: i) } } }
+    var isResting: Bool { rests != 0 }
+    var allModes: [Mode] { timers.reduce(common) { $0.union($1.modes) }.union(sources.flatMap(\.modes)).union(observers.flatMap(\.modes)).subtracting([.common]).sorted { $0.rawValue < $1.rawValue } }
+    func nextDate(_ mode: Mode) -> Date? { nextTime(mode).map { Date(timeIntervalSinceNow: (Double($0) - Double(_now(0))) / 1e9) } }
     func has(_ timer: Timer, _ mode: Mode) -> Bool { timers.contains { $0.timer === timer && $0.modes.contains(mode) } }
     open func add(_ port: Port, forMode mode: Mode) { ports.append((port, [mode])); wake() }
     open func remove(_ port: Port, forMode mode: Mode) { ports.removeAll { $0.port === port && $0.modes.contains(mode) } }
@@ -73,12 +78,15 @@ open class RunLoop: NSObject, @unchecked Sendable {
         if let next = nextTime(mode) { return Date(timeIntervalSinceNow: next == .max ? 1e9 : (Double(next) - Double(_now(0))) / 1e9) }
         return hasNothing(mode) ? nil : .distantFuture
     }
-    private func hasNothing(_ mode: Mode) -> Bool { !isMain && !timers.contains { covers($0.modes, mode) } && !blocks.contains { covers($0.modes, mode) } && !ports.contains { covers($0.modes, mode) } && !sources.contains { covers($0.modes, mode) } }
+    /// The main queue is served in the common modes alone: an app's main loop has nothing to do in a mode of somebody's own either.
+    private func servesMain(_ mode: Mode) -> Bool { isMain && (common.contains(mode) || mode == .common) }
+    private func hasNothing(_ mode: Mode) -> Bool { !servesMain(mode) && !timers.contains { covers($0.modes, mode) } && !blocks.contains { covers($0.modes, mode) } && !ports.contains { covers($0.modes, mode) } && !sources.contains { covers($0.modes, mode) } }
 
     enum End { case finished, stopped, timedOut, handled }
     /// As Apple's loop: observers, blocks, the main queue, timers, and a rest when there was nothing.
     @_mayTurn func turn(_ mode: Mode, _ until: UInt64, oneSource: Bool) -> End {
-        let before = currentMode
+        if hasNothing(mode) { return .finished }
+        let before = currentMode, main = servesMain(mode)
         currentMode = mode
         _depth += 1
         defer { currentMode = before; _depth -= 1 }
@@ -94,14 +102,14 @@ open class RunLoop: NSObject, @unchecked Sendable {
             doBlocks(mode)
             if serveSources(mode) { served = true; doBlocks(mode) }
             let late = _now(0) >= until
-            if isMain, !justServed, _Main.serve() { served = true } else {
+            if main, !justServed, _Main.serve() { served = true } else {
                 // Each other stack that can go on does so before this one is said to have nothing to do.
                 if late || served { _yieldStack() } else {
                     tell(.beforeWaiting, mode)
                     rest(mode, until)
                     tell(.afterWaiting, mode)
                 }
-                if !ring(mode), isMain, _Main.serve() { served = true }
+                if !ring(mode), main, _Main.serve() { served = true }
             }
             justServed = served
             doBlocks(mode)
@@ -113,7 +121,7 @@ open class RunLoop: NSObject, @unchecked Sendable {
     }
     private func rest(_ mode: Mode, _ until: UInt64) {
         while true {
-            if stopped || (isMain && _Main.hasWork) || sources.contains(where: { $0.source.isSignaled && covers($0.modes, mode) }) || blocks.contains(where: { covers($0.modes, mode) }) { return }
+            if stopped || (servesMain(mode) && _Main.hasWork) || sources.contains(where: { $0.source.isSignaled && covers($0.modes, mode) }) || blocks.contains(where: { covers($0.modes, mode) }) { return }
             let time = min(until, nextTime(mode) ?? .max)
             if _now(0) >= time { return }
             let me = _currentStack(), lent = rests
@@ -161,7 +169,7 @@ open class RunLoop: NSObject, @unchecked Sendable {
     private func nextTime(_ mode: Mode) -> UInt64? { timers.lazy.filter { self.covers($0.modes, mode) }.map(\.timer.due).min() }
     @discardableResult private func ring(_ mode: Mode) -> Bool {
         let now = _now(0)
-        let due = timers.filter { covers($0.modes, mode) && $0.timer.due <= now }.map(\.timer).sorted { $0.due < $1.due }
+        let due = timers.filter { covers($0.modes, mode) && $0.timer.due <= now }.map(\.timer).sorted { ($0.due, $0.given?.order ?? 0) < ($1.due, $1.given?.order ?? 0) }
         for t in due where t.isValid && t.due <= now { t.ring() }
         return !due.isEmpty
     }
@@ -178,25 +186,28 @@ open class RunLoop: NSObject, @unchecked Sendable {
 }
 struct Weak<T: AnyObject> { weak var object: T?; init(_ o: T) { object = o } }
 
-open class Port: NSObject, @unchecked Sendable { public override init() {}; open var isValid: Bool { true }; open func invalidate() {} }
-open class NSMachPort: Port, @unchecked Sendable {}
-
 open class Timer: NSObject, @unchecked Sendable {
     private var told: ((Timer) -> Void)?
     /// By the runtime's clock
     fileprivate var due: UInt64
+    /// The time that it was given, also one that is past, until it rings
+    private var set: Date?
     fileprivate var loops: [Weak<RunLoop>] = []
     public private(set) var timeInterval: TimeInterval
     fileprivate let repeats: Bool
-    open var tolerance: TimeInterval = 0
+    /// Of one that comes back, half of its interval at most
+    open var tolerance: TimeInterval { get { slack } set { slack = repeats ? min(newValue, timeInterval / 2) : newValue } }
+    private var slack: TimeInterval = 0
+    /// Of one that Core Foundation's function made
+    var given: _CFGiven?
     open private(set) var userInfo: Any?
     open var isValid: Bool { told != nil }
     open var fireDate: Date {
-        get { Date(timeIntervalSinceNow: (Double(due) - Double(_now(0))) / 1e9) }
-        set { due = _uptime(after: newValue.timeIntervalSinceNow); for one in loops { one.object?.wake() } }
+        get { set ?? Date(timeIntervalSinceNow: (Double(due) - Double(_now(0))) / 1e9) }
+        set { due = _uptime(after: newValue.timeIntervalSinceNow); set = newValue; for one in loops { one.object?.wake() } }
     }
     init(_ date: Date, _ interval: TimeInterval, _ repeats: Bool, _ userInfo: Any?, _ told: @escaping (Timer) -> Void) {
-        due = _uptime(after: date.timeIntervalSinceNow)
+        (due, set) = (_uptime(after: date.timeIntervalSinceNow), date)
         (timeInterval, self.repeats, self.userInfo, self.told) = (repeats ? max(interval, 0.0001) : 0, repeats, userInfo, told)
     }
     /// One that is over before it began, which a property has until its real one is there.
@@ -210,6 +221,7 @@ open class Timer: NSObject, @unchecked Sendable {
     }
     /// Its time has come: the next one is a whole number of times later, however late this one is.
     fileprivate func ring() {
+        set = nil
         if repeats {
             let every = UInt64(timeInterval * 1e9), now = _now(0)
             due += every
@@ -255,6 +267,7 @@ public final class CFRunLoopObserver: @unchecked Sendable {
     let activities: CFRunLoopActivity, repeats: Bool, order: Int, told: (CFRunLoopObserver?, CFRunLoopActivity) -> Void
     var modes: Set<RunLoop.Mode> = []
     var isValid = true
+    var given: _CFGiven?
     init(_ activities: CFRunLoopActivity, _ repeats: Bool, _ order: Int, _ told: @escaping (CFRunLoopObserver?, CFRunLoopActivity) -> Void) { (self.activities, self.repeats, self.order, self.told) = (activities, repeats, order, told) }
 }
 /// What a source of a run loop is made with. Of a port (version 1) there is none here.
@@ -318,7 +331,7 @@ public func CFRunLoopRemoveObserver(_ loop: CFRunLoop!, _ o: CFRunLoopObserver!,
     if mode.own == .common { o.modes = [] } else { o.modes.remove(mode.own) }
     if o.modes.isEmpty { loop.own.observers.removeAll { $0 === o } }
 }
-public func CFRunLoopObserverInvalidate(_ o: CFRunLoopObserver!) { o.isValid = false }
+public func CFRunLoopObserverInvalidate(_ o: CFRunLoopObserver!) { o.isValid = false; o.given?.leave() }
 public func CFRunLoopContainsObserver(_ loop: CFRunLoop!, _ o: CFRunLoopObserver!, _ mode: CFRunLoopMode!) -> Bool { loop.own.observers.contains { $0 === o && $0.modes.contains(mode.own) } }
 public func CFRunLoopWakeUp(_ loop: CFRunLoop!) { loop.own.wake() }
 public func CFRunLoopStop(_ loop: CFRunLoop!) { loop.own.stop() }

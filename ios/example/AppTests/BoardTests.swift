@@ -250,6 +250,10 @@ final class BoardTabbed: UIViewController { @IBOutlet weak var words: UILabel!; 
         XCTAssertFalse(label.isHighlighted)
         XCTAssertEqual([picture.accessibilityIdentifier, picture.accessibilityLabel], ["star", "favorite"])
         XCTAssertFalse(picture.isOpaque)
+        // One of UIKit's that only the file names, and a value of it by its path
+        let odd: UIView = at(5)
+        XCTAssertTrue(NSStringFromClass(type(of: odd)).hasSuffix("AttributionView"))
+        XCTAssertEqual(odd.layer.cornerRadius, 4)
     }
     func testWhatAButtonSaysOfItself() {
         XCTAssertEqual(UIButton(type: .custom).titleColor(for: .normal), .white)

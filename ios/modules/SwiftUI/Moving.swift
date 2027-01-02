@@ -247,10 +247,15 @@ final class Effected: Around, Drawn {
     init(_ e: any GeometryEffect, _ own: Box, _ n: Node) { of = e; super.init(own, n) }
     private var solid: CATransform3D {
         func now<E: GeometryEffect>(_ e: E) -> ProjectionTransform { (node?.now(0, e) ?? e).effectValue(size: frame.size) }
-        return CATransform3DMakeTranslation(-frame.minX, -frame.minY, 0).then(now(of).solid).then(CATransform3DMakeTranslation(frame.minX, frame.minY, 0))
+        let o = onPixels.origin
+        return CATransform3DMakeTranslation(-o.x, -o.y, 0).then(now(of).solid).then(CATransform3DMakeTranslation(o.x, o.y, 0))
     }
+    override func place(_ g: Ground) { own.put(onPixels.origin, proposal, g, by: self) }
+    override var isBending: Bool { node?.ways?.values.contains { $0.isMoving } == true }
     func look(_ pen: Pen) { turn3(solid, pen) }
     override func inner(_ p: CGPoint) -> CGPoint? { p.before(mirrored(solid)) }
+    override var turns: Bool { !(of is any Unheard) }
+    override var turning3: CATransform3D? { mirrored(solid) }
 }
 
 // MARK: The same thing in two places
@@ -381,9 +386,23 @@ final class Coming {
     /// One that was on its way in goes out from where it is, and the other way round.
     init(back old: Coming, _ a: Animation?) { goes = !old.goes; let to = goes ? 0.0 : 1; parts = old.parts.map { var f = $0.flow; f.go(to: to, a); return ($0.how, f) } }
     var isMoving: Bool { parts.contains { $0.flow.isMoving } }
-    var glass: GlassWay? { for p in parts { if case .glass(let g) = p.how { return g } }; return nil }
+    /// It makes it larger, or smaller, and is under way.
+    var bends: Bool { parts.contains { if case .scale = $0.how { true } else { false } } && isMoving }
+    /// How it lies on the plane now.
+    @MainActor func way(_ b: Box) -> CGAffineTransform { var p = Pen?.none; return lies(b, &p) }
+    var glass: GlassWay? { if case .glass(let g)? = parts.first?.how { g } else { nil } }
     @MainActor func look(_ b: Box, _ pen: Pen, _ body: (Pen) -> Void) {
-        var pen = pen, t = CGAffineTransform.identity
+        var own = Optional(pen)
+        let t = lies(b, &own), pen = own!
+        guard pen.fade > 0, abs(t.a) > 1e-4 else { return }
+        if t == .identity { return body(pen) }
+        pen.list.save()
+        pen.list.transform(t)
+        body(pen)
+        pen.list.restore()
+    }
+    @MainActor private func lies(_ b: Box, _ pen: inout Pen?) -> CGAffineTransform {
+        var t = CGAffineTransform.identity
         let r = b.frame
         func move(_ e: Edge, _ k: CGFloat) {
             let left = e == .leading && !b.turned || e == .trailing && b.turned
@@ -392,37 +411,30 @@ final class Coming {
         for i in parts.indices {
             let p = CGFloat(parts[i].flow.now()), left = 1 - p
             switch parts[i].how {
-            case .opacity: pen.fade *= max(0, min(1, p))
+            case .opacity: pen?.fade *= max(0, min(1, p))
             case .scale(let s, let at): let k = s + (1 - s) * p, at = b.turned ? UnitPoint(x: 1 - at.x, y: at.y) : at, o = r.at(at); t = t.concatenating(CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: o.x * (1 - k), ty: o.y * (1 - k)))
             case .move(let e): move(e, left)
             case .slide: move(goes ? .trailing : .leading, left)
-            case .push(let e): move(goes ? [.leading: .trailing, .trailing: .leading, .top: .bottom, .bottom: .top][e]! : e, left); pen.fade *= max(0, min(1, p))
+            case .push(let e): move(goes ? [.leading: .trailing, .trailing: .leading, .top: .bottom, .bottom: .top][e]! : e, left); pen?.fade *= max(0, min(1, p))
             case .offset(let s): t = t.concatenating(CGAffineTransform(translationX: (b.turned ? -s.width : s.width) * left, y: s.height * left))
-            case .glass(let g):
-                // Out of another it comes from a fifth of its size, and only what lies on it is pale. Out of nothing all of it is, and a little larger.
-                let k = g.isNear ? 0.2 + 0.8 * p : 1 + 0.2 * left
-                t = t.concatenating(CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: r.midX * (1 - k) + g.way.width * left, ty: r.midY * (1 - k) + g.way.height * left))
-                if !g.isNear { pen.fade *= max(0, min(1, p * p * p)) }
-                pen.onGlass = (g.isNear ? max(0, min(1, p)) : 1, max(0, 9 * left))
+            case .glass(let g): pen?.onGlass = (g, p, goes)
             default: break
             }
         }
-        guard pen.fade > 0, abs(t.a) > 1e-4 else { return }
-        if t == .identity { return body(pen) }
-        pen.list.save()
-        pen.list.transform(t)
-        body(pen)
-        pen.list.restore()
+        return t
     }
 }
 /// A view that isn't in the tree any more, and is seen until it is away.
 @MainActor final class Leaving {
     let node: Node, boxes: [Box], slot: AnyHashable?
+    /// The glasses of containers that go with it, until it is known how.
+    var glasses: [Pouring.One]
     /// Who it was one of: the node above it, and the box that had put it.
     weak var up: Node?
     private weak var over: Node?
     private let kind: ObjectIdentifier?
-    init(_ n: Node, _ b: [Box], _ slot: AnyHashable?, from up: Node) {
+    init(_ n: Node, _ b: [Box], _ slot: AnyHashable?, from up: Node, by a: Animation?) {
+        glasses = b.flatMap { Pouring.glasses($0, a) }
         var put = b.first?.over
         // One with another id is another view: it was where all of it is.
         if let m = put as? Marked, m.name == "id", m.node === up { put = m.over }
@@ -470,14 +482,14 @@ extension Node {
         }
         guard some else { return kid.end() }
         for b in boxes { b.phase(.didDisappear) }
-        host.leave(Leaving(kid, boxes, slot, from: self), wait)
+        host.leave(Leaving(kid, boxes, slot, from: self, by: a), wait)
     }
     /// The view that is just going from this place and is wanted there again.
     final func back(_ slot: AnyHashable?, _ kind: Any.Type) -> Node? {
         guard let host, !host.leaving.isEmpty, let i = host.leaving.firstIndex(where: { $0.up === self && $0.slot == slot && $0.node.kind == ObjectIdentifier(kind) }) else { return nil }
         let l = host.leaving.remove(at: i), a = host.motion(for: self)
         for b in l.boxes { b.coming = b.coming.flatMap { let c = Coming(back: $0, a); return c.isMoving ? c : nil } }
-        for b in l.boxes { b.phase(.identity) }
+        for b in l.boxes { b.phase(.identity); b.glasses { m in m.coming = m.coming.flatMap { let c = Coming(back: $0, a); return c.isMoving ? c : nil } } }
         return l.node
     }
 }

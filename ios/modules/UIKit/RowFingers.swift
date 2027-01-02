@@ -115,7 +115,7 @@ final class RowPan: UIPanGestureRecognizer {
         let one = Aside(side, cell, i)
         one.all = self
         mine = one
-        table.insertSubview(one, aboveSubview: cell)
+        (cell.superview ?? table).insertSubview(one, aboveSubview: cell)
         cell.isSwiped = true
         cell.layer.away = true
         all.append(one)
@@ -218,7 +218,7 @@ final class RowGrip: UILongPressGestureRecognizer {
     }
     private func take(_ i: IndexPath, _ c: any Face, at y: CGFloat) {
         (from, to, cell, hold) = (i, i, c, y - c.frame.minY)
-        table.bringSubviewToFront(c)
+        c.superview?.bringSubviewToFront(c)
         c.isCarried = true
         (c.layer.shadowOffset, c.layer.shadowRadius, c.layer.shadowColor) = (CGSize(width: 0, height: 2), 10, CGColor(gray: 0, alpha: 1))
         UIView.animate(withDuration: 0.2) { c.layer.shadowOpacity = 0.15 }

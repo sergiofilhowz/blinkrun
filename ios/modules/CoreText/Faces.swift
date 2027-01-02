@@ -22,6 +22,15 @@ public final class Face: @unchecked Sendable {
         (letters, pairs, isHidden) = (Int(all[5]) ?? 0, Int(all[6]) ?? 0, all.count > 7)
     }
     public var isItalic: Bool { traits & 1 != 0 }
+    /// Whether it is a font of the writing that a letter is of, among those that aren't Latin, Greek or Cyrillic: then the letter stands as the font says.
+    func writes(_ c: UInt32) -> Bool { writings.contains { $0.contains(c) } }
+    private lazy var writings: [Range<UInt32>] = {
+        let ideographs: [Range<UInt32>] = [0x2E80..<0x3130, 0x3190..<0xA000, 0xF900..<0xFB00, 0xFF00..<0xFFF0, 0x20000..<0x40000]
+        for (start, all) in [("Hiragino", ideographs), ("PingFang", ideographs), ("Apple SD Gothic", ideographs + [0x1100..<0x1200, 0x3130..<0x3190, 0xAC00..<0xD7B0]), ("Arial Hebrew", [0x590..<0x600, 0xFB1D..<0xFB50]), ("Thonburi", [0xE00..<0xE80]), ("Lao ", [0xE80..<0xF00]),
+            ("Kailasa", [0xF00..<0x1000]), ("Khmer", [0x1780..<0x1800, 0x19E0..<0x1A00]), ("Myanmar", [0x1000..<0x10A0]), ("Noto Serif Myanmar", [0x1000..<0x10A0]), ("Kefa", [0x1200..<0x13A0]), ("Devanagari", [0x900..<0x980]), ("Kohinoor Devanagari", [0x900..<0x980]), ("Kohinoor Bangla", [0x980..<0xA00]),
+            ("Mukta Mahee", [0xA00..<0xA80]), ("Kohinoor Gujarati", [0xA80..<0xB00]), ("Noto Sans Oriya", [0xB00..<0xB80]), ("Tamil", [0xB80..<0xC00]), ("Kohinoor Telugu", [0xC00..<0xC80]), ("Noto Sans Kannada", [0xC80..<0xD00]), ("Malayalam", [0xD00..<0xD80]), ("Sinhala", [0xD80..<0xE00])] as [(String, [Range<UInt32>])] where family.hasPrefix(start) { return all }
+        return ["Al Nile", "Damascus", "Farah", "Geeza Pro", "Mishafi", "Noto Nastaliq Urdu"].contains(family) ? [0x600..<0x700, 0x750..<0x780, 0x8A0..<0x900, 0xFB50..<0xFE00, 0xFE70..<0xFEFF] : []
+    }()
     public var isWide: Bool { traits & 1024 != 0 }
     /// The four bits above say what kind of letters it has: up to 7 with serifs, but for 6.
     public var hasSerifs: Bool { (1...7).contains(traits >> 28) }
@@ -113,7 +122,7 @@ extension CTFontDescriptor {
     public static let style: NSString = "NSFontFaceAttribute"
     /// What it is like, a bit for each: leaning, bold, and so on.
     public var signs: UInt32 {
-        if let file { let s = file.subfamily.lowercased(); return (s.contains("bold") ? 2 : 0) | (s.contains("italic") || s.contains("oblique") ? 1 : 0) }
+        if let file { return file.signs }
         if let face { return face.traits }
         return ownSigns
     }
@@ -125,7 +134,7 @@ extension CTFontDescriptor {
             return Faces.like(face, weight: s & 2 != 0 ? 0.4 : 0, traits: s).flatMap { $0.traits & 2 == s & 2 ? one($0.postScript) : nil }
         }
         guard let file else { return own(signs: s) }
-        return FontShelf.members(of: file.family).first { CTFontDescriptor([kCTFontNameAttribute: $0]).signs & 3 == s & 3 }.map(one)
+        return FontShelf.like(file.family, weight: s & 2 != 0 ? 0.4 : 0, signs: s).flatMap { $0.signs & 3 == s & 3 ? one($0.postScript) : nil }
     }
     /// The fonts that it may mean, the best first.
     public var found: [CTFontDescriptor] {
@@ -149,12 +158,22 @@ nonisolated(unsafe) public let kCTFontWidthTrait = "NSCTFontProportionTrait" as 
 public func CTFontCopyName(_ f: CTFont, _ key: CFString) -> CFString? {
     let n = f.names
     return ([kCTFontFullNameKey: n.full, kCTFontFamilyNameKey: n.family, kCTFontStyleNameKey: n.style, kCTFontPostScriptNameKey: n.postScript] as [NSString: String])[key].map { $0 as CFString }
+        ?? [kCTFontCopyrightNameKey: 0, kCTFontUniqueNameKey: 3, kCTFontVersionNameKey: 5, kCTFontTrademarkNameKey: 7, kCTFontManufacturerNameKey: 8, kCTFontDesignerNameKey: 9, kCTFontDescriptionNameKey: 10, kCTFontVendorURLNameKey: 11,
+            kCTFontDesignerURLNameKey: 12, kCTFontLicenseNameKey: 13, kCTFontLicenseURLNameKey: 14, kCTFontSampleTextNameKey: 19, kCTFontPostScriptCIDNameKey: 20][key].flatMap { f.file?.said[$0] }.map { $0 as CFString }
 }
 public func CTFontCopyDefaultCascadeListForLanguages(_ f: CTFont, _ languages: CFArray?) -> CFArray? { Faces.others(of: f.face).compactMap { Faces.usual($0) }.map { CTFontDescriptor([kCTFontNameAttribute: $0.postScript]) } as NSArray }
 public func CTFontCopyDisplayName(_ f: CTFont) -> CFString { f.names.full as CFString }
 public func CTFontCopyLocalizedName(_ f: CTFont, _ key: CFString, _ language: UnsafeMutablePointer<Unmanaged<CFString>?>?) -> CFString? { CTFontCopyName(f, key) }
-public func CTFontGetSymbolicTraits(_ f: CTFont) -> CTFontSymbolicTraits { CTFontSymbolicTraits(rawValue: f.lentName == Writers.pictures ? 0xC000_2000 : f.descriptor.signs) }
-public func CTFontCopyTraits(_ f: CTFont) -> CFDictionary { [kCTFontSymbolicTrait: f.descriptor.signs, kCTFontWeightTrait: f.weight, kCTFontWidthTrait: f.width, kCTFontSlantTrait: f.face?.lean ?? (f.descriptor.signs & 1 != 0 ? 0.07 : 0)] as [NSString: Any] as CFDictionary }
+public func CTFontGetSymbolicTraits(_ f: CTFont) -> CTFontSymbolicTraits { CTFontSymbolicTraits(rawValue: f.signs) }
+extension CTFont {
+    /// What Core Text says of a font, which isn't all that its description says: the system's own are made of several.
+    fileprivate var signs: UInt32 {
+        if lentName == Writers.pictures { return 0xC000_2000 }
+        guard isSystem else { return descriptor.signs }
+        return (lentName == nil ? descriptor.signs : descriptor.signs & ~(1 << 10)) | 1 << 14 | (spread < 0 ? 1 << 15 : spread > 0 ? 1 << 16 : 0)
+    }
+}
+public func CTFontCopyTraits(_ f: CTFont) -> CFDictionary { [kCTFontSymbolicTrait: f.signs, kCTFontWeightTrait: NSNumber(value: f.isSystem ? Double(Float(f.weight)) : Double(f.weight)), kCTFontWidthTrait: f.width, kCTFontSlantTrait: f.face?.lean ?? (f.descriptor.signs & 1 != 0 ? 0.07 : 0)] as [NSString: Any] as CFDictionary }
 public func CTFontGetUnitsPerEm(_ f: CTFont) -> UInt32 { UInt32(f.file?.unitsPerEm ?? f.face?.unitsPerEm ?? 2048) }
 public func CTFontGetSlantAngle(_ f: CTFont) -> CGFloat { f.file.map { CGFloat($0.italicAngle) } ?? f.face?.angle ?? (f.descriptor.signs & 1 != 0 ? -10 : 0) }
 public func CTFontCreateCopyWithSymbolicTraits(_ f: CTFont, _ size: CGFloat, _ matrix: UnsafePointer<CGAffineTransform>?, _ traits: CTFontSymbolicTraits, _ mask: CTFontSymbolicTraits) -> CTFont? {

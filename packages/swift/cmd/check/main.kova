@@ -16,8 +16,10 @@ import swiftc::sources
 // for a condition or a feature, `--script` for a file whose statements are the program. `--in=Name`
 // begins another module: what follows is its own, and the last module is the one that is checked.
 // `--warnings` also says what Apple's compiler only warns of, and `--raw` what kind each problem
-// is. `--unsaid` lists the names that were passed over without a word. `--slow=5` tells of the
-// expressions whose types take 5 ms or more to find: each app that comes by one waits for it.
+// is. `--late` reads the library as an app does, type by type as they are asked for: the same has
+// to come of it. `--unsaid` lists the names that were passed over without a word. `--slow=5` tells
+// of the expressions whose types take 5 ms or more to find: each app that comes by one waits for
+// it.
 
 struct Given {
     name: String,
@@ -78,6 +80,8 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
             raw = true
         } else if path.starts_with("--slow=") {
             slow = (u64.parse(path[7..]) ?? 10) * 1_000_000
+        } else if path == "--late" {
+            all.late = true
         } else if path == "--unsaid" {
             unsaid = true
         } else if path == "--warnings" {
@@ -115,11 +119,11 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     var w: lang::Program = all->program(names)
     for i in 0..<w.files.len() {
         if script != "" && w.files[i].path == script {
-            w.files[i].main = true
+            w->name_main(u32(i))
         }
         if script == "" && alone != "" && w.files[i].path == alone && w.has_statements(i) {
             // A file by itself that has statements is the program.
-            w.files[i].main = true
+            w->name_main(u32(i))
         }
     }
     w.warns = warns

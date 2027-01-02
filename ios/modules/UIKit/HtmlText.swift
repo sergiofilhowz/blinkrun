@@ -14,7 +14,7 @@ nonisolated struct HtmlText {
     private var within: [ObjectIdentifier: [NSTextList]] = [:]
 
     /// The cells that words stand in, those of all tables so far, and how wide the page is there: 800 points, as Apple's is.
-    private var cells: [TextCell] = [], places: [ObjectIdentifier: TextCell] = [:], room: CGFloat = 800
+    private var cells: [NSTextTableBlock] = [], places: [ObjectIdentifier: NSTextTableBlock] = [:], room: CGFloat = 800
 
     static func text(of page: HtmlReader, base: URL?) -> (NSMutableAttributedString, ground: UIColor?) {
         var t = HtmlText(sheet: HtmlSheet(page.sheet, isOld: page.isOld), base: base)
@@ -85,7 +85,7 @@ nonisolated struct HtmlText {
             let from = out.length, was = room
             if look.display == "table" || look.display == "inline-table" { for (n, c) in self.cells(one, look, room) { places[ObjectIdentifier(n)] = c } }
             let cell = look.display == "table-cell" ? places[ObjectIdentifier(one)] : nil
-            if let cell { cells.append(cell); room = cell.width } else if !look.display.hasPrefix("table") { room = look.width ?? max(0, room - [look.margin, look.padding, look.borders].reduce(0) { $0 + $1[1] + $1[3] }) }
+            if let cell { cells.append(cell); room = cell.contentWidth } else if !look.display.hasPrefix("table") { room = look.width ?? max(0, room - [look.margin, look.padding, look.borders].reduce(0) { $0 + $1[1] + $1[3] }) }
             // The numbers and dots of a list are in its paragraphs' style, and not among the words.
             if isList {
                 let list = NSTextList(markerFormat: .init("{\(look.mark)}" + (one.name == "ol" ? "." : "")), options: 0)
@@ -199,7 +199,7 @@ nonisolated struct HtmlText {
             (p.paragraphSpacing, p.headIndent, p.tailIndent) = (part(k.margin[2]), part(k.margin[3]), -part(k.margin[1]))
             if k.indent != 0, k.alignment != .center { p.firstLineHeadIndent = max(0, p.headIndent + k.indent) }
         }
-        (p.textLists, p.cells) = (within[ObjectIdentifier(b.of)] ?? lists, cells)
+        (p.textLists, p.textBlocks) = (within[ObjectIdentifier(b.of)] ?? lists, cells)
         return p
     }
 

@@ -13,5 +13,6 @@ extension DispatchData: DataProtocol {
 }
 
 /// How C has it
+public typealias dispatch_data_t = __DispatchData
 public final class __DispatchData: NSObject, @unchecked Sendable { public let _data: DispatchData; init(_ d: DispatchData) { _data = d } }
 extension DispatchData: ObjectBridged { public func _bridgeToObjectiveC() -> __DispatchData { __DispatchData(self) }; public static func from(_ o: __DispatchData) -> DispatchData? { o._data } }

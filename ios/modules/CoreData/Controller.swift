@@ -1,6 +1,6 @@
 // What a request finds, in sections, and what becomes of it while objects change
 
-public enum NSFetchedResultsChangeType: UInt, Sendable { case insert = 1, delete, move, update }
+@_foreign public enum NSFetchedResultsChangeType: UInt, Sendable { case insert = 1, delete, move, update }
 public protocol NSFetchedResultsSectionInfo: AnyObject { var name: String { get }; var indexTitle: String? { get }; var numberOfObjects: Int { get }; var objects: [Any]? { get } }
 /// Who hears of the whole, as a snapshot or as what is different, hears nothing of each object.
 @objc public protocol NSFetchedResultsControllerDelegate: NSObjectProtocol {
@@ -16,7 +16,7 @@ public protocol NSFetchedResultsSectionInfo: AnyObject { var name: String { get 
 /// How often the sections that were kept under a name were given up, and all of them
 enum _Caches { nonisolated(unsafe) static var deleted: [String: Int] = [:], all = 0 }
 
-open class NSFetchedResultsController<ResultType: NSFetchRequestResult>: NSObject, @unchecked Sendable {
+@objc open class NSFetchedResultsController<ResultType: NSFetchRequestResult>: NSObject, @unchecked Sendable {
     final class Section: NSObject, NSFetchedResultsSectionInfo {
         let name: String, all: [Any]
         let title: () -> String?
@@ -47,7 +47,7 @@ open class NSFetchedResultsController<ResultType: NSFetchRequestResult>: NSObjec
     private func keep() {
         guard let cacheName else { return }
         let times = _Caches.all + _Caches.deleted[cacheName, default: 0]
-        let asked = "\(fetchRequest.entityName ?? "") \(fetchRequest.predicate.map { $0.predicateFormat } ?? "") \((fetchRequest.sortDescriptors ?? []).map { "\($0.key ?? "") \($0.ascending)" })"
+        let asked = "\(fetchRequest.entityName ?? "") \(fetchRequest.predicate.map { $0.predicateFormat } ?? "")"
         if let kept, kept.times == times, kept.asked != asked {
             _raise(.internalInconsistencyException, "FATAL ERROR: The persistent cache of section information does not match the current configuration.  You have illegally mutated the NSFetchedResultsController's fetch request, its predicate, or its sort descriptor without either disabling caching or using +deleteCacheWithName:")
         }

@@ -71,6 +71,16 @@ extension CTFontDescriptor {
             if let z = size { a[kCTFontSizeAttribute] = z }
             return CTFontDescriptor(a)
         }
+        // The plain one, bold or leaning, is the one that an app gets by asking for that, so that words which come back to it are as those beside them.
+        if s & ~3 == 0, traits.keys.allSatisfy({ $0 == kCTFontSymbolicTrait }), attributes.keys.allSatisfy({ [Self.usage, kCTFontSizeAttribute, kCTFontTraitsAttribute].contains($0) }), ["CTFontRegularUsage", "CTFontEmphasizedUsage", "CTFontObliqueUsage"].contains(use ?? "") {
+            let d = CTFontDescriptor(attributes.filter { $0.key != kCTFontTraitsAttribute }).adding([Self.usage: s & 2 != 0 ? "CTFontEmphasizedUsage" : s & 1 != 0 ? "CTFontObliqueUsage" : "CTFontRegularUsage"])
+            return s & 1 == 0 ? d : d.adding([kCTFontTraitsAttribute: [kCTFontSymbolicTrait: s] as [NSString: Any]])
+        }
+        // So is one of a style of text: bold and then no more, it is the one that it was.
+        if traits.keys.allSatisfy({ $0 == kCTFontSymbolicTrait }) {
+            let plain = CTFontDescriptor(attributes.filter { $0.key != kCTFontTraitsAttribute })
+            if plain.ownSigns == s { return plain }
+        }
         var t = traits
         t[kCTFontSymbolicTrait] = s
         if s & 64 != 0, let (w, size) = ["UICTFontTextStyleTitle1": (0.4, 40), "UICTFontTextStyleTitle2": (0.4, 28), "UICTFontTextStyleTitle3": (0.3, 16), "UICTFontTextStyleHeadline": (0.3, 17), "UICTFontTextStyleBody": (0, 17)][use ?? ""] as (CGFloat, CGFloat)? {
@@ -137,7 +147,7 @@ extension CTFont {
         let over = k == 0 && by > 0 ? 0.6963 : k < 3 ? Self.between(weight, [(0, n.over), (0.3, n.over - 0.00131), (0.4, n.over - 0.00261)]) : n.over
         return (high * over - up, high * (1 - over) - down)
     }
-    private var spread: CGFloat { number(descriptor.attributes[Self.spreadKey]).map { CGFloat($0) * size } ?? { let s = Int(number(descriptor.traits[kCTFontSymbolicTrait]) ?? 0); return s & 1 << 15 != 0 ? -2 : s & 1 << 16 != 0 ? 2 : 0 }() }
+    var spread: CGFloat { number(descriptor.attributes[Self.spreadKey]).map { CGFloat($0) * size } ?? { let s = Int(number(descriptor.traits[kCTFontSymbolicTrait]) ?? 0); return s & 1 << 15 != 0 ? -2 : s & 1 << 16 != 0 ? 2 : 0 }() }
     var ownLeading: CGFloat {
         guard system == .usual, let style = descriptor.style, Self.styles[style] != nil else { return 0 }
         let s = Int(number(descriptor.traits[kCTFontSymbolicTrait]) ?? 0), usual = style == "Title1" && s & 64 != 0 ? -7.734375 : style == "Title2" && s & 64 != 0 ? -4.4140625 : style == "Title3" && s & 64 != 0 ? -2.59375 : Self.room(ofStyle: descriptor.use!) * size

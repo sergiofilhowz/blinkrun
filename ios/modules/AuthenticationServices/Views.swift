@@ -21,6 +21,7 @@ import UIKit
         accessibilityLabel = says
         addSubview(words)
     }
+    public convenience init(authorizationButtonType t: ButtonType, authorizationButtonStyle s: Style) { self.init(type: t, style: s) }
     public required init?(coder: NSCoder) { unready("a button to sign in with Apple out of a nib") }
     private var says: String { switch type { case .signIn: String(system: "Sign in with Apple"); case .continue: String(system: "Continue with Apple"); case .signUp: String(system: "Sign up with Apple") } }
     open var cornerRadius: CGFloat = 6 { didSet { layer.cornerRadius = cornerRadius } }
@@ -64,7 +65,7 @@ private struct Held: UIViewRepresentable {
     /// As wide as it may be, and no lower than 30 points.
     func sizeThatFits(_ p: ProposedViewSize, uiView: ASAuthorizationAppleIDButton, context: Context) -> CGSize? { CGSize(width: max(140, p.width ?? 140), height: max(30, p.height ?? 30)) }
 }
-public enum ASAuthorizationResult { case password(ASPasswordCredential), appleID(ASAuthorizationAppleIDCredential), passkeyAssertion(ASAuthorizationPlatformPublicKeyCredentialAssertion), passkeyRegistration(ASAuthorizationPlatformPublicKeyCredentialRegistration) }
+public enum ASAuthorizationResult: Sendable { case password(ASPasswordCredential), appleID(ASAuthorizationAppleIDCredential), passkeyAssertion(ASAuthorizationPlatformPublicKeyCredentialAssertion), passkeyRegistration(ASAuthorizationPlatformPublicKeyCredentialRegistration), securityKeyAssertion(ASAuthorizationSecurityKeyPublicKeyCredentialAssertion), securityKeyRegistration(ASAuthorizationSecurityKeyPublicKeyCredentialRegistration), passkeyAccountCreation(ASAuthorizationAccountCreationPlatformPublicKeyCredential), customMethod(ASAuthorizationCustomMethod) }
 
 /// What `@Environment(\.authorizationController)` gives.
 public struct AuthorizationController: Sendable {
@@ -74,14 +75,27 @@ public struct AuthorizationController: Sendable {
         func authorizationController(controller: ASAuthorizationController, didCompleteWithAuthorization a: ASAuthorization) { c.resume(returning: a) }
         func authorizationController(controller: ASAuthorizationController, didCompleteWithError e: any Error) { c.resume(throwing: e) }
     }
-    @MainActor private func ask(_ r: [ASAuthorizationRequest]) async throws -> ASAuthorizationResult {
+    @MainActor private func ask(_ r: [ASAuthorizationRequest], _ how: (ASAuthorizationController) -> Void) async throws -> ASAuthorizationResult {
         var held: (ASAuthorizationController, Ear)?
-        let a = try await withCheckedThrowingContinuation { (c: CheckedContinuation<ASAuthorization, any Error>) in let ear = Ear(c), one = ASAuthorizationController(authorizationRequests: r); one.delegate = ear; held = (one, ear); one.performRequests() }
+        let a = try await withCheckedThrowingContinuation { (c: CheckedContinuation<ASAuthorization, any Error>) in let ear = Ear(c), one = ASAuthorizationController(authorizationRequests: r); one.delegate = ear; held = (one, ear); how(one) }
         held = nil
-        switch a.credential { case let c as ASAuthorizationAppleIDCredential: return .appleID(c); case let c as ASPasswordCredential: return .password(c); default: throw ASAuthorizationError(.unknown) }
+        switch a.credential {
+        case let c as ASAuthorizationAppleIDCredential: return .appleID(c)
+        case let c as ASPasswordCredential: return .password(c)
+        case let c as ASAuthorizationPlatformPublicKeyCredentialAssertion: return .passkeyAssertion(c)
+        case let c as ASAuthorizationPlatformPublicKeyCredentialRegistration: return .passkeyRegistration(c)
+        case let c as ASAuthorizationSecurityKeyPublicKeyCredentialAssertion: return .securityKeyAssertion(c)
+        case let c as ASAuthorizationSecurityKeyPublicKeyCredentialRegistration: return .securityKeyRegistration(c)
+        case let c as ASAuthorizationAccountCreationPlatformPublicKeyCredential: return .passkeyAccountCreation(c)
+        default: throw ASAuthorizationError(.unknown)
+        }
     }
-    @MainActor public func performRequest(_ r: ASAuthorizationRequest, options: ASAuthorizationController.RequestOptions = []) async throws -> ASAuthorizationResult { try await ask([r]) }
-    @MainActor public func performRequests(_ r: [ASAuthorizationRequest], options: ASAuthorizationController.RequestOptions = []) async throws -> ASAuthorizationResult { try await ask(r) }
+    @MainActor public func performRequest(_ r: ASAuthorizationRequest, options: ASAuthorizationController.RequestOptions = []) async throws -> ASAuthorizationResult { try await performRequests([r], options: options) }
+    @MainActor public func performRequests(_ r: [ASAuthorizationRequest], options o: ASAuthorizationController.RequestOptions = []) async throws -> ASAuthorizationResult { try await ask(r) { $0.performRequests(options: o) } }
+    @MainActor public func performRequest(_ r: ASAuthorizationRequest, customMethods: [ASAuthorizationCustomMethod]) async throws -> ASAuthorizationResult { try await performRequests([r], customMethods: customMethods) }
+    @MainActor public func performRequests(_ r: [ASAuthorizationRequest], customMethods m: [ASAuthorizationCustomMethod]) async throws -> ASAuthorizationResult { try await ask(r) { $0.customAuthorizationMethods = m; $0.performRequests() } }
+    @MainActor public func performAutoFillAssistedRequest(_ r: ASAuthorizationRequest) async throws -> ASAuthorizationResult { try await performAutoFillAssistedRequests([r]) }
+    @MainActor public func performAutoFillAssistedRequests(_ r: [ASAuthorizationRequest]) async throws -> ASAuthorizationResult { try await ask(r) { $0.performAutoFillAssistedRequests() } }
 }
 public struct WebAuthenticationSession: Sendable {
     public enum BrowserSession: Sendable { case ephemeral, shared }

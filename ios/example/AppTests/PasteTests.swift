@@ -38,6 +38,60 @@ import XCTest
         try await paste("!")
         XCTAssertEqual(b.told, [NSRange(location: 4, length: 0)])
     }
+    private final class Asked: NSObject, UITextFieldDelegate {
+        var told: [NSRange] = []
+        func textField(_ f: UITextField, shouldChangeCharactersIn r: NSRange, replacementString s: String) -> Bool { told.append(r); return true }
+    }
+    /// Several things come with a space between them, and one before and behind all of them.
+    func testWhatIsPastedStandsApart() {
+        let f = UITextField(), window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
+        window.addSubview(f); window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        f.becomeFirstResponder()
+        func chosen(_ i: Int, _ n: Int = 0) { let p = f.position(from: f.beginningOfDocument, offset: i)!; f.selectedTextRange = f.textRange(from: p, to: f.position(from: p, offset: n)!) }
+        func pasted(_ all: [String], in t: String = "words", at i: Int, over n: Int = 0) -> String? {
+            f.text = t
+            chosen(i, n)
+            UIPasteboard.general.strings = all
+            f.paste(nil)
+            return f.text
+        }
+        XCTAssertEqual(pasted(["jay", "no"], at: 5), "words jay no")
+        XCTAssertEqual(pasted(["jay", "no", "owl"], at: 0), "jay no owl words")
+        XCTAssertEqual(pasted(["jay"], at: 2), "wo jay rds")
+        XCTAssertEqual(pasted(["jay"], in: "words and", at: 6), "words jay and")
+        XCTAssertEqual(pasted(["jay"], in: "words and more", at: 7, over: 1), "words a jay d more")
+        // Also beside signs, but for one that leans on what comes, and where blanks are or nobody writes any.
+        XCTAssertEqual(pasted([", jay"], at: 5), "words , jay")
+        XCTAssertEqual(pasted(["jay"], in: "words,", at: 6), "words, jay")
+        XCTAssertEqual(pasted(["jay."], at: 0), "jay. words")
+        XCTAssertEqual(pasted(["jay"], in: "(", at: 1), "(jay")
+        XCTAssertEqual(pasted([" jay "], at: 5), "words jay ")
+        XCTAssertEqual(pasted(["34"], in: "12", at: 2), "12 34")
+        XCTAssertEqual(pasted(["\u{1F600}"], at: 5), "words \u{1F600}")
+        XCTAssertEqual(pasted(["\u{8A9E}"], in: "\u{65E5}\u{672C}", at: 2), "\u{65E5}\u{672C}\u{8A9E}")
+        XCTAssertEqual(pasted([""], at: 5), "words ")
+        XCTAssertEqual(pasted(["jay\n", "no"], at: 5), "words jay  no")
+        // What is cut out leaves no blank too many, and the app is told of what was chosen.
+        let ear = Asked()
+        f.delegate = ear
+        func cut(_ t: String, _ i: Int, _ n: Int) -> String? { f.text = t; chosen(i, n); f.cut(nil); XCTAssertEqual(ear.told.last, NSRange(location: i, length: n)); return f.text }
+        XCTAssertEqual(cut("one two three", 4, 3), "one three")
+        XCTAssertEqual(UIPasteboard.general.string, "two")
+        XCTAssertEqual(cut("one two three", 0, 3), "two three")
+        XCTAssertEqual(cut("one two three", 8, 5), "one two")
+        XCTAssertEqual(cut("one two, three", 4, 3), "one, three")
+        XCTAssertEqual(cut("one (two) three", 5, 3), "one () three")
+        XCTAssertEqual(cut("one two three", 5, 1), "one to three")
+        XCTAssertEqual(cut("one two three", 4, 4), "one three")
+        f.delegate = nil
+        f.keyboardType = .emailAddress
+        XCTAssertEqual(pasted(["jay", "no"], at: 5), "wordsjay no")
+        (f.keyboardType, f.smartInsertDeleteType) = (.default, .no)
+        XCTAssertEqual(pasted(["jay", "no"], at: 5), "wordsjayno")
+        (f.smartInsertDeleteType, f.isSecureTextEntry) = (.default, true)
+        XCTAssertEqual(pasted(["jay"], at: 5), "wordsjay")
+    }
     func testProvidersOfEveryKind() async throws {
         let bytes = NSItemProvider()
         bytes.registerDataRepresentation(forTypeIdentifier: "public.png", visibility: .all) { [d = picture().pngData()] done in done(d, nil); return nil }
@@ -118,13 +172,16 @@ import XCTest
         UIPasteboard.general.string = "words"
         let b = UIPasteControl(configuration: c)
         b.target = t
-        XCTAssertFalse(b.isEnabled)
+        // It says nothing of it but by its looks.
+        func press() { b.subviews.compactMap { $0 as? UIButton }.first?.sendActions(for: .touchUpInside); b.sendActions(for: .touchUpInside) }
+        press()
+        XCTAssertEqual(t.got.count, 0)
         UIPasteboard.general.image = picture()
-        XCTAssertTrue(b.isEnabled)
-        (b.subviews.first as? UIButton)?.sendActions(for: .touchUpInside)
+        press()
         XCTAssertEqual(t.got.count, 1)
         UIPasteboard.general.items = []
-        XCTAssertFalse(b.isEnabled)
+        press()
+        XCTAssertEqual(t.got.count, 1)
     }
     private final class Shouts: NSObject, UITextPasteDelegate {
         func textPasteConfigurationSupporting(_ s: any UITextPasteConfigurationSupporting, transform i: any UITextPasteItem) {
@@ -151,7 +208,7 @@ import XCTest
     }
     func testKeysOfTheApp() async throws {
         final class Keys: UIInputViewController { override func viewDidLoad() { super.viewDidLoad(); view.frame.size.height = 200; (view as! UIInputView).allowsSelfSizing = true } }
-        final class Writes: UITextView { let keys = Keys(); override var inputViewController: UIViewController? { keys } }
+        final class Writes: UITextView { let keys = Keys(); override var inputViewController: UIInputViewController? { keys } }
         let w = UIWindow.ofThePhone(), v = Writes(frame: CGRect(x: 0, y: 100, width: 300, height: 200))
         w.rootViewController = UIViewController()
         w.makeKeyAndVisible()

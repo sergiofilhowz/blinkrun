@@ -25,6 +25,8 @@ extension Date {
             fileprivate var units: DateComponentsFormatter.UnitsStyle { [.full, .short, .brief, .abbreviated, .spellOut, .positional][option] }
         }
         public var style: Style, locale: Locale, calendar: Calendar, fields: Set<Field>?
+        /// Whether it is the time from the earlier to the later, and not back
+        public var isPositive = true
         public init(style: Style, locale: Locale = .autoupdatingCurrent, calendar: Calendar = .autoupdatingCurrent, fields: Set<Field>? = nil) { (self.style, self.locale, self.calendar, self.fields) = (style, locale, calendar, fields) }
         public func format(_ v: Range<Date>) -> String {
             let f = DateComponentsFormatter()
@@ -32,7 +34,7 @@ extension Date {
             c.locale = locale
             f.calendar = c; f.unitsStyle = style.units
             if let fields { f.allowedUnits = fields.reduce(into: []) { $0.formUnion($1.unit) } }
-            return f.string(from: v.lowerBound, to: v.upperBound) ?? ""
+            return (isPositive ? f.string(from: v.lowerBound, to: v.upperBound) : f.string(from: v.upperBound, to: v.lowerBound)) ?? ""
         }
         public func locale(_ l: Locale) -> Self { var s = self; s.locale = l; return s }
         public func calendar(_ c: Calendar) -> Self { var s = self; s.calendar = c; return s }

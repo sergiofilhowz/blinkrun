@@ -1,8 +1,9 @@
 // Conditions in words, `label BEGINSWITH 'a' AND width > %d`: read, asked of objects by the names of their properties, and written
 // down again as Apple's are.
 
-open class NSExpression: NSObject, @unchecked Sendable {
-    @_foreign("NSExpressionType") public enum ExpressionType: UInt, Sendable { case constantValue = 0, evaluatedObject, variable, keyPath, function, unionSet, intersectSet, minusSet, _word = 11, subquery = 13, aggregate = 14, anyKey, block = 19, conditional }
+open class NSExpression: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    open func copy(with zone: NSZone? = nil) -> Any { NSExpression(_own) }
+    @_foreign("NSExpressionType") public enum ExpressionType: UInt, Sendable { case constantValue = 0, evaluatedObject, variable, keyPath, function, unionSet, intersectSet, minusSet, _word = 11, subquery = 13, aggregate = 14, anyKey, block = 19, conditional, _fetch = 50 }
     public indirect enum _Own {
         case constant(Any?), object, variable(String), path(NSExpression?, String), list([NSExpression]), sum(String, NSExpression, NSExpression), item(NSExpression, NSExpression), called(String, [NSExpression])
         case block((Any?, [Any], NSMutableDictionary?) -> Any, [NSExpression]?), sub(NSExpression, String, NSPredicate), either(NSPredicate, NSExpression, NSExpression), sets(String, NSExpression, NSExpression), any
@@ -17,7 +18,20 @@ open class NSExpression: NSObject, @unchecked Sendable {
     public convenience init(forAggregate all: [Any]) { self.init(.list(all.map { $0 as? NSExpression ?? NSExpression(forConstantValue: $0) })) }
     public convenience init(block: @escaping (Any?, [Any], NSMutableDictionary?) -> Any, arguments: [NSExpression]?) { self.init(.block(block, arguments)) }
     public convenience init(format: String, _ with: CVarArg...) { self.init(format: format, argumentArray: with) }
-    public convenience init(format: String, argumentArray: [Any]) { var r = _Reader(format, argumentArray); let e = r.sums(); r.end(); self.init(e._own) }
+    public convenience init(format: String, argumentArray: [Any]) {
+        var r = _Reader(format, argumentArray)
+        let e = r.sums()
+        r.end()
+        self.init(e._own)
+        // A fetch is one of Core Data's own class. An object begins with its class.
+        if case .called("FETCH", _) = e._own, let c = _classNamed("NSFetchRequestExpression") { UnsafeMutableRawPointer(Unmanaged.passUnretained(self).toOpaque()).storeBytes(of: unsafeBitCast(c, to: Int.self), as: Int.self) }
+    }
+    public convenience init(format: String, arguments: CVaListPointer) { self.init(format: format, argumentArray: _Reader.given(format, arguments)) }
+    /// What has nothing in it but its kind
+    public convenience init(expressionType t: ExpressionType) { switch t { case .evaluatedObject: self.init(.object); case .anyKey: self.init(.any); default: unready("NSExpression(expressionType: \(t))") } }
+    public required convenience init?(coder: NSCoder) { unready("an NSExpression from an archive") }
+    public func encode(with c: NSCoder) { unready("an NSExpression in an archive") as Void }
+    public static var supportsSecureCoding: Bool { true }
     public class func expressionForEvaluatedObject() -> NSExpression { NSExpression(.object) }
     public class func expressionForAnyKey() -> NSExpression { NSExpression(.any) }
     public convenience init(forFunction n: String, arguments: [Any]) { self.init(.called(n.hasSuffix(":") && n.filter { $0 == ":" }.count == 1 ? String(n.dropLast()) : n, arguments.map { $0 as? NSExpression ?? NSExpression(forConstantValue: $0) })) }
@@ -197,6 +211,9 @@ open class NSExpression: NSObject, @unchecked Sendable {
             func part(_ e: NSExpression) -> String { if case .sum = e._own { return "(\(e))" }; return "\(e)" }
             return "\(part(a)) \(sign) \(part(b))"
         case .item(let of, let at): return "\(of)[\(at)]"
+        // Apple's puts a space after the name of what is called.
+        case .called("FUNCTION", let with) where with.count > 2: return "FUNCTION(\(with[0]), \(with[1]) , \(with.dropFirst(2).map(\.description).joined(separator: ", ")))"
+        case .called("FETCH", let with) where with.count == 3 && with[2].constantValue is Bool: return "FETCH(\(with[0]), \(with[1]), \(with[2].constantValue as! Bool ? "YES" : "NO"))"
         case .called(let name, let with): return "\(name)(\(with.map(\.description).joined(separator: ", ")))"
         case .block: return "BLOCK"
         case .sub(let of, let v, let p): return "SUBQUERY(\(of), $\(v), \(p.predicateFormat))"
@@ -221,8 +238,9 @@ open class NSExpression: NSObject, @unchecked Sendable {
     open override var hash: Int { description.hash }
 }
 
-open class NSPredicate: NSObject, NSCopying, @unchecked Sendable {
-    // Apple's gives who reads a text one of the class that it turns out to be. Here it becomes that one, so what the classes below have is all here.
+open class NSPredicate: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    // Apple's gives who reads a text one of the class that it turns out to be. Here it becomes that one, so what the classes below have is all here: none of them may have anything of its own.
+    fileprivate final var chosen: Selector?
     private final let asked: ((Any?, [String: Any]?) -> Bool)?, always: Bool?
     fileprivate final let pair: (left: NSExpression, right: NSExpression, modifier: NSComparisonPredicate.Modifier, type: NSComparisonPredicate.Operator, options: NSComparisonPredicate.Options)?
     fileprivate final let group: (type: NSCompoundPredicate.LogicalType, parts: [NSPredicate])?
@@ -253,6 +271,10 @@ open class NSPredicate: NSObject, NSCopying, @unchecked Sendable {
         super.init()
     }
     override init() { (asked, always, pair, group) = (nil, nil, nil, nil); super.init() }
+    public convenience init(format: String, arguments: CVaListPointer) { self.init(format: format, argumentArray: _Reader.given(format, arguments)) }
+    public required init?(coder: NSCoder) { unready("an NSPredicate from an archive") }
+    public func encode(with c: NSCoder) { unready("an NSPredicate in an archive") as Void }
+    public static var supportsSecureCoding: Bool { true }
     public func copy(with zone: NSZone? = nil) -> Any { self }
 
     open var predicateFormat: String { always.map { $0 ? "TRUEPREDICATE" : "FALSEPREDICATE" } ?? _says.map { "\($0)" } ?? "BLOCKPREDICATE" }
@@ -268,6 +290,8 @@ open class NSPredicate: NSObject, NSCopying, @unchecked Sendable {
     public convenience init(_says s: _Asked, _ f: @escaping (Any) throws -> Bool) { self.init { o, _ in (try? o.map(f)) ?? false }; _says = s }
     public final var _value: Bool? { always }
     open func allowEvaluation() {}
+    /// Each part of it is shown to `v`, which throws at what it doesn't want.
+    open func allowEvaluation(validator v: any NSPredicateValidating) throws { unready("NSPredicate.allowEvaluation(validator:)") }
     open override var description: String { predicateFormat }
     open override func isEqual(_ o: Any?) -> Bool { (o as? NSPredicate).map { $0 === self || asked == nil && $0.predicateFormat == predicateFormat } ?? false }
     open override var hash: Int { predicateFormat.hash }
@@ -277,6 +301,7 @@ open class NSCompoundPredicate: NSPredicate, @unchecked Sendable {
     open var compoundPredicateType: LogicalType { group!.type }
     private final var parts: [NSPredicate] { group!.parts }
     open var subpredicates: [Any] { parts }
+    public required init?(coder: NSCoder) { super.init(coder: coder) }
     public init(type: LogicalType, subpredicates: [NSPredicate]) { super.init(nil, (type, subpredicates)) }
     public convenience init(andPredicateWithSubpredicates all: [NSPredicate]) { self.init(type: .and, subpredicates: all) }
     public convenience init(orPredicateWithSubpredicates all: [NSPredicate]) { self.init(type: .or, subpredicates: all) }
@@ -417,11 +442,16 @@ open class NSComparisonPredicate: NSPredicate, @unchecked Sendable {
     open var comparisonPredicateModifier: Modifier { pair!.modifier }
     open var predicateOperatorType: Operator { pair!.type }
     open var options: Options { pair!.options }
+    /// What the left one is asked with the right one
+    open var customSelector: Selector? { chosen }
+    public convenience init(leftExpression l: NSExpression, rightExpression r: NSExpression, customSelector s: Selector) { self.init(leftExpression: l, rightExpression: r, modifier: .direct, type: .customSelector); chosen = s }
+    public required init?(coder: NSCoder) { super.init(coder: coder) }
     public init(leftExpression l: NSExpression, rightExpression r: NSExpression, modifier: Modifier, type: Operator, options: Options = []) {
         super.init((l, r, modifier, type, options), nil)
     }
     open override func evaluate(with object: Any?, substitutionVariables bound: [String: Any]?) -> Bool {
         let a = leftExpression.value(object, bound), b = rightExpression.value(object, bound), judge = _Judge(how: predicateOperatorType, options: options)
+        if let customSelector { let r = a.flatMap { customSelector.send(to: $0 as AnyObject, b) }; return r as? Bool ?? (r as? NSNumber)?.boolValue ?? false }
         switch comparisonPredicateModifier {
         case .direct: return judge.holds(a, b)
         case .all: return (_Judge.list(a) ?? []).allSatisfy { judge.holds($0, b) }
@@ -505,6 +535,19 @@ struct _Reader {
     private var words: [Word] = [], at = 0, given: [Any], used = 0
     private let whole: String
     init(_ s: String, _ g: [Any]) { (whole, given) = (s, solids(g)); split() }
+    /// What C's list has for the holes, each as its letters say
+    static func given(_ s: String, _ list: CVaListPointer) -> [Any] {
+        guard let at = UnsafePointer<UInt64>(bitPattern: list._address) else { return [] }
+        return _Reader(s, []).words.compactMap { w -> String? in if case .hole(let h) = w { h } else { nil } }.enumerated().map { i, h in
+            let bits = at[i], wide = h.contains { "lqztj".contains($0) }
+            switch h.last! {
+            case "@", "K": return UnsafeRawPointer(bitPattern: UInt(bits)).map { Unmanaged<NSObject>.fromOpaque($0).takeUnretainedValue() } ?? NSNull()
+            case "d", "i", "D": return wide ? NSNumber(value: Int64(bitPattern: bits)) : NSNumber(value: Int32(truncatingIfNeeded: bits))
+            case "f", "F", "e", "E", "g", "G", "a", "A": return NSNumber(value: Double(bitPattern: bits))
+            default: return wide ? NSNumber(value: bits) : NSNumber(value: UInt32(truncatingIfNeeded: bits))
+            }
+        }
+    }
     private func wrong() -> Never { _raise(.invalidArgumentException, "Unable to parse the format string \"\(whole)\"") }
     private mutating func split() {
         let c = Array(whole)

@@ -1,128 +1,156 @@
-import Observation
-import UIKit
 import XCTest
+import Foundation
+import OSLog
+import SwiftUI
 
-/// What apps ask of controls, views and controllers besides what is drawn
-@MainActor final class MemberTests: XCTestCase {
-    @Observable final class Model { var words = "a"; var count = 1 }
-    private final class Told: UIView {
-        let model: Model
-        var did: [String] = []
-        init(_ m: Model) { model = m; super.init(frame: CGRect(x: 0, y: 0, width: 50, height: 50)) }
-        required init?(coder: NSCoder) { fatalError() }
-        override func updateProperties() { super.updateProperties(); did.append("properties \(model.words)") }
-        override func layoutSubviews() { super.layoutSubviews(); did.append("layout \(model.count)") }
-    }
-    private func window() -> UIWindow { let w = UIWindow(frame: UIScreen.main.bounds); w.rootViewController = UIViewController(); w.isHidden = false; return w }
-    private func turn() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
+/// Members of types that everyone has and that few ask for, as an iPhone has them.
+final class MemberTests: XCTestCase {
+    // MARK: Messages of a log
 
-    func testAViewHearsOfAModelThatItRead() {
-        let w = window(), m = Model(), v = Told(m)
-        w.rootViewController!.view.addSubview(v)
-        w.layoutIfNeeded()
-        XCTAssertEqual(v.did, ["properties a", "layout 1"])
-        v.did = []
-        m.words = "b"
-        XCTAssertEqual(v.did, [])
-        turn()
-        XCTAssertEqual(v.did, ["properties b"])
-        m.count = 2
-        turn()
-        XCTAssertEqual(v.did, ["properties b", "layout 2"])
-        w.isHidden = true
+    private struct Point: CustomStringConvertible { var description: String { "point" } }
+    func testALogWritesItsMessagesAndGivesThemBack() throws {
+        let log = Logger(subsystem: "blinkrun.members", category: "log"), name = "secret", x = 3.14159, n = 42
+        log.notice("\(x, format: .fixed(precision: 2), privacy: .public) \(n) \(UInt(255), format: .hex(includePrefix: true)) \(name, privacy: .public) \(true)")
+        log.error("[\(n, align: .right(columns: 5))] [\(name, align: .left(columns: 8), privacy: .public)] \(Point(), privacy: .public)")
+        os_log("old %{public}@ %d", log: OSLog(subsystem: "blinkrun.members", category: "log"), type: .error, "way" as NSString, 7)
+        let all = try OSLogStore(scope: .currentProcessIdentifier).getEntries(matching: NSPredicate(format: "subsystem == %@", "blinkrun.members")).compactMap { $0 as? OSLogEntryLog }
+        XCTAssertEqual(all.suffix(3).map(\.composedMessage), ["3.14 42 0xff secret true", "[   42] [secret  ] point", "old way 7"])
+        XCTAssertEqual(all.suffix(3).map(\.level), [.notice, .error, .error])
     }
-    func testActionsGoByTheirNames() {
-        let c = UIControl(), id = UIAction.Identifier("one")
+    func testALockThatSaysWhoHasIt() {
+        let lock = OSAllocatedUnfairLock(initialState: 1)
+        lock.withLock { $0 += 1; lock.precondition(.owner) }
+        lock.precondition(.notOwner)
+        XCTAssertEqual(lock.withLockIfAvailable { $0 }, 2)
+    }
+
+    // MARK: The parts of a date, which nobody makes a moment of
+
+    func testThePartsOfADateAreWrittenAsTheyAre() throws {
+        let c = DateComponents(year: 2024, month: 2, day: 31, hour: 24, minute: 5, second: 9)
+        XCTAssertEqual(c.formatted(.iso8601), "2024-02-31T24:05:09Z")
+        XCTAssertEqual(DateComponents().formatted(.iso8601), "1970-01-01T00:00:00Z")
+        XCTAssertEqual(DateComponents(month: 3).formatted(.http), "Sun, 01 Mar 2000 00:00:00 GMT")
+        let read = try DateComponents("2024-02-30T13:05:09.5Z", strategy: .iso8601)
+        XCTAssertEqual([read.year, read.month, read.day, read.hour, read.nanosecond], [2024, 2, 30, 13, 500_000_000])
+        XCTAssertEqual(read.calendar?.identifier, .iso8601)
+        XCTAssertEqual(try DateComponents("Mon, 29 Feb 2024 13:05:09 GMT", strategy: .http).weekday, 2)
+        XCTAssertThrowsError(try DateComponents("2024-13-01T00:00:00Z", strategy: .iso8601))
+    }
+    func testADateIsSpokenOfByHowFarItIsOrByItsName() {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = .gmt
+        let d = Date(timeIntervalSinceReferenceDate: 731_337_845), s = SystemFormatStyle.DateReference.reference(to: d, allowedFields: [.year, .month, .day, .hour, .minute], maxFieldCount: 2, thresholdField: .hour).locale(Locale(identifier: "en_US")).calendar(c).timeZone(.gmt)
+        func said(_ seconds: Double) -> String { String(s.format(d + seconds).characters).replacingOccurrences(of: "\u{202F}", with: " ") }
+        XCTAssertEqual([-69_120_000, -5_577_845, -393_845, -84_599, -3_569, 0, 30, 31, 172_800].map(said), ["March 2024", "Tuesday, March 5", "Tuesday 5, 1 PM", "in 23 hours", "in 59 minutes", "now", "now", "1 minute ago", "Tuesday 5, 1 PM"])
+        XCTAssertEqual(s.discreteInput(after: d - 5_577_845)?.timeIntervalSince(d), -393_845)
+    }
+
+    // MARK: XML
+
+    private final class Hearer: NSObject, XMLParserDelegate {
         var heard: [String] = []
-        c.addAction(UIAction(identifier: id) { _ in heard.append("first") }, for: [.touchUpInside, .valueChanged])
-        c.sendActions(for: .valueChanged)
-        c.addAction(UIAction(identifier: id) { _ in heard.append("second") }, for: .valueChanged)
-        c.sendActions(for: .valueChanged)
-        c.sendActions(for: .touchUpInside)
-        XCTAssertEqual(heard, ["first", "second", "first"])
-        XCTAssertEqual(c.allControlEvents, [.touchUpInside, .valueChanged])
-        c.removeAction(identifiedBy: id, for: .allEvents)
-        XCTAssertEqual(c.allControlEvents, [])
+        func parser(_ p: XMLParser, foundInternalEntityDeclarationWithName n: String, value: String?) { heard.append("\(n)=\(value ?? "")") }
+        func parser(_ p: XMLParser, foundAttributeDeclarationWithName n: String, forElement e: String, type: String?, defaultValue: String?) { heard.append("\(e).\(n)=\(defaultValue ?? "-")") }
+        func parser(_ p: XMLParser, didStartElement e: String, namespaceURI: String?, qualifiedName: String?, attributes: [String: String]) { heard.append("<\(e)\(attributes.sorted { $0.key < $1.key }.map { " \($0.key)=\($0.value)" }.joined())>") }
+        func parser(_ p: XMLParser, didEndElement e: String, namespaceURI: String?, qualifiedName: String?) { heard.append("</\(e)>") }
+        func parser(_ p: XMLParser, foundCharacters s: String) { heard.append(s) }
     }
-    func testAButtonsInsetsPushItsParts() {
-        let b = UIButton(type: .custom), i = UIGraphicsImageRenderer(size: CGSize(width: 20, height: 20)).image { _ in }
-        b.setImage(i, for: .normal)
-        b.setTitle("Words", for: .normal)
-        b.frame = CGRect(x: 0, y: 0, width: 200, height: 40)
-        b.layoutIfNeeded()
-        let image = b.imageView!.frame, title = b.titleLabel!.frame
-        XCTAssertEqual(image.maxX, title.minX, accuracy: 0.5)
-        b.titleEdgeInsets = UIEdgeInsets(top: 0, left: 10, bottom: 0, right: -10)
-        b.layoutIfNeeded()
-        XCTAssertEqual(b.titleLabel!.frame.minX, title.minX + 10, accuracy: 0.5)
-        XCTAssertEqual(b.imageView!.frame, image)
-        (b.titleEdgeInsets, b.contentHorizontalAlignment) = (.zero, .left)
-        b.layoutIfNeeded()
-        XCTAssertEqual(b.imageView!.frame.minX, 0)
-        b.contentHorizontalAlignment = .right
-        b.layoutIfNeeded()
-        XCTAssertEqual(b.titleLabel!.frame.maxX, 200, accuracy: 0.5)
+    func testWhatAnXMLFileSaysOfItselfIsReadAndTold() {
+        func heard(_ s: String) -> [String] { let p = XMLParser(data: Data(s.utf8)), h = Hearer(); p.delegate = h; p.parse(); return h.heard }
+        XCTAssertEqual(heard(#"<!DOCTYPE a [<!ENTITY e "o<b>w</b>n">]><a>x&e;y</a>"#), ["e=o<b>w</b>n", "<a>", "x", "<b>", "w", "</b>", "n", "y", "</a>"])
+        XCTAssertEqual(heard(#"<!DOCTYPE a [<!ENTITY e "own">]><a k="x&e;y"/>"#), ["e=own", "<a k=xowny>", "</a>"])
+        XCTAssertEqual(heard(#"<!DOCTYPE a [<!ATTLIST a k CDATA "usual">]><a/>"#), ["a.k=usual", "<a k=usual>", "</a>"])
     }
-    func testAFontGrowsWithTheWordsOfThePhone() {
-        let w = window(), l = UILabel()
-        l.font = .preferredFont(forTextStyle: .body)
-        w.rootViewController!.view.addSubview(l)
-        w.rootViewController!.view.traitOverrides.preferredContentSizeCategory = .accessibilityLarge; l.updateTraitsIfNeeded()
-        XCTAssertEqual(l.font.pointSize, 17)
-        l.adjustsFontForContentSizeCategory = true
-        XCTAssertEqual(l.font.pointSize, 33)
-        l.maximumContentSizeCategory = .extraLarge
-        XCTAssertEqual(l.font.pointSize, 19)
-        w.isHidden = true
+
+    // MARK: Files that several have open
+
+    private final class Shower: NSObject, NSFilePresenter, @unchecked Sendable {
+        let presentedItemURL: URL?, presentedItemOperationQueue = OperationQueue()
+        private let lock = NSLock()
+        private var all: [String] = []
+        init(_ u: URL) { presentedItemURL = u }
+        func add(_ s: String) { lock.withLock { all.append(s) } }
+        var heard: [String] { lock.withLock { all } }
+        func relinquishPresentedItem(toWriter writer: @escaping @Sendable ((@Sendable () -> Void)?) -> Void) { add("writer"); writer { self.add("again") } }
+        func savePresentedItemChanges(completionHandler: @escaping @Sendable ((any Error)?) -> Void) { add("save"); completionHandler(nil) }
+        func relinquishPresentedItem(toReader reader: @escaping @Sendable ((@Sendable () -> Void)?) -> Void) { add("reader"); reader(nil) }
     }
-    func testPicturesRunOneAfterTheOther() {
-        let all = (0..<3).map { _ in UIGraphicsImageRenderer(size: CGSize(width: 10, height: 10)).image { _ in } }, v = UIImageView(image: all[0])
-        v.animationImages = all
-        (v.animationDuration, v.animationRepeatCount) = (0.06, 1)
-        v.startAnimating()
-        XCTAssertTrue(v.isAnimating)
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
-        XCTAssertFalse(v.isAnimating)
-        let moving = UIImage.animatedImage(with: all, duration: 1)!
-        XCTAssertEqual(moving.images?.count, 3)
-        XCTAssertEqual(moving.size, CGSize(width: 10, height: 10))
+    func testWhoShowsAFileIsAskedBeforeItIsReadOrWritten() throws {
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), p = Shower(u)
+        try Data("a".utf8).write(to: u)
+        NSFileCoordinator.addFilePresenter(p)
+        defer { NSFileCoordinator.removeFilePresenter(p); try? FileManager.default.removeItem(at: u) }
+        NSFileCoordinator().coordinate(readingItemAt: u, error: nil) { _ in p.add("read") }
+        XCTAssertEqual(p.heard, ["reader", "save", "read"])
+        NSFileCoordinator().coordinate(writingItemAt: u, error: nil) { _ in p.add("written") }
+        p.presentedItemOperationQueue.waitUntilAllOperationsAreFinished()
+        XCTAssertEqual(p.heard.filter { $0 != "save" }, ["reader", "read", "writer", "written", "again"])
     }
-    func testAContainerMayTellItsChildrenItself() {
-        final class Box: UIViewController { override var shouldAutomaticallyForwardAppearanceMethods: Bool { false } }
-        final class Child: UIViewController { var did: [String] = []; override func viewWillAppear(_ a: Bool) { did.append("will") }; override func viewDidAppear(_ a: Bool) { did.append("did") }; override func viewWillDisappear(_ a: Bool) { did.append("goes") } }
-        let w = window(), box = Box(), c = Child()
-        w.rootViewController = box
-        turn()
-        box.addChild(c)
-        box.view.addSubview(c.view)
-        c.didMove(toParent: box)
-        turn()
-        XCTAssertEqual(c.did, [])
-        c.beginAppearanceTransition(true, animated: false)
-        XCTAssertEqual(c.did, ["will"])
-        c.endAppearanceTransition()
-        XCTAssertEqual(c.did, ["will", "did"])
-        w.isHidden = true
+    func testAFolderIsReadAsOneFileToBeSent() throws {
+        let top = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: top, withIntermediateDirectories: true)
+        try Data("hello".utf8).write(to: top.appendingPathComponent("é.txt"))
+        defer { try? FileManager.default.removeItem(at: top) }
+        var start: [UInt8] = [], ending = ""
+        NSFileCoordinator().coordinate(readingItemAt: top, options: .forUploading, error: nil) { u in start = (try? Data(contentsOf: u)).map { Array($0.prefix(4)) } ?? []; ending = u.pathExtension }
+        XCTAssertEqual(start, [0x50, 0x4B, 3, 4])
+        XCTAssertEqual(ending, "zip")
     }
-    func testCornersGoByWhatTheyLieIn() {
-        let out = UIView(frame: CGRect(x: 0, y: 0, width: 200, height: 200)), v = UIView(frame: CGRect(x: 10, y: 10, width: 180, height: 180))
-        out.cornerConfiguration = .corners(radius: 30)
-        out.addSubview(v)
-        v.cornerConfiguration = .uniformCorners(radius: .containerConcentric(minimum: 4))
-        out.layoutIfNeeded()
-        XCTAssertEqual(v.effectiveRadius(corner: .topLeft), 20)
-        v.frame = CGRect(x: 40, y: 40, width: 50, height: 50)
-        v.layoutIfNeeded()
-        XCTAssertEqual(v.effectiveRadius(corner: .topLeft), 4)
+
+    // MARK: What is kept while there is room
+
+    private final class Leaf: NSObject, NSDiscardableContent, NSCacheDelegate {
+        nonisolated(unsafe) var seen: [String] = []
+        func beginContentAccess() -> Bool { true }
+        func endContentAccess() {}
+        func discardContentIfPossible() { seen.append("discard") }
+        func isContentDiscarded() -> Bool { false }
+        func cache(_ c: NSCache<AnyObject, AnyObject>, willEvictObject o: Any) { seen.append("evict") }
     }
-    /// Many bytes are compared at once, and the first two that differ still say which is more.
-    func testBytesAreComparedUpToTheFirstThatDiffer() {
-        let a = [UInt8](repeating: 7, count: 1000)
-        XCTAssertEqual(memcmp(a, a, 1000), 0)
-        for i in [0, 1, 7, 8, 63, 64, 500, 998] {
-            var b = a
-            (b[i], b[999]) = (200, 0)
-            XCTAssertEqual([memcmp(a, b, 1000), memcmp(a, b, i), memcmp(a, b, i + 1), memcmp(b, a, 1000)].map { $0.signum() }, [-1, 0, -1, 1], "at \(i)")
-        }
+    func testACacheTellsWhatItLetsGo() {
+        let c = NSCache<NSString, Leaf>(), a = Leaf(), d = Leaf()
+        c.delegate = d
+        c.setObject(a, forKey: "a")
+        c.setObject(a, forKey: "a")
+        XCTAssertEqual(d.seen, [])
+        c.removeObject(forKey: "a")
+        XCTAssertEqual(a.seen, ["discard"])
+        XCTAssertEqual(d.seen, ["evict"])
+    }
+
+    // MARK: Small ones
+
+    private struct Kept: CodableWithConfiguration {
+        enum How { case short, long }
+        enum Key: String, CodingKey { case n, number }
+        let n: Int
+        init(_ n: Int) { self.n = n }
+        func encode(to e: any Encoder, configuration: How) throws { var c = e.container(keyedBy: Key.self); try c.encode(n, forKey: configuration == .short ? .n : .number) }
+        init(from d: any Decoder, configuration: How) throws { n = try d.container(keyedBy: Key.self).decode(Int.self, forKey: configuration == .short ? .n : .number) }
+    }
+    func testAPropertyListIsWrittenInOneWayOrAnother() throws {
+        let data = try PropertyListEncoder().encode(Kept(5), configuration: .long)
+        XCTAssertEqual(try PropertyListDecoder().decode(Kept.self, from: data, configuration: .long).n, 5)
+        XCTAssertThrowsError(try PropertyListDecoder().decode(Kept.self, from: data, configuration: .short))
+    }
+    func testOneConditionOfSeveral() throws {
+        let small = #Predicate<Int> { $0 < 5 }, even = #Predicate<Int> { $0 % 2 == 0 }
+        XCTAssertEqual(try [1, 2, 6, 7].filter(Predicate(all: [small, even])), [2])
+        XCTAssertEqual(try [1, 2, 6, 7].filter(Predicate(any: [small, even])), [1, 2, 6])
+    }
+    func testClassesGoByTheirNamesInObjectiveC() {
+        XCTAssertTrue(NSClassFromString("NSProgress") === Progress.self)
+        XCTAssertTrue(NSClassFromString("NSOperationQueue") === OperationQueue.self)
+        for name in ["NSNothing", "Progress", "Foundation.Progress", "Foundation.Bundle", "UIKit.UILabel"] { XCTAssertNil(NSClassFromString(name), name) }
+    }
+    func testAnIdentifierOfGivenNumbersAndSetsOfObjects() {
+        let a = NSHashTable<NSString>(), b = NSHashTable<NSString>()
+        for s in ["x", "y"] as [NSString] { a.add(s) }
+        b.add("x")
+        XCTAssertTrue(b.isSubset(of: a))
+        a.minus(b)
+        XCTAssertEqual(a.allObjects, ["y"])
+        XCTAssertEqual(String.Encoding(ianaName: "iso-8859-1"), .isoLatin1)
     }
 }

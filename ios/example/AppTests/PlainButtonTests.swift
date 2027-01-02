@@ -20,6 +20,23 @@ import XCTest
     private func assert(_ a: CGRect, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, line: UInt = #line) {
         for (p, q) in [(a.minX, x), (a.minY, y), (a.width, w), (a.height, h)] { XCTAssertEqual(p, q, accuracy: 0.01, "\(a)", line: line) }
     }
+    /// The words and the picture are where they belong before anybody lays anything out.
+    func testPlacesAreThereBeforeALayout() {
+        let b = UIButton(frame: CGRect(x: 10, y: 10, width: 100, height: 100))
+        b.setTitle("Title", for: .normal)
+        b.setImage(UIGraphicsImageRenderer(size: CGSize(width: 10, height: 10)).image { UIColor.green.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 10, height: 10)) }, for: .normal)
+        func near(_ a: CGRect?, _ b: CGRect, line: UInt = #line) { XCTAssertEqual(a?.minX ?? -1, b.minX, accuracy: 0.34, line: line); XCTAssertEqual(a?.minY ?? -1, b.minY, accuracy: 0.34, line: line); XCTAssertEqual(a?.size ?? .zero, b.size, line: line) }
+        near(b.imageView?.frame, CGRect(x: 27.333, y: 45, width: 10, height: 10))
+        near(b.titleLabel?.frame, CGRect(x: 37.667, y: 39, width: 35, height: 22))
+        b.imageEdgeInsets = UIEdgeInsets(top: 0, left: -10, bottom: 0, right: 10)
+        b.titleEdgeInsets = UIEdgeInsets(top: 0, left: 10, bottom: 0, right: -10)
+        b.contentEdgeInsets = UIEdgeInsets(top: 0, left: 10, bottom: 0, right: 10)
+        near(b.imageView?.frame, CGRect(x: 17.333, y: 45, width: 10, height: 10))
+        near(b.titleLabel?.frame, CGRect(x: 47.667, y: 39, width: 35, height: 22))
+        // Who puts them elsewhere finds them there.
+        b.titleLabel?.frame.origin.x = 3
+        XCTAssertEqual(b.titleLabel?.frame.minX, 3)
+    }
     func testHowLargeTheyAre() {
         XCTAssertEqual(button().bounds.size, CGSize(width: 35, height: 34))
         XCTAssertEqual(button(.system).bounds.size, CGSize(width: 30, height: 30))

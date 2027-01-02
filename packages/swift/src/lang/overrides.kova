@@ -257,7 +257,7 @@ fn (w: mut Program)->check_kept(one: u32, above: u32, at: u32, env: u32) bool {
 
 // Whether a member is seen in another class: what is private is so in its own, and in what is
 // inside of that.
-fn (w: Program).is_seen_by(one: u32, other: u32) bool {
+pub fn (w: Program).is_seen_by(one: u32, other: u32) bool {
     if u32(w.decl(one).access) == ACCESS_PRIVATE {
         return w.is_inside(other, w.subject(w.holder(one)))
     }
@@ -431,7 +431,7 @@ fn (w: mut Program)->inits_above(subject: u32, env: u32) List<[2]u32> {
                 out->push([one, at])
             }
         }
-        if w.has_designated(decl) {
+        if w->has_designated(decl) {
             if !w->has_all_above(decl, at) {
                 break
             }
@@ -454,7 +454,7 @@ fn (w: mut Program)->check_class(class: u32) {
     }
     let name: String = w.name_of(d.name).clone()
     // What is made by the `init` of the class above has all that that one has.
-    var owns: bool = w.has_designated(class) || w.lacks_some(d.node)
+    var owns: bool = w->has_designated(class) || w.lacks_some(d.node)
     if !owns {
         let info: usize = usize(d.info)
         for i in 0..<w.nominals[info].fields.len() {

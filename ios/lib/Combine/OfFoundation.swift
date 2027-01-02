@@ -67,6 +67,7 @@ extension NSObject: _KeyPublishing {
             }
             s.receive(subscription: own)
         }
+        public func didChange() -> Publishers.Map<Self, Void> { map { _ in } }
         public static func == (a: Self, b: Self) -> Bool { a.object === b.object && a.keyPath == b.keyPath && a.options == b.options }
     }
 }

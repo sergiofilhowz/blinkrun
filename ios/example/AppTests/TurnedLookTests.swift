@@ -112,4 +112,37 @@ final class TurnedLookTests: XCTestCase {
         XCTAssertEqual(UITraitCollection.current.userInterfaceStyle, .dark)
         UITraitCollection.current = was
     }
+
+    /// A scene and how one is presented hear of it too, and what traits say goes into an archive and comes out of it.
+    func testWhoElseHears() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene), w = UIWindow(windowScene: scene), c = UIViewController(), up = UIViewController()
+        w.rootViewController = c
+        w.isHidden = false
+        w.layoutIfNeeded()
+        defer { w.isHidden = true; scene.traitOverrides.remove(UITraitUserInterfaceStyle.self); w.layoutIfNeeded() }
+        up.modalPresentationStyle = .pageSheet
+        let there = expectation(description: "there")
+        c.present(up, animated: false) { there.fulfill() }
+        wait(for: [there], timeout: 5)
+        var heard: [String] = []
+        let sheet = try XCTUnwrap(up.sheetPresentationController), handler: UIWindowScene.TraitChangeHandler<UIWindowScene> = { s, was in heard.append("scene \(was.userInterfaceStyle.rawValue) \(s.traitCollection.userInterfaceStyle.rawValue)") }
+        let one = scene.registerForTraitChanges([UITraitUserInterfaceStyle.self], handler: handler)
+        sheet.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (s: UISheetPresentationController, was) in heard.append("sheet \(was.userInterfaceStyle.rawValue) \(s.traitCollection.userInterfaceStyle.rawValue)") }
+        scene.traitOverrides.userInterfaceStyle = .dark
+        w.layoutIfNeeded()
+        XCTAssertEqual(heard, ["scene 1 2", "sheet 1 2"])
+        scene.unregisterForTraitChanges(one)
+        scene.traitOverrides.userInterfaceStyle = .light
+        w.layoutIfNeeded()
+        XCTAssertEqual(heard, ["scene 1 2", "sheet 1 2", "sheet 2 1"])
+        XCTAssertTrue(one.copy() as AnyObject === one)
+
+        let said = UITraitCollection { $0.userInterfaceStyle = .dark; $0.preferredContentSizeCategory = .extraLarge; $0.systemPrefersReducedResourceUsage = true }
+        XCTAssertTrue(said.systemPrefersReducedResourceUsage)
+        let back = try XCTUnwrap(NSKeyedUnarchiver.unarchivedObject(ofClass: UITraitCollection.self, from: NSKeyedArchiver.archivedData(withRootObject: said, requiringSecureCoding: true)))
+        XCTAssertEqual([back.userInterfaceStyle.rawValue, back.userInterfaceLevel.rawValue], [2, -1])
+        XCTAssertEqual(back.preferredContentSizeCategory, .extraLarge)
+        // Who says one thing says nothing of the others.
+        XCTAssertEqual([UITraitCollection(displayScale: 2).userInterfaceStyle, UITraitCollection(horizontalSizeClass: .compact).userInterfaceStyle, UITraitCollection(imageDynamicRange: .high).userInterfaceStyle], [.unspecified, .unspecified, .unspecified])
+    }
 }

@@ -99,6 +99,16 @@ import XCTest
             let (nav, w) = bar(c, large: true); XCTAssertEqual(nav.navigationBar.frame.height, high, accuracy: 0.01, c.rawValue); _ = w
         }
     }
+    /// The line under a large title grows with the text, and the title stands as far over it; in the row of buttons both grow a little.
+    func testTheLineUnderATitleGrowsWithTheText() {
+        for (c, high) in [(UIContentSizeCategory.large, 376 / 3.0), (.extraExtraLarge, 391 / 3.0), (.accessibilityMedium, 142), (.accessibilityExtraLarge, 481 / 3.0)] as [(UIContentSizeCategory, CGFloat)] {
+            let page = UIViewController(), nav = UINavigationController(rootViewController: page), w = UIWindow.ofThePhone()
+            (page.title, page.navigationItem.subtitle, nav.navigationBar.prefersLargeTitles) = ("Roses", "Twelve of them", true)
+            nav.traitOverrides.preferredContentSizeCategory = c
+            w.rootViewController = nav; w.makeKeyAndVisible(); w.layoutIfNeeded()
+            XCTAssertEqual(nav.navigationBar.frame.height, high, accuracy: 0.01, c.rawValue)
+        }
+    }
     /// A table that begins under a large title begins at once.
     func testTheFirstSectionUnderALargeTitleBeginsAtOnce() {
         final class Rows: NSObject, UITableViewDataSource {

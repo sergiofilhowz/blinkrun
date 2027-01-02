@@ -40,6 +40,8 @@ extension AnimatablePair: Sendable where First: Sendable, Second: Sendable {}
 @MainActor @preconcurrency public protocol GeometryEffect: Animatable, ViewModifier where Body == Never { func effectValue(size: CGSize) -> ProjectionTransform }
 extension GeometryEffect { public nonisolated func ignoredByLayout() -> _IgnoredByLayoutEffect<Self> { _IgnoredByLayoutEffect(base: self) } }
 /// It is seen, and who asks where a view is hears nothing of it.
+protocol Unheard {}
+extension _IgnoredByLayoutEffect: Unheard {}
 public struct _IgnoredByLayoutEffect<Base: GeometryEffect>: GeometryEffect {
     public var base: Base
     public nonisolated var animatableData: Base.AnimatableData { get { base.animatableData } set { base.animatableData = newValue } }
@@ -50,14 +52,40 @@ extension ProjectionTransform {
     public var isIdentity: Bool { self == ProjectionTransform() }
     /// Whether what is parallel stays so
     public var isAffine: Bool { m13 == 0 && m23 == 0 && m33 == 1 }
+    /// Whether it could be: what has no way back stays as it is
+    @discardableResult public mutating func invert() -> Bool {
+        let a = m22 * m33 - m23 * m32, b = m23 * m31 - m21 * m33, c = m21 * m32 - m22 * m31, d = m11 * a + m12 * b + m13 * c
+        guard d != 0 else { return false }
+        let t = self
+        (m11, m12, m13) = (a / d, (t.m13 * t.m32 - t.m12 * t.m33) / d, (t.m12 * t.m23 - t.m13 * t.m22) / d)
+        (m21, m22, m23) = (b / d, (t.m11 * t.m33 - t.m13 * t.m31) / d, (t.m13 * t.m21 - t.m11 * t.m23) / d)
+        (m31, m32, m33) = (c / d, (t.m12 * t.m31 - t.m11 * t.m32) / d, (t.m11 * t.m22 - t.m12 * t.m21) / d)
+        return true
+    }
+    public func inverted() -> ProjectionTransform { var t = self; t.invert(); return t }
+    public func concatenating(_ o: ProjectionTransform) -> ProjectionTransform {
+        var t = self
+        (t.m11, t.m12, t.m13) = (m11 * o.m11 + m12 * o.m21 + m13 * o.m31, m11 * o.m12 + m12 * o.m22 + m13 * o.m32, m11 * o.m13 + m12 * o.m23 + m13 * o.m33)
+        (t.m21, t.m22, t.m23) = (m21 * o.m11 + m22 * o.m21 + m23 * o.m31, m21 * o.m12 + m22 * o.m22 + m23 * o.m32, m21 * o.m13 + m22 * o.m23 + m23 * o.m33)
+        (t.m31, t.m32, t.m33) = (m31 * o.m11 + m32 * o.m21 + m33 * o.m31, m31 * o.m12 + m32 * o.m22 + m33 * o.m32, m31 * o.m13 + m32 * o.m23 + m33 * o.m33)
+        return t
+    }
 }
 
 public struct Animation: Equatable, Hashable, Sendable {
-    indirect enum Own: Hashable, Sendable { case curve(UnitCurve, Double), spring(Spring), physics(Spring, Double), delayed(Own, Double), faster(Own, Double), again(Own, Int?, Bool), told(Own, Double), custom(Any1) }
+    indirect enum Own: Hashable, Sendable { case curve(UnitCurve, Double), spring(Spring, over: Double = 0), physics(Spring, Double), delayed(Own, Double), faster(Own, Double), again(Own, Int?, Bool), told(Own, Double), custom(Any1) }
     struct Any1: Hashable, @unchecked Sendable { let v: AnyHashable }
     let own: Own
     public init<A: CustomAnimation>(_ a: A) { own = .custom(Any1(v: AnyHashable(a))) }
     init(_ o: Own) { own = o }
+    /// What an app made it of, or what stands for one of these.
+    public var base: any CustomAnimation { if case .custom(let a) = own, let c = a.v.base as? any CustomAnimation { return c }; return Built(of: self) }
+    private struct Built: CustomAnimation {
+        let of: Animation
+        func animate<V: VectorArithmetic>(value: V, time: TimeInterval, context: inout AnimationContext<V>) -> V? { of.animate(value: value, time: time, context: &context) }
+        func velocity<V: VectorArithmetic>(value: V, time: TimeInterval, context: AnimationContext<V>) -> V? { of.velocity(value: value, time: time, context: context) }
+        func shouldMerge<V: VectorArithmetic>(previous: Animation, value: V, time: TimeInterval, context: inout AnimationContext<V>) -> Bool { of.shouldMerge(previous: previous, value: value, time: time, context: &context) }
+    }
     /// As the keyboard comes and goes.
     static let keys = interpolatingSpring(stiffness: 555.027, damping: 47.118)
     public static let `default` = Animation(.spring(Spring())), linear = linear(duration: 0.35), easeIn = easeIn(duration: 0.35), easeOut = easeOut(duration: 0.35), easeInOut = easeInOut(duration: 0.35), spring = Animation(.spring(Spring())), smooth = Animation(.spring(.smooth)), snappy = Animation(.spring(.snappy)), bouncy = Animation(.spring(.bouncy)), interactiveSpring = interactiveSpring()
@@ -68,14 +96,14 @@ public struct Animation: Equatable, Hashable, Sendable {
     public static func timingCurve(_ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double, duration d: TimeInterval = 0.35) -> Animation { Animation(.curve(.bezier(startControlPoint: UnitPoint(x: x1, y: y1), endControlPoint: UnitPoint(x: x2, y: y2)), d)) }
     public static func timingCurve(_ c: UnitCurve, duration d: TimeInterval) -> Animation { Animation(.curve(c, d)) }
     // With nothing said at all it is the other one that is meant.
-    @_disfavoredOverload public static func spring(response: Double = 0.5, dampingFraction: Double = 0.825, blendDuration: TimeInterval = 0) -> Animation { Animation(.spring(Spring(response: response, dampingRatio: dampingFraction))) }
-    public static func spring(duration: TimeInterval = 0.5, bounce: Double = 0, blendDuration: Double = 0) -> Animation { Animation(.spring(Spring(duration: duration, bounce: bounce))) }
-    public static func spring(_ s: Spring, blendDuration: TimeInterval = 0) -> Animation { Animation(.spring(s)) }
+    @_disfavoredOverload public static func spring(response: Double = 0.5, dampingFraction: Double = 0.825, blendDuration: TimeInterval = 0) -> Animation { Animation(.spring(Spring(response: response, dampingRatio: dampingFraction), over: blendDuration)) }
+    public static func spring(duration: TimeInterval = 0.5, bounce: Double = 0, blendDuration: Double = 0) -> Animation { Animation(.spring(Spring(duration: duration, bounce: bounce), over: blendDuration)) }
+    public static func spring(_ s: Spring, blendDuration: TimeInterval = 0) -> Animation { Animation(.spring(s, over: blendDuration)) }
     public static func smooth(duration: TimeInterval = 0.5, extraBounce: Double = 0) -> Animation { Animation(.spring(Spring(duration: duration, bounce: extraBounce))) }
     public static func snappy(duration: TimeInterval = 0.5, extraBounce: Double = 0) -> Animation { Animation(.spring(Spring(duration: duration, bounce: 0.15 + extraBounce))) }
     public static func bouncy(duration: TimeInterval = 0.5, extraBounce: Double = 0) -> Animation { Animation(.spring(Spring(duration: duration, bounce: 0.3 + extraBounce))) }
-    public static func interactiveSpring(duration: TimeInterval = 0.15, extraBounce: Double = 0, blendDuration: TimeInterval = 0.25) -> Animation { Animation(.spring(Spring(duration: duration, bounce: 0.14 + extraBounce))) }
-    @_disfavoredOverload public static func interactiveSpring(response: Double = 0.15, dampingFraction: Double = 0.86, blendDuration: TimeInterval = 0.25) -> Animation { Animation(.spring(Spring(response: response, dampingRatio: dampingFraction))) }
+    public static func interactiveSpring(duration: TimeInterval = 0.15, extraBounce: Double = 0, blendDuration: TimeInterval = 0.25) -> Animation { Animation(.spring(Spring(duration: duration, bounce: 0.15 + extraBounce), over: blendDuration)) }
+    @_disfavoredOverload public static func interactiveSpring(response: Double = 0.15, dampingFraction: Double = 0.86, blendDuration: TimeInterval = 0.25) -> Animation { Animation(.spring(Spring(response: response, dampingRatio: dampingFraction), over: blendDuration)) }
     public static func interpolatingSpring(mass: Double = 1, stiffness: Double, damping: Double, initialVelocity: Double = 0) -> Animation { Animation(.physics(Spring(mass: mass, stiffness: stiffness, damping: damping), initialVelocity)) }
     public static func interpolatingSpring(_ s: Spring, initialVelocity: Double = 0) -> Animation { Animation(.physics(s, initialVelocity)) }
     public static func interpolatingSpring(duration: TimeInterval = 0.5, bounce: Double = 0, initialVelocity: Double = 0) -> Animation { Animation(.physics(Spring(duration: duration, bounce: bounce), initialVelocity)) }
@@ -93,6 +121,8 @@ public struct Transaction {
     /// Whether who scrolls on goes on from where the app puts it, and whether an end that is held on to is, as what scrolls gets longer.
     public var scrollPositionUpdatePreservesVelocity = false, scrollContentOffsetAdjustmentBehavior = ScrollContentOffsetAdjustmentBehavior.automatic
     private var own: [ObjectIdentifier: Any] = [:]
+    /// Nothing is said but how it moves
+    var isPlain: Bool { own.isEmpty && !isContinuous && !tracksVelocity }
     var ends: [(isAway: Bool, done: () -> Void)] = []
     public init() {}
     public init(animation: Animation?) { self.animation = animation }
@@ -104,22 +134,37 @@ public struct AnimationCompletionCriteria: Hashable, Sendable { let own: Int; pu
 /// How what changes now is to change, while it does.
 final class Moving {
     nonisolated(unsafe) static var now: Moving?
+    /// That of somebody who isn't on the main thread: what he changes gets there with it.
+    static var elsewhere: Moving? { get { Thread.current.threadDictionary["SwiftUI.Moving"] as? Moving } set { Thread.current.threadDictionary["SwiftUI.Moving"] = newValue } }
     let animation: Animation?
     /// Something on a screen will be another for it.
     var touched = false
     /// Nothing under it is to move either, whatever it says.
     let isStill: Bool
-    /// What it says of scrolling
-    let keepsPace: Bool, staysPut: Bool
-    /// Where what is scrolled to is to stand, whatever whoever names it says
-    let anchor: UnitPoint?
-    init(_ a: Animation?, still: Bool = false, keepsPace: Bool = false, staysPut: Bool = false, anchor: UnitPoint? = nil) { (animation, isStill, self.keepsPace, self.staysPut, self.anchor) = (a, still, keepsPace, staysPut, anchor) }
+    let scrolls: ScrollSaid
+    /// All that was said with it, but who hears of the end
+    let said: Transaction
+    init(_ a: Animation?, still: Bool = false, scrolls: ScrollSaid = ScrollSaid(), said: Transaction? = nil) { (animation, isStill, self.scrolls, self.said) = (a, still, scrolls, said ?? Transaction(animation: a)) }
     /// Whether changes of both can go together.
-    static func alike(_ a: Moving?, _ b: Moving?) -> Bool { a === b || a?.animation == b?.animation && (a?.isStill ?? false) == (b?.isStill ?? false) && (a?.keepsPace ?? false) == (b?.keepsPace ?? false) && (a?.staysPut ?? false) == (b?.staysPut ?? false) && a?.anchor == b?.anchor }
+    static func alike(_ a: Moving?, _ b: Moving?) -> Bool { a === b || a?.said.isPlain != false && b?.said.isPlain != false && a?.animation == b?.animation && (a?.isStill ?? false) == (b?.isStill ?? false) && (a?.scrolls ?? ScrollSaid()) == (b?.scrolls ?? ScrollSaid()) }
 }
+/// What a transaction says of scrolling: where what is scrolled to is to stand, whatever whoever names it says; whether who scrolls on goes on from
+/// there; and whether an end that is held on to is left as the whole gets longer.
+struct ScrollSaid: Equatable { var anchor: UnitPoint?, keepsPace = false, staysPut = false }
 public func withTransaction<R>(_ t: Transaction, _ body: () throws -> R) rethrows -> R {
-    guard Thread.isMainThread else { let r = try body(); for (_, end) in t.ends { nonisolated(unsafe) let end = end; DispatchQueue.main.async { end() } }; return r }
-    let was = Moving.now, m = Moving(t.disablesAnimations ? nil : t.animation, still: t.disablesAnimations, keepsPace: t.scrollPositionUpdatePreservesVelocity, staysPut: t.scrollContentOffsetAdjustmentBehavior == .disabled, anchor: t.scrollTargetAnchor)
+    let said = ScrollSaid(anchor: t.scrollTargetAnchor, keepsPace: t.scrollPositionUpdatePreservesVelocity, staysPut: t.scrollContentOffsetAdjustmentBehavior == .disabled)
+    var told = t
+    told.ends = []
+    let m = Moving(t.disablesAnimations ? nil : t.animation, still: t.disablesAnimations, scrolls: said, said: told)
+    guard Thread.isMainThread else {
+        let was = Moving.elsewhere
+        Moving.elsewhere = m
+        defer { Moving.elsewhere = was }
+        let r = try body()
+        for (_, end) in t.ends { nonisolated(unsafe) let end = end; DispatchQueue.main.async { end() } }
+        return r
+    }
+    let was = Moving.now
     Moving.now = m
     defer { Moving.now = was }
     let r = try body()
@@ -204,7 +249,7 @@ extension PushTransition: SystemTransition { var any: AnyTransition { .push(from
 extension AsymmetricTransition: SystemTransition { var any: AnyTransition { .asymmetric(insertion: AnyTransition(insertion), removal: AnyTransition(removal)) } }
 extension BothTransition: SystemTransition { var any: AnyTransition { AnyTransition(a).combined(with: AnyTransition(b)) } }
 extension TimedTransition: SystemTransition { var any: AnyTransition { AnyTransition(own).animation(by) } }
-extension Transition where Self == ScaleTransition { public static var scale: Self { Self(0) }; public static func scale(_ scale: Double, anchor: UnitPoint = .center) -> Self { Self(scale, anchor: anchor) } }
+extension Transition where Self == ScaleTransition { public static var scale: Self { Self(1e-5) }; public static func scale(_ scale: Double, anchor: UnitPoint = .center) -> Self { Self(scale, anchor: anchor) } }
 extension Transition where Self == OffsetTransition { public static func offset(_ s: CGSize) -> Self { Self(s) }; public static func offset(x: CGFloat = 0, y: CGFloat = 0) -> Self { Self(CGSize(width: x, height: y)) } }
 extension Transition where Self == MoveTransition { public static func move(edge: Edge) -> Self { Self(edge: edge) } }
 extension Transition where Self == SlideTransition { public static var slide: Self { Self() } }
@@ -231,7 +276,7 @@ public struct AnyTransition: @unchecked Sendable {
     public func combined(with o: Self) -> Self { Self(own: .both(self, o)) }
     public func animation(_ a: Animation?) -> Self { Self(own: .timed(self, a)) }
 }
-public struct ContentTransition: Equatable, Sendable { let own: Int; var down = false, value: Double?, symbol: SymbolCall?; public static let identity = Self(own: 0), interpolate = Self(own: 1), opacity = Self(own: 2), numericText = Self(own: 3); public static func numericText(countsDown: Bool = false) -> Self { var t = numericText; t.down = countsDown; return t }; public static func numericText(value: Double) -> Self { var t = numericText; t.value = value; return t } }
+public struct ContentTransition: Equatable, Sendable { let own: Int; var down = false, value: Double?, symbol: SymbolCall?; public static let identity = Self(own: 0), interpolate = Self(own: 1), opacity = Self(own: 2), numericText = Self(own: 3); /* what nobody said: none of the others */ static let usual = Self(own: 4); public static func numericText(countsDown: Bool = false) -> Self { var t = numericText; t.down = countsDown; return t }; public static func numericText(value: Double) -> Self { var t = numericText; t.value = value; return t } }
 
 // MARK: Views of the time
 
@@ -245,10 +290,20 @@ extension TimelineSchedule where Self == PeriodicTimelineSchedule { public stati
 extension TimelineSchedule where Self == AnimationTimelineSchedule { public static var animation: Self { Self() }; public static func animation(minimumInterval: Double? = nil, paused: Bool = false) -> Self { Self(minimumInterval: minimumInterval, paused: paused) } }
 extension TimelineSchedule where Self == EveryMinuteTimelineSchedule { public static var everyMinute: Self { Self() } }
 extension TimelineSchedule { public static func explicit<S: Sequence>(_ s: S) -> Self where Self == ExplicitTimelineSchedule<S>, S.Element == Date { Self(s) } }
-public struct TimelineViewDefaultContext: Sendable { public enum Cadence: Comparable, Sendable { case live, seconds, minutes }; public let date: Date, cadence: Cadence }
+public struct TimelineViewDefaultContext: Sendable { public enum Cadence: Comparable, Sendable { case live, seconds, minutes }; public let date: Date, cadence: Cadence
+    /// Nothing is drawn ahead for a screen that is always on.
+    public func invalidateTimelineContent() {}
+}
 public struct TimelineView<Schedule: TimelineSchedule, Content> { public typealias Context = TimelineViewDefaultContext; let schedule: Schedule, content: (Context) -> Content }
 extension TimelineView: View where Content: View { public typealias Body = Never; public var body: Never { unready("the body of a TimelineView") }; public nonisolated init(_ schedule: Schedule, @ViewBuilder content: @escaping (TimelineViewDefaultContext) -> Content) { (self.schedule, self.content) = (schedule, content) } }
 
+/// What a modifier changes moves as it says, and what it is around doesn't for that.
+public struct TimedModifier<M: ViewModifier>: ViewModifier { let own: M, by: Animation?; public func body(content: Content) -> some View { content.animation(by) { $0.modifier(own) } } }
+public struct ToldModifier<M: ViewModifier>: ViewModifier { let own: M, change: (inout Transaction) -> Void; public func body(content: Content) -> some View { content.transaction(change) { $0.modifier(own) } } }
+extension ViewModifier {
+    public func animation(_ a: Animation?) -> some ViewModifier { TimedModifier(own: self, by: a) }
+    public nonisolated func transaction(_ change: @escaping (inout Transaction) -> Void) -> some ViewModifier { ToldModifier(own: self, change: change) }
+}
 extension View {
     public nonisolated func animation(_ a: Animation?) -> some View { kept("animation", a as Any) }
     public nonisolated func animation<V: Equatable>(_ a: Animation?, value: V) -> some View { kept("animation", a as Any, value) }

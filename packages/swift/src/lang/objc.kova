@@ -455,6 +455,21 @@ pub fn (w: mut Program)->objc_member(class: u32, name: String, variable: bool, s
     return w->objc_other(class, name, statics)
 }
 
+// Whether a class writes `above`, a method of a class above it, anew. It is called as that one
+// then, also where only that one says by what name.
+pub fn (w: mut Program)->objc_writes_anew(class: u32, above: u32) bool {
+    for one in w->members_of(class, w.decl(above).name) {
+        var at: u32 = w->overridden_by(one)
+        for at != 0 && at != above {
+            at = w->overridden_by(at)
+        }
+        if at != 0 {
+            return true
+        }
+    }
+    return false
+}
+
 // The variables of a class that an app's own files, not those that come with blinkrun, say that
 // Objective-C may write. What only comes of another name for it isn't among them.
 pub fn (w: mut Program)->objc_written(class: u32) List<String> {
@@ -491,7 +506,7 @@ pub fn (w: mut Program)->type_by_name(name: String, kind: Dk) u32 {
             // `.Book` is the `Book` of whichever module of the app has one.
             if parts.before == "" {
                 let atom: u32 = w.p.atoms->intern(parts.after.bytes())
-                let mine: u32 = w.global_named(u32(i), atom)
+                let mine: u32 = w->global_named(u32(i), atom)
                 if !w.modules[i].library && mine != 0 && w.decl(mine).kind.as_type() == kind {
                     return mine
                 }
@@ -504,7 +519,7 @@ pub fn (w: mut Program)->type_by_name(name: String, kind: Dk) u32 {
             for part in parts.after.split(".") {
                 let atom: u32 = w.p.atoms->intern(part.bytes())
                 if at == 0 {
-                    at = w.global_named(u32(i), atom)
+                    at = w->global_named(u32(i), atom)
                 } else {
                     at = w.type_within(at, atom)
                 }
@@ -524,11 +539,27 @@ pub fn (w: mut Program)->type_by_name(name: String, kind: Dk) u32 {
             return i
         }
     }
-    let atom: u32 = w.p.atoms->intern(name.bytes())
-    for i in 0..<u32(w.modules.len()) {
-        let found: u32 = w.global_named(i, atom)
-        if w.modules[usize(i)].library && found != 0 && w.decl(found).kind == Dk.Class {
-            return found
+    // `NSProgress` is the class that Swift calls `Progress`, and nobody knows that one by this
+    // name.
+    var all = List<String>.from([name.clone()])
+    if name.starts_with("NS") {
+        all->push(name[2..].clone())
+    }
+    for one in all {
+        let atom: u32 = w.p.atoms->intern(one.bytes())
+        for i in 0..<u32(w.modules.len()) {
+            let found: u32 = w->global_named(i, atom)
+            let is_class: bool = found != 0 && w.decl(found).kind == Dk.Class
+            if !w.modules[usize(i)].library || !is_class {
+                continue
+            }
+            if w->is_foreign(found) {
+                if w.foreign_name(found) == name {
+                    return found
+                }
+            } else if one == name {
+                return found
+            }
         }
     }
     return 0

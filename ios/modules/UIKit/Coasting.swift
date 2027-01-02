@@ -64,7 +64,12 @@ extension UIScrollView {
     // MARK: Ends
 
     func ends(_ i: UIEdgeInsets) -> (x: ClosedRange<CGFloat>, y: ClosedRange<CGFloat>) {
-        (0 - i.left...max(0 - i.left, contentSize.width + i.right - bounds.width), 0 - i.top...max(0 - i.top, contentSize.height + i.bottom - bounds.height))
+        if contentAlignmentPoint != .zero {
+            // What is smaller than it stands where it was said.
+            func one(_ near: CGFloat, _ size: CGFloat, _ far: CGFloat, _ room: CGFloat, _ p: CGFloat) -> ClosedRange<CGFloat> { let free = room - near - size - far; return free > 0 ? 0 - near - free * p...0 - near - free * p : 0 - near...0 - near - free }
+            return (one(i.left, contentSize.width, i.right, bounds.width, contentAlignmentPoint.x), one(i.top, contentSize.height, i.bottom, bounds.height, contentAlignmentPoint.y))
+        }
+        return (0 - i.left...max(0 - i.left, contentSize.width + i.right - bounds.width), 0 - i.top...max(0 - i.top, contentSize.height + i.bottom - bounds.height))
     }
     /// What a bar has folded away comes back before its start is reached; and something short rests under a bar with all but the field of a search.
     var ends: (x: ClosedRange<CGFloat>, y: ClosedRange<CGFloat>) {
@@ -102,11 +107,23 @@ extension UIScrollView {
 
     // MARK: A finger
 
-    func follows(_ d: CGPoint) -> Bool { isScrollEnabled && (abs(d.x) > abs(d.y) ? goes.x : goes.y) && !isOthers(d) && !isSheets(d) }
+    func follows(_ d: CGPoint) -> Bool { isScrollEnabled && (abs(d.x) > abs(d.y) ? goes.x : goes.y) && !isOthers(d) && !isSheets(d) && !isParents(d) && !isZooms(d) }
+    /// The screen that it is on goes back with the finger into what it grew out of.
+    private func isZooms(_ d: CGPoint) -> Bool {
+        guard d.y > abs(d.x), !(self is Wheel), refreshControl == nil else { return false }
+        return sequence(first: self as UIView, next: \.superview).contains { $0.gestureRecognizers?.contains { ($0 as? ZoomPan)?.wants(d, from: self) == true } == true }
+    }
     /// The sheet that it is in takes the finger: to another height of it, or away from the start of what scrolls.
     private func isSheets(_ d: CGPoint) -> Bool {
         guard abs(d.y) > abs(d.x), !(self is Wheel), d.y < 0 || refreshControl == nil, let s = sheet else { return false }
         return s.takes(d.y, from: self)
+    }
+    /// Whether it can go on with the finger, and isn't at that end yet.
+    private func goesOn(_ d: CGPoint) -> Bool { let e = ends, o = contentOffset; return abs(d.x) > abs(d.y) ? d.x > 0 ? o.x > e.x.lowerBound + 0.5 : o.x < e.x.upperBound - 0.5 : d.y > 0 ? o.y > e.y.lowerBound + 0.5 : o.y < e.y.upperBound - 0.5 }
+    /// At its end it leaves a new finger to one around it that can go on.
+    private func isParents(_ d: CGPoint) -> Bool {
+        guard abs(d.x) > abs(d.y) ? transfersHorizontalScrollingToParent : transfersVerticalScrollingToParent, !goesOn(own(d)) else { return false }
+        return sequence(first: self as UIView, next: \.superview).dropFirst().contains { v in (v as? UIScrollView).map { $0.isScrollEnabled && $0.goesOn($0.own(d)) } ?? false }
     }
     private var sheet: Stage? { sequence(first: self as UIView, next: \.superview).first(where: { $0 is Stage }) as? Stage }
     var isInSheet: Bool { !(self is Wheel) && sheet?.way == .sheet }
@@ -124,28 +141,40 @@ extension UIScrollView {
         // What rests past its end, where a title that got small left it, gives way at once as if the finger had pulled it that far.
         if rests { let e = ends; pulled.y = contentOffset.y > e.y.upperBound + 0.5 ? contentOffset.y : pulled.y }
         hand = true
+        // One that keeps to one direction does so if the finger began more that way than across.
+        let d = isDirectionalLockEnabled ? panGestureRecognizer.whole : .zero
+        lane = abs(d.x) > 2 * abs(d.y) ? .horizontal : abs(d.y) > 2 * abs(d.x) ? .vertical : []
         delegate?.scrollViewWillBeginDragging(self)
-        if keyboardDismissMode == .onDrag { _ = window?.first?.resignFirstResponder() }
+        switch keyboardDismissMode {
+        case .onDrag: _ = window?.first?.resignFirstResponder()
+        case .onDragWithAccessory: Keyboard.drops()
+        default: break
+        }
     }
+    private var pullsKeys: Bool { keyboardDismissMode == .interactive || keyboardDismissMode == .interactiveWithAccessory }
     func dragged(by d: CGPoint) {
         // Two fingers that make it larger move it by that too.
         if isZooming { return }
-        pulled.x -= d.x; pulled.y -= d.y
+        pulled.x -= lane == .vertical ? 0 : d.x; pulled.y -= lane == .horizontal ? 0 : d.y
         let e = ends, g = gives, waits = refreshControl.map { !$0.isRefreshing } ?? false
         let to = snap(CGPoint(x: Self.give(pulled.x, e.x, bounds.width, g.x), y: Self.give(pulled.y, e.y, bounds.height, g.y, free: waits ? UIRefreshControl.room : 0)))
         if to != contentOffset { contentOffset = to }
+        if pullsKeys, Keyboard.isThere, panGestureRecognizer.numberOfTouches > 0 {
+            Keyboard.pulled(to: panGestureRecognizer.location(in: nil).y, early: sequence(first: self as UIView, next: \.superview).lazy.map(\.keysPadding).max() ?? 0)
+        }
         if waits, e.y.lowerBound - contentOffset.y >= UIRefreshControl.far { refreshControl?.pulled() }
     }
     /// The finger is gone, at a speed in points a second.
     func released(_ speed: CGPoint) {
         hand = false
+        if pullsKeys { Keyboard.released(withBar: keyboardDismissMode == .interactiveWithAccessory) }
         defer { if !isDecelerating { marks("Scroll_DraggingAndDeceleration", false) } }
         if isZoomBouncing { delegate?.scrollViewWillEndDragging(self, withVelocity: .zero, targetContentOffset: &bounds.origin); delegate?.scrollViewDidEndDragging(self, willDecelerate: false); return }
         let e = ends, g = gives, way = goes, rate = -1000 * log(decelerationRate.rawValue)
         // What a refresh control let it go further isn't so any more.
         let from = CGPoint(x: Self.give(pulled.x, e.x, bounds.width, g.x), y: Self.give(pulled.y, e.y, bounds.height, g.y))
         func left(_ v: CGFloat, _ on: Bool, _ from: CGFloat, _ e: ClosedRange<CGFloat>) -> CGFloat { on && abs(v) >= (isPagingEnabled || e.contains(from) ? 300 : 0) ? -v : 0 }
-        let v = CGPoint(x: left(speed.x, way.x, from.x, e.x), y: left(speed.y, way.y, from.y, e.y))
+        let v = CGPoint(x: lane == .vertical ? 0 : left(speed.x, way.x, from.x, e.x), y: lane == .horizontal ? 0 : left(speed.y, way.y, from.y, e.y))
         func goal(_ from: CGFloat, _ v: CGFloat, _ e: ClosedRange<CGFloat>, _ page: CGFloat) -> CGFloat {
             var to = Coast.rest(from, v, rate)
             if isPagingEnabled, page > 0 { let n = from / page; to = page * (v > 0 ? n.rounded(.up) : v < 0 ? n.rounded(.down) : n.rounded()) }
@@ -253,7 +282,9 @@ extension UIScrollView {
     /// that lies, until they have been scrolled.
     /// `part` is the part of the screen that counts, where that isn't all of it.
     @_spi(Modules) public final func barRoom(_ part: CGRect? = nil) -> (beside: UIEdgeInsets, under: UIEdgeInsets) {
-        let i = roomOfBars, own = verticalScrollIndicatorInsets, across = horizontalScrollIndicatorInsets
+        let i = automaticallyAdjustsScrollIndicatorInsets ? roomOfBars : .zero, own = verticalScrollIndicatorInsets, across = horizontalScrollIndicatorInsets
+        /// What an app adds goes on from all that is kept free, the phone's own part too, and comes to nothing where a corner asks for more.
+        func adds(_ own: CGFloat, _ free: CGFloat, _ n: CGFloat) -> CGFloat { own > 0 ? max(n, free + own) : n + own }
         let sheet = sequence(first: self as UIView, next: \.superview).lazy.compactMap { $0 as? Panel }.first { $0.corners[0] > 0 }
         guard let box = sheet ?? window else { return (i, i) }
         let r = part.map { box.convert($0, from: nil) } ?? convert(bounds, to: box), whole = box.bounds, high: CGFloat = sheet?.corners[0] ?? 62, low: CGFloat = (sheet?.corners[2]).flatMap { $0 > 0 ? min(54, $0) : nil } ?? 62, safe = sheet?.safe ?? box.safeAreaInsets
@@ -261,15 +292,15 @@ extension UIScrollView {
         func clear(_ corner: CGFloat, _ gap: CGFloat, _ side: CGFloat) -> CGFloat { max(0, corner - max(0, gap, side)) }
         func past(_ n: CGFloat, _ free: CGFloat) -> CGFloat { n > free + 0.5 || isOut ? n : 0 }
         let over = r.minY - whole.minY, left = r.minX - whole.minX, right = whole.maxX - r.maxX, under = whole.maxY - r.maxY, isOut = sheet == nil && min(over, left, right, under) < -0.5, lies = isRows || self is UITableView || self is UICollectionView, back = hasBarAtLeft
-        let bottom = isUnderTools ? 0 : max(past(i.bottom, safe.bottom), under < -0.5 && isOut ? safe.bottom : 0), side = part != nil ? 0 : max(past(i.right, safe.right), lies && !hasShownBars && !hasTools && abs(right) < 0.5 ? safe.right : 0) + own.right
+        let bottom = isUnderTools ? covered : max(past(i.bottom, safe.bottom), under < -0.5 && isOut ? safe.bottom : 0), side = part != nil ? 0 : max(past(i.right, safe.right), lies && !hasShownBars && !hasTools && abs(right) < 0.5 ? safe.right : 0) + own.right
         // The camera is in the middle of the upper edge, 126 points wide.
         let bar = r.maxX - side - 18, camera: CGFloat = sheet == nil && whole.height > whole.width && abs(bar - whole.midX) < 78 ? max(0, 50.667 - max(0, over)) : 0
-        return (UIEdgeInsets(top: max(past(i.top, safe.top), clear(high, over, back ? left : right), camera) + own.top, left: back ? past(i.left, safe.left) + own.left : 0, bottom: max(bottom, clear(low, under, back ? left : right)) + own.bottom, right: side),
-                UIEdgeInsets(top: 0, left: max(past(i.left, safe.left), clear(low, left, under)) + across.left, bottom: bottom + across.bottom, right: max(past(i.right, safe.right), clear(low, right, under)) + across.right))
+        return (UIEdgeInsets(top: adds(own.top, i.top, max(past(i.top, safe.top), clear(high, over, back ? left : right), camera)), left: back ? past(i.left, safe.left) + own.left : 0, bottom: adds(own.bottom, i.bottom, max(bottom, clear(low, under, back ? left : right))), right: side),
+                UIEdgeInsets(top: 0, left: adds(across.left, i.left, max(past(i.left, safe.left), clear(low, left, under))), bottom: adds(across.bottom, i.bottom, bottom), right: adds(across.right, i.right, max(past(i.right, safe.right), clear(low, right, under)))))
     }
     /// It is where a line ends. In a collection that is turned over as a whole that is turned over too, and so it is at the right there: measured.
     final var hasBarAtLeft: Bool { effectiveUserInterfaceLayoutDirection == .rightToLeft }
     /// Tools at the bottom float over what scrolls.
     @_spi(Modules) open var hasTools: Bool { isUnderTools }
-    private var isUnderTools: Bool { for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.navigationController?.toolbar.isHidden == false } }; return false }
+    private var isUnderTools: Bool { for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.navigationController.map { !$0.isToolbarHidden || $0.toolbar.seat.map { $0.bar.seeker?.isInTabs != true } == true } == true } }; return false }
 }

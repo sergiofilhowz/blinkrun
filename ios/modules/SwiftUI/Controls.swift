@@ -6,11 +6,11 @@ public struct Button<Label: View>: Basic {
     var isApart = false
     /// It opens a menu and does nothing else: a finger that rests doesn't have to lift for that.
     var opensMenu = false
-    /// Whether its row is marked while no finger is on it: where it led to is there.
-    var open: (@MainActor () -> Bool)?
+    /// How much its row is marked while no finger is on it: where it led to is there, or has just gone.
+    var open: (@MainActor () -> CGFloat)?
     public nonisolated init(role: ButtonRole? = nil, action: @escaping @MainActor () -> Void, @ViewBuilder label: () -> Label) { (self.role, self.action, self.label) = (role, action, label()) }
 }
-extension Button { var forMenu: Self { var b = self; b.opensMenu = true; return b }; func opened(_ f: @escaping @MainActor () -> Bool) -> Self { var b = self; b.open = f; return b } }
+extension Button { var forMenu: Self { var b = self; b.opensMenu = true; return b }; func opened(_ f: @escaping @MainActor () -> CGFloat) -> Self { var b = self; b.open = f; return b } }
 extension Button where Label == Text {
     public nonisolated init(_ k: LocalizedStringKey, role: ButtonRole? = nil, action: @escaping @MainActor () -> Void) { self.init(role: role, action: action) { Text(k) } }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, role: ButtonRole? = nil, action: @escaping @MainActor () -> Void) { self.init(role: role, action: action) { Text(s) } }
@@ -49,7 +49,7 @@ extension PrimitiveButtonStyle where Self == BorderlessButtonStyle { public noni
 extension PrimitiveButtonStyle where Self == BorderedButtonStyle { public nonisolated static var bordered: Self { Self() } }
 extension PrimitiveButtonStyle where Self == BorderedProminentButtonStyle { public nonisolated static var borderedProminent: Self { Self() } }
 public struct ButtonBorderShape: Equatable, InsettableShape, Sendable { let own: Int, radius: CGFloat?; public static let automatic = Self(own: 0, radius: nil), capsule = Self(own: 1, radius: nil), roundedRectangle = Self(own: 2, radius: nil), circle = Self(own: 3, radius: nil); public static func roundedRectangle(radius: CGFloat) -> Self { Self(own: 2, radius: radius) } }
-public enum ControlSize: CaseIterable, Sendable { case mini, small, regular, large, extraLarge }
+public enum ControlSize: Int, CaseIterable, Comparable, Sendable { case mini, small, regular, large, extraLarge; public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue } }
 
 public struct Label<Title: View, Icon: View>: Basic { let title: Title, icon: Icon; public nonisolated init(@ViewBuilder title: () -> Title, @ViewBuilder icon: () -> Icon) { (self.title, self.icon) = (title(), icon()) } }
 extension Label where Title == Text, Icon == Image {
@@ -82,7 +82,7 @@ public struct ButtonToggleStyle: ToggleStyle { public nonisolated init() {}; pub
 extension ToggleStyle where Self == SwitchToggleStyle { public nonisolated static var `switch`: Self { Self() } }
 extension ToggleStyle where Self == ButtonToggleStyle { public nonisolated static var button: Self { Self() } }
 
-public struct Picker<Label: View, SelectionValue: Hashable, Content: View>: Basic { let selection: Binding<SelectionValue>, content: Content, label: Label; var now: AnyView? = nil, isMixed = false; public nonisolated init(selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { (self.selection, self.content, self.label) = (selection, content(), label()) } }
+public struct Picker<Label: View, SelectionValue: Hashable, Content: View>: Basic { let selection: Binding<SelectionValue>, content: Content, label: Label; var now: AnyView? = nil, also: [SelectionValue] = []; public nonisolated init(selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { (self.selection, self.content, self.label) = (selection, content(), label()) } }
 extension Picker where Label == Text { public nonisolated init(_ k: LocalizedStringKey, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) { self.init(selection: selection, content: content) { Text(k) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) { self.init(selection: selection, content: content) { Text(s) } } }
 public protocol PickerStyle {}
 public struct DefaultPickerStyle: PickerStyle { public nonisolated init() {} }; public struct SegmentedPickerStyle: PickerStyle { public nonisolated init() {} }; public struct MenuPickerStyle: PickerStyle { public nonisolated init() {} }; public struct WheelPickerStyle: PickerStyle { public nonisolated init() {} }; public struct InlinePickerStyle: PickerStyle { public nonisolated init() {} }
@@ -117,6 +117,18 @@ public struct NavigationLinkPickerStyle: PickerStyle { public nonisolated init()
 extension PickerStyle where Self == NavigationLinkPickerStyle { public static var navigationLink: Self { Self() } }
 public struct TabsPickerStyle: PickerStyle { public nonisolated init() {} }
 extension PickerStyle where Self == TabsPickerStyle { public static var tabs: Self { Self() } }
+/// Pictures next to one another in a menu; elsewhere it is segmented.
+public struct PalettePickerStyle: PickerStyle { public nonisolated init() {} }
+extension PickerStyle where Self == PalettePickerStyle { public static var palette: Self { Self() } }
+/// How a palette shows what is picked: on a ground, as another variant of its symbol, or not at all.
+public struct PaletteSelectionEffect: Sendable, Equatable {
+    enum Own: Sendable, Equatable { case automatic, custom, variant(SymbolVariants) }
+    let own: Own
+    public static var automatic: Self { Self(own: .automatic) }
+    public static var custom: Self { Self(own: .custom) }
+    public static func symbolVariant(_ v: SymbolVariants) -> Self { Self(own: .variant(v)) }
+}
+extension View { public nonisolated func paletteSelectionEffect(_ e: PaletteSelectionEffect) -> some View { kept("paletteSelectionEffect", e) } }
 
 public struct DatePickerComponents: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let hourAndMinute = Self(rawValue: 1), date = Self(rawValue: 2) }
 public struct DatePicker<Label: View>: Basic {
@@ -138,10 +150,12 @@ extension DatePicker where Label == Text {
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, selection: Binding<Date>, in r: PartialRangeThrough<Date>, displayedComponents: Components = [.hourAndMinute, .date]) { self.init(selection: selection, in: r, displayedComponents: displayedComponents) { Text(s) } }
 }
 
-public struct Slider<Label: View, ValueLabel: View>: Basic { let value: Binding<Double>, range: ClosedRange<Double>, step: Double?, editing: (Bool) -> Void, label: Label, least: ValueLabel?, most: ValueLabel? }
+public struct Slider<Label: View, ValueLabel: View>: Basic { let value: Binding<Double>, range: ClosedRange<Double>, step: Double?, editing: (Bool) -> Void, label: Label, least: ValueLabel?, most: ValueLabel?, marks: SliderMarks }
 extension Slider {
-    nonisolated init<V: BinaryFloatingPoint>(_ value: Binding<V>, _ r: ClosedRange<V>, _ step: Double?, _ editing: @escaping (Bool) -> Void, _ label: Label, _ least: ValueLabel?, _ most: ValueLabel?) {
-        self.init(value: Binding(get: { Double(value.wrappedValue) }, set: { value.wrappedValue = V($0) }), range: Double(r.lowerBound)...Double(r.upperBound), step: step, editing: editing, label: label, least: least, most: most)
+    nonisolated init<V: BinaryFloatingPoint>(_ value: Binding<V>, _ r: ClosedRange<V>, _ step: Double?, _ editing: @escaping (Bool) -> Void, _ label: Label, _ least: ValueLabel?, _ most: ValueLabel?, _ marks: SliderMarks = SliderMarks()) {
+        var marks = marks
+        if let step { marks.ticks = SliderMarks.steps(Double(r.upperBound) - Double(r.lowerBound), step) }
+        self.init(value: Binding(get: { Double(value.wrappedValue) }, set: { value.wrappedValue = V($0) }), range: Double(r.lowerBound)...Double(r.upperBound), step: step, editing: editing, label: label, least: least, most: most, marks: marks)
     }
     public nonisolated init<V: BinaryFloatingPoint>(value: Binding<V>, in r: ClosedRange<V> = 0...1, @ViewBuilder label: () -> Label, @ViewBuilder minimumValueLabel: () -> ValueLabel, @ViewBuilder maximumValueLabel: () -> ValueLabel, onEditingChanged: @escaping (Bool) -> Void = { _ in }) where V.Stride: BinaryFloatingPoint { self.init(value, r, nil, onEditingChanged, label(), minimumValueLabel(), maximumValueLabel()) }
     public nonisolated init<V: BinaryFloatingPoint>(value: Binding<V>, in r: ClosedRange<V>, step: V.Stride, @ViewBuilder label: () -> Label, @ViewBuilder minimumValueLabel: () -> ValueLabel, @ViewBuilder maximumValueLabel: () -> ValueLabel, onEditingChanged: @escaping (Bool) -> Void = { _ in }) where V.Stride: BinaryFloatingPoint { self.init(value, r, Double(step), onEditingChanged, label(), minimumValueLabel(), maximumValueLabel()) }
@@ -206,7 +220,7 @@ public struct TextEditor: Basic {
 public struct SubmitLabel: Sendable { let own: UIReturnKeyType; public static let done = Self(own: .done), go = Self(own: .go), send = Self(own: .send), join = Self(own: .join), route = Self(own: .route), search = Self(own: .search), `return` = Self(own: .default), next = Self(own: .next), `continue` = Self(own: .continue) }
 public struct SubmitTriggers: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let text = Self(rawValue: 1), search = Self(rawValue: 2) }
 public struct TextInputAutocapitalization: Sendable { let own: UITextAutocapitalizationType; init(own t: UITextAutocapitalizationType) { own = t }; public init?(_ t: UITextAutocapitalizationType) { own = t }; public static var never: Self { Self(own: .none) }; public static var words: Self { Self(own: .words) }; public static var sentences: Self { Self(own: .sentences) }; public static var characters: Self { Self(own: .allCharacters) } }
-public struct WritingToolsBehavior: Equatable, Sendable { let own: Int; public static let automatic = Self(own: 0), complete = Self(own: 1), limited = Self(own: 2), disabled = Self(own: 3) }
+public struct WritingToolsBehavior: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), complete = Self(own: 1), limited = Self(own: 2), disabled = Self(own: 3) }
 
 public struct Menu<Label: View, Content: View>: Basic { let content: Content, label: Label, primary: (() -> Void)?; public nonisolated init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { (self.content, self.label, primary) = (content(), label(), nil) }; public nonisolated init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label, primaryAction: @escaping () -> Void) { (self.content, self.label, primary) = (content(), label(), primaryAction) } }
 extension Menu where Label == SwiftUI.Label<Text, Image> { public nonisolated init(_ k: LocalizedStringKey, systemImage: String, @ViewBuilder content: () -> Content) { self.init(content: content) { SwiftUI.Label(k, systemImage: systemImage) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, systemImage: String, @ViewBuilder content: () -> Content) { self.init(content: content) { SwiftUI.Label(s, systemImage: systemImage) } } }
@@ -274,6 +288,8 @@ public struct ProgressView<Label: View, CurrentValueLabel: View>: Basic {
     let value: Double?, total: Double, label: Label?, now: CurrentValueLabel?
     /// One that says itself how far it is, and in which words
     var own: Progress?
+    /// It goes by the clock.
+    var isTimed = false
     /// From one time to another, and whether it gets emptier
     var span: (ClosedRange<Date>, Bool)?
 }
@@ -316,8 +332,8 @@ public struct List<SelectionValue, Content: View>: Basic { let choice: Choice?, 
 extension List: Choosing {}
 extension List where SelectionValue == Never {
     public nonisolated init(@ViewBuilder content: () -> Content) { (choice, self.content) = (nil, content()) }
-    public nonisolated init<D: RandomAccessCollection, R: View>(_ d: D, @ViewBuilder rowContent: @escaping (D.Element) -> R) where D.Element: Identifiable, Content == ForEach<D, D.Element.ID, R> { (choice, content) = (nil, ForEach(d, content: rowContent)) }
-    public nonisolated init<D: RandomAccessCollection, ID: Hashable, R: View>(_ d: D, id: KeyPath<D.Element, ID>, @ViewBuilder rowContent: @escaping (D.Element) -> R) where Content == ForEach<D, ID, R> { (choice, content) = (nil, ForEach(d, id: id, content: rowContent)) }
+    @_disfavoredOverload public nonisolated init<D: RandomAccessCollection, R: View>(_ d: D, @ViewBuilder rowContent: @escaping (D.Element) -> R) where D.Element: Identifiable, Content == ForEach<D, D.Element.ID, R> { (choice, content) = (nil, ForEach(d, content: rowContent)) }
+    @_disfavoredOverload public nonisolated init<D: RandomAccessCollection, ID: Hashable, R: View>(_ d: D, id: KeyPath<D.Element, ID>, @ViewBuilder rowContent: @escaping (D.Element) -> R) where Content == ForEach<D, ID, R> { (choice, content) = (nil, ForEach(d, id: id, content: rowContent)) }
     public nonisolated init<R: View>(_ r: Range<Int>, @ViewBuilder rowContent: @escaping (Int) -> R) where Content == ForEach<Range<Int>, Int, R> { (choice, content) = (nil, ForEach(r, content: rowContent)) }
     public nonisolated init<D: MutableCollection & RandomAccessCollection, R: View>(_ d: Binding<D>, @ViewBuilder rowContent: @escaping (Binding<D.Element>) -> R) where D.Element: Identifiable, D.Index: Hashable, Content == ForEach<LazyMapSequence<D.Indices, (D.Index, D.Element.ID)>, D.Element.ID, R> { (choice, content) = (nil, ForEach(d, content: rowContent)) }
     public nonisolated init<D: MutableCollection & RandomAccessCollection, ID: Hashable, R: View>(_ d: Binding<D>, id: KeyPath<D.Element, ID>, @ViewBuilder rowContent: @escaping (Binding<D.Element>) -> R) where D.Index: Hashable, Content == ForEach<LazyMapSequence<D.Indices, (D.Index, ID)>, ID, R> { (choice, content) = (nil, ForEach(d, id: id, content: rowContent)) }
@@ -377,7 +393,7 @@ extension ContentUnavailableView where Label == SwiftUI.Label<Text, Image>, Desc
 }
 
 public enum SearchUnavailableContent {
-    nonisolated public struct Label: View { let text: String?; public var body: some View { SwiftUI.Label(text.map { String(system: "No Results for “{0}”", $0) } ?? String(system: "No Results", as: "view"), systemImage: "magnifyingglass") } }
+    nonisolated public struct Label: View { let text: String?; public var body: some View { SwiftUI.Label { Text(verbatim: text.map { String(system: "No Results for “{0}”", $0) } ?? String(system: "No Results", as: "view")) } icon: { Image(systemName: "magnifyingglass").accessibilityLabel(Text(verbatim: "Magnifying glass")) } } }
     nonisolated public struct Description: View { public var body: some View { Text(verbatim: String(system: "Check the spelling or try a new search.")) } }
     nonisolated public struct Actions: View { public var body: some View { EmptyView() } }
 }
@@ -396,4 +412,12 @@ public struct PasteButton: Basic { let types: [UTType], given: ([NSItemProvider]
     public nonisolated init<T: Transferable>(payloadType: T.Type, onPaste: @escaping ([T]) -> Void) { types = T.importedTypes; given = { Loading($0.filter { $0.carries(T.self) }, onPaste).start() } }
 }
 public struct ColorPicker<Label: View>: Basic { let selection: Binding<Color>, supportsOpacity: Bool, label: Label; public nonisolated init(selection: Binding<Color>, supportsOpacity: Bool = true, @ViewBuilder label: () -> Label) { (self.selection, self.supportsOpacity, self.label) = (selection, supportsOpacity, label()) } }
+extension ColorPicker {
+    public nonisolated init(selection: Binding<CGColor>, supportsOpacity: Bool = true, @ViewBuilder label: () -> Label) { self.init(selection: Binding<Color>(get: { Color(cgColor: selection.wrappedValue) }, set: { selection.wrappedValue = UIColor($0).cgColor }), supportsOpacity: supportsOpacity, label: label) }
+}
+extension ColorPicker where Label == Text {
+    public nonisolated init(_ k: LocalizedStringKey, selection: Binding<CGColor>, supportsOpacity: Bool = true) { self.init(selection: selection, supportsOpacity: supportsOpacity) { Text(k) } }
+    @_disfavoredOverload public nonisolated init(_ r: LocalizedStringResource, selection: Binding<CGColor>, supportsOpacity: Bool = true) { self.init(selection: selection, supportsOpacity: supportsOpacity) { Text(r) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, selection: Binding<CGColor>, supportsOpacity: Bool = true) { self.init(selection: selection, supportsOpacity: supportsOpacity) { Text(s) } }
+}
 extension ColorPicker where Label == Text { public nonisolated init(_ k: LocalizedStringKey, selection: Binding<Color>, supportsOpacity: Bool = true) { self.init(selection: selection, supportsOpacity: supportsOpacity) { Text(k) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, selection: Binding<Color>, supportsOpacity: Bool = true) { self.init(selection: selection, supportsOpacity: supportsOpacity) { Text(s) } } }

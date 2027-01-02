@@ -38,6 +38,8 @@ private enum Form: Codable, Equatable { case none, round(Double), box(w: Int, h:
     init(_ name: String) { self.name = name }
 }
 @Model private final class Member { var name: String; init(_ name: String) { self.name = name } }
+@Model private final class Crew { @Relationship(minimumModelCount: 1, maximumModelCount: 3, inverse: \Sailor.crew) var sailors: [Sailor] = []; init() {} }
+@Model private final class Sailor { var crew: Crew?; init() {} }
 @available(iOS 26, *) @Model private class Beast {
     var name: String
     var legs: Int = 4
@@ -270,6 +272,32 @@ private final class Turns: @unchecked Sendable { var now = 0, most = 0, times = 
         XCTAssertTrue(second.modelContext === c, "it stays where it was put, without a row")
         XCTAssertFalse(c.hasChanges)
     }
+    func testWhoIsDeletedStillTellsWhatItHad() throws {
+        let c = try container().mainContext, b = Novel("One")
+        c.insert(b)
+        try c.save()
+        c.delete(b)
+        try c.save()
+        XCTAssertFalse(b.isDeleted)
+        XCTAssertNil(b.modelContext)
+        XCTAssertEqual(b.title, "One")
+        c.insert(b)
+        XCTAssertTrue(b.modelContext === c && b.hasChanges && c.hasChanges)
+        try c.save()
+        XCTAssertFalse(b.hasChanges || b.isDeleted)
+        XCTAssertEqual(try c.fetchCount(FetchDescriptor<Novel>()), 0, "it is never saved again")
+    }
+    func testWhoGoesTogetherStaysTogether() throws {
+        let c = try container().mainContext, w = Novelist("Ada"), b = Novel("One")
+        c.insert(w)
+        w.novels = [b]
+        try c.save()
+        c.delete(w)
+        try c.save()
+        XCTAssertEqual(w.novels.map(\.title), ["One"])
+        XCTAssertEqual(b.writer?.name, "Ada")
+        XCTAssertNil(b.modelContext)
+    }
     /// What a context doesn't wait for, and what it waits for although nothing of it comes to be
     func testWhatCountsAsAChange() throws {
         let c = try container().mainContext, b = Novel("One"), gone = Novel("Two")
@@ -340,11 +368,33 @@ private final class Turns: @unchecked Sendable { var now = 0, most = 0, times = 
     }
     func testASchemaHasWhatTheClassSaysInItsOrder() {
         let all = Schema([Novelist.self]).entitiesByName
-        XCTAssertEqual(all["Novel"]?.properties.map(\.name), ["title", "pages", "price", "cover", "size", "tags", "writer"])
+        XCTAssertEqual(all["Novel"]?.storedProperties.map(\.name), ["title", "pages", "price", "cover", "size", "tags", "writer"])
+        XCTAssertEqual(all["Novel"]?.properties.map(\.name), ["cover", "pages", "price", "size", "tags", "title", "writer"])
         XCTAssertEqual(all["Novel"]?.attributesByName["tags"]?.isTransformable, true)
         XCTAssertTrue(all["Novel"]?.attributesByName["size"] is Schema.CompositeAttribute)
         XCTAssertEqual(all["Novelist"]?.uniquenessConstraints, [["name"]])
         XCTAssertEqual(all["Novelist"]?.relationshipsByName["novels"]?.inverseName, "writer")
+    }
+    /// What a class has from the one above comes behind its own, and is there twice where all are by their names.
+    @available(iOS 26, *) func testASchemaOfAClassBelowAnother() throws {
+        let e = try XCTUnwrap(Schema([Hound.self]).entitiesByName["Hound"])
+        XCTAssertEqual(e.storedProperties.map(\.name), ["barks", "age", "name", "legs"])
+        XCTAssertEqual(e.inheritedProperties.map(\.name), ["name", "legs"])
+        XCTAssertEqual(e.properties.map(\.name), ["age", "barks", "legs", "legs", "name", "name"])
+        XCTAssertEqual(Hound.schemaMetadata.count, 2)
+    }
+    func testThereAreTooFew() throws {
+        let k = try ModelContainer(for: Crew.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true)), c = ModelContext(k), crew = Crew()
+        c.insert(crew)
+        XCTAssertThrowsError(try c.save()) { XCTAssertEqual(($0 as NSError).code, CocoaError.validationRelationshipLacksMinimumCount.rawValue); XCTAssertEqual($0.localizedDescription, "Too few items in %{PROPERTY}@.") }
+        crew.sailors.append(Sailor())
+        try c.save()
+        XCTAssertEqual(try ModelContext(k).fetchCount(FetchDescriptor<Sailor>()), 1)
+    }
+    func testAContextMadeElsewhereDoesNotSaveByItself() async throws {
+        let k = try container()
+        let saves = await Task.detached { ModelContext(k).autosaveEnabled }.value
+        XCTAssertFalse(saves)
     }
     func testAnActorStaysWhereItWasMade() async throws {
         let k = try container(), here = Clerk(modelContainer: k), far = await Task.detached { Clerk(modelContainer: k) }.value

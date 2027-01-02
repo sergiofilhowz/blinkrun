@@ -24,7 +24,7 @@ extension Thing {
                 // What covers all of it is in one view.
                 if k.kind == .other, ((k.who as? UIView)?.next as? UIViewController)?.hidesAll == true { let o = Thing(fills); (o.frame, o.kids) = (w.frame, [k]); return o }
                 guard k.who === fills else { return k }
-                return (0..<(isTabs ? 3 : 2)).reduce(k) { t, n in let o = Thing(fills); (o.frame, o.kids) = (w.frame, (n == 0 ? dims : []) + [t]); return o }
+                return (0..<(isTabs ? 3 : 2)).reduce(k) { t, n in let o = Thing(fills); (o.frame, o.kids) = (w.frame, (n == 0 ? dims + k.before : []) + [t]); return o }
             }
         }
         return self
@@ -60,13 +60,14 @@ extension Thing {
     public static func deep(_ n: Int, _ r: CGRect, _ inside: [NSObject] = [], _ box: Box) -> NSObject { (1..<n).reduce(box(r, inside)) { one, _ in box(r, [one]) } }
     /// A piece of glass
     public static func glass(_ r: CGRect, _ box: Box) -> NSObject { deep(3, r, [deep(3, r, box), deep(2, r, box)], box) }
-    /// The buttons of a row of tabs on their glass, with the drop that lies under the one that is on
-    public static func tabs(_ ones: [NSObject], _ places: [CGRect], on: Int?, _ box: Box) -> [NSObject] {
+    /// The buttons of a row of tabs on their glass, with the drop that lies under the one
+    /// that shows, if it is one of them. `says`: one of them has a badge; these lie in a view of their own.
+    public static func tabs(_ ones: [NSObject], _ places: [CGRect], on: Int?, says: Bool = false, _ box: Box) -> [NSObject] {
         guard let first = places.first else { return ones }
         // A small one shows the tab that is on, and no drop.
         if places.count == 1, first.width == first.height { return [box(first, [box(first, ones), box(first, [])])] }
         let r = places.reduce(first) { $0.union($1) }.insetBy(dx: -4, dy: -4)
-        var all = [box(CGRect(origin: r.origin, size: (on.map { places[$0] } ?? first).size), []), box(r, ones), box(r, [])]
+        var all = (on.map { [box(CGRect(origin: r.origin, size: places[$0].size), [])] } ?? []) + [box(r, ones), box(r, [])] + (says ? [glass(r, box)] : [])
         if let on { let d = places[on]; all.append(deep(2, d, [box(d, []), box(d, [box(d, [deep(2, d, box), box(d, [])]), box(d, [])])], box)) }
         return [box(r, all)]
     }

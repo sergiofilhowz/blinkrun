@@ -16,11 +16,12 @@ import CoreGraphics
     let begins: NSLayoutAttribute, ends: NSLayoutAttribute
     fileprivate init(_ a: any Anchored, _ b: any Anchored) { (from, begins, to, ends) = (a.item, a.what, b.item, b.what) }
 }
-@MainActor @preconcurrency open class NSLayoutAnchor<AnchorType: AnyObject>: NSObject, Anchored {
+@objc @MainActor @preconcurrency open class NSLayoutAnchor<AnchorType: AnyObject>: NSObject, Anchored {
     let what: NSLayoutAttribute
     public private(set) weak var item: AnyObject?
     /// What it measures, if that is no view
     fileprivate let span: AnchorGap?
+    public required convenience init?(coder: NSCoder) { unready("the edge of a view out of an archive") }
     init(_ i: AnyObject?, _ w: NSLayoutAttribute, _ s: AnchorGap? = nil) { (item, what, span) = (i, w, s) }
     /// Each time it is asked for it is another one. They are equal if they stand for the same.
     open override func isEqual(_ o: Any?) -> Bool { (o as? any Anchored).map { ($0 as AnyObject) === self || item != nil && $0.item === item && $0.what == what } ?? false }
@@ -103,6 +104,7 @@ import CoreGraphics
     }
 }
 @MainActor @preconcurrency open class UILayoutGuide: NSObject {
+    public required init?(coder: NSCoder) { unready("a guide of a layout out of an archive") }
     public internal(set) weak var owningView: UIView?
     /// What the system says of its own; where the constraints put one of an app.
     let edges: ((UIView) -> UIEdgeInsets)?, scrolls: Scrolls?
@@ -125,6 +127,8 @@ import CoreGraphics
     open var bottomAnchor: NSLayoutYAxisAnchor { .init(self, .bottom) }
     open var centerXAnchor: NSLayoutXAxisAnchor { .init(self, .centerX) }
     open var centerYAnchor: NSLayoutYAxisAnchor { .init(self, .centerY) }
+    public var hasAmbiguousLayout: Bool { false }
+    public func constraintsAffectingLayout(for axis: NSLayoutConstraint.Axis) -> [NSLayoutConstraint] { owningView.map { sequence(first: $0, next: \.superview).flatMap(\.constraints).filter { c in c.ends.contains { $0 === self } && Side(c.firstAttribute).axis == axis.rawValue } } ?? [] }
     open var widthAnchor: NSLayoutDimension { .init(self, .width) }
     open var heightAnchor: NSLayoutDimension { .init(self, .height) }
 }
@@ -168,7 +172,7 @@ extension UIView {
     func guide(_ name: String, _ s: UILayoutGuide.Scrolls? = nil, of kind: UILayoutGuide.Type = UILayoutGuide.self, _ f: @escaping (UIView) -> UIEdgeInsets = { _ in .zero }) -> UILayoutGuide {
         let t = needTied()
         if let g = t.own.first(where: { $0.name == name })?.guide { return g }
-        let g = kind == UIKeyboardLayoutGuide.self ? UIKeyboardLayoutGuide(self, s, f) : UILayoutGuide(self, s, f)
+        let g = kind == UIKeyboardLayoutGuide.self ? UIKeyboardLayoutGuide(self, s, f) : kind == ShapedGuide.self ? ShapedGuide(self, s, f) : UILayoutGuide(self, s, f)
         g.identifier = name
         t.own.append((name, g))
         return g
@@ -181,6 +185,8 @@ extension UIView {
             return UIEdgeInsets(top: y - v.bounds.minY, left: 0, bottom: min(0, v.bounds.maxY - y), right: 0)
         } as! UIKeyboardLayoutGuide
     }
+    /// So much over the keys a finger on a list in it takes hold of them already.
+    var keysPadding: CGFloat { (tied?.own.first { $0.name == "UIViewKeyboardLayoutGuide" }?.guide as? UIKeyboardLayoutGuide)?.keyboardDismissPadding ?? 0 }
     public var safeAreaLayoutGuide: UILayoutGuide { guide("UIViewSafeAreaLayoutGuide") { $0.safeAreaInsets } }
     public var layoutMarginsGuide: UILayoutGuide { guide("UIViewLayoutMarginsGuide") { $0.layoutMargins } }
     public var readableContentGuide: UILayoutGuide { guide("UIViewReadableContentGuide") { $0.layoutMargins } }
@@ -195,7 +201,7 @@ extension UIView {
     public func removeConstraints(_ c: [NSLayoutConstraint]) { NSLayoutConstraint.deactivate(c) }
     /// More than one place would do for it. Nobody is told here which.
     public var hasAmbiguousLayout: Bool { translatesAutoresizingMaskIntoConstraints ? false : ground.solved()?.isOpen(self) ?? false }
-    public func exerciseAmbiguityInLayout() {}
+    public func exerciseAmbiguityInLayout() { if hasAmbiguousLayout { unready("the other places that a view may have whose constraints leave them open") } }
     public func constraintsAffectingLayout(for axis: NSLayoutConstraint.Axis) -> [NSLayoutConstraint] { sequence(first: self, next: \.superview).flatMap(\.constraints).filter { c in c.ends.contains { $0 === self } && Side(c.firstAttribute).axis == axis.rawValue } }
 
     func needTied() -> Tied { if let tied { return tied }; let t = Tied(); tied = t; return t }
@@ -229,6 +235,3 @@ extension UIView {
     }
 }
 
-/// The parts of a window that something of the phone's is over: its safe area, with room for the corners in one direction or the other.
-public nonisolated struct UIViewLayoutRegion: Sendable { public enum AdaptivityAxis: Sendable { case horizontal, vertical }; let corners: AdaptivityAxis?, margins: Bool; public static func safeArea(cornerAdaptation c: AdaptivityAxis? = nil) -> Self { Self(corners: c, margins: false) }; public static func margins(cornerAdaptation c: AdaptivityAxis? = nil) -> Self { Self(corners: c, margins: true) } }
-extension UIView { public func edgeInsets(for r: UIViewLayoutRegion) -> UIEdgeInsets { r.margins ? layoutMargins : safeAreaInsets } }

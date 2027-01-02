@@ -9,7 +9,7 @@ struct ShopFile: Decodable {
     struct Offer: Decodable { let internalID: String?, referenceName: String?, offerID: String?, displayPrice: String?, paymentMode: String?, subscriptionPeriod: String?, numberOfPeriods: Int? }
     struct Good: Decodable {
         let productID: String, displayPrice: String?, familyShareable: Bool?, localizations: [Words]?, referenceName: String?, type: String, internalID: String?
-        let recurringSubscriptionPeriod: String?, subscriptionGroupID: String?, groupNumber: Int?, introductoryOffer: Offer?, adHocOffers: [Offer]?
+        let recurringSubscriptionPeriod: String?, subscriptionGroupID: String?, groupNumber: Int?, introductoryOffer: Offer?, adHocOffers: [Offer]?, winbackOffers: [Offer]?, codeOffers: [Offer]?
     }
     struct Group: Decodable { let id: String, name: String?, localizations: [Words]?, subscriptions: [Good]? }
     struct Settings: Decodable { let _storefront: String?, _locale: String? }
@@ -20,11 +20,16 @@ struct ShopFile: Decodable {
     public var id: UInt64, original: UInt64, product: String, type: String, group: String?, bought: Date, first: Date, period: String?, many = 1, token: UUID?, finished = false, revoked: Date?, renews = true
     /// Ended before its time
     public var over: Date?
+    /// What it was bought with, and until when that counts
+    public struct Deal: Codable, Sendable { public var type: Int, id: String?, mode: String, price: String, period: String, until: Date }
+    public var deal: Deal?, nonce: UUID? = UUID()
+    /// In which of its times it is
+    var now: Date { over ?? revoked ?? (renews ? Date() : bought) }
     /// When it ends: a subscription that goes on ends with the time that it is in now.
     public func ends(_ now: Date = Date()) -> Date? {
         if let over { return over }
         guard let period, let p = Product.SubscriptionPeriod(period) else { return nil }
-        var end = p.after(bought)
+        var end = deal?.until ?? p.after(bought)
         while renews, end <= now { end = p.after(end) }
         return end
     }
@@ -75,14 +80,15 @@ struct ShopFile: Decodable {
     var storefront: String { file?.settings?._storefront ?? "USA" }
     private func keep() { try? JSONEncoder().encode(sales).write(to: URL(fileURLWithPath: Self.place)) }
     public var all: [Sale] { lock.withLock { sales } }
-    public func sells(_ p: Product, many: Int = 1, token: UUID? = nil) -> Sale {
+    public func sells(_ p: Product, many: Int = 1, token: UUID? = nil, offer: Product.SubscriptionOffer? = nil, at: Date? = nil, renews: Bool = true) -> Sale {
         lock.withLock {
             let first = p.type == .consumable ? nil : sales.first { $0.product == p.id || $0.group != nil && $0.group == p.subscription?.subscriptionGroupID }
             // What can only be had once isn't bought again.
             if p.type == .nonConsumable, let had = sales.last(where: { $0.product == p.id && $0.revoked == nil }) { return had }
             // Another one of the same group takes the place of what was there.
             if let g = p.subscription?.subscriptionGroupID { for i in sales.indices where sales[i].group == g { sales[i].renews = false; if let e = sales[i].ends(), e > Date() { sales[i].revoked = nil; sales[i].period = nil } } }
-            let now = Date(), s = Sale(id: next, original: first?.original ?? next, product: p.id, type: p.type.rawValue, group: p.subscription?.subscriptionGroupID, bought: now, first: first?.first ?? now, period: p.subscription?.subscriptionPeriod.code, many: many, token: token)
+            let now = at ?? Date(), deal = offer.map { o in Sale.Deal(type: o.type.bought.rawValue, id: o.id, mode: o.paymentMode == .freeTrial ? "FREE_TRIAL" : o.paymentMode == .payAsYouGo ? "PAY_AS_YOU_GO" : "PAY_UP_FRONT", price: "\(o.price)", period: o.period.code, until: o.after(now)) }
+            let s = Sale(id: next, original: first?.original ?? next, product: p.id, type: p.type.rawValue, group: p.subscription?.subscriptionGroupID, bought: now, first: first?.first ?? now, period: p.subscription?.subscriptionPeriod.code, many: many, token: token, renews: renews, deal: deal)
             next += 1
             sales.append(s)
             keep()
@@ -101,5 +107,7 @@ struct ShopFile: Decodable {
             return !all.contains { $0.product == s.product && $0.id > s.id && s.type == Product.ProductType.nonConsumable.rawValue }
         }
     }
+    /// Whether nobody has had anything of this group yet
+    func first(_ s: Product.SubscriptionInfo) -> Bool { !all.contains { $0.group == s.subscriptionGroupID } }
     public func tell(_ s: Sale) { let all = lock.withLock { Array(ears.values) }; all.forEach { $0(s) } }
 }

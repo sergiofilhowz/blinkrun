@@ -11,7 +11,7 @@ import CoreData
 @_native("rt.case_label") private func caseLabel(_ t: Any.Type, _ i: Int) -> String
 private func raw<R: RawRepresentable>(_: R.Type) -> Any.Type { R.RawValue.self }
 
-public protocol SchemaProperty: Codable, Hashable, CustomDebugStringConvertible {
+public protocol SchemaProperty: Codable, Hashable {
     var name: String { get set }
     var originalName: String { get set }
     var isAttribute: Bool { get }
@@ -19,12 +19,14 @@ public protocol SchemaProperty: Codable, Hashable, CustomDebugStringConvertible 
     var isTransient: Bool { get }
     var isOptional: Bool { get }
     var isUnique: Bool { get }
-    var hashModifier: String? { get set }
     var valueType: any Any.Type { get set }
 }
 extension SchemaProperty {
-    public var isRelationship: Bool { !isAttribute }
-    public static func == (a: Self, b: Self) -> Bool { a.debugDescription == b.debugDescription }
+    public var isAttribute: Bool { false }
+    public var isRelationship: Bool { false }
+    public var isTransient: Bool { false }
+    public var isOptional: Bool { false }
+    public static func == (a: Self, b: Self) -> Bool { String(reflecting: a) == String(reflecting: b) }
     public func hash(into h: inout Hasher) { h.combine(name); h.combine(originalName) }
 }
 
@@ -40,10 +42,14 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         public init(name: String, keypath: AnyKeyPath, defaultValue: Any? = nil, metadata: (any SchemaProperty)? = nil) { (self.name, self.keypath, self.defaultValue, self.metadata) = (name, keypath, defaultValue, metadata) }
     }
 
-    public class Attribute: SchemaProperty, @unchecked Sendable {
+    public class Attribute: SchemaProperty, CustomDebugStringConvertible, @unchecked Sendable {
         public struct Option: Hashable, Codable, Sendable, CustomDebugStringConvertible {
+            enum Coders: String, Codable { case json }
             let name: String, transformer: String?
+            private var coder: Coders?
             private init(_ n: String, _ t: String? = nil) { (name, transformer) = (n, t) }
+            /// A value that encodes itself is kept so here in any case.
+            public static let codable = { var c = Self("codable"); c.coder = .json; return c }()
             public static let spotlight = Self("spotlight"), allowsCloudEncryption = Self("allowsCloudEncryption"), externalStorage = Self("externalStorage"), preserveValueOnDeletion = Self("preserveValueOnDeletion"), ephemeral = Self("ephemeral"), unique = Self("unique")
             public static func transformable(by t: ValueTransformer.Type) -> Self {
                 let n = NSStringFromClass(t)
@@ -51,7 +57,7 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
                 return Self("transformable", n)
             }
             public static func transformable(by n: String) -> Self { Self("transformable", n) }
-            public var debugDescription: String { transformer.map { "\(name) with \($0 as String?)" } ?? name }
+            public var debugDescription: String { if let coder { return "\(name) with \(Optional(coder))" }; return transformer.map { "\(name) with \($0 as String?)" } ?? name }
         }
         public var name = "", originalName: String, options: [Option], valueType: any Any.Type = Any.self, defaultValue: Any?, hashModifier: String?
         private var mayBeNothing = false
@@ -74,6 +80,8 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         /// What a value has in it that is kept as a whole: the variables of a struct, the cases of an enum, or the one value that stands for it
         fileprivate static func parts(_ name: String, _ t: Any.Type) -> [Attribute] {
             if let r = t as? any RawRepresentable.Type { return [Attribute(name: name, valueType: raw(r))] }
+            // Apple's looks into it, and ends at what it finds.
+            if t == TimeZone.self { fatalError("Unexpected property within Persisted Struct/Enum: _TimeZoneProtocol") }
             let n = caseCount(t)
             if n == 0 { return (0..<partCount(t)).map { one(partLabel(t, $0), part(t, $0)) } }
             return (0..<n).map { i in
@@ -95,6 +103,7 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         public var isUnique: Bool { options.contains(.unique) }
         public var isTransient: Bool { options.contains(.ephemeral) }
         public var isTransformable: Bool { transformer != nil }
+        public var isCodable: Bool { options.contains(.codable) }
         public var debugDescription: String { "Attribute - name: \(name), options: \(options), valueType: \(valueType), defaultValue: \(defaultValue.map { "\($0)" } ?? "nil"), hashModifier: \(hashModifier ?? "nil")" }
         private enum Keys: CodingKey { case name, originalName, options, hashModifier, isOptional }
         public required init(from d: any Decoder) throws {
@@ -110,6 +119,7 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
     /// A value with parts of its own
     public final class CompositeAttribute: Attribute, @unchecked Sendable {
         public let properties: [Attribute]
+        public override convenience init(name: String, originalName: String? = nil, options: [Option] = [], valueType: any Any.Type, defaultValue: Any? = nil, hashModifier: String? = nil) { self.init(name: name, originalName: originalName, options: options, valueType: valueType, defaultValue: defaultValue, hashModifier: hashModifier, properties: []) }
         public init(name: String, originalName: String? = nil, options: [Option] = [], valueType: any Any.Type, defaultValue: Any? = nil, hashModifier: String? = nil, properties: [Attribute]) {
             self.properties = properties
             super.init(name: name, originalName: originalName, options: options, valueType: valueType, defaultValue: defaultValue, hashModifier: hashModifier)
@@ -118,9 +128,9 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         public override var debugDescription: String { "CompositeAttribute - name: \(name), options: \(options), valueType: \(valueType), defaultValue: \(defaultValue.map { "\($0)" } ?? "nil")\n      Properties:\(properties.map { "\n        \($0.debugDescription)" }.joined())" }
     }
 
-    public final class Relationship: SchemaProperty, @unchecked Sendable {
+    public final class Relationship: SchemaProperty, CustomDebugStringConvertible, @unchecked Sendable {
         public enum DeleteRule: String, Hashable, Codable, Sendable { case noAction, nullify, cascade, deny }
-        public struct Option: Hashable, Codable, Sendable { let name: String; public static let unique = Self(name: "unique") }
+        public struct Option: Hashable, Codable, Sendable, CustomDebugStringConvertible { let name: String; public static let unique = Self(name: "unique"); public var debugDescription: String { name } }
         public var name = "", originalName: String, options: [Option], valueType: any Any.Type = Any.self, destination = "", inverseName: String?, inverseKeyPath: AnyKeyPath?, keypath: AnyKeyPath?
         public var deleteRule: DeleteRule, minimumModelCount: Int?, maximumModelCount: Int?, hashModifier: String?
         private var isMany = false, mayBeNothing = false
@@ -134,7 +144,7 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
             (deleteRule, hashModifier, isMany, mayBeNothing) = (s?.deleteRule ?? .nullify, s?.hashModifier, f.isMany, f.isOptional)
             (minimumModelCount, maximumModelCount) = (s?.minimumModelCount, s?.maximumModelCount)
         }
-        public var isAttribute: Bool { false }
+        public var isRelationship: Bool { true }
         public var isOptional: Bool { mayBeNothing }
         public var isUnique: Bool { options.contains(.unique) }
         public var isTransient: Bool { false }
@@ -155,7 +165,46 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         }
     }
 
-    public struct Index<T: PersistentModel>: Sendable {
+    /// What `#Index` and `#Unique` say, as values
+    public final class Unique<T: PersistentModel>: SchemaProperty, CustomDebugStringConvertible, @unchecked Sendable {
+        public enum CodingKeys: CodingKey { case constraints }
+        public let constraints: [[PartialKeyPath<T>]]
+        public init(_ constraints: [PartialKeyPath<T>]...) { self.constraints = constraints }
+        init(all: [[PartialKeyPath<T>]]) { constraints = all }
+        public init(from d: any Decoder) throws { constraints = try Self.paths(d.container(keyedBy: CodingKeys.self).decode([[String]].self, forKey: .constraints)) }
+        public func encode(to e: any Encoder) throws { var c = e.container(keyedBy: CodingKeys.self); try c.encode(names, forKey: .constraints) }
+        private var names: [[String]] { constraints.map { $0.map { _named($0) } } }
+        public var name = "Schema.Unique", originalName = "Schema.Unique", valueType: any Any.Type = [[PartialKeyPath<T>]].self
+        public var isUnique: Bool { true }
+        public var debugDescription: String { "Unique - constraints: \(constraints)" }
+        public static func == (a: Unique, b: Unique) -> Bool { a.constraints == b.constraints }
+        public func hash(into h: inout Hasher) { h.combine(constraints) }
+        fileprivate static func paths(_ all: [[String]]) throws -> [[PartialKeyPath<T>]] {
+            try all.map { try $0.map { n in
+                guard let p = T._$model.all.first(where: { $0.name == n })?.path as? PartialKeyPath<T> else { throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "\(T.self) has no variable \(n)")) }
+                return p
+            } }
+        }
+    }
+    public final class Index<T: PersistentModel>: SchemaProperty, CustomDebugStringConvertible, @unchecked Sendable {
+        public enum CodingKeys: CodingKey { case indices }
+        public init(from d: any Decoder) throws {
+            indices = try d.container(keyedBy: CodingKeys.self).decode([[String]].self, forKey: .indices).map { all in
+                let p = try Unique<T>.paths([Array(all.dropFirst())])[0]
+                return all.first == "r-tree" ? .rtree(p) : .binary(p)
+            }
+        }
+        public func encode(to e: any Encoder) throws { var c = e.container(keyedBy: CodingKeys.self); try c.encode(names, forKey: .indices) }
+        private var names: [[String]] { indices.map { [$0.parts.kind == "rtree" ? "r-tree" : $0.parts.kind] + $0.parts.paths.map { _named($0) } } }
+        public var name = "Schema.Index", originalName = "Schema.Index", valueType: any Any.Type = [Types<T>].self
+        public var isUnique: Bool { false }
+        public var debugDescription: String { "Index - indices: \(indices)" }
+        public static func == (a: Index, b: Index) -> Bool { a.names == b.names }
+        public func hash(into h: inout Hasher) { h.combine(names) }
+        public let indices: [Types<T>]
+        public init(_ indices: [PartialKeyPath<T>]...) { self.indices = indices.map { .binary($0) } }
+        public init(_ indices: Types<T>...) { self.indices = indices }
+        init(all: [Types<T>]) { indices = all }
         public enum Types<Model: PersistentModel>: ExpressibleByArrayLiteral, @unchecked Sendable {
             case binary([PartialKeyPath<Model>]), rtree([PartialKeyPath<Model>])
             public init(arrayLiteral all: PartialKeyPath<Model>...) { self = .binary(all) }
@@ -165,22 +214,30 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
 
     public final class Entity: Hashable, Codable, CustomDebugStringConvertible, @unchecked Sendable {
         public let name: String
-        public var properties: [any SchemaProperty], uniquenessConstraints: [[String]] = [], indices: [[String]] = []
+        /// Those of the class itself, as it has them
+        var own: [any SchemaProperty]
+        /// By their names, and what the classes above have is there twice: as Apple's has it.
+        public var properties: [any SchemaProperty] { get { (own + inheritedProperties + inheritedProperties).sorted { $0.name < $1.name } } set { own = newValue } }
+        public var uniquenessConstraints: [[String]] = [], indices: [[String]] = []
         public internal(set) weak var superentity: Entity?
         public internal(set) var superentityName: String?, subentities: Set<Entity> = []
         let model: _Model?
-        public init(_ name: String) { (self.name, properties, model) = (name, [], nil) }
-        public init(_ name: String, subentities: Entity..., properties: [any SchemaProperty]) { (self.name, self.properties, model) = (name, properties, nil); self.subentities = Set(subentities); for e in subentities { (e.superentity, e.superentityName) = (self, name) } }
+        public init(_ name: String) { (self.name, own, model) = (name, [], nil) }
+        public convenience init(_ name: String, properties: any SchemaProperty...) { self.init(name, properties: properties) }
+        public init(_ name: String, subentities: Entity..., properties: [any SchemaProperty]) { (self.name, own, model) = (name, properties, nil); self.subentities = Set(subentities); for e in subentities { (e.superentity, e.superentityName) = (self, name) } }
         init(_ m: _Model) {
             (model, name) = (m, m.name)
-            properties = m.written.map { $0.target == nil ? Attribute.of($0) : Relationship($0) }
-            uniquenessConstraints = properties.filter(\.isUnique).map { [$0.name] } + m.unique.map { $0.map(_named) }
+            _Model.named[m.name] = m
+            own = m.written.map { $0.target == nil ? Attribute.of($0) : Relationship($0) }
+            uniquenessConstraints = own.filter(\.isUnique).map { [$0.name] } + m.unique.map { $0.map(_named) }
             indices = m.index.map { [$0.kind] + $0.paths.map(_named) }
         }
-        public var storedProperties: [any SchemaProperty] { properties.filter { !$0.isTransient } }
-        public var attributes: Set<Attribute> { Set(properties.compactMap { $0 as? Attribute }) }
-        public var relationships: Set<Relationship> { Set(properties.compactMap { $0 as? Relationship }) }
-        public var inheritedProperties: [any SchemaProperty] { superentity.map { $0.inheritedProperties + $0.properties } ?? [] }
+        public var storedProperties: [any SchemaProperty] { (own + inheritedProperties).filter { !$0.isTransient } }
+        public var attributes: Set<Attribute> { Set(own.compactMap { $0 as? Attribute }) }
+        public var relationships: Set<Relationship> { Set(own.compactMap { $0 as? Relationship }) }
+        public var inheritedProperties: [any SchemaProperty] { superentity.map { $0.inheritedProperties + $0.own } ?? inherited }
+        /// For who keeps an entity and lets its schema go
+        fileprivate var inherited: [any SchemaProperty] = []
         private func table<P: SchemaProperty>(_ all: some Sequence<P>) -> [String: P] { Dictionary(all.map { ($0.name, $0) }) { $1 } }
         public var attributesByName: [String: Attribute] { table(attributes) }
         public var relationshipsByName: [String: Relationship] { table(relationships) }
@@ -190,23 +247,24 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         public func hash(into h: inout Hasher) { h.combine(name) }
         public var debugDescription: String {
             func list(_ all: [String]) -> String { all.map { "\n    \($0)" }.joined() }
-            return "Entity - name: \(name)\n  superentity: \(superentityName ?? "")\n  subentities:\(list(subentities.map(\.name).sorted()))\n  storedProperties:\(list(storedProperties.map(\.debugDescription)))\n  inheritedProperties:\(list(inheritedProperties.map(\.debugDescription)))\n  uniquenessConstraints:\(list(uniquenessConstraints.map { "\($0)" }))\n  indices:\(list(indices.map { "\($0)" }))"
+            return "Entity - name: \(name)\n  superentity: \(superentityName ?? "")\n  subentities:\(list(subentities.map(\.name).sorted()))\n  storedProperties:\(list(storedProperties.map { String(reflecting: $0) }))\n  inheritedProperties:\(list(inheritedProperties.map { String(reflecting: $0) }))\n  uniquenessConstraints:\(list(uniquenessConstraints.map { "\($0)" }))\n  indices:\(list(indices.map { "\($0)" }))"
         }
         private enum Keys: CodingKey { case name, attributes, relationships, superentityName, uniquenessConstraints, indices }
         public init(from d: any Decoder) throws {
             let c = try d.container(keyedBy: Keys.self)
             (name, model, superentityName) = (try c.decode(String.self, forKey: .name), nil, try c.decodeIfPresent(String.self, forKey: .superentityName))
-            properties = try c.decode([Attribute].self, forKey: .attributes)
-            properties += try c.decode([Relationship].self, forKey: .relationships) as [any SchemaProperty]
+            own = try c.decode([Attribute].self, forKey: .attributes)
+            own += try c.decode([Relationship].self, forKey: .relationships) as [any SchemaProperty]
             (uniquenessConstraints, indices) = (try c.decode([[String]].self, forKey: .uniquenessConstraints), try c.decode([[String]].self, forKey: .indices))
         }
         public func encode(to e: any Encoder) throws {
             var c = e.container(keyedBy: Keys.self)
-            try c.encode(name, forKey: .name); try c.encode(properties.compactMap { $0 as? Attribute }, forKey: .attributes); try c.encode(properties.compactMap { $0 as? Relationship }, forKey: .relationships)
+            try c.encode(name, forKey: .name); try c.encode(own.compactMap { $0 as? Attribute }, forKey: .attributes); try c.encode(own.compactMap { $0 as? Relationship }, forKey: .relationships)
             try c.encodeIfPresent(superentityName, forKey: .superentityName); try c.encode(uniquenessConstraints, forKey: .uniquenessConstraints); try c.encode(indices, forKey: .indices)
         }
     }
 
+    public static let schemaEncodingVersion = Version(1, 0, 0)
     public var encodingVersion = Version(1, 0, 0)
     public let version: Version
     public private(set) var entities: [Entity] = []
@@ -224,21 +282,22 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         }
         entities = all.map { Entity($0) }.sorted { $0.name < $1.name }
         for e in entities { if let up = e.model?.above { e.superentityName = up.name; e.superentity = entitiesByName[up.name]; e.superentity?.subentities.insert(e) } }
+        for e in entities { e.inherited = e.inheritedProperties }
         pair()
     }
     public convenience init(versionedSchema v: any VersionedSchema.Type) { self.init(v.models, version: v.versionIdentifier) }
     /// Finds the other side of each relationship: the one that says it, or the only one that leads back.
     private func pair() {
         let names = entitiesByName
-        func back(_ r: Relationship) -> [Relationship] { names[r.destination]?.properties.compactMap { $0 as? Relationship } ?? [] }
-        for e in entities { for case let r as Relationship in e.properties {
+        func back(_ r: Relationship) -> [Relationship] { names[r.destination]?.own.compactMap { $0 as? Relationship } ?? [] }
+        for e in entities { for case let r as Relationship in e.own {
             guard let p = r.inverseKeyPath, let o = back(r).first(where: { $0.name == _named(p) }) else { continue }
             r.inverseName = o.name
             (o.inverseName, o.inverseKeyPath) = (r.name, o.inverseKeyPath ?? r.keypath)
         } }
-        for e in entities { for case let r as Relationship in e.properties where r.inverseName == nil {
+        for e in entities { for case let r as Relationship in e.own where r.inverseName == nil {
             // Many on both sides have to be told that they are one relationship.
-            let others = back(r).filter { $0.destination == e.name && $0.inverseName == nil && $0 !== r && ($0.isToOneRelationship || r.isToOneRelationship) }, same = e.properties.compactMap { $0 as? Relationship }.filter { $0.destination == r.destination && $0.inverseName == nil && $0 !== r }
+            let others = back(r).filter { $0.destination == e.name && $0.inverseName == nil && $0 !== r && ($0.isToOneRelationship || r.isToOneRelationship) }, same = e.own.compactMap { $0 as? Relationship }.filter { $0.destination == r.destination && $0.inverseName == nil && $0 !== r }
             guard others.count == 1, same.isEmpty, let o = others.first else { continue }
             (r.inverseName, r.inverseKeyPath, o.inverseName, o.inverseKeyPath) = (o.name, o.keypath, r.name, r.keypath)
         } }
@@ -269,7 +328,7 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
             for f in k.fields {
                 guard let r = own[f.name] else { continue }
                 r.destinationEntity = all[f.target!._$model.name]
-                if let back = e.properties.first(where: { $0.name == f.name }).flatMap({ ($0 as? Relationship)?.inverseName }) { r.inverseRelationship = r.destinationEntity?.relationshipsByName[back] }
+                if let back = e.own.first(where: { $0.name == f.name }).flatMap({ ($0 as? Relationship)?.inverseName }) { r.inverseRelationship = r.destinationEntity?.relationshipsByName[back] }
             }
             d.uniquenessConstraints = e.uniquenessConstraints
             d.indexes = e.indices.enumerated().map { i, names in NSFetchIndexDescription(name: "Z_\(e.name)_\(i)", elements: names.dropFirst(names.count > 1 && ["binary", "rtree"].contains(names[0]) ? 1 : 0).compactMap { n in d.propertiesByName[n].map { NSFetchIndexElementDescription(property: $0, collationType: .binary) } }) }
@@ -286,7 +345,7 @@ extension Schema {
         for e in entities {
             guard let k = e.model else { continue }
             let own = k.own.relationshipsByName
-            for p in e.properties { if let r = p as? Relationship, let back = r.inverseName, let t = k.fields.first(where: { $0.name == r.name })?.target { own[r.name]?.inverseRelationship = t._$model.own.relationshipsByName[back] } }
+            for p in e.own { if let r = p as? Relationship, let back = r.inverseName, let t = k.fields.first(where: { $0.name == r.name })?.target { own[r.name]?.inverseRelationship = t._$model.own.relationshipsByName[back] } }
         }
     }
 }

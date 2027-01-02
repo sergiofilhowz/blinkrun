@@ -9,7 +9,7 @@
 public struct GestureInputKinds: OptionSet, Sendable {
     public let rawValue: Int
     public init(rawValue: Int) { self.rawValue = rawValue }
-    public static let directTouch = Self(rawValue: 1), indirectTouch = Self(rawValue: 2), pencil = Self(rawValue: 4), pointer = Self(rawValue: 8), all: Self = [.directTouch, .indirectTouch, .pencil, .pointer]
+    public static let directTouch = Self(rawValue: 1), indirectTouch = Self(rawValue: 2), pencil = Self(rawValue: 4), pointer = Self(rawValue: 8), all = Self(rawValue: 127)
     func has(_ t: UITouch.TouchType) -> Bool { contains(t == .direct ? .directTouch : t == .indirect ? .indirectTouch : t == .pencil ? .pencil : .pointer) }
 }
 extension TapGesture { public nonisolated init(count: Int = 1, inputKinds: GestureInputKinds) { self.init(count: count); kinds = inputKinds } }
@@ -31,11 +31,11 @@ extension View {
 
 /// Where each finger on a view is.
 public struct SpatialEventCollection: Collection, Equatable {
-    public struct Event: Identifiable, Equatable {
+    public struct Event: Identifiable, Hashable {
         public struct ID: Hashable { let own: Int }
         public enum Kind: Hashable { case touch, pencil, pointer }
         public enum Phase: Hashable { case active, ended, cancelled }
-        /// How a pencil is held
+        /// How a pencil is held. A finger stands upright.
         public struct InputDevicePose: Hashable { public var altitude: Angle, azimuth: Angle }
         public var id: ID, timestamp: TimeInterval, kind: Kind, modifierKeys: EventModifiers = [], location: CGPoint, inputDevicePose: InputDevicePose?, phase: Phase
     }
@@ -78,6 +78,7 @@ extension View {
 /// How a view looks with a pointer over it: made of one of these, or of several.
 @MainActor @preconcurrency public protocol CustomHoverEffect { associatedtype Body: CustomHoverEffect; typealias Content = EmptyHoverEffect; func body(content: Content) -> Body }
 extension Never: CustomHoverEffect {}
+extension ModifiedContent: CustomHoverEffect where Content: CustomHoverEffect, Modifier: CustomHoverEffect { public typealias Body = Never }
 extension CustomHoverEffect where Body == Never { public func body(content: Content) -> Never { unready("the body of \(Self.self)") } }
 public struct AutomaticHoverEffect: CustomHoverEffect { public typealias Body = Never; public nonisolated init() {} }
 public struct EmptyHoverEffect: CustomHoverEffect { public typealias Body = Never; public nonisolated init() {} }
@@ -96,7 +97,11 @@ extension CustomHoverEffect where Self == EmptyHoverEffect { public nonisolated 
 extension CustomHoverEffect where Self == HighlightHoverEffect { public nonisolated static var highlight: Self { Self() } }
 extension CustomHoverEffect where Self == LiftHoverEffect { public nonisolated static var lift: Self { Self() } }
 extension CustomHoverEffect { public func hoverEffectDisabled(_ d: Bool = true) -> some CustomHoverEffect { d ? HoverEffect(EmptyHoverEffect()) : HoverEffect(self) } }
-extension View { public nonisolated func defaultHoverEffect(_ e: HoverEffect?) -> some View { kept("defaultHoverEffect", e as Any) } }
+extension View {
+    public nonisolated func defaultHoverEffect(_ e: HoverEffect?) -> some View { kept("defaultHoverEffect", e as Any) }
+    @_disfavoredOverload public nonisolated func defaultHoverEffect(_ e: some CustomHoverEffect) -> some View { defaultHoverEffect(HoverEffect(e)) }
+    @_disfavoredOverload public nonisolated func hoverEffect(_ e: some CustomHoverEffect = .automatic, isEnabled: Bool = true) -> some View { hoverEffect(HoverEffect(e), isEnabled: isEnabled) }
+}
 extension EnvironmentValues { public var isHoverEffectEnabled: Bool { get { told("hoverEffectDisabled") != true } set { self[told: "hoverEffectDisabled"] = newValue ? nil : [true] } } }
 
 // MARK: A hand in the air, a crown, a look

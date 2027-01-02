@@ -9,7 +9,7 @@ open class ProcessInfo: NSObject, @unchecked Sendable {
         public let rawValue: UInt64
         public init(rawValue: UInt64) { self.rawValue = rawValue }
         public static let idleDisplaySleepDisabled = Self(rawValue: 1 << 40), idleSystemSleepDisabled = Self(rawValue: 1 << 20), suddenTerminationDisabled = Self(rawValue: 1 << 14), automaticTerminationDisabled = Self(rawValue: 1 << 15)
-        public static let userInitiated = Self(rawValue: 0xffffff | 1 << 20), userInitiatedAllowingIdleSystemSleep = Self(rawValue: 0xffffff & ~(1 << 20)), background = Self(rawValue: 0xff), latencyCritical = Self(rawValue: 0xff00000000)
+        public static let userInitiated = Self(rawValue: 0xffffff | 1 << 20), userInitiatedAllowingIdleSystemSleep = Self(rawValue: 0xffffff & ~(1 << 20)), background = Self(rawValue: 0xff), latencyCritical = Self(rawValue: 0xff00000000), userInteractive = Self(rawValue: 0xffffff | 1 << 20 | 0xff00000000)
     }
     public static let processInfo = ProcessInfo()
     /// What the simulated phone runs.
@@ -60,4 +60,5 @@ open class ProcessInfo: NSObject, @unchecked Sendable {
     open var automaticTerminationSupportEnabled: Bool { get { false } set {} }
 }
 extension ProcessInfo { public static let thermalStateDidChangeNotification = NSNotification.Name("NSProcessInfoThermalStateDidChangeNotification") }
+extension NSNotification.Name { public static let NSProcessInfoPerformanceProfileDidChange = NSNotification.Name("com.apple.system.performance_profile_changed") }
 extension NSNotification.Name { public static let NSProcessInfoPowerStateDidChange = NSNotification.Name("NSProcessInfoPowerStateDidChangeNotification") }

@@ -107,10 +107,11 @@ open class NSError: NSObject, NSCopying, NSSecureCoding, Error, @unchecked Senda
     open var localizedFailureReason: String? { value(NSLocalizedFailureReasonErrorKey) as? String ?? spoken?.failureReason ?? ownReason }
     open var localizedRecoverySuggestion: String? { value(NSLocalizedRecoverySuggestionErrorKey) as? String ?? spoken?.recoverySuggestion ?? ownSuggestion }
     open var localizedRecoveryOptions: [String]? { value(NSLocalizedRecoveryOptionsErrorKey) as? [String] ?? (origin as? any RecoverableError)?.recoveryOptions }
-    open var recoveryAttempter: Any? { value(NSRecoveryAttempterErrorKey) }
+    open var recoveryAttempter: Any? { value(NSRecoveryAttempterErrorKey) ?? (origin as? any RecoverableError).map { _Recovery($0) } }
     open var helpAnchor: String? { value(NSHelpAnchorErrorKey) as? String ?? spoken?.helpAnchor }
     open var underlyingErrors: [any Error] {
-        (info[NSMultipleUnderlyingErrorsKey] as? [any Error] ?? []) + ((info[NSUnderlyingErrorKey] as? any Error).map { [$0] } ?? [])
+        // Core Data keeps its several ones under a key of its own.
+        (info[NSMultipleUnderlyingErrorsKey] as? [any Error] ?? info["NSDetailedErrors"] as? [any Error] ?? []) + ((info[NSUnderlyingErrorKey] as? any Error).map { [$0] } ?? [])
     }
 
     open override func isEqual(_ object: Any?) -> Bool {
@@ -333,6 +334,10 @@ public struct CocoaError: _BridgedStoredNSError, @unchecked Sendable {
     public var underlyingErrors: [any Error] { _nsError.underlyingErrors }
     public var stringEncoding: String.Encoding? { (userInfo[NSStringEncodingErrorKey] as? NSNumber).map { String.Encoding(rawValue: $0.uintValue) } }
     public var isFileError: Bool { code.rawValue <= 1023 }
+    public var isExecutableError: Bool { (3584...3839).contains(code.rawValue) }
+    public var isXPCConnectionError: Bool { (4096...4224).contains(code.rawValue) }
+    public var isUbiquitousFileError: Bool { (4352...4607).contains(code.rawValue) }
+    public var isUserActivityError: Bool { (4608...4863).contains(code.rawValue) }
     public var isFormattingError: Bool { (2048...2559).contains(code.rawValue) }
     public var isValidationError: Bool { (1024...2047).contains(code.rawValue) }
     public var isPropertyListError: Bool { (3840...4095).contains(code.rawValue) }
@@ -375,7 +380,7 @@ public struct URLError: _BridgedStoredNSError, @unchecked Sendable {
     public var downloadTaskResumeData: Data? { userInfo[NSURLSessionDownloadTaskResumeData] as? Data }
     public var uploadTaskResumeData: Data? { userInfo[NSURLSessionUploadTaskResumeData] as? Data }
     public enum BackgroundTaskCancelledReason: Int, Sendable { case userForceQuitApplication, backgroundUpdatesDisabled, insufficientSystemResources }
-    public enum NetworkUnavailableReason: Int, Sendable { case cellular, expensive, constrained }
+    public enum NetworkUnavailableReason: Int, Sendable { case cellular, expensive, constrained, ultraConstrained }
     public var backgroundTaskCancelledReason: BackgroundTaskCancelledReason? { (userInfo[NSURLErrorBackgroundTaskCancelledReasonKey] as? Int).flatMap(BackgroundTaskCancelledReason.init) }
     public var networkUnavailableReason: NetworkUnavailableReason? { (userInfo[NSURLErrorNetworkUnavailableReasonKey] as? Int).flatMap(NetworkUnavailableReason.init) }
 }

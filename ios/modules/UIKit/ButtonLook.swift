@@ -29,6 +29,10 @@ extension UIButton {
         public var attributedSubtitle: AttributedString? { get { richMore ?? more.map { AttributedString($0) } } set { (more, richMore) = (newValue.map { String($0.characters) }, newValue) } }
         public var titleTextAttributesTransformer: UIConfigurationTextAttributesTransformer?, subtitleTextAttributesTransformer: UIConfigurationTextAttributesTransformer?
         public var titleLineBreakMode = NSLineBreakMode.byWordWrapping, subtitleLineBreakMode = NSLineBreakMode.byWordWrapping
+        /// How one symbol becomes the next
+        public var symbolContentTransition: UISymbolContentTransition?
+        /// As much room as the picture has at the least, along the way from it to the words: several buttons have theirs in one line.
+        public var imageReservation: CGFloat = 0
         public var image: UIImage?, preferredSymbolConfigurationForImage: UIImage.SymbolConfiguration?, imageColorTransformer: UIConfigurationColorTransformer?
         public var showsActivityIndicator = false, activityIndicatorColorTransformer: UIConfigurationColorTransformer?
         public var indicator = Indicator.automatic, indicatorColorTransformer: UIConfigurationColorTransformer?
@@ -68,7 +72,7 @@ extension UIButton {
 
         public static func == (a: Self, b: Self) -> Bool {
             a.look == b.look && a.attributedTitle == b.attributedTitle && a.attributedSubtitle == b.attributedSubtitle && a.image === b.image && a.background == b.background && a.cornerStyle == b.cornerStyle && a.buttonSize == b.buttonSize && a.contentInsets == b.contentInsets
-                && a.imagePlacement == b.imagePlacement && a.imagePadding == b.imagePadding && a.titlePadding == b.titlePadding && a.titleAlignment == b.titleAlignment && a.baseForegroundColor == b.baseForegroundColor && a.baseBackgroundColor == b.baseBackgroundColor
+                && a.imagePlacement == b.imagePlacement && a.imagePadding == b.imagePadding && a.imageReservation == b.imageReservation && a.symbolContentTransition === b.symbolContentTransition && a.titlePadding == b.titlePadding && a.titleAlignment == b.titleAlignment && a.baseForegroundColor == b.baseForegroundColor && a.baseBackgroundColor == b.baseBackgroundColor
                 && a.showsActivityIndicator == b.showsActivityIndicator && a.indicator == b.indicator && a.titleLineBreakMode == b.titleLineBreakMode && a.preferredSymbolConfigurationForImage === b.preferredSymbolConfigurationForImage && a.automaticallyUpdateForSelection == b.automaticallyUpdateForSelection
         }
         public func hash(into h: inout Hasher) { h.combine(words); h.combine(more); h.combine(buttonSize) }
@@ -79,12 +83,13 @@ extension UIButton {
 
 extension UIButton.Configuration {
     /// The same with the colours that it has in this state.
-    public func updated(for b: UIButton) -> Self { b.automaticallyUpdatesConfiguration ? with(b.tintColor ?? .tintColor, off: !b.isEnabled, down: b.isHighlighted, on: b.isSelected && automaticallyUpdateForSelection) : self }
-    func with(_ tint: UIColor, off: Bool = false, down: Bool = false, on: Bool = false) -> Self {
+    public func updated(for b: UIButton) -> Self { b.automaticallyUpdatesConfiguration ? with(b.tintColor ?? .tintColor, off: !b.isEnabled, grey: b.tintAdjustmentMode == .dimmed, down: b.isHighlighted, on: b.isSelected && automaticallyUpdateForSelection) : self }
+    /// `grey`: an alert or the like is over it. What lies on the tint is then as if it were off.
+    func with(_ tint: UIColor, off: Bool = false, grey: Bool = false, down: Bool = false, on: Bool = false) -> Self {
         var c = self
         // One that is chosen is as the one that says more.
         let now: Look = on ? look == .plain || look == .gray ? .tinted : look == .tinted ? .filled : look == .glass ? .loudGlass : look == .clearGlass ? .loudClearGlass : look : look
-        let base = baseBackgroundColor ?? tint
+        let base = baseBackgroundColor ?? tint, off = off || grey && baseBackgroundColor == nil && (now == .filled || now == .tinted)
         var front: UIColor, ground: UIColor?
         // Pressed, both are clearer in the light, and in the dark most are nearer to white.
         typealias Press = (UIColor, Bool) -> UIColor
@@ -117,7 +122,7 @@ extension UIButton.Configuration {
         switch cornerStyle {
         case .capsule: min(s.width, s.height) / 2
         case .fixed: background.cornerRadius
-        case .dynamic: min(background.cornerRadius, min(s.width, s.height) / 2)
+        case .dynamic: min(UIFontMetrics.default.scaledValue(for: background.cornerRadius), min(s.width, s.height) / 2)
         case .small: 10
         case .medium: 14
         case .large: 20
@@ -142,15 +147,17 @@ extension UIButton.Configuration {
 /// What a button has on while a configuration says what it is like.
 @MainActor final class ButtonLook {
     private unowned let button: UIButton
-    var said: UIButton.Configuration { didSet { now = nil } }
+    var said: UIButton.Configuration { didSet { changed() } }
     /// With what this state makes of it
     private var now: UIButton.Configuration?
-    var seen: UIButton.Configuration { if let now { return now }; let c = button.automaticallyUpdatesConfiguration ? said.updated(for: button) : said.with(button.tintColor ?? .tintColor); now = c; return c }
+    var seen: UIButton.Configuration { if let now { return now }; let c = button.automaticallyUpdatesConfiguration ? said.updated(for: button) : said.with(button.tintColor ?? .tintColor, grey: button.tintAdjustmentMode == .dimmed); now = c; return c }
     let words = UILabel(), more = UILabel(), picture = UIImageView(), mark = UIImageView()
     private var spinner: UIActivityIndicatorView?
     init(_ b: UIButton, _ c: UIButton.Configuration) { (button, said) = (b, c); for v in [words, more, picture, mark] as [UIView] { v.isUserInteractionEnabled = false } }
 
-    func changed() { now = nil }
+    func changed() { (now, isDressed) = (nil, false) }
+    /// Whether the labels say what is said now
+    private(set) var isDressed = false
     private func put(_ v: UIView, _ on: Bool) { if on, v.superview == nil { button.addSubview(v) } else if !on, v.superview != nil { v.removeFromSuperview() } }
     func gone() { for v in [words, more, picture, mark, spinner].compactMap({ $0 as UIView? }) { v.removeFromSuperview() } }
     private func say(_ l: UILabel, _ t: AttributedString?, _ font: UIFont, _ c: UIColor, _ turn: UIConfigurationTextAttributesTransformer?, _ how: NSLineBreakMode) {
@@ -172,16 +179,18 @@ extension UIButton.Configuration {
     }
     /// Brings the labels and the picture to what is said.
     func dress() {
+        isDressed = true
         let c = seen, ink = c.ink ?? .label, traits = button.traitCollection, big = c.titleFont(traits)
         say(words, c.attributedTitle ?? button.title(for: button.state).map { AttributedString($0) }, big, ink, c.titleTextAttributesTransformer, c.titleLineBreakMode)
         say(more, c.attributedSubtitle, c.moreFont(traits), ink, c.subtitleTextAttributesTransformer, c.subtitleLineBreakMode)
         let i = c.showsActivityIndicator ? nil : c.image ?? button.image(for: button.state)
-        picture.image = i.map { i in
+        let next = i.map { i -> UIImage in
             guard i.symbolName != nil else { return i }
             let t = i.renderingMode == .automatic ? i.withRenderingMode(.alwaysTemplate) : i
             let own = t.symbolLook == Symbol.Look() ? t.with(look: Symbol.Look(size: big.pointSize, scale: .large)) : t
             return c.preferredSymbolConfigurationForImage.flatMap { own.applyingSymbolConfiguration($0) } ?? own
         }
+        if let t = c.symbolContentTransition, let next, next.symbolName != nil, let was = picture.image?.symbolName, was != next.symbolName, picture.window != nil { t.go(picture, next) } else if picture.image !== next { picture.image = next }
         picture.tintColor = c.imageColorTransformer?(ink) ?? ink
         put(picture, i != nil)
         if c.showsActivityIndicator {
@@ -205,7 +214,9 @@ extension UIButton.Configuration {
         let c = seen, e = c.room(button.traitCollection), px = max(1, button.traitCollection.displayScale)
         var p = Places()
         let edge = c.imagePlacement, beside = !edge.contains(.top) && !edge.contains(.bottom), has = picture.superview != nil || spinner != nil
-        let a = around, line = (c.titleFont(button.traitCollection).lineHeight * px).rounded(.up) / px, full = spinner != nil ? CGSize(width: line, height: line) : has ? picture.image!.size : .zero, part = CGSize(width: full.width, height: full.height - a.top - a.bottom)
+        let a = around, line = (c.titleFont(button.traitCollection).lineHeight * px).rounded(.up) / px, full = spinner != nil ? CGSize(width: line, height: line) : has ? picture.image!.size : .zero, own = CGSize(width: full.width, height: full.height - a.top - a.bottom)
+        let least = has && c.imageReservation > 0 ? picture.image?.symbolName == nil ? c.imageReservation : UIFontMetrics.default.scaledValue(for: c.imageReservation, compatibleWith: button.traitCollection) : 0
+        let part = beside ? CGSize(width: max(own.width, least), height: own.height) : CGSize(width: own.width, height: max(own.height, least))
         let sign = mark.superview == nil ? CGSize.zero : mark.image!.size, signRoom = sign == .zero ? 0 : sign.width + 4
         let limit = (room?.width ?? most) - e.leading - e.trailing - signRoom, gap = has && (words.superview != nil || more.superview != nil) ? c.imagePadding : 0
         let left = beside ? limit - part.width - gap : limit
@@ -234,7 +245,7 @@ extension UIButton.Configuration {
         func snap(_ r: CGRect) -> CGRect { let x = flip ? all.width - r.maxX : r.minX; return CGRect(x: (x * px - 0.01).rounded() / px, y: (r.minY * px - 0.01).rounded() / px, width: r.width, height: r.height) }
         p.words = snap(CGRect(x: textAt.x + lie(t), y: textAt.y, width: t.width, height: t.height))
         p.more = snap(CGRect(x: textAt.x + lie(m), y: textAt.y + t.height + between, width: m.width, height: m.height))
-        p.picture = snap(CGRect(x: pictureAt.x, y: pictureAt.y - a.top, width: full.width, height: full.height))
+        p.picture = snap(CGRect(x: pictureAt.x + (part.width - own.width) / 2, y: pictureAt.y + (part.height - own.height) / 2 - a.top, width: full.width, height: full.height))
         // It stands at the end, wherever the words are.
         p.mark = snap(CGRect(x: all.width - e.trailing - sign.width, y: y + (inner.height - sign.height) / 2, width: sign.width, height: sign.height))
         words.textAlignment = c.titleAlignment == .automatic && (!has || more.superview == nil) ? .natural : align == .center ? .center : (align == .trailing) != flip ? .right : .left

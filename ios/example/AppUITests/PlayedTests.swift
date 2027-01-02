@@ -66,9 +66,9 @@ final class PlayedTests: XCTestCase {
     }
     func testAPopover() {
         open("over")
-        check(app.staticTexts["In a popover"], 153.333, 163.5, 94, 20.333, near: 0.67)
+        check(app.staticTexts["In a popover"], 153.333, 163.5, 94, 20.333)
         open("over", lying: true)
-        check(app.staticTexts["In a popover"], 389.333, 101.5, 94, 20.333, near: 0.67)
+        check(app.staticTexts["In a popover"], 389.333, 101.5, 94, 20.333)
         app.otherElements["PopoverDismissRegion"].tap()
         XCTAssertTrue(app.staticTexts["In a popover"].waitForNonExistence(timeout: 3))
     }

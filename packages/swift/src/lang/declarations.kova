@@ -1,3 +1,6 @@
+import std::math
+import std::mem
+
 // Declarations, their modifiers and attributes.
 
 // A word that can begin a declaration, or stand before it. The rest is decided by `declares`.
@@ -843,15 +846,286 @@ fn (p: mut Parser)->type_rest(
     if kind == Nk.Enum || kind == Nk.Extension {
         place = "at end of"
     }
+    let open: u32 = p.tok.at
     if kind == Nk.Protocol {
         p->want_last(Tk.LeftBrace, "expected '{' in protocol type")
     } else {
         p->want_last(Tk.LeftBrace, "expected '{' in ${what}")
     }
-    let members: u32 = p->member_items()
+    var members: [2]u32 = [0, 0]
+    if p.leaves && p.failure == null && !p.is(Tk.RightBrace) {
+        members = p->types_alone(open)
+    } else {
+        members[0] = p->member_items()
+    }
     p->close(Tk.RightBrace, "expected '}' ${place} ${what}")
-    let record: u32 = p.tree->list([generics, inherits, requirements, members, subject])
+    let record: u32 = p.tree->list([
+        generics,
+        inherits,
+        requirements,
+        members[0],
+        subject,
+        members[1],
+    ])
     return p->node(kind, at, name, mods, record)
+}
+
+// Of a library's type what says that its members wait for who asks for them, and the types among
+// them. Those can't wait: a name is looked for there without anybody asking for the type.
+fn (p: mut Parser)->types_alone(open: u32) [2]u32 {
+    var seen = Seen.new()
+    seen.of_type = true
+    let past: usize = p.past_group_noting(usize(open), mut seen)
+    p.overrides->append(own seen.overrides)
+    if p.byte(past - 1) != '}' || open + 1 >= OPERATED {
+        return [p->member_items(), 0]
+    }
+    // Where the blocks in it end is known by now.
+    let around: List<[2]u32> = mem::replace(mut p.blocks, own seen.blocks)
+    if seen.unsure && seen.types.len() > 0 {
+        let members: u32 = p->member_items()
+        p.blocks = own around
+        return [members, 0]
+    }
+    var types = List<u32>.new()
+    for at in seen.types {
+        p->go_to(usize(at))
+        types->push(p->declaration(true))
+    }
+    p.blocks = own around
+    if seen.overriding.len() > 0 {
+        p.overriding->put(open + 1, own seen.overriding)
+    }
+    // The brace is the token that comes next.
+    p->go_to(past - 1)
+    var left: u32 = UNREAD | (open + 1)
+    if seen.operators {
+        left |= OPERATED
+    }
+    return [left, p.tree->list(types)]
+}
+
+// Passes over the function or variable that comes next and notes its name and its place. False if
+// it is something else, or one that has to be read: an operator, what has no block or value, what
+// an instance keeps, and what is found by anything else than its name. What is `alone`, in no type,
+// is as the constants of one are.
+fn (p: mut Parser)->leave_member(alone: bool) bool {
+    let from: usize = usize(p.tok.at)
+    let head: Head = p.head_at(from)
+    let word: String = p.src[head.at..<p.word_end(head.at)]
+    let is_variable: bool = word == "var" || word == "let"
+    if word != "func" && !is_variable {
+        return false
+    }
+    let name: usize = p.past_blanks(p.word_end(head.at))
+    let end: usize = p.word_end(name)
+    if end == name || (end == name + 1 && p.src[name] == '_') {
+        return false
+    }
+    let place: usize = p.past_types(end, is_variable)
+    if place == 0 {
+        return false
+    }
+    var past: usize = 0
+    if p.src[place] == '=' {
+        if head.wraps || !(alone || head.fixed) {
+            return false
+        }
+        past = p.past_value(place + 1)
+    } else {
+        if is_variable {
+            let first: usize = p.past_space(place + 1)
+            match p.src[first..<p.word_end(first)] {
+                "willSet", "didSet", "init" => return false
+                _ => {}
+            }
+            if p.byte(first) == '@' {
+                // Whatever comes after it
+                return false
+            }
+        }
+        past = p.known_end(u32(place))
+        if past == 0 {
+            var seen = Seen.new()
+            past = p.past_group_noting(place, mut seen)
+            p.overrides->append(own seen.overrides)
+        }
+        if p.byte(past - 1) != '}' {
+            return false
+        }
+    }
+    if past == 0 {
+        return false
+    }
+    p.left->append([p->intern_range(name, end), u32(from)])
+    p->go_to(past)
+    return true
+}
+
+// What may stand before a member that can be left
+struct Head {
+    // Where its own word is, `func`; or a word that says that it can't be left
+    at: usize,
+    // It is the type's: `static`, `class`.
+    fixed: bool,
+    // An attribute may be a wrapper.
+    wraps: bool,
+}
+
+fn (p: Parser).head_at(i: usize) Head {
+    var head = Head{ at: i, fixed: false, wraps: false }
+    for {
+        head.at = p.past_space(head.at)
+        var end: usize = p.word_end(head.at)
+        if p.byte(head.at) == '@' {
+            end = p.word_end(head.at + 1)
+            match p.src[(head.at + 1)..<end] {
+                // It has no block, or C asks for it.
+                "_native", "_silgen_name", "_c", "_cdecl" => return head
+                // `@objc(name)`
+                "objc" => {
+                    if p.byte(end) == '(' {
+                        return head
+                    }
+                }
+                "available", "MainActor", "_spi", "inlinable", "usableFromInline" => {}
+                "_disfavoredOverload", "preconcurrency", "nonobjc" => {}
+                _ => head.wraps = true
+            }
+        } else {
+            match p.src[head.at..<end] {
+                "public", "open", "internal", "private", "fileprivate", "package", "final" => {}
+                "mutating", "nonmutating", "nonisolated" => {}
+                "static", "class" => head.fixed = true
+                _ => return head
+            }
+        }
+        if p.byte(end) == '(' {
+            end = p.past_group(end)
+        }
+        head.at = end
+    }
+}
+
+// Whether a member of a type begins at a place, rather than something of the one before.
+fn (p: Parser).begins_member(at: usize) bool {
+    match p.src[at..<p.word_end(at)] {
+        "" => return p.byte(at) == '@' || p.byte(at) == '#' || p.byte(at) == '}'
+        "func", "var", "let", "init", "case", "subscript", "deinit", "typealias" => return true
+        "struct", "class", "enum", "actor", "protocol", "extension", "associatedtype" => return true
+        "public", "open", "internal", "private", "fileprivate", "package", "final" => return true
+        "static", "override", "mutating", "nonmutating", "nonisolated", "indirect" => return true
+        "lazy", "weak", "unowned", "dynamic", "required", "convenience", "distributed" => {
+            return true
+        }
+        "prefix", "postfix", "infix", "optional", "macro", "isolated" => return true
+        _ => return false
+    }
+}
+
+// From behind the name of a function or a variable, over the types that are said of it, to its
+// block or to the `=` before its value; 0 if neither is seen
+fn (p: Parser).past_types(i: usize, is_variable: bool) usize {
+    var at: usize = i
+    // How many `<` are open
+    var angles: usize = 0
+    for {
+        at = p.past_space(at)
+        let end: usize = p.word_end(at)
+        if end > at {
+            if p.begins_member(at) {
+                // It was one without a block, and this is the next member.
+                return 0
+            }
+            at = end
+            continue
+        }
+        match p.byte(at) {
+            '{' => return at
+            '(', '[' => at = p.past_group(at)
+            '=' => {
+                if is_variable {
+                    return at
+                }
+                at += 1
+            }
+            '-' => at += 1 + usize(p.byte(at + 1) == '>')
+            '<' => {
+                angles += 1
+                at += 1
+            }
+            '>' => {
+                angles -= usize(angles > 0)
+                at += 1
+            }
+            ',' => {
+                if is_variable && angles == 0 {
+                    // `let a: Int, b = 2`
+                    return 0
+                }
+                at += 1
+            }
+            ':', '.', '?', '!', '&', '@', '~' => at += 1
+            _ => return 0
+        }
+    }
+}
+
+// Where the value is over that begins at a place, as far as the next member is seen at the begin of
+// a line; or 0
+fn (p: Parser).past_value(i: usize) usize {
+    var at: usize = i
+    for at < p.limit {
+        match p.byte(at) {
+            '\n' => {
+                let next: usize = p.past_space(at)
+                if next >= p.limit || p.begins_member(next) {
+                    return at
+                }
+                at = next
+            }
+            ';', '}' => return at
+            '(', '[', '{' => at = p.past_group(at)
+            '"', '#' => {
+                if !p.opens_string(at) {
+                    return 0
+                }
+                at = p.quote_at(at).end
+                if at == 0 {
+                    return 0
+                }
+            }
+            '/' => {
+                let past: usize = p.past_comment(at)
+                if past == at {
+                    return 0
+                }
+                at = past
+            }
+            // Another one follows, or it isn't understood.
+            ',', ')', ']', 0 => return 0
+            _ => at = math::max(at + 1, p.word_end(at))
+        }
+    }
+    return p.limit
+}
+
+// Goes on at another place of the same block.
+fn (p: mut Parser)->go_to(at: usize) {
+    p.at = at
+    p.tok = NO_TOKEN
+    p.tok.end = u32(at)
+    p->next()
+}
+
+// Of the types that were read before, the one that begins at a place, or 0
+fn (p: Parser).known_type(at: u32) u32 {
+    for one in p.tree.items(p.known) {
+        if p.tree.at(one).at == at {
+            return one
+        }
+    }
+    return 0
 }
 
 fn (p: mut Parser)->member_items() u32 {
@@ -863,6 +1137,17 @@ fn (p: mut Parser)->member_items() u32 {
             break
         }
         let from: u32 = p.tok.at
+        if p.known != 0 {
+            let type: u32 = p.known_type(from)
+            if type != 0 {
+                out->push(type)
+                p->go_to(usize(p.tree.at(type).end))
+                continue
+            }
+        }
+        if p.leaves_most && p->leave_member(false) {
+            continue
+        }
         let one: u32 = p->declaration(true)
         if p.failure == null {
             out->push(one)

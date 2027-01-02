@@ -1,5 +1,6 @@
 import gfx
 import gfx::raster
+import gfx::sfnt
 import std
 import std::math
 import std::testing
@@ -267,6 +268,26 @@ test "a layer that says nothing of its bounds gets those of what is in it" (sim:
     ]).painted(sim.io())
     let alone: gfx::Surface = mixed_list([0, n(0.5), 0, 0]).painted(sim.io())
     testing::expect(whole.pixels == alone.pixels)
+    // What a blur adds around it, too
+    let wide: gfx::Surface = mixed_list([
+        0,
+        n(0.5),
+        1,
+        n(0.0),
+        n(0.0),
+        n(80.0),
+        n(100.0),
+        1,
+        0,
+        n(3.0),
+    ]).painted(sim.io())
+    let soft: gfx::Surface = mixed_list([0, n(0.5), 0, 1, 0, n(3.0)]).painted(sim.io())
+    for i in 0..<wide.pixels.len() {
+        let a: u32 = wide.pixels[i]
+        let b: u32 = soft.pixels[i]
+        testing::expect((a >> 24) == (b >> 24))
+        testing::expect((a & 255) <= (b & 255) + 1 && (b & 255) <= (a & 255) + 1)
+    }
 
     var m = Maker.new(1000, 1000, 1.0)
     m->mixture()
@@ -322,8 +343,8 @@ test "glass is made in bands that nobody sees" (sim: testing::World) {
     var m = Maker.new(40, 320, 1.0)
     m->red_box(0.0, 0.0, 40.0, 320.0)
     m->begin(14)
-    m->words([n(6.0), n(2.0), n(0.5), n(0.5), 0, n(0.3), n(0.6), 0, 0, 0, 0, 0])
-    m->words([n(11.0), n(20.0), n(0.2), n(0.1), n(0.1), n(0.1), 0])
+    m->words([n(6.0), n(2.0), n(0.5), n(0.2), n(0.5), 0, n(0.3), n(0.6), 0, 0, 0, 0, 0])
+    m->words([n(11.0), n(20.0), n(0.2), n(0.1), 0, 0, n(0.3), 0, n(0.3), 0, 0])
     m->words([1, n(4.0), n(4.0), n(32.0), n(312.0), n(16.0), n(16.0), n(16.0), n(16.0), 0])
     m->end()
     let s: gfx::Surface = m.painted(sim.io())
@@ -334,6 +355,123 @@ test "glass is made in bands that nobody sees" (sim: testing::World) {
     }
     testing::expect(s.pixel(20, 100) != 0xFF0000FF)
     testing::expect(s.pixel(1, 100) == 0xFF0000FF)
+}
+
+// A pane over a step from black to red at 60, whose colours go by so much towards what is sharp
+// where that is brighter or darker. `more` is what its flags say.
+fn paned(up: f32, down: f32, more: []u32, io: std::Io) gfx::Surface {
+    var m = Maker.new(120, 60, 1.0)
+    m->begin(8)
+    m->words([0, 0, n(1.0), 0, 0, 0, 0, n(1.0)])
+    m->words([0, 0, 0, n(120.0), n(60.0)])
+    m->end()
+    m->red_box(60.0, 0.0, 60.0, 60.0)
+    m->begin(14)
+    m->words([n(6.0), n(0.3), n(up), n(down), n(1.0), 0, 0, n(1.0), 0, 0, 0, 0, 0])
+    m->words([0, 0, 0, 0, 0, 0, n(0.8), 0, n(0.5), 0])
+    m->words(more)
+    m->words([1, n(4.0), n(10.0), n(112.0), n(40.0), n(9.0), n(9.0), n(9.0), n(9.0), 0])
+    m->end()
+    return m.painted(io)
+}
+
+test "what is sharp under glass counts by how bright it is" (sim: testing::World) {
+    let plain: gfx::Surface = paned(0.0, 0.0, [0], sim.io())
+    let bright: gfx::Surface = paned(0.8, 0.0, [0], sim.io())
+    let dark: gfx::Surface = paned(0.0, 0.8, [0], sim.io())
+    for x in u32(20)..<100 {
+        let was: u32 = plain.pixel(x, 30) & 0xFF
+        let up: u32 = bright.pixel(x, 30) & 0xFF
+        let down: u32 = dark.pixel(x, 30) & 0xFF
+        testing::expect(up >= was && down <= was)
+        testing::expect((up > was + 8) == (x >= 60 && x < 70))
+        testing::expect((down + 8 < was) == (x < 60 && x >= 50))
+    }
+}
+
+test "large glass has some of its colour from far away" (sim: testing::World) {
+    // Half of it everywhere, then as much as it is bright there
+    let all: gfx::Surface = paned(0.0, 0.0, [1, n(20.0), 0, n(0.5), 0, 0, 0, 0], sim.io())
+    let bright: gfx::Surface = paned(0.0, 0.0, [1, n(20.0), 0, 0, n(0.5), 0, 0, 0], sim.io())
+    let light: gfx::Surface = paned(0.0, 0.0, [1, n(20.0), 0, n(0.5), 0, 0, 0, n(1.0)], sim.io())
+    let red: u32 = all.pixel(30, 30) & 0xFF
+    testing::expect(red >= 5 && red <= 8 && ((all.pixel(30, 30) >> 8) & 0xFF) == 0)
+    testing::expect((bright.pixel(30, 30) & 0xFF) == 0)
+    testing::expect((light.pixel(30, 30) & 0xFF) > red)
+    // Near its left side it is seen from farther left, in the middle from where it is
+    let out: gfx::Surface = paned(0.0, 0.0, [1, n(20.0), n(60.0), n(0.5), 0, 0, 0, 0], sim.io())
+    testing::expect((out.pixel(30, 30) & 0xFF) + 2 <= red)
+    testing::expect(((out.pixel(61, 30) & 0xFF) + 2 - (all.pixel(61, 30) & 0xFF)) <= 4)
+}
+
+test "a lens bends what is under round glass without teeth" (sim: testing::World) {
+    // Red from 44 points on, and a round pane of 40 points with its middle at 45
+    var m = Maker.new(240, 270, 3.0)
+    m->begin(8)
+    m->words([0, 0, n(1.0), 0, 0, 0, 0, n(1.0)])
+    m->words([0, 0, 0, n(80.0), n(90.0)])
+    m->end()
+    m->red_box(0.0, 44.0, 80.0, 46.0)
+    m->begin(14)
+    m->words([n(0.5), n(0.5), n(1.0), n(1.0), n(1.0), 0, 0, n(1.0), 0, 0, 0, 0, 0])
+    m->words([n(15.0), n(25.0), 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    m->words([1, n(20.0), n(25.0), n(40.0), n(40.0)])
+    m->words([n(20.0), n(20.0), n(20.0), n(20.0), 0])
+    m->end()
+    let s: gfx::Surface = m.painted(sim.io())
+    // How much of it stands above that in each column: less and less from the edge to the middle
+    var last: f32 = -1.0
+    for x in u32(78)..<120 {
+        var high: f32 = 0.0
+        for y in u32(108)..<132 {
+            high += f32(s.pixel(x, y) & 0xFF) / 255.0
+        }
+        testing::expect(last < 0.0 || high < last + 0.1)
+        last = high
+    }
+}
+
+test "the hair around glass takes light away, and has the colour of the glass" (
+    sim: testing::World,
+) {
+    let plain: gfx::Surface = paned(0.0, 0.0, [0], sim.io())
+    testing::expect(plain.pixel(90, 52) == 0xFF0000FF)
+    // A part of the light that red has, and not all of the hair is there
+    let red: u32 = plain.pixel(90, 50) & 0xFF
+    testing::expect(red >= 238 && red <= 241)
+}
+
+// A green tint, a quarter of it over black and three over white
+fn green(share: f32, hair: u32, io: std::Io) gfx::Surface {
+    return paned(0.0, 0.0, [2, n(share), hair, 0, n(0.25), 0, 0, n(0.75), 0, 0, n(1.0), 0], io)
+}
+
+test "a tint goes by how bright the glass is, and lies over its hair too if it should" (
+    sim: testing::World,
+) {
+    let all: gfx::Surface = green(1.0, 1, sim.io())
+    testing::expect(all.pixel(20, 30) == 0xFF004000)
+    let over: u32 = all.pixel(90, 30)
+    testing::expect((over & 0xFF) == 0 && ((over >> 8) & 0xFF) >= 89 && ((over >> 8) & 0xFF) <= 93)
+    let half: u32 = green(0.5, 1, sim.io()).pixel(90, 30)
+    testing::expect((half & 0xFF) >= 126 && (half & 0xFF) <= 129)
+    testing::expect(((half >> 8) & 0xFF) >= 44 && ((half >> 8) & 0xFF) <= 47)
+    testing::expect(((all.pixel(90, 50) >> 8) & 0xFF) > 20)
+    testing::expect(((green(1.0, 0, sim.io()).pixel(90, 50) >> 8) & 0xFF) == 0)
+}
+
+test "what falls into a hole is dark around it" (sim: testing::World) {
+    var m = Maker.new(60, 60, 1.0)
+    m->begin(10)
+    m->words([0, 0, n(3.0), 0, 0, 0, n(1.0), 2, 0])
+    m->words([1, n(20.0), n(20.0), n(20.0), n(20.0), n(4.0), n(4.0), n(4.0), n(4.0), 0])
+    m->end()
+    let s: gfx::Surface = m.painted(sim.io())
+    testing::expect((s.pixel(30, 30) >> 24) < 4)
+    testing::expect((s.pixel(30, 11) >> 24) > 250)
+    testing::expect((s.pixel(30, 20) >> 24) > 90 && (s.pixel(30, 20) >> 24) < 160)
+    // As far as four sigmas
+    testing::expect((s.pixel(30, 6) >> 24) == 0)
 }
 
 test "glass that stays where it is looks the same each time" (sim: testing::World) {
@@ -350,8 +488,8 @@ test "glass that stays where it is looks the same each time" (sim: testing::Worl
                 m->op(5, [0, n(0.5), 0, 0])
             }
             m->begin(14)
-            m->words([n(6.0), n(2.0), n(0.5), n(0.5), 0, n(0.3), n(0.6), 0, 0, 0, 0, 0])
-            m->words([n(11.0), n(20.0), n(0.2), n(0.1), n(0.1), n(0.1), 0])
+            m->words([n(6.0), n(2.0), n(0.5), n(0.2), n(0.5), 0, n(0.3), n(0.6), 0, 0, 0, 0, 0])
+            m->words([n(11.0), n(20.0), n(0.2), n(0.1), 0, 0, n(0.3), 0, n(0.3), 0, 0])
             let x: f32 = 10.0 + f32(where / 2) * 50.0
             m->words([1, n(x), n(30.0), n(90.0), n(120.0)])
             m->words([n(30.0), n(30.0), n(30.0), n(30.0), 0])
@@ -564,4 +702,109 @@ test "what two colours take from white is taken twice" (sim: testing::World) {
     m->grey_box(0.8, 0.0, 0.0, 4.0, 4.0)
     m->op(8, [0, 26, n(1.0), 0, n(0.4), n(0.1), n(1.0), n(1.0), 0, n(0.0), n(0.0), n(4.0), n(4.0)])
     testing::expect(m.painted(sim.io()).pixel(1, 1) == 0xFFCC0033)
+}
+
+// The letter `l` of the system's font, `size` high, with its foot at y 30.
+fn (m: mut Maker)->stem(x: f32, y: f32, size: f32) {
+    m->op(20, [1, 1, n(400.0), n(0.0), 0, 0])
+    m->begin(12)
+    m->words([1, n(size), 1, 0, n(1.0), 0, n(0.0), n(0.0), n(0.0), n(1.0)])
+    m->words([1, 1, n(x), n(y), n(size * 0.25), 0x6C])
+    m->end()
+}
+
+// Where its ink begins in a row, as how much of the px there is covered says, and where it ends
+// below.
+struct Edges {
+    left: f32,
+    foot: f32,
+}
+
+fn edges(s: gfx::Surface) Edges {
+    var out = Edges{ left: -1.0, foot: -1.0 }
+    for x in 0..<s.width {
+        if out.left < 0.0 && alpha(s, x, 24) > 0 {
+            out.left = f32(x + 1) - f32(alpha(s, x, 24)) / 255.0
+        }
+    }
+    let inside: u32 = u32(out.left) + 2
+    for y in 20..<s.height {
+        if alpha(s, inside, y) > 0 {
+            out.foot = f32(y) + f32(alpha(s, inside, y)) / 255.0
+        }
+    }
+    return out
+}
+
+fn stem_at(way: u32, x: f32, y: f32, size: f32, io: std::Io) Edges {
+    var m: Maker = Maker.new(60, 40, 1.0)
+    m->op(21, [way, n(0.0)])
+    m->stem(x, y, size)
+    return edges(m.painted(io))
+}
+
+fn is_at(a: f32, b: f32) bool {
+    return math::abs(a - b) < 0.02
+}
+
+test "letters stand on whole px, and small ones on parts of them" (sim: testing::World) {
+    let io: std::Io = sim.io()
+    let large: Edges = stem_at(0, 10.0, 30.0, 40.0, io)
+    let moved: Edges = stem_at(0, 10.9, 29.1, 40.0, io)
+    testing::expect(is_at(large.foot, 30.0))
+    testing::expect(is_at(moved.left, large.left))
+    testing::expect(is_at(moved.foot, 30.0))
+    let small: Edges = stem_at(0, 10.0, 30.0, 24.0, io)
+    testing::expect(is_at(stem_at(0, 10.45, 30.0, 24.0, io).left, small.left))
+    testing::expect(is_at(stem_at(0, 10.55, 30.0, 24.0, io).left, small.left + 0.5))
+    // On whole px however small they are, or where the pens are
+    testing::expect(is_at(stem_at(2, 10.55, 30.0, 24.0, io).left, small.left))
+    let exact: Edges = stem_at(1, 10.3, 29.7, 40.0, io)
+    testing::expect(is_at(exact.left, large.left + 0.3))
+    testing::expect(is_at(exact.foot, 29.7))
+}
+
+test "letters in the picture of a layer are laid down with it" (sim: testing::World) {
+    let io: std::Io = sim.io()
+    let still: Edges = stem_at(0, 10.0, 30.0, 40.0, io)
+    var m: Maker = Maker.new(60, 40, 1.0)
+    m->op(1, [])
+    m->op(3, [n(1.0), n(0.0), n(0.0), n(1.0), n(0.25), n(0.0)])
+    m->op(21, [0, n(1.0)])
+    m->stem(10.0, 30.0, 40.0)
+    m->op(2, [])
+    let s: gfx::Surface = m.painted(io)
+    let first: u32 = u32(still.left)
+    // Each px is made of three parts of itself and one of the one before it.
+    testing::expect(alpha(s, first + 1, 24) > 185)
+    testing::expect(alpha(s, first + 2, 24) == 255)
+    let plain: u32 = alpha_of_still(first, io)
+    testing::expect(math::abs(f32(alpha(s, first, 24)) - f32(plain) * 0.75) < 1.5)
+}
+
+fn alpha_of_still(x: u32, io: std::Io) u32 {
+    var m: Maker = Maker.new(60, 40, 1.0)
+    m->stem(10.0, 30.0, 40.0)
+    return alpha(m.painted(io), x, 24)
+}
+
+test "letters are where our own font has them when nobody says where an iPhone does" (
+    sim: testing::World,
+) {
+    let io: std::Io = sim.io()
+    let opened: Fonts!std::IoError = Fonts.open([], "", io)
+    if opened.error != null {
+        panic("no fonts")
+    }
+    var fonts: Fonts = own opened
+    // As if tools/places.py --none had taken the file away
+    fonts.reads_places = true
+    let at: Place = Place.of(PLAIN, 400.0, 17.0, false, false)
+    let wish = sfnt::AxisValue{ tag: OPTICAL_SIZE, value: at.shape() }
+    let set: gfx::FontSet = fonts->select(FAMILIES[SANS], at.thick(), [wish], false)
+    let letter: Letter = fonts->letter(set, Fitting.Placed{ at: at }, "H").clone()
+    testing::expect(!letter.placed)
+    // As high as Inter's capitals
+    let box: raster::Rect = letter.path.bounds()
+    testing::expect(is_at((box.bottom - box.top) / KEPT_SIZE, 1490.0 / 2048.0))
 }

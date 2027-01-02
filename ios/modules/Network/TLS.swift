@@ -1,3 +1,4 @@
+@_exported import Security
 import Foundation
 
 // What is asked of TLS, and what came of it, by the C names that Apple's systems have for that
@@ -7,6 +8,10 @@ public class NWProtocolTLS: NWProtocol {
     public class Options: NWProtocolOptions, @unchecked Sendable { public let securityProtocolOptions = sec_protocol_options_t(); public override init() {} }
     public class Metadata: NWProtocolMetadata, @unchecked Sendable { public let securityProtocolMetadata: sec_protocol_metadata_t; init(_ m: sec_protocol_metadata_t) { securityProtocolMetadata = m } }
 }
+@objc public protocol OS_sec_object: NSObjectProtocol {}
+public typealias sec_object_t = any OS_sec_object
+public func sec_retain(_ o: UnsafeMutableRawPointer!) -> UnsafeMutableRawPointer! { _ = Unmanaged<NSObject>.fromOpaque(o).retain(); return o }
+public func sec_release(_ o: UnsafeMutableRawPointer!) { Unmanaged<NSObject>.fromOpaque(o).release() }
 public typealias sec_protocol_options_t = OS_sec_protocol_options
 public typealias sec_protocol_metadata_t = OS_sec_protocol_metadata
 public typealias sec_trust_t = OS_sec_trust
@@ -14,7 +19,7 @@ public typealias sec_certificate_t = OS_sec_certificate
 public typealias sec_identity_t = OS_sec_identity
 public typealias sec_protocol_verify_complete_t = (Bool) -> Void
 public typealias sec_protocol_verify_t = (sec_protocol_metadata_t, sec_trust_t, @escaping sec_protocol_verify_complete_t) -> Void
-public final class OS_sec_protocol_options: NSObject, @unchecked Sendable {
+public final class OS_sec_protocol_options: NSObject, OS_sec_object, @unchecked Sendable {
     var least = tls_protocol_version_t.TLSv12, most = tls_protocol_version_t.TLSv13, protocols: [String] = [], name: String?, judge: (sec_protocol_verify_t, DispatchQueue)?, choose: (sec_protocol_challenge_t, DispatchQueue)?
     /// Whether the other end has to show a certificate: who listens doesn't ask for one if nobody says so.
     var hint: [UInt8]?, picks: (sec_protocol_pre_shared_key_selection_t, DispatchQueue)?, renews: (sec_protocol_key_update_t, DispatchQueue)?
@@ -28,7 +33,7 @@ public typealias sec_protocol_key_update_complete_t = () -> Void
 public typealias sec_protocol_key_update_t = (sec_protocol_metadata_t, @escaping sec_protocol_key_update_complete_t) -> Void
 public typealias sec_protocol_challenge_complete_t = (sec_identity_t?) -> Void
 public typealias sec_protocol_challenge_t = (sec_protocol_metadata_t, @escaping sec_protocol_challenge_complete_t) -> Void
-public final class OS_sec_protocol_metadata: NSObject, @unchecked Sendable {
+public final class OS_sec_protocol_metadata: NSObject, OS_sec_object, @unchecked Sendable {
     let version: tls_protocol_version_t, suite: tls_ciphersuite_t, chain: [SecCertificate]
     private let chosen: UnsafeMutablePointer<CChar>?, name: UnsafeMutablePointer<CChar>?
     /// The connection itself, for what is only made when somebody asks
@@ -38,9 +43,9 @@ public final class OS_sec_protocol_metadata: NSObject, @unchecked Sendable {
     var negotiated: UnsafePointer<CChar>? { chosen.map { UnsafePointer($0) } }
     var server: UnsafePointer<CChar>? { name.map { UnsafePointer($0) } }
 }
-public final class OS_sec_trust: NSObject, @unchecked Sendable { let trust: SecTrust; init(_ t: SecTrust) { trust = t } }
-public final class OS_sec_certificate: NSObject, @unchecked Sendable { let certificate: SecCertificate; init(_ c: SecCertificate) { certificate = c } }
-public final class OS_sec_identity: NSObject, @unchecked Sendable { let identity: SecIdentity, others: [SecCertificate]; init(_ i: SecIdentity, _ o: [SecCertificate]) { (identity, others) = (i, o) } }
+public final class OS_sec_trust: NSObject, OS_sec_object, @unchecked Sendable { let trust: SecTrust; init(_ t: SecTrust) { trust = t } }
+public final class OS_sec_certificate: NSObject, OS_sec_object, @unchecked Sendable { let certificate: SecCertificate; init(_ c: SecCertificate) { certificate = c } }
+public final class OS_sec_identity: NSObject, OS_sec_object, @unchecked Sendable { let identity: SecIdentity, others: [SecCertificate]; init(_ i: SecIdentity, _ o: [SecCertificate]) { (identity, others) = (i, o) } }
 
 public func sec_trust_create(_ t: SecTrust) -> sec_trust_t? { OS_sec_trust(t) }
 public func sec_trust_copy_ref(_ t: sec_trust_t) -> Unmanaged<SecTrust> { .passRetained(t.trust) }
@@ -89,8 +94,8 @@ public func sec_protocol_options_set_tls_ocsp_enabled(_ o: sec_protocol_options_
 public func sec_protocol_options_set_tls_sct_enabled(_ o: sec_protocol_options_t, _ b: Bool) { o.said["sct"] = b }
 public func sec_protocol_options_set_tls_is_fallback_attempt(_ o: sec_protocol_options_t, _ b: Bool) { o.said["fallback"] = b }
 public func sec_protocol_options_set_tls_renegotiation_enabled(_ o: sec_protocol_options_t, _ b: Bool) { o.said["renegotiation"] = b }
-public func sec_protocol_options_set_enable_encrypted_client_hello(_ o: sec_protocol_options_t, _ b: Bool) { o.said["ech"] = b }
-public func sec_protocol_options_get_enable_encrypted_client_hello(_ o: sec_protocol_options_t) -> Bool { o.said["ech"] ?? false }
+@available(iOS, unavailable) public func sec_protocol_options_set_enable_encrypted_client_hello(_ o: sec_protocol_options_t, _ b: Bool) { o.said["ech"] = b }
+@available(iOS, unavailable) public func sec_protocol_options_get_enable_encrypted_client_hello(_ o: sec_protocol_options_t) -> Bool { o.said["ech"] ?? false }
 public func sec_protocol_options_set_quic_use_legacy_codepoint(_ o: sec_protocol_options_t, _ b: Bool) { o.said["codepoint"] = b }
 public func sec_protocol_options_get_quic_use_legacy_codepoint(_ o: sec_protocol_options_t) -> Bool { o.said["codepoint"] ?? false }
 /// Of a way to agree on a key that isn't used any more
@@ -99,11 +104,6 @@ public func sec_protocol_options_are_equal(_ a: sec_protocol_options_t, _ b: sec
     a === b || a.least == b.least && a.most == b.most && a.protocols == b.protocols && a.name == b.name && a.suites == b.suites && a.asks == b.asks && a.needs == b.needs && a.identity === b.identity && a.said == b.said && a.hint == b.hint && a.known.elementsEqual(b.known) { $0.name == $1.name && $0.key == $1.key }
 }
 public func sec_protocol_options_add_pre_shared_key(_ o: sec_protocol_options_t, _ key: __DispatchData, _ name: __DispatchData) { o.known.append((Array(name._data), Array(key._data))) }
-public typealias SSLCipherSuite = UInt16
-public let TLS_PSK_WITH_AES_128_GCM_SHA256: SSLCipherSuite = 0x00A8, TLS_PSK_WITH_AES_256_GCM_SHA384: SSLCipherSuite = 0x00A9
-public let TLS_AES_128_GCM_SHA256: SSLCipherSuite = 0x1301, TLS_AES_256_GCM_SHA384: SSLCipherSuite = 0x1302, TLS_CHACHA20_POLY1305_SHA256: SSLCipherSuite = 0x1303
-public let TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256: SSLCipherSuite = 0xC02B, TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384: SSLCipherSuite = 0xC02C, TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256: SSLCipherSuite = 0xC02F
-public let TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384: SSLCipherSuite = 0xC030, TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256: SSLCipherSuite = 0xCCA8, TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256: SSLCipherSuite = 0xCCA9
 
 public func sec_protocol_metadata_get_negotiated_tls_protocol_version(_ m: sec_protocol_metadata_t) -> tls_protocol_version_t { m.version }
 public func sec_protocol_metadata_get_negotiated_tls_ciphersuite(_ m: sec_protocol_metadata_t) -> tls_ciphersuite_t { m.suite }

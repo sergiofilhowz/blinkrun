@@ -54,7 +54,9 @@ final class MappingTests: XCTestCase {
         let w = NSMigrationManager(sourceModel: a, destinationModel: b)
         try w.migrateStore(from: from, sourceType: NSSQLiteStoreType, options: nil, with: all, toDestinationURL: to, destinationType: NSSQLiteStoreType, destinationOptions: nil)
         XCTAssertEqual(w.migrationProgress, 1)
-        XCTAssertEqual(Policy.told, ["begin PersonToHuman", "make Person", "make Person", "make Person", "made 3", "begin DogToPet", "make Dog", "make Dog", "make Dog", "made 3", "join Human 1", "join Human 1", "join Human 1", "joined PersonToHuman", "join Pet 1", "join Pet 1", "join Pet 1", "joined DogToPet", "look PersonToHuman", "end PersonToHuman", "look DogToPet", "end DogToPet"])
+        func identifier(_ u: URL) throws -> String? { try NSPersistentStoreCoordinator.metadataForPersistentStore(type: .sqlite, at: u)[NSStoreUUIDKey] as? String }
+        XCTAssertEqual(try identifier(to), try identifier(from), "it is the same store afterwards")
+        XCTAssertEqual(Policy.told, ["begin PersonToHuman", "make Person", "make Person", "make Person", "made 0", "begin DogToPet", "make Dog", "make Dog", "make Dog", "made 0", "join Human 1", "join Human 1", "join Human 1", "joined PersonToHuman", "join Pet 1", "join Pet 1", "join Pet 1", "joined DogToPet", "look PersonToHuman", "end PersonToHuman", "look DogToPet", "end DogToPet"])
         XCTAssertEqual(try rows(stack(b, to)), ["Ada Byron 36 new [\"Bo\", \"Rex\"]", "Alan Turing 41 new []", "Grace Hopper 85 new [\"Io\"]"])
         // What an app stops says why, and the old store is as it was.
         let v = NSMigrationManager(sourceModel: a, destinationModel: b)

@@ -3,7 +3,7 @@ import Native
 
 // Endpoints, addresses, what a connection is to be like, and the state of the network. Connections and listeners are in Connection.swift.
 
-public protocol IPAddress: Sendable { var rawValue: Data { get }; init?(_ data: Data, _ interface: NWInterface?); var interface: NWInterface? { get }; var isLoopback: Bool { get }; var isLinkLocal: Bool { get }; var isMulticast: Bool { get } }
+public protocol IPAddress: Sendable { var rawValue: Data { get }; init?(_ data: Data, _ interface: NWInterface?); init?(_ string: String); var interface: NWInterface? { get }; var isLoopback: Bool { get }; var isLinkLocal: Bool { get }; var isMulticast: Bool { get } }
 public struct IPv4Address: IPAddress, Hashable, CustomDebugStringConvertible {
     public let rawValue: Data, interface: NWInterface?
     /// As C reads one: `1.2.3` is `1.2.0.3`.
@@ -39,6 +39,8 @@ public enum NWEndpoint: Hashable, Sendable, CustomDebugStringConvertible {
         case name(String, NWInterface?), ipv4(IPv4Address), ipv6(IPv6Address)
         public init(_ s: String) { self = IPv4Address(s).map { .ipv4($0) } ?? IPv6Address(s).map { a in a.asIPv4.map { .ipv4($0) } ?? .ipv6(a) } ?? .name(s, nil) }
         public init(stringLiteral s: String) { self.init(s) }
+        /// On this machine, whatever the network is like
+        var isNear: Bool { switch self { case .name(let n, _): n == "localhost"; case .ipv4(let a): a.isLoopback; case .ipv6(let a): a.isLoopback } }
         public var interface: NWInterface? { switch self { case .name(_, let i): i; case .ipv4(let a): a.interface; case .ipv6(let a): a.interface } }
         public var debugDescription: String { switch self { case .name(let s, let i): s + (i.map { "%\($0)" } ?? ""); case .ipv4(let a): "\(a)"; case .ipv6(let a): "\(a)" } }
     }
@@ -51,6 +53,14 @@ public enum NWEndpoint: Hashable, Sendable, CustomDebugStringConvertible {
         public var debugDescription: String { "\(rawValue)" }
     }
     case hostPort(host: Host, port: Port), service(name: String, type: String, domain: String, interface: NWInterface?), unix(path: String), url(URL)
+    /// The same place at another port; what hasn't one stays as it is.
+    @available(iOS 26.4, *) public init?(copying e: NWEndpoint, newPort p: Port) {
+        switch e {
+        case .hostPort(let h, _): self = .hostPort(host: h, port: p)
+        case .url(let u) where u.host != nil: var c = URLComponents(url: u, resolvingAgainstBaseURL: true)!; c.port = Int(p.rawValue); self = .url(c.url!)
+        default: self = e
+        }
+    }
     /// An endpoint only says where something is; what is said of a service comes with a browser's result.
     public var txtRecord: NWTXTRecord? { nil }
     public var interface: NWInterface? { switch self { case .hostPort(let h, _): h.interface; case .service(_, _, _, let i): i; default: nil } }
@@ -130,7 +140,8 @@ public final class NWPathMonitor: AsyncSequence, @unchecked Sendable {
     }
     public private(set) var queue: DispatchQueue?
     public var pathUpdateHandler: (@Sendable (NWPath) -> Void)?
-    private var wanted: NWInterface.InterfaceType?, refused: [NWInterface.InterfaceType] = []
+    private var wanted: NWInterface.InterfaceType?
+    private(set) var refused: [NWInterface.InterfaceType] = []
     public init() {}
     public init(requiredInterfaceType t: NWInterface.InterfaceType) { wanted = t }
     public init(prohibitedInterfaceTypes t: [NWInterface.InterfaceType]) { refused = t }
@@ -224,7 +235,7 @@ public class NWProtocolIP: NWProtocol {
 }
 public class NWProtocolWebSocket: NWProtocol {
     public static let definition = NWProtocolDefinition("WebSocket")
-    public enum Version: Sendable { case v13 }
+    public enum Version: Sendable { case version13 }
     public enum Opcode: Int, Sendable { case cont, text, binary, close = 8, ping, pong }
     public enum CloseCode: Equatable, Sendable {
         public enum Defined: UInt16, Sendable { case normalClosure = 1000, goingAway, protocolError, unsupportedData, noStatusReceived = 1005, abnormalClosure, invalidFramePayloadData, policyViolation, messageTooBig, mandatoryExtension, internalServerError, tlsHandshake = 1015 }
@@ -240,7 +251,7 @@ public class NWProtocolWebSocket: NWProtocol {
     public class Options: NWProtocolOptions, @unchecked Sendable {
         public var autoReplyPing = false, maximumMessageSize = 0, skipHandshake = false
         var protocols: [String] = [], headers: [(name: String, value: String)] = [], judge: (DispatchQueue, @Sendable ([String], [(name: String, value: String)]) -> Response)?
-        public init(_ v: Version = .v13) {}
+        public init(_ v: Version = .version13) {}
         public func setSubprotocols(_ p: [String]) { protocols = p }
         public func setAdditionalHeaders(_ h: [(name: String, value: String)]) { headers = h }
         public func setClientRequestHandler(_ q: DispatchQueue, handler h: @escaping @Sendable (_ subprotocols: [String], _ additionalHeaders: [(name: String, value: String)]) -> Response) { judge = (q, h) }
@@ -276,9 +287,11 @@ public class NWParameters: CustomDebugStringConvertible, @unchecked Sendable {
     }
     private(set) var privacy = PrivacyContext.default
     public func setPrivacyContext(_ c: PrivacyContext) { privacy = c }
-    public class func quic(alpn: [String]) -> NWParameters { unready("QUIC") }
-    public class func quicDatagram(alpn: [String]) -> NWParameters { unready("QUIC") }
-    public class var applicationService: NWParameters { unready("NWParameters.applicationService") }
+    /// For a service of an app on another phone nearby, which a simulator sees none of
+    public class var applicationService: NWParameters { let p = NWParameters.tcp; (p.isOfApps, p.note) = (true, "don't always open listener socket"); return p }
+    var isOfApps = false
+    /// What it says of itself when it is written
+    var note: String?
     public init(customIPProtocolNumber: UInt8) { unready("an IP protocol of one's own") }
     public private(set) var defaultProtocolStack = ProtocolStack()
     public var allowLocalEndpointReuse = false, requiredLocalEndpoint: NWEndpoint?, requiredInterfaceType = NWInterface.InterfaceType.other, requiredInterface: NWInterface?, includePeerToPeer = false, acceptLocalOnly = false, preferNoProxies = false, prohibitExpensivePaths = false, prohibitConstrainedPaths = false, prohibitedInterfaceTypes: [NWInterface.InterfaceType]?, prohibitedInterfaces: [NWInterface]?
@@ -296,11 +309,13 @@ public class NWParameters: CustomDebugStringConvertible, @unchecked Sendable {
         (p.allowLocalEndpointReuse, p.requiredLocalEndpoint, p.requiredInterfaceType, p.requiredInterface, p.includePeerToPeer, p.acceptLocalOnly, p.preferNoProxies) = (allowLocalEndpointReuse, requiredLocalEndpoint, requiredInterfaceType, requiredInterface, includePeerToPeer, acceptLocalOnly, preferNoProxies)
         (p.prohibitExpensivePaths, p.prohibitConstrainedPaths, p.prohibitedInterfaceTypes, p.prohibitedInterfaces) = (prohibitExpensivePaths, prohibitConstrainedPaths, prohibitedInterfaceTypes, prohibitedInterfaces)
         (p.serviceClass, p.multipathServiceType, p.expiredDNSBehavior, p.allowFastOpen, p.attribution, p.allowUltraConstrainedPaths, p.requiresDNSSECValidation, p.privacy) = (serviceClass, multipathServiceType, expiredDNSBehavior, allowFastOpen, attribution, allowUltraConstrainedPaths, requiresDNSSECValidation, privacy)
+        (p.isOfApps, p.note) = (isOfApps, note)
         return p
     }
     public var debugDescription: String {
-        var all = [defaultProtocolStack.transportProtocol == nil ? "generic" : udp ? "udp" : "tcp"]
+        var all = [defaultProtocolStack.transportProtocol == nil ? "generic" : quic ? "quic" : udp ? "udp" : "tcp"]
         if tls != nil { all.append("tls") }
+        if let note { all.append(note) }
         if let e = requiredLocalEndpoint { all.append("local: \(e)") }
         switch serviceClass { case .bestEffort: break; case .background: all.append("traffic class: 200"); case .responsiveData: all.append("traffic class: 300"); case .interactiveVideo: all.append("traffic class: 700"); case .interactiveVoice: all.append("traffic class: 800"); case .signaling: all.append("traffic class: 900") }
         if multipathServiceType != .disabled { all.append("multipath service: \(multipathServiceType)") }

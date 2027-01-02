@@ -60,17 +60,17 @@ import XCTest
         XCTAssertEqual(UIImage(cgImage: one.cgImage!, scale: 1, orientation: .right).withHorizontallyFlippedOrientation().imageOrientation, .rightMirrored)
     }
     func testWhatALineEndsIn() {
-        // Without dots the letters that fit stand there whole, whichever way it is said.
+        // Without dots the letters that fit stand there whole, whichever way it is said. A point of difference is that of our letters without packages/ios/fonts/Places.bin.
         for m in [NSLineBreakMode.byClipping, .byWordWrapping, .byCharWrapping] {
             let l = label(120)
             l.lineBreakMode = m
-            XCTAssertEqual(ink(l).to, 119.333, accuracy: 0.7, "\(m.rawValue)")
+            XCTAssertEqual(ink(l).to, 119.333, accuracy: 1.1, "\(m.rawValue)")
             XCTAssertEqual(ink(l).from, 0.667, accuracy: 0.5)
         }
         // No space is left after the dots that stand for the beginning.
         let head = label(120)
         head.lineBreakMode = .byTruncatingHead
-        XCTAssertEqual(ink(head).to, 110, accuracy: 0.7)
+        XCTAssertEqual(ink(head).to, 110, accuracy: 1.1)
     }
     /// A label that is too low has the lines that fit whole, at least one, and that in its middle even where it has less room than that.
     func testLowLabels() {

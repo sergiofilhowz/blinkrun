@@ -111,4 +111,49 @@ import XCTest
         try await Task.sleep(for: .milliseconds(600))
         XCTAssertEqual(heard.asked.count, 1); XCTAssertEqual(heard.ended, heard.asked); XCTAssertEqual(heard.signedIn, 1)
     }
+    /// As Apple's simulator has them: they stand in receipts, in an app's own files and in what it sends.
+    func testWhatIsWrittenForValues() {
+        XCTAssertEqual([Product.SubscriptionOffer.OfferType.introductory, .promotional, .winBack].map(\.rawValue), ["IntroOffer", "AdhocOffer", "Winback"])
+        XCTAssertEqual([Message.Reason.generic, .priceIncreaseConsent, .billingIssue, .winBackOffer].map(\.rawValue), [1, 2, 4, 5])
+        XCTAssertEqual([Product.PromotionInfo.Visibility.appStoreConnectDefault, .visible, .hidden].map(\.rawValue), [0, 1, 2])
+        XCTAssertEqual([SKStoreProductParameterITunesItemIdentifier, SKStoreProductParameterProductIdentifier], ["id", "offerName"])
+    }
+    func testWhatAStateHas() {
+        XCTAssertNil(EntitlementTaskState<VerificationResult<StoreKit.Transaction>?>.loading.transaction)
+        XCTAssertNil(EntitlementTaskState<VerificationResult<StoreKit.Transaction>?>.success(nil).transaction)
+        XCTAssertNotNil(ProductIconPhase.failure(StoreKitError.unknown).error)
+        XCTAssertNil(ProductIconPhase.loading.error)
+        XCTAssertEqual(SKError.privacyAcknowledgementRequired.rawValue, 9)
+    }
+    /// What an app shows as it is
+    func testWhatAPersonReads() {
+        func said(_ e: some LocalizedError) -> [String?] { [e.localizedDescription, e.failureReason, e.recoverySuggestion] }
+        XCTAssertEqual(said(StoreKitError.userCancelled), ["Request Canceled", "This request was canceled.", "Try again."])
+        XCTAssertEqual(said(StoreKitError.notAvailableInStorefront), ["Item Unavailable", "This item is unavailable in your country or region.", nil])
+        XCTAssertEqual(said(StoreKitError.networkError(URLError(.timedOut))), ["The operation couldn’t be completed. (NSURLErrorDomain error -1001.)", nil, nil])
+        XCTAssertEqual(said(Product.PurchaseError.invalidQuantity), ["Unable to Complete Purchase", "This quantity is invalid.", "Select a different quantity and try again."])
+        XCTAssertEqual(said(Product.PurchaseError.purchaseNotAllowed), ["Unable to Complete Purchase", "Purchases are currently not allowed on this device.", nil])
+        XCTAssertEqual([Product.SubscriptionInfo.RenewalState.subscribed, .inGracePeriod, .revoked].map(\.localizedDescription), ["Currently subscribed", "Billing grace period", "Access revoked"])
+        XCTAssertEqual([Product.ProductType.nonConsumable, .autoRenewable].map(\.localizedDescription), ["Non-consumable product", "Auto-renewable subscription"])
+        XCTAssertEqual([Product.SubscriptionPeriod.Unit.week, .year].map(\.localizedDescription), ["Week", "Year"])
+        XCTAssertEqual(Transaction.OfferType.code.localizedDescription, "Offer code")
+    }
+
+    private func name<T: Identifiable & Hashable>(_ t: T) -> String where T.ID == String { t.id }
+    func testWhatIsComparedAndWrittenDown() async throws {
+        let all = try await Product.products(for: ["shop.coins", "shop.monthly"])
+        XCTAssertEqual(all.count, 2)
+        for p in all { XCTAssertTrue(p.debugDescription.contains(p.id)) }
+        let here = await Storefront.current
+        XCTAssertEqual(here.map { name($0) }, here?.id)
+        XCTAssertEqual(Set([Product.SubscriptionRelationship.upgrade, .upgrade, .current]).count, 2)
+        let e: any LocalizedError = StoreKit.Transaction.RefundRequestError.failed
+        XCTAssertEqual([e.errorDescription, e.failureReason, e.recoverySuggestion], ["Unable to Request Refund", "Something went wrong.", "Try again."])
+        XCTAssertEqual(VerificationResult<String>.unverified("a", .invalidSignature).debugDescription, "\"a\"")
+        let options: [Product.PurchaseOption] = [.quantity(2), .simulatesAskToBuyInSandbox(true), .custom(key: "k", value: "v"), .custom(key: "k", value: Data([1, 2])), .onStorefrontChange { _ in true }]
+        XCTAssertEqual(options.map(\.debugDescription), ["\"quantity\": 2", "\"simulatesAskToBuyInSandbox\": true", "\"k\": v", "\"k\": AQI=", "\"onStorefrontChange\""])
+        XCTAssertEqual(Product.SubscriptionPeriod.everySixMonths.debugDescription, "6 Months")
+        let d = try JSONEncoder().encode([Product.PurchaseOption.SubscriptionRenewalBehavior.cancelImmediately])
+        XCTAssertEqual(try JSONDecoder().decode([Product.PurchaseOption.SubscriptionRenewalBehavior].self, from: d), [.cancelImmediately])
+    }
 }

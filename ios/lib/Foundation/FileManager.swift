@@ -255,15 +255,27 @@ open class FileManager: NSObject, @unchecked Sendable {
         open override func nextObject() -> Any? {
             if into { into = false; enter(now) }
             while !done, let last = open.last {
-                guard let name = open[open.count - 1].names.popLast() else { open.removeLast(); continue }
+                guard let name = open[open.count - 1].names.popLast() else {
+                    open.removeLast()
+                    // Each folder once more, when all in it was seen
+                    guard options.contains(.includesDirectoriesPostOrder), !last.folder.isEmpty else { continue }
+                    (now, isEnumeratingDirectoryPostOrder) = (last.folder, true)
+                    return shown(true)
+                }
+                isEnumeratingDirectoryPostOrder = false
                 now = last.folder.isEmpty ? name : "\(last.folder)/\(name)"
                 if options.contains(.skipsHiddenFiles), Files.isHidden("\(top)/\(now)") { continue }
                 let folder = Files.stat("\(top)/\(now)", follow: false).map { Files.type($0) == Files.folderBit } ?? false
                 into = folder && !options.contains(.skipsSubdirectoryDescendants) && !(options.contains(.skipsPackageDescendants) && FileManager.isPackage("\(top)/\(now)"))
-                guard let base else { return now }
-                return options.contains(.producesRelativePathURLs) ? URL(fileURLWithPath: now, isDirectory: folder, relativeTo: base) : base.appendingPathComponent(now, isDirectory: folder)
+                return shown(folder)
             }
             return nil
+        }
+        /// Whether the folder that it gave is one that it comes back to
+        open private(set) var isEnumeratingDirectoryPostOrder = false
+        private func shown(_ folder: Bool) -> Any {
+            guard let base else { return now }
+            return options.contains(.producesRelativePathURLs) ? URL(fileURLWithPath: now, isDirectory: folder, relativeTo: base) : base.appendingPathComponent(now, isDirectory: folder)
         }
     }
     static func isPackage(_ name: String) -> Bool { ["app", "bundle", "framework", "xcodeproj", "xcworkspace", "playground", "rtfd", "pages", "numbers", "key", "photoslibrary", "xcassets"].contains(Paths.ext(name)) || Files.finder(name) & Files.Finder.package != 0 }
@@ -404,7 +416,7 @@ open class FileManager: NSObject, @unchecked Sendable {
         guard !v.isEmpty else { throw CocoaError.file(_native_error(), p, reading: true) }
         return [.systemSize: NSNumber(value: v[0]), .systemFreeSize: NSNumber(value: v[2]), .systemNodes: NSNumber(value: v[3]), .systemFreeNodes: NSNumber(value: v[4]), .systemNumber: NSNumber(value: Files.stat(p)?[3] ?? 0)]
     }
-    open func mountedVolumeURLs(includingResourceValuesForKeys keys: [URLResourceKey]?, options: UInt = 0) -> [URL]? { [URL(fileURLWithPath: "/", isDirectory: true)] }
+    open func mountedVolumeURLs(includingResourceValuesForKeys keys: [URLResourceKey]?, options: VolumeEnumerationOptions = []) -> [URL]? { [URL(fileURLWithPath: "/", isDirectory: true)] }
 
     open func getRelationship(_ out: UnsafeMutablePointer<URLRelationship>, ofDirectoryAt folder: URL, toItemAt other: URL) throws {
         let a = Paths.real(folder.path), b = Paths.real(other.path)

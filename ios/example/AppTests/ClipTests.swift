@@ -44,8 +44,9 @@ import XCTest
         window.type(.keyboardX, "x", holding: .command)
         XCTAssertEqual(UIPasteboard.general.strings, ["owl", "jay"])
         wait()
-        // There is nothing left of them.
-        XCTAssertFalse(can(#selector(UIResponder.copy(_:))))
+        // There is nothing left of them, and so all stays that was there.
+        window.type(.keyboardC, "c", holding: .command)
+        XCTAssertEqual(UIPasteboard.general.strings, ["owl", "jay"])
         UIPasteboard.general.strings = ["kite", "no"]
         window.type(.keyboardV, "v", holding: .command)
         wait()
@@ -65,7 +66,7 @@ import XCTest
         f.selectedTextRange = f.textRange(from: f.endOfDocument, to: f.endOfDocument)
         window.type(.keyboardV, "v", holding: .command)
         wait()
-        XCTAssertEqual(f.text, "wordswords")
+        XCTAssertEqual(f.text, "words words")
         XCTAssertEqual(log.said, [])
     }
 }

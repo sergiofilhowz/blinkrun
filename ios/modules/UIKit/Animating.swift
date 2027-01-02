@@ -28,6 +28,9 @@ import os
         l.add(t, forKey: kCATransition)
     }
     public static var question: Swing { Swing(23.08, lasts: 0.4) }
+    /// Only the time that one takes which a finger led back towards what it grew out of, to the end or to where it was.
+    static var falls: Swing { Swing(1, lasts: 0.75) }
+    static var returns: Swing { Swing(1, lasts: 0.42) }
     /// One screen of a stack over the other.
     public static var page: Swing { Swing(20.944, push: 9, lasts: 0.45) }
     /// One that a finger lets go so many points from its place, and so fast. It goes a little past that, and is over once it is hardly away from it and hardly moves.
@@ -70,7 +73,8 @@ import os
         (s.fromValue, s.toValue, s.isAdditive, s.beginTime, s.fillMode) = (a, b, adds, from, rests ? .backwards : .both)
         l.add(s, forKey: "swing " + key)
     }
-    func after(_ f: @escaping () -> Void) { Frame.after(lasts) { f() } }
+    /// What no screen shows is there a few pictures later: measured.
+    func after(in v: UIView? = nil, _ f: @escaping () -> Void) { Frame.after(v?.layer.isShown == false ? 0.034 : lasts) { f() } }
     /// The same for what an app changes
     public func moves(_ f: @escaping () -> Void, _ done: @escaping () -> Void) { motion.run(f) { _ in done() } }
     var motion: Motion { speed == 1 ? Motion(lasts, 0, []) : Motion(lasts, 0, [], (speed * speed, 2 * speed * damping, push)) }
@@ -86,15 +90,20 @@ import os
         /// What of the large one is where the source is, if that isn't its upper part; and what lies over the other
         var part: CGRect?, dims: CGColor?, veil: (UIVisualEffect, UITraitCollection)?
         public init(room: CGRect, radius: CGFloat, source: DisplayList) { (self.room, self.radius, self.source) = (room, radius, source) } }
-    public var page: DisplayList, buttons: Buttons, back: Bool, zoom: Zoom?
-    private let swing = Swing.page
+    public var page: DisplayList, buttons: Buttons, back: Bool
+    public var zoom: Zoom? { didSet { if zoom != nil { isZoom = true } } }
+    /// It grows out of something, or goes back into that, which may be looked for only as it is drawn.
+    public var isZoom = false
+    /// The page had a large title.
+    var wasLarge = false
+    let swing = Swing.page
     /// Where a finger does it
     public let pull: PagePull?
     public init(page: DisplayList, buttons: Buttons, back: Bool, pull: PagePull? = nil) { (self.page, self.buttons, self.back, self.pull) = (page, buttons, back, pull) }
-    public var isMoving: Bool { pull?.isMoving ?? swing.isMoving }
+    public var isMoving: Bool { pull?.isMoving ?? (Frame.time - swing.from < time) }
+    private var time: Double { isZoom ? back ? Flight.back : Flight.there : swing.lasts }
     /// Calls it once all is where it belongs; one with a finger says so itself.
-    func after(_ f: @escaping () -> Void) { if pull == nil { swing.after(f) } }
-    static let lasts = Swing.page.lasts
+    func after(in v: UIView? = nil, _ f: @escaping () -> Void) { if pull == nil { Frame.after(v?.layer.isShown == false ? 0.034 : time) { f() } } }
     /// How much of what changes with the screens has changed: with a finger that begins as it lets go, and if it comes back nothing does.
     private func changed(after d: Double) -> CGFloat { pull?.part(after: d) ?? swing.part(after: d, PagePull.buttons) }
     /// For a test that measures how long it takes
@@ -102,13 +111,13 @@ import os
         guard pull == nil else { return }
         let one = NSObject()
         _Signposts.own(.begin, "NavigationTransition", one)
-        swing.after { _Signposts.own(.end, "NavigationTransition", one) }
+        after { _Signposts.own(.end, "NavigationTransition", one) }
     }
     /// The upper one comes from the right, or from the left where one reads from the other side, and has the corners of the screen; the other is pushed
     /// a third of the way, and into the dark.
     public func look(into list: DisplayList, _ whole: CGRect, ground: CGColor, scale: CGFloat, turned: Bool, buttons now: Buttons, _ page: () -> Void) {
         func snap(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
-        if let zoom, pull == nil { grows(into: list, whole, ground: ground, zoom, page); return changes(into: list, now) }
+        if let zoom { grows(into: list, whole, ground: ground, zoom, page); return changes(into: list, now) }
         let part = pull?.part ?? swing.part, far = back ? part : 1 - part, wide = whole.width, way: CGFloat = turned ? -1 : 1, x = snap(whole.minX + way * wide * far), room = CGRect(x: x, y: whole.minY, width: wide, height: whole.height)
         list.save()
         list.transform(CGAffineTransform(translationX: snap(-0.3 * way * wide * (1 - far)), y: 0))
@@ -126,36 +135,6 @@ import os
         list.restore()
         changes(into: list, now)
     }
-    private func grows(into list: DisplayList, _ whole: CGRect, ground: CGColor, _ z: Zoom, _ page: () -> Void) {
-        let on = back ? 1 - swing.part : swing.part
-        func way(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * on }
-        let r = CGRect(x: way(z.room.minX, whole.minX), y: way(z.room.minY, whole.minY), width: max(1, way(z.room.width, whole.width)), height: max(1, way(z.room.height, whole.height))), k = r.width / max(whole.width, 1), edge = Outline.rounded(r, way(z.radius, 62))
-        if back { page() } else { list.append(self.page) }
-        if let (e, t) = z.veil { list.layer(opacity: max(0, min(1, on))); e.draw(into: list, .rect(whole), t); list.restore() }
-        if z.veil == nil || z.dims != nil { list.fill(.rect(whole), .color(z.dims.map { $0.copy(alpha: $0.alpha * max(0, min(1, on)))! } ?? CGColor(gray: 0, alpha: 0.1 * on))) }
-        list.save()
-        list.clip(edge)
-        list.fill(.rect(r), .color(ground))
-        list.save()
-        var go = CGAffineTransform(translationX: r.minX - whole.minX * k, y: r.minY - whole.minY * k).scaledBy(x: k, y: k), at = r
-        if let p = z.part {
-            let first = z.room.width / max(p.width, 1), k = way(first, 1)
-            go = CGAffineTransform(translationX: way(z.room.minX - p.minX * first, 0), y: way(z.room.minY - p.minY * first, 0)).scaledBy(x: k, y: k)
-            at = p.applying(go)
-        }
-        list.transform(go)
-        if back { list.append(self.page) } else { page() }
-        list.restore()
-        // What it grows out of goes as it gets large.
-        if on < 0.5, z.room.width > 0 {
-            let s = at.width / z.room.width
-            list.layer(opacity: 1 - 2 * max(0, on), filters: [])
-            list.transform(CGAffineTransform(translationX: at.minX, y: at.minY).scaledBy(x: s, y: s))
-            list.append(z.source)
-            list.restore()
-        }
-        list.restore()
-    }
     private func changes(into list: DisplayList, _ now: Buttons) {
         // Their buttons stay where they are, and become those of the other: glass that comes or goes is a little larger, and what lies on it is blurred.
         func faint(_ share: CGFloat, _ b: Button) {
@@ -168,7 +147,11 @@ import os
             list.restore()
         }
         for b in buttons where !now.contains(where: { $0.at == b.at }) { faint(1 - changed(after: 0.05), b) }
-        for b in now { faint(buttons.contains { $0.at == b.at } ? 1 : changed(after: 0.107), b) }
+        for b in now {
+            guard let was = buttons.first(where: { $0.at == b.at }) else { faint(changed(after: 0.107), b); continue }
+            // One in the place of another is there once the finger has let go, and not at all if the screen comes back.
+            faint(1, pull.map { $0.goes != true } == true ? was : b)
+        }
     }
 }
 
@@ -239,11 +222,17 @@ import os
     private func goesAgain(_ a: CAAnimation) {
         if let repeats { (a.repeatCount, a.autoreverses) = repeats } else if options.contains(.repeat) { a.repeatCount = .greatestFiniteMagnitude; a.autoreverses = options.contains(.autoreverse) }
     }
+    /// Whether all that is due is done whenever it is another who moves things, or nobody
+    private(set) var flushes = false
+    static func flush() { for w in UIWindow.seen { w.layoutIfNeeded() } }
     func run(_ body: () -> Void, _ done: ((Bool) -> Void)?) {
         let was = Self.now
+        flushes = options.contains(.flushUpdates) || was?.flushes == true
+        if flushes { Self.flush() }
         Self.now = self
         tally = done.map { Tally($0) }
         body()
+        if flushes { Self.flush() }
         Self.now = was
         steps?.go { l, a in
             (a.duration, a.fillMode, a.meter, a.tally, a.reach) = (lasts, .both, meter, tally, reach)
@@ -302,11 +291,10 @@ extension UIView {
         let t = CATransition()
         // 1 and 2 go around an axis from above to below, 6 and 7 around one that lies.
         if let way = [1: CATransitionSubtype.fromLeft, 2: .fromRight, 6: .fromTop, 7: .fromBottom][kind] { (t.type, t.subtype) = (.flip, way) } else if kind != 5 { t.type = kind == 3 ? .curl : .uncurl }
-        (t.duration, t.timingFunction) = (d, Motion.curve(options))
+        (t.duration, t.timingFunction, t.tally) = (d, Motion.curve(options), completion.map { Tally($0) })
         view.layer.add(t, forKey: kCATransition)
         // What is changed in it is there at once, under the picture of what was.
         if options.contains(.allowAnimatedContent) { Motion(d, 0, options).run(animations ?? {}, nil) } else { performWithoutAnimation(animations ?? {}) }
-        if let completion { Frame.after(d) { completion(true) } }
     }
     public class func transition(from: UIView, to: UIView, duration d: TimeInterval, options: AnimationOptions = [], completion: ((Bool) -> Void)? = nil) {
         guard let room = from.superview else { completion?(true); return }
@@ -362,6 +350,14 @@ extension UIView {
     public class func setAnimationDelay(_ d: TimeInterval) { if !older.isEmpty { say { said.delay = d } } }
     public class func setAnimationCurve(_ c: AnimationCurve) { if !older.isEmpty { say { said.options = AnimationOptions(rawValue: UInt(c.rawValue) << 16) } } }
     public class func setAnimationRepeatCount(_ n: Float) { if !older.isEmpty { say { said.count = n } } }
+    @_foreign public nonisolated enum AnimationTransition: Int, Sendable { case none, flipFromLeft, flipFromRight, curlUp, curlDown }
+    public class func setAnimationTransition(_ k: AnimationTransition, for v: UIView, cache: Bool) {
+        guard k != .none, !older.isEmpty, areAnimationsEnabled else { return }
+        let t = CATransition()
+        (t.type, t.subtype) = [(.flip, .fromLeft), (.flip, .fromRight), (.curl, nil), (.uncurl, nil)][k.rawValue - 1]
+        (t.duration, t.timingFunction) = (said.duration, Motion.curve(said.options))
+        v.layer.add(t, forKey: kCATransition)
+    }
     public class func setAnimationRepeatAutoreverses(_ b: Bool) { if !older.isEmpty { say { said.back = b } } }
 }
 /// The same for a movement that somebody else says: how far it is after so many seconds.

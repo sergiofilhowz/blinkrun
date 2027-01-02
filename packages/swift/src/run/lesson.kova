@@ -92,6 +92,8 @@ pub fn (r: mut Runner)->prepare() String {
     if r.main != 0 {
         return ""
     }
+    // What its variables get is looked at first: the way through its statements goes through it.
+    r.m->check_main_values()
     let main: u32 = r.m.w->main_function()
     if main == 0 {
         panic("the program has no main file")

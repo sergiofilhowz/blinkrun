@@ -34,6 +34,30 @@ final class AssetTests: XCTestCase {
         XCTAssertEqual(UIColor(named: "Brick", in: own, compatibleWith: nil), UIColor(resource: ColorResource(name: "Brick", bundle: own)))
         XCTAssertNotEqual(UIColor(named: "Brick", in: own, compatibleWith: nil), UIColor(red: 192 / 255, green: 64 / 255, blue: 32 / 255, alpha: 1))
     }
+    /// A picture is the one of the look that it was asked for; a view takes the one of its own look, unless somebody changed it.
+    @MainActor func testAViewShowsThePictureOfItsOwnLook() {
+        let light = UITraitCollection(userInterfaceStyle: .light), dark = UITraitCollection(userInterfaceStyle: .dark), all = UIImageAsset(), box = CGRect(x: 0, y: 0, width: 4, height: 4)
+        func plain(_ c: UIColor) -> UIImage { UIGraphicsImageRenderer(size: box.size).image { c.setFill(); $0.fill(box) } }
+        func looks(_ i: UIImage) -> [Bool] {
+            [light, dark].map { t in
+                let v = UIImageView(image: i); v.frame = box; v.overrideUserInterfaceStyle = t.userInterfaceStyle
+                let c = Pixels(UIGraphicsImageRenderer(size: box.size).image { v.layer.render(in: $0.cgContext) }).at(2, 2)
+                return c[2] > c[0]
+            }
+        }
+        all.register(plain(.red), with: light); all.register(plain(.blue), with: dark)
+        let blue = all.image(with: dark)
+        XCTAssertEqual(looks(blue), [false, true]); XCTAssertEqual(blue.traitCollection.userInterfaceStyle, .dark); XCTAssertTrue(blue.imageAsset === all)
+        XCTAssertEqual(looks(blue.withRenderingMode(.alwaysOriginal)), [true, true])
+        light.performAsCurrent { let c = Pixels(UIGraphicsImageRenderer(size: box.size).image { _ in blue.draw(in: box) }).at(2, 2); XCTAssertTrue(c[2] > c[0]) }
+    }
+    /// The words of a button are there as soon as they are said, wherever the button is.
+    @MainActor func testTheWordsOfAButtonBeforeItIsLaidOut() {
+        let old = UIButton(type: .system), new = UIButton(configuration: .filled())
+        old.setTitle("Go", for: .normal); XCTAssertEqual(old.titleLabel?.text, "Go"); XCTAssertEqual(old.titleLabel?.frame, CGRect(x: 0, y: -9, width: 0, height: 18))
+        new.configuration?.title = "Go"; XCTAssertEqual(new.titleLabel?.text, "Go"); XCTAssertEqual(new.titleLabel?.frame, .zero)
+        new.configuration?.title = "Stay"; XCTAssertEqual(new.titleLabel?.text, "Stay")
+    }
     /// A file that lies in the bundle is one of UIKit's pictures and none of SwiftUI's.
     func testAPictureBesideTheCatalogue() throws {
         XCTAssertEqual(try picture("loose").size, CGSize(width: 20, height: 20)); XCTAssertEqual(try picture("loose.png").size, CGSize(width: 20, height: 20))

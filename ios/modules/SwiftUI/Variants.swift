@@ -6,12 +6,11 @@
 
 // MARK: A picker
 
-/// It is for all of them: what they agree on is chosen, and choosing gives it to each. What they don't agree on, none of the
-/// options is.
-private nonisolated func shared<C: RandomAccessCollection, V: Hashable>(_ all: C, _ path: KeyPath<C.Element, Binding<V>>) -> (Binding<V>, Bool) {
+/// It is for all of them: what the first has is shown, what the others have is picked too, and picking gives it to each.
+private nonisolated func shared<C: RandomAccessCollection, V: Hashable>(_ all: C, _ path: KeyPath<C.Element, Binding<V>>) -> (Binding<V>, [V]) {
     let every = all.map { $0[keyPath: path] }
     guard let first = every.first else { fatalError("a Picker has no sources") }
-    return (Binding(get: { first.wrappedValue }, set: { new in every.forEach { $0.wrappedValue = new } }), !every.dropFirst().allSatisfy { $0.wrappedValue == first.wrappedValue })
+    return (Binding(get: { first.wrappedValue }, set: { new in every.forEach { $0.wrappedValue = new } }), every.dropFirst().map(\.wrappedValue).filter { $0 != first.wrappedValue })
 }
 extension Picker {
     /// What it says is chosen, in the app's own words.
@@ -20,7 +19,7 @@ extension Picker {
     }
     public nonisolated init<C: RandomAccessCollection>(sources: C, selection: KeyPath<C.Element, Binding<SelectionValue>>, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) {
         let (one, apart) = shared(sources, selection)
-        self.init(selection: one, content: content, label: label); isMixed = apart
+        self.init(selection: one, content: content, label: label); also = apart
     }
     public nonisolated init<C: RandomAccessCollection>(sources: C, selection: KeyPath<C.Element, Binding<SelectionValue>>, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label, @ViewBuilder currentValueLabel: () -> some View) {
         self.init(sources: sources, selection: selection, content: content, label: label); now = AnyView(currentValueLabel())
@@ -73,6 +72,8 @@ extension ControlGroup {
     public nonisolated init<C: View>(_ k: LocalizedStringKey, image: ImageResource, @ViewBuilder content: () -> C) where Content == LabeledControlGroupContent<C, Label<Text, Image>> { self.init(content: content) { Label(k, image: image) } }
     @_disfavoredOverload public nonisolated init<C: View>(_ k: LocalizedStringResource, image: ImageResource, @ViewBuilder content: () -> C) where Content == LabeledControlGroupContent<C, Label<Text, Image>> { self.init(content: content) { Label(LocalizedStringKey(k), image: image) } }
     @_disfavoredOverload public nonisolated init<C: View, S: StringProtocol>(_ k: S, image: ImageResource, @ViewBuilder content: () -> C) where Content == LabeledControlGroupContent<C, Label<Text, Image>> { self.init(content: content) { Label(k, image: image) } }
+    @_disfavoredOverload public nonisolated init<C: View>(_ r: LocalizedStringResource, @ViewBuilder content: () -> C) where Content == LabeledControlGroupContent<C, Text> { self.init(content: content) { Text(r) } }
+    @_disfavoredOverload public nonisolated init<C: View>(_ r: LocalizedStringResource, systemImage: String, @ViewBuilder content: () -> C) where Content == LabeledControlGroupContent<C, Label<Text, Image>> { self.init(content: content) { Label(r, systemImage: systemImage) } }
     /// The one that a style was given, as the styles outside of it have it.
     public nonisolated init(_ c: ControlGroupStyleConfiguration) where Content == ControlGroupStyleConfiguration.Content { self.init { c.content } }
 }
@@ -139,9 +140,37 @@ public struct _PlatformViewRepresentableLayoutOptions: OptionSet, Sendable { pub
 extension UIViewRepresentable { public typealias LayoutOptions = _PlatformViewRepresentableLayoutOptions }
 extension UIViewControllerRepresentable { public typealias LayoutOptions = _PlatformViewRepresentableLayoutOptions }
 extension TabViewCustomization { public mutating func resetSectionOrder() {} }
-extension KeyframesBuilder { public static func buildFinalResult<K: Keyframes>(_ one: K) -> K where K.Value == Value { one } }
 extension RoundedRectangularShapeCorners { public init(all: Edge.Corner.Style) { self.init(topLeading: all, topTrailing: all, bottomLeading: all, bottomTrailing: all) } }
 extension View {
     /// Turned over where one reads the other way, as a whole: what is in it was made for one of the two.
     public nonisolated func layoutDirectionBehavior(_ b: LayoutDirectionBehavior) -> some View { kept("layoutDirectionBehavior", b) }
+}
+
+// MARK: Names that say nothing to a phone, or to an app that runs
+
+/// How much care a question asks for. Only a Mac looks different for it.
+public struct DialogSeverity: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), standard = Self(own: 1), critical = Self(own: 2) }
+/// What Xcode's library offers of an app: the app itself never asks.
+public struct LibraryItem {
+    public struct Category: Hashable, Sendable { let own: Int; public static let effects = Self(own: 0), layout = Self(own: 1), controls = Self(own: 2), other = Self(own: 3) }
+    public init<V: View>(_ snippet: @autoclosure @escaping () -> V, visible: Bool = true, title: String? = nil, category: Category = .other, matchingSignature: String? = nil) {}
+}
+@resultBuilder public struct LibraryContentBuilder {
+    public static func buildExpression(_ expression: LibraryItem) -> [LibraryItem] { [expression] }
+    public static func buildExpression<V: View>(_ expression: V) -> [LibraryItem] { [LibraryItem(expression)] }
+    public static func buildBlock(_ items: [LibraryItem]...) -> [LibraryItem] { items.flatMap { $0 } }
+}
+public protocol LibraryContentProvider {
+    associatedtype ModifierBase = Any
+    @LibraryContentBuilder var views: [LibraryItem] { get }
+    @LibraryContentBuilder func modifiers(base: ModifierBase) -> [LibraryItem]
+}
+extension LibraryContentProvider {
+    public var views: [LibraryItem] { [] }
+    public func modifiers(base: ModifierBase) -> [LibraryItem] { [] }
+}
+/// Several things, one after the other, of whatever kind a builder builds
+@frozen public struct TupleContent<each Content> {
+    public var content: (repeat each Content)
+    public init(_ content: (repeat each Content)) { self.content = content }
 }

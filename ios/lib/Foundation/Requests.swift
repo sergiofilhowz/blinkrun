@@ -24,6 +24,7 @@ open class NSURLRequest: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, 
     open var allowsCellularAccess: Bool { held.allowsCellularAccess }
     open var allowsExpensiveNetworkAccess: Bool { held.allowsExpensiveNetworkAccess }
     open var allowsConstrainedNetworkAccess: Bool { held.allowsConstrainedNetworkAccess }
+    open var allowsUltraConstrainedNetworkAccess: Bool { held.allowsUltraConstrainedNetworkAccess }
     open var assumesHTTP3Capable: Bool { held.assumesHTTP3Capable }
     open var requiresDNSSECValidation: Bool { held.requiresDNSSECValidation }
     open var allowsPersistentDNS: Bool { held.allowsPersistentDNS }
@@ -55,7 +56,7 @@ open class NSURLRequest: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, 
         super.init()
     }
     static let flags: [WritableKeyPath<URLRequest, Bool>] = [
-        \.allowsCellularAccess, \.allowsExpensiveNetworkAccess, \.allowsConstrainedNetworkAccess, \.assumesHTTP3Capable, \.requiresDNSSECValidation, \.allowsPersistentDNS, \.httpShouldHandleCookies, \.httpShouldUsePipelining,
+        \.allowsCellularAccess, \.allowsExpensiveNetworkAccess, \.allowsConstrainedNetworkAccess, \.assumesHTTP3Capable, \.requiresDNSSECValidation, \.allowsPersistentDNS, \.httpShouldHandleCookies, \.httpShouldUsePipelining, \.allowsUltraConstrainedNetworkAccess,
     ]
 }
 open class NSMutableURLRequest: NSURLRequest, @unchecked Sendable {
@@ -72,6 +73,7 @@ open class NSMutableURLRequest: NSURLRequest, @unchecked Sendable {
     open override var allowsCellularAccess: Bool { get { held.allowsCellularAccess } set { held.allowsCellularAccess = newValue } }
     open override var allowsExpensiveNetworkAccess: Bool { get { held.allowsExpensiveNetworkAccess } set { held.allowsExpensiveNetworkAccess = newValue } }
     open override var allowsConstrainedNetworkAccess: Bool { get { held.allowsConstrainedNetworkAccess } set { held.allowsConstrainedNetworkAccess = newValue } }
+    open override var allowsUltraConstrainedNetworkAccess: Bool { get { held.allowsUltraConstrainedNetworkAccess } set { held.allowsUltraConstrainedNetworkAccess = newValue } }
     open override var assumesHTTP3Capable: Bool { get { held.assumesHTTP3Capable } set { held.assumesHTTP3Capable = newValue } }
     open override var requiresDNSSECValidation: Bool { get { held.requiresDNSSECValidation } set { held.requiresDNSSECValidation = newValue } }
     open override var allowsPersistentDNS: Bool { get { held.allowsPersistentDNS } set { held.allowsPersistentDNS = newValue } }
@@ -97,7 +99,7 @@ public struct URLRequest: Hashable, Sendable, CustomStringConvertible, CustomDeb
     public var url: URL? { didSet { url = url?.old } }
     public var cachePolicy: CachePolicy, timeoutInterval: TimeInterval
     public var mainDocumentURL: URL?, networkServiceType = NetworkServiceType.default, attribution = Attribution.developer
-    public var allowsCellularAccess = true, allowsExpensiveNetworkAccess = true, allowsConstrainedNetworkAccess = true, assumesHTTP3Capable = false, requiresDNSSECValidation = false, httpShouldHandleCookies = true, httpShouldUsePipelining = false
+    public var allowsCellularAccess = true, allowsExpensiveNetworkAccess = true, allowsConstrainedNetworkAccess = true, allowsUltraConstrainedNetworkAccess = false, assumesHTTP3Capable = false, requiresDNSSECValidation = false, httpShouldHandleCookies = true, httpShouldUsePipelining = false
     /// Names are looked up each time anew here, and cookies aren't kept apart by who stands around a page.
     public var allowsPersistentDNS = false, cookiePartitionIdentifier: String?
     private var method = "GET", fields: [String: String]?

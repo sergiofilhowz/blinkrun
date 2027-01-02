@@ -88,15 +88,29 @@ public struct PredicateError: Error, Hashable, CustomDebugStringConvertible, Sen
 public struct Predicate<each Input>: @unchecked Sendable {
     public let _says: _Asked
     let fits: ([Any]) throws -> Bool
+    /// What it was made of, where that was given in parts
+    var made: (whole: any StandardPredicateExpression<Bool>, variable: Any)?
+    public var expression: any StandardPredicateExpression<Bool> { made?.whole ?? unready("the parts of a #Predicate (expression)") }
+    public var variable: (repeat PredicateExpressions.Variable<each Input>) { made?.variable as? (repeat PredicateExpressions.Variable<each Input>) ?? unready("the variables of a #Predicate") }
     public init(_says: _Asked, _ f: @escaping ([Any]) throws -> Bool) { (self._says, fits) = (_says, f) }
     public func evaluate(_ input: repeat each Input) throws -> Bool { var all: [Any] = []; repeat all.append(each input); return try fits(all) }
     public static var `true`: Self { Self(_says: .value(true)) { _ in true } }
     public static var `false`: Self { Self(_says: .value(false)) { _ in false } }
 }
+extension Predicate {
+    /// That all of them are so, and that one of them is
+    public init(all: some BidirectionalCollection<Predicate<repeat each Input>>) { let all = Array(all); self.init(_says: Self.joined("&&", all, true)) { given in try all.allSatisfy { try $0.fits(given) } } }
+    public init(any: some BidirectionalCollection<Predicate<repeat each Input>>) { let all = Array(any); self.init(_says: Self.joined("||", all, false)) { given in try all.contains { try $0.fits(given) } } }
+    private static func joined(_ sign: String, _ all: [Self], _ none: Bool) -> _Asked { all.isEmpty ? .value(none) : all.dropFirst().reduce(all[0]._says) { .call(sign, [$0, $1._says]) } }
+}
 extension Sequence { public func filter(_ predicate: Predicate<Element>) throws -> [Element] { try filter { try predicate.evaluate($0) } } }
 public struct Expression<each Input, Output>: @unchecked Sendable {
     public let _says: _Asked
     let give: ([Any]) throws -> Output
+    /// What it was made of, where that was given in parts
+    var made: (whole: any StandardPredicateExpression<Output>, variable: Any)?
+    public var expression: any StandardPredicateExpression<Output> { made?.whole ?? unready("the parts of a #Expression (expression)") }
+    public var variable: (repeat PredicateExpressions.Variable<each Input>) { made?.variable as? (repeat PredicateExpressions.Variable<each Input>) ?? unready("the variables of a #Expression") }
     public init(_says: _Asked, _ f: @escaping ([Any]) throws -> Output) { (self._says, give) = (_says, f) }
     public func evaluate(_ input: repeat each Input) throws -> Output { var all: [Any] = []; repeat all.append(each input); return try give(all) }
 }
@@ -161,12 +175,6 @@ extension Predicate: CustomStringConvertible, CustomDebugStringConvertible {
 extension Expression: CustomStringConvertible, CustomDebugStringConvertible {
     public var description: String { var all: [Any.Type] = []; repeat all.append((each Input).self); return _Telling.whole("Expression", all, Output.self, _says) }
     public var debugDescription: String { "\(_says)" }
-}
-
-/// Apple's writes the types of all that is in it.
-extension Predicate: Codable {
-    public init(from d: any Decoder) throws { unready("a Predicate that is read from what was encoded") }
-    public func encode(to e: any Encoder) throws { unready("a Predicate that is encoded") }
 }
 
 // What the macros become

@@ -705,6 +705,8 @@ fn read_xcode_with(
         plan.app = t.module_name()
         plan.product = t.settings.get("PRODUCT_NAME")
         plan.info = try x.info(t, io)
+        let known: plist::Value = x.root.get("attributes") ?? plist::Value.dict()
+        plan.tags = known.texts_at("KnownAssetTags")
         var folders = List<String>.from(["${file}/xcshareddata/xcschemes"])
         if pins != "" {
             folders->push("${path::dirname(path::dirname(pins))}/xcschemes")

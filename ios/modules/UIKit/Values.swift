@@ -18,11 +18,10 @@
 @_foreign public nonisolated enum UIUserInterfaceSizeClass: Int, Sendable { case unspecified, compact, regular }
 @_foreign public nonisolated enum UIUserInterfaceIdiom: Int, Sendable { case unspecified = -1, phone, pad, tv, carPlay, mac = 5, vision }
 @_foreign public nonisolated enum UIUserInterfaceLayoutDirection: Int, Sendable { case leftToRight, rightToLeft }
-/// As traits say it, which may say nothing of it
-@_foreign public nonisolated enum UITraitEnvironmentLayoutDirection: Int, Sendable { case unspecified = -1, leftToRight, rightToLeft }
+@_foreign public nonisolated enum UITraitEnvironmentLayoutDirection: Int, Sendable { case unspecified = -1, leftToRight, rightToLeft; init(_ d: UIUserInterfaceLayoutDirection) { self = d == .rightToLeft ? .rightToLeft : .leftToRight } }
 @_foreign public nonisolated enum UIAccessibilityContrast: Int, Sendable { case unspecified = -1, normal, high }
 /// What kind of list something is in
-@_foreign public nonisolated enum UIListEnvironment: Int, Sendable { case unspecified = -1, none, plain, grouped, insetGrouped, sidebar, sidebarPlain }
+@_foreign public nonisolated enum UIListEnvironment: Int, Sendable { case unspecified, none, plain, grouped, insetGrouped, sidebar, sidebarPlain }
 @_foreign public nonisolated enum UIUserInterfaceLevel: Int, Sendable { case unspecified = -1, base, elevated }
 @_foreign public nonisolated enum UILegibilityWeight: Int, Sendable { case unspecified = -1, regular, bold }
 @_foreign public nonisolated enum UIDisplayGamut: Int, Sendable { case unspecified = -1, SRGB, P3 }
@@ -78,7 +77,7 @@ private nonisolated struct TraitValues: UIMutableTraits {
     var own: [ObjectIdentifier: Any] = [:]
     subscript<T: UITraitDefinition>(trait: T.Type) -> T.Value { get { own[ObjectIdentifier(trait)] as? T.Value ?? T.defaultValue } set { own[ObjectIdentifier(trait)] = newValue } }
 }
-public nonisolated final class UITraitCollection: NSObject, NSCopying, @unchecked Sendable {
+public nonisolated final class UITraitCollection: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     public func copy(with zone: NSZone? = nil) -> Any { self }
     private let values: TraitValues
     private init(_ values: TraitValues) { self.values = values }
@@ -91,6 +90,10 @@ public nonisolated final class UITraitCollection: NSObject, NSCopying, @unchecke
     public convenience init(displayScale s: CGFloat) { self.init(UITraitDisplayScale.self, s) }
     public convenience init(horizontalSizeClass c: UIUserInterfaceSizeClass) { self.init(UITraitHorizontalSizeClass.self, c) }
     public convenience init(traitsFrom all: [UITraitCollection]) { self.init(TraitValues(own: all.reduce(into: [:]) { $0.merge($1.values.own) { $1 } })) }
+    /// Out of an archive: what the system's own traits say there. An app's own aren't in it.
+    public static var supportsSecureCoding: Bool { true }
+    public convenience init?(coder c: NSCoder) { var all = TraitValues(); for t in Self.kept { t.take(c, &all.own) }; self.init(all) }
+    public func encode(with c: NSCoder) { for t in Self.kept { t.write(c, values.own) } }
     public func modifyingTraits(_ change: (inout any UIMutableTraits) -> Void) -> UITraitCollection { var all: any UIMutableTraits = values; change(&all); let t = UITraitCollection(all as! TraitValues); t.isWhole = isWhole; return t }
     public subscript<T: UITraitDefinition>(trait: T.Type) -> T.Value { values[trait] }
     public var userInterfaceStyle: UIUserInterfaceStyle { values.userInterfaceStyle }
@@ -148,17 +151,18 @@ public nonisolated final class UITraitCollection: NSObject, NSCopying, @unchecke
     public func performAsCurrent(_ body: () -> Void) { asCurrent(body) }
     public static var systemTraitsAffectingColorAppearance: [any UITraitDefinition.Type] { [UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self, UITraitUserInterfaceLevel.self] }
 }
-@MainActor @preconcurrency public protocol UITraitEnvironment: AnyObject { var traitCollection: UITraitCollection { get } }
-@MainActor @preconcurrency public protocol UITraitChangeRegistration {}
-@MainActor @preconcurrency public final class TraitWatch: UITraitChangeRegistration { let traits: [any UITraitDefinition.Type], told: (AnyObject, UITraitCollection) -> Void; init(_ t: [any UITraitDefinition.Type], _ told: @escaping (AnyObject, UITraitCollection) -> Void) { (traits, self.told) = (t, told) } }
+@MainActor @preconcurrency public protocol UITraitEnvironment: NSObjectProtocol { var traitCollection: UITraitCollection { get }; func traitCollectionDidChange(_ previous: UITraitCollection?) }
+@MainActor @preconcurrency public protocol UITraitChangeRegistration: NSObjectProtocol, NSCopying {}
+@MainActor @preconcurrency public final class TraitWatch: NSObject, UITraitChangeRegistration { public nonisolated func copy(with zone: NSZone? = nil) -> Any { self }; let traits: [any UITraitDefinition.Type], told: (AnyObject, UITraitCollection) -> Void; init(_ t: [any UITraitDefinition.Type], _ told: @escaping (AnyObject, UITraitCollection) -> Void) { (traits, self.told) = (t, told) } }
 /// A view, or a controller, that says when something around it is another.
 @MainActor @preconcurrency public protocol UITraitChangeObservable: AnyObject {
     @_spi(Modules) func watch(_ w: TraitWatch)
     @_spi(Modules) func unwatch(_ r: any UITraitChangeRegistration)
 }
 extension UITraitChangeObservable {
-    @discardableResult public func registerForTraitChanges<T: UITraitChangeObservable>(_ traits: [any UITraitDefinition.Type], handler: @escaping (T, UITraitCollection) -> Void) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { handler($0 as! T, $1) }; watch(w); return w }
-    @discardableResult public func registerForTraitChanges(_ traits: [any UITraitDefinition.Type], handler: @escaping (Self, UITraitCollection) -> Void) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { handler($0 as! Self, $1) }; watch(w); return w }
+    public typealias TraitChangeHandler<TraitEnvironment> = (_ traitEnvironment: TraitEnvironment, _ previousTraitCollection: UITraitCollection) -> Void
+    @discardableResult public func registerForTraitChanges<T: UITraitChangeObservable>(_ traits: [any UITraitDefinition.Type], handler: @escaping TraitChangeHandler<T>) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { handler($0 as! T, $1) }; watch(w); return w }
+    @discardableResult public func registerForTraitChanges(_ traits: [any UITraitDefinition.Type], handler: @escaping TraitChangeHandler<Self>) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { handler($0 as! Self, $1) }; watch(w); return w }
     @discardableResult public func registerForTraitChanges(_ traits: [any UITraitDefinition.Type], action: Selector) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { on, was in action.send(to: on, on, was) }; watch(w); return w }
     @discardableResult public func registerForTraitChanges(_ traits: [any UITraitDefinition.Type], target: Any, action: Selector) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { [weak to = target as AnyObject] on, was in if let to { action.send(to: to, on, was) } }; watch(w); return w }
     public func unregisterForTraitChanges(_ r: any UITraitChangeRegistration) { unwatch(r) }
@@ -173,6 +177,8 @@ extension UIViewController: UITraitChangeObservable {
 
 public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     private let own: CGColor?, asked: ((UITraitCollection) -> UIColor)?, kind: Kind
+    /// How much of itself it is, as `withProminence` made it
+    var stands = Prominence.primary
     /// What it was made of, which is what it says of itself.
     private final class Mark {}
     private enum Kind { case core, rgb, gray, p3, asked(Mark), tint, of(AnyHashable), named(String), paler(UIColor, CGFloat), kept(String, String) }
@@ -221,8 +227,12 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
     }
     @discardableResult public func getWhite(_ w: UnsafeMutablePointer<CGFloat>?, alpha a: UnsafeMutablePointer<CGFloat>?) -> Bool {
         let c = cgColor.rgba
-        guard cgColor.pattern == nil, c.red == c.green, c.green == c.blue else { return false }
-        w?.pointee = c.red; a?.pointee = c.alpha
+        guard cgColor.pattern == nil else { return false }
+        a?.pointee = c.alpha
+        // A colour is as light as a grey of the same light, which a printer's white measures.
+        func light(_ v: CGFloat) -> CGFloat { let v = max(0, v); return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        let y = 0.222495 * light(c.red) + 0.716895 * light(c.green) + 0.06061 * light(c.blue)
+        w?.pointee = c.red == c.green && c.green == c.blue ? c.red : y <= 0.0031308 ? 12.92 * y : 1.055 * pow(y, 1 / 2.4) - 0.055
         return true
     }
     @MainActor public func setFill() { UIGraphicsGetCurrentContext()?.setFillColor(cgColor) }
@@ -271,6 +281,15 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
     public static let systemFill = system("systemFill", 0x78788033, 0x7878805C, 0x78788047, 0x78788070), secondarySystemFill = system("secondarySystemFill", 0x78788029, 0x78788052, 0x7878803D, 0x78788066), tertiarySystemFill = system("tertiarySystemFill", 0x7676801F, 0x7676803D, 0x76768033, 0x76768052), quaternarySystemFill = system("quaternarySystemFill", 0x74748014, 0x7676802E, 0x74748029, 0x76768042)
     public static let systemRed = system("systemRed", 0xFF383CFF, 0xFF4245FF, 0xE9152DFF, 0xFF6165FF), systemOrange = system("systemOrange", 0xFF8D28FF, 0xFF9230FF, 0xC55300FF, 0xFFA056FF), systemYellow = system("systemYellow", 0xFFCC00FF, 0xFFD600FF, 0xA16A00FF, 0xFEDF43FF), systemGreen = system("systemGreen", 0x34C759FF, 0x30D158FF, 0x008932FF, 0x4AD968FF)
     public static let systemMint = system("systemMint", 0x00C8B3FF, 0x00DAC3FF, 0x008575FF, 0x54DFCBFF), systemTeal = system("systemTeal", 0x00C3D0FF, 0x00D2E0FF, 0x008198FF, 0x3BDDECFF), systemCyan = system("systemCyan", 0x00C0E8FF, 0x3CD3FEFF, 0x007EAEFF, 0x6DD9FFFF), systemBlue = system("systemBlue", 0x0088FFFF, 0x0091FFFF, 0x1E6EF4FF, 0x5CB8FFFF)
+    /// As bright as it is, without its colour, and a fifth of it let through: what a tint is behind an alert. By the light that it gives, as its profile has it.
+    final var greyed: UIColor {
+        UIColor { t in
+            let c = self.resolvedColor(with: t).cgColor.rgba
+            func light(_ v: CGFloat) -> CGFloat { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+            let y = 0.2225 * light(c.0) + 0.7169 * light(c.1) + 0.0606 * light(c.2)
+            return UIColor(white: y <= 0.0031308 ? 12.92 * y : 1.055 * pow(y, 1 / 2.4) - 0.055, alpha: 0.8 * c.3)
+        }
+    }
     public static let systemIndigo = system("systemIndigo", 0x6155F5FF, 0x6D7CFFFF, 0x564ADEFF, 0xA7AAFFFF), systemPurple = system("systemPurple", 0xCB30E0FF, 0xDB34F2FF, 0xB02FC2FF, 0xEA8DFFFF), systemPink = system("systemPink", 0xFF2D55FF, 0xFF375FFF, 0xE7124DFF, 0xFF8AC4FF), systemBrown = system("systemBrown", 0xAC7F5EFF, 0xB78A66FF, 0x956D51FF, 0xDBA679FF), tintColor = Catalogue.accent ?? system("tint", 0x0088FFFF, 0x0091FFFF, 0x1E6EF4FF, 0x5CB8FFFF)
     public static let systemGray = system("systemGray", 0x8E8E93FF, 0x8E8E93FF, 0x6C6C70FF, 0xAEAEB2FF), systemGray2 = system("systemGray2", 0xAEAEB2FF, 0x636366FF, 0x8E8E93FF, 0x7C7C80FF), systemGray3 = system("systemGray3", 0xC7C7CCFF, 0x48484AFF, 0xAEAEB2FF, 0x545456FF)
     public static let systemGray4 = system("systemGray4", 0xD1D1D6FF, 0x3A3A3CFF, 0xBCBCC0FF, 0x444446FF), systemGray5 = system("systemGray5", 0xE5E5EAFF, 0x2C2C2EFF, 0xD8D8DCFF, 0x363638FF), systemGray6 = system("systemGray6", 0xF2F2F7FF, 0x1C1C1EFF, 0xEBEBF0FF, 0x242426FF)
@@ -326,7 +345,8 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
 public typealias UIFont = CTFont
 public typealias UIFontDescriptor = CTFontDescriptor
 extension CTFont {
-    @_foreign("UIFontWeight") public nonisolated struct Weight: Hashable, Sendable, RawRepresentable {
+    @_foreign("UIFontWeight") public nonisolated struct Weight: Hashable, Comparable, Sendable, RawRepresentable {
+        public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
         public let rawValue: CGFloat
         public init(rawValue: CGFloat) { self.rawValue = rawValue }
         public init(_ rawValue: CGFloat) { self.rawValue = rawValue }
@@ -639,6 +659,11 @@ open nonisolated class UIBezierPath: NSObject, NSCopying, NSSecureCoding, @unche
     open func append(_ p: UIBezierPath) { own.addPath(p.own) }
     open func apply(_ t: CGAffineTransform) { own = own.mutableCopy(using: [t])! }
     open func setLineDash(_ p: UnsafePointer<CGFloat>?, count: Int, phase: CGFloat) { dash = (p.map { Array(UnsafeBufferPointer(start: $0, count: count)) } ?? [], phase) }
+    open func getLineDash(_ p: UnsafeMutablePointer<CGFloat>?, count: UnsafeMutablePointer<Int>?, phase: UnsafeMutablePointer<CGFloat>?) {
+        if let p { for (i, x) in dash.0.enumerated() { p[i] = x } }
+        count?.pointee = dash.0.count
+        phase?.pointee = dash.1
+    }
     open var isEmpty: Bool { own.isEmpty }
     open var bounds: CGRect { own.boundingBoxOfPath }
     open var currentPoint: CGPoint { own.currentPoint }
@@ -662,7 +687,7 @@ public nonisolated func UIGraphicsGetImageFromCurrentImageContext() -> UIImage? 
 public nonisolated func UIGraphicsEndImageContext() { if drawings.popLast() != nil { UIGraphicsPopContext() } }
 public nonisolated func UIRectFill(_ r: CGRect) { UIGraphicsGetCurrentContext()?.fill(r) }
 
-public nonisolated final class UIImage: NSObject, @unchecked Sendable {
+public nonisolated final class UIImage: NSObject, NSSecureCoding, @unchecked Sendable {
     @_foreign public enum Orientation: Int, Sendable { case up, down, left, right, upMirrored, downMirrored, leftMirrored, rightMirrored }
     @_foreign public enum RenderingMode: Int, Sendable { case automatic, alwaysOriginal, alwaysTemplate }
     @_foreign public enum ResizingMode: Int, Sendable { case tile, stretch }
@@ -674,6 +699,7 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     public class Configuration: NSObject, NSCopying, @unchecked Sendable {
         public internal(set) var traitCollection: UITraitCollection?, locale: Locale?
         public override init() { super.init() }
+        public required init?(coder: NSCoder) { unready("how a picture is drawn out of an archive") }
         public convenience init(traitCollection t: UITraitCollection) { self.init(); traitCollection = t }
         public convenience init(locale l: Locale?) { self.init(); locale = l }
         /// What the other one says, and for the rest what this one does
@@ -687,12 +713,16 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     }
     public final class SymbolConfiguration: Configuration, @unchecked Sendable {
         public let pointSize: CGFloat, weight: SymbolWeight, scale: SymbolScale
+        public required init?(coder: NSCoder) { unready("how a symbol is drawn out of an archive") }
         public init(pointSize: CGFloat, weight: SymbolWeight = .unspecified, scale: SymbolScale = .default) { (self.pointSize, self.weight, self.scale) = (pointSize, weight, scale) }
-        public convenience init(textStyle s: UIFont.TextStyle, scale: SymbolScale = .default) { self.init(font: UIFont.preferredFont(forTextStyle: s), scale: Self.scale(scale)) }
+        public convenience init(textStyle s: UIFont.TextStyle, scale: SymbolScale = .default) { self.init(font: UIFont.preferredFont(forTextStyle: s), scale: Self.scale(scale)); isOfStyle = true }
         /// Beside very large words it isn't larger than they are, and beside the largest it is smaller.
         private static func scale(_ s: SymbolScale) -> SymbolScale { let i = UITraitCollection.current.preferredContentSizeCategory.place; return i > 8 ? .small : i > 6 && s == .large ? .medium : s }
         /// As large as the font's letters, and as bold
         public convenience init(font f: UIFont, scale: SymbolScale = .default) { self.init(pointSize: f.pointSize, weight: (1...9).compactMap(SymbolWeight.init).min { abs($0.value - f.weight) < abs($1.value - f.weight) }!, scale: scale) }
+        /// Without the size and weight that it has of a style of words
+        public func configurationWithoutTextStyle() -> Self { isOfStyle ? Self.init(0, .unspecified, scale, way, isMany, draws, isSoft).with(traitCollection, locale) : self }
+        private var isOfStyle = false
         public convenience init(scale: SymbolScale) { self.init(pointSize: 0, scale: scale) }
         public convenience init(weight: SymbolWeight) { self.init(pointSize: 0, weight: weight) }
         public class var unspecified: SymbolConfiguration { SymbolConfiguration(pointSize: 0) }
@@ -730,6 +760,23 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
         /// What it says, and for the rest what was said before.
         func over(_ l: Symbol.Look) -> Symbol.Look { .init(size: pointSize > 0 ? pointSize : l.size, weight: weight == .unspecified ? l.weight : weight.value, scale: scale == .small ? .small : scale == .large ? .large : scale == .medium ? .medium : l.scale) }
     }
+    // In an archive: a symbol by its name and size, anything else by its pixels
+    public static var supportsSecureCoding: Bool { true }
+    public func encode(with c: NSCoder) {
+        c.encode(renderingMode.rawValue, forKey: "mode")
+        if let n = symbolName { c.encode(n as NSString, forKey: "symbol"); if let s = more?.said { c.encode(Double(s.pointSize), forKey: "size"); c.encode(s.weight.rawValue, forKey: "weight"); c.encode(s.scale.rawValue, forKey: "scale") }; return }
+        if more?.frames != nil { unready("an archive of a picture that moves") }
+        c.encode(Double(scale), forKey: "px")
+        if let d = pngData() { c.encode(d as NSData, forKey: "data") }
+    }
+    public convenience init?(coder c: NSCoder) {
+        let i: UIImage
+        if let n = c.decodeObject(of: NSString.self, forKey: "symbol") as String? {
+            guard let s = UIImage(systemName: n, withConfiguration: c.containsValue(forKey: "size") ? SymbolConfiguration(pointSize: CGFloat(c.decodeDouble(forKey: "size")), weight: SymbolWeight(rawValue: c.decodeInteger(forKey: "weight")) ?? .unspecified, scale: SymbolScale(rawValue: c.decodeInteger(forKey: "scale")) ?? .default) : nil) else { return nil }
+            i = s
+        } else if let d = c.decodeObject(of: NSData.self, forKey: "data") as Data? { guard let p = UIImage(data: d, scale: CGFloat(c.decodeDouble(forKey: "px"))) else { return nil }; i = p } else { i = UIImage() }
+        self.init(as: i.withRenderingMode(RenderingMode(rawValue: c.decodeInteger(forKey: "mode")) ?? .automatic))
+    }
     enum Own { case pixels(CGImage), marks(CGContext), symbol(String), lines(Vector), none }
     let own: Own
     private let points: CGSize?
@@ -764,18 +811,15 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     /// Another one that is the same
     convenience init(as i: UIImage) { self.init(i.own, points: i.points, scale: i.scale, orientation: i.imageOrientation, mode: i.renderingMode); (symbolLook, tint, edges, looks, named, more, isCopy) = (i.symbolLook, i.tint, i.edges, i.looks, i.named, i.more, true) }
     /// What few pictures have: Pictures.swift
-    struct More { var frames: [UIImage]?, lasts = 0.0, align: UIEdgeInsets?, base: CGFloat?, flips = false, said: SymbolConfiguration?, value: Double?, asset: UIImageAsset?, recipe: AnyObject?, label: String?, sign: String? }
+    struct More { var frames: [UIImage]?, lasts = 0.0, align: UIEdgeInsets?, base: CGFloat?, flips = false, said: SymbolConfiguration?, value: Double?, asset: UIImageAsset?, recipe: AnyObject?, label: String?, sign: String?, traits: UITraitCollection? }
     var more: More?
     func with(more change: (inout More) -> Void) -> UIImage { let i = with(); var m = more ?? More(); change(&m); i.more = m; return i }
-    /// What a catalogue has for light, for dark, and for both with more contrast, when they aren't the same
+    /// What a catalogue has for light, for dark, and for both with more contrast, when they aren't the same. It is one of them, and what an
+    /// app makes of it is of that one alone: it has no others.
     var looks: [UIImage]?
-    /// The same as it is where these hold
-    @_spi(Modules) public func seen(_ t: UITraitCollection) -> UIImage {
-        guard let looks else { return self }
-        let v = looks[Catalogue.look(t)], i = UIImage(v.own, points: v.points, scale: v.scale, orientation: v.imageOrientation, mode: renderingMode)
-        (i.symbolLook, i.tint, i.edges, i.named, i.more, i.isCopy) = (symbolLook, tint, edges ?? v.edges, named, more, isCopy)
-        return i
-    }
+    func with(traits t: UITraitCollection) { var m = more ?? More(); m.traits = t; more = m }
+    /// The one that a view shows where these hold
+    @_spi(Modules) public func seen(_ t: UITraitCollection) -> UIImage { looks?[Catalogue.look(t)] ?? more?.asset?.image(with: t) ?? self }
     /// Nil for a name that Apple has no symbol for. Its drawings are its own and aren't here: Symbols.swift has ours, and says how large each is.
     public convenience init?(systemName: String, withConfiguration c: Configuration?) { guard Symbol.isKnown(systemName) else { return nil }; self.init(.symbol(systemName), points: nil, scale: 3); if let c = c as? SymbolConfiguration { say(c) } }
     /// Two symbols are equal when nobody could see which is which.
@@ -796,6 +840,8 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     func take(_ a: UIImageAsset) { var m = more ?? More(); m.asset = a; more = m }
     private func say(_ c: SymbolConfiguration) { symbolLook = c.over(symbolLook); var m = more ?? More(); m.said = m.said?.applying(c) ?? c; more = m }
     public private(set) var symbolLook = Symbol.Look()
+    /// A symbol in the large scale, if nobody said in which.
+    var inLarge: UIImage { symbolName != nil && symbolLook.scale == .medium && (more?.said?.scale.rawValue ?? 0) < 1 ? with(look: Symbol.Look(size: symbolLook.size, weight: symbolLook.weight, scale: .large)) : self }
     public var size: CGSize { points ?? symbolName.map { Symbol($0).size(symbolLook) } ?? .zero }
     public var symbolName: String? { if case .symbol(let name) = own { name } else { nil } }
     /// Of one of Core Image: its px are made when it is drawn, and who asks for them gets none.
@@ -805,8 +851,12 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     /// Its px as it is seen: a symbol has its colours and its room there.
     @_spi(Modules) public var seenImage: CGImage? { symbolName == nil ? cgImage : MainActor.assumeIsolated { pixels() } }
     public func withRenderingMode(_ m: RenderingMode) -> UIImage { m == renderingMode ? self : with(m) }
-    func with(_ m: RenderingMode? = nil, look: Symbol.Look? = nil) -> UIImage { let i = UIImage(own, points: points, scale: scale, orientation: imageOrientation, mode: m ?? renderingMode); (i.symbolLook, i.tint, i.edges, i.looks, i.named, i.more) = (look ?? symbolLook, tint, edges, looks, named, more); i.isCopy = true; return i }
-    public func withConfiguration(_ c: Configuration) -> UIImage { guard let c = c as? SymbolConfiguration else { return self }; let i = with(look: Symbol.Look()); i.more?.said = nil; i.say(c); return i }
+    func with(_ m: RenderingMode? = nil, look: Symbol.Look? = nil) -> UIImage { let i = UIImage(own, points: points, scale: scale, orientation: imageOrientation, mode: m ?? renderingMode); (i.symbolLook, i.tint, i.edges, i.looks, i.named, i.more) = (look ?? symbolLook, tint, edges, nil, named, more); i.more?.asset = nil; i.isCopy = true; return i }
+    public func withConfiguration(_ c: Configuration) -> UIImage {
+        let of = c.traitCollection.map(seen) ?? self
+        guard let c = c as? SymbolConfiguration else { let i = of.with(); if let t = c.traitCollection { i.with(traits: t) }; return i }
+        let i = of.with(look: Symbol.Look()); i.more?.said = nil; i.say(c); return i
+    }
     public func applyingSymbolConfiguration(_ c: SymbolConfiguration) -> UIImage? { let i = with(); i.say(c); return i }
     private(set) var edges: Edges?
     public var capInsets: UIEdgeInsets { edges?.caps ?? .zero }
@@ -852,7 +902,8 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
         let list = DisplayList()
         // Drawn by an app, one that looks the other way from right to left does that too.
         if UITraitCollection.current.layoutDirection == .rightToLeft, turns { list.mirror(in: r) }
-        write(into: list, in: r, blend: blendMode, opacity: alpha, by: ctx.interpolationQuality.way, per: edges == nil || ctx.base.a <= 0 ? nil : ctx.base.a)
+        // A template is a shape for the colour that one fills with here.
+        put(into: list, in: r, tint: renderingMode == .alwaysTemplate ? ctx.pen.fill : nil, blend: blendMode, opacity: alpha, by: ctx.interpolationQuality.way, per: edges == nil || ctx.base.a <= 0 ? nil : ctx.base.a)
         ctx.add(.list(list))
     }
     /// It looks the other way where one reads from the right.

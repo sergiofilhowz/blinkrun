@@ -4,8 +4,11 @@ public let NSManagedObjectValidationError = 1550, NSManagedObjectConstraintValid
 public let NSValidationNumberTooLargeError = 1610, NSValidationNumberTooSmallError = 1620, NSValidationDateTooLateError = 1630, NSValidationDateTooSoonError = 1640, NSValidationInvalidDateError = 1650, NSValidationStringTooLongError = 1660, NSValidationStringTooShortError = 1670, NSValidationStringPatternMatchingError = 1680, NSValidationInvalidURIError = 1690
 public let NSManagedObjectContextLockingError = 132000, NSPersistentStoreCoordinatorLockingError = 132010, NSManagedObjectReferentialIntegrityError = 133000, NSManagedObjectExternalRelationshipError = 133010, NSManagedObjectMergeError = 133020, NSManagedObjectConstraintMergeError = 133021
 public let NSPersistentStoreInvalidTypeError = 134000, NSPersistentStoreTypeMismatchError = 134010, NSPersistentStoreIncompatibleSchemaError = 134020, NSPersistentStoreSaveError = 134030, NSPersistentStoreIncompleteSaveError = 134040, NSPersistentStoreSaveConflictsError = 134050, NSCoreDataError = 134060, NSPersistentStoreOperationError = 134070, NSPersistentStoreOpenError = 134080, NSPersistentStoreTimeoutError = 134090, NSPersistentStoreUnsupportedRequestTypeError = 134091, NSPersistentStoreIncompatibleVersionHashError = 134100
+/// The last three are guesses.
+public let NSStagedMigrationFrameworkVersionMismatchError = 134505, NSStagedMigrationBackwardMigrationError = 134506, NSManagedObjectModelReferenceNotFoundError = 134504
 public let NSMigrationError = 134110, NSMigrationConstraintViolationError = 134111, NSMigrationCancelledError = 134120, NSMigrationMissingSourceModelError = 134130, NSMigrationMissingMappingModelError = 134140, NSMigrationManagerSourceStoreError = 134150, NSMigrationManagerDestinationStoreError = 134160, NSEntityMigrationPolicyError = 134170, NSSQLiteError = 134180, NSInferredMappingModelError = 134190, NSExternalRecordImportError = 134200, NSPersistentHistoryTokenExpiredError = 134301
-public let NSValidationObjectErrorKey = "NSValidationErrorObject", NSValidationKeyErrorKey = "NSValidationErrorKey", NSValidationPredicateErrorKey = "NSValidationErrorPredicate", NSValidationValueErrorKey = "NSValidationErrorValue", NSDetailedErrorsKey = "NSDetailedErrors"
+/// `NSDetailedErrorsKey` is not what the errors are kept under, which is `NSDetailedErrors`: an app that asks by it finds nothing at Apple's either.
+public let NSValidationObjectErrorKey = "NSValidationErrorObject", NSValidationKeyErrorKey = "NSValidationErrorKey", NSValidationPredicateErrorKey = "NSValidationErrorPredicate", NSValidationValueErrorKey = "NSValidationErrorValue", NSDetailedErrorsKey = "NSDetailedErrorsKey"
 public let NSAffectedStoresErrorKey = "NSAffectedStoresErrorKey", NSAffectedObjectsErrorKey = "NSAffectedObjectsErrorKey", NSPersistentStoreSaveConflictsErrorKey = "conflictList", NSSQLiteErrorDomain = "NSSQLiteErrorDomain"
 
 extension CocoaError.Code {
@@ -199,7 +202,7 @@ extension CocoaError {
 }
 
 func _wrong(_ code: Int, _ info: [String: Any], _ more: [String: Any] = [:]) -> NSError { NSError(domain: NSCocoaErrorDomain, code: code, userInfo: info.merging(more) { $1 }) }
-func _several(_ all: [NSError]) -> NSError { all.count == 1 ? all[0] : _wrong(NSValidationMultipleErrorsError, [NSDetailedErrorsKey: all]) }
+func _several(_ all: [NSError]) -> NSError { all.count == 1 ? all[0] : _wrong(NSValidationMultipleErrorsError, ["NSDetailedErrors": all]) }
 
 private func make(_ code: Int, _ info: [String: Any]) -> NSError { _wrong(code, info) }
 extension NSManagedObject {
@@ -208,7 +211,7 @@ extension NSManagedObject {
         info[NSValidationValueErrorKey] = v ?? NSNull()
         if let rule { info[NSValidationPredicateErrorKey] = rule }
         if code == NSValidationRelationshipDeniedDeleteError { info["NSValidationErrorShouldAttemptRecoveryKey"] = 1 }
-        let m = entity.managedObjectModel, name = m == nil || m!._hasWords || m!._isSwiftData ? p.name : "%{PROPERTY}@"
+        let m = entity.managedObjectModel, name = m == nil || m!._hasWords ? p.name : "%{PROPERTY}@"
         let says: String? = switch code {
         case NSValidationMissingMandatoryPropertyError: "\(name) is a required value."
         case NSValidationRelationshipLacksMinimumCountError: "Too few items in \(name)."

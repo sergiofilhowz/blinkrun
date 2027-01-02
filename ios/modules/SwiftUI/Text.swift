@@ -1,5 +1,5 @@
 public struct Font: Hashable, Sendable {
-    public enum TextStyle: CaseIterable, Hashable, Sendable {
+    public enum TextStyle: CaseIterable, Hashable, Sendable, Codable {
         case largeTitle, title, title2, title3, headline, subheadline, body, callout, footnote, caption, caption2
         /// Whose bold letters are bold, where those of others are only semibold.
         var isLarge: Bool { self == .largeTitle || self == .title || self == .title2 }
@@ -10,13 +10,14 @@ public struct Font: Hashable, Sendable {
     public enum Design: Hashable, Sendable { case `default`, serif, rounded, monospaced }
     public enum Leading: Hashable, Sendable { case standard, tight, loose }
     enum Own: Hashable, @unchecked Sendable { case style(TextStyle, Design?, Weight?), system(CGFloat, Weight?, Design?), named(String, CGFloat, TextStyle?), fixed(String, CGFloat), core(CTFont) }
-    enum Change: Hashable, Sendable { case weight(Weight), bold, design(Design), italic, mono, digits, caps, lowerCaps, upperCaps, leading(Leading), width(Width), size(CGFloat), times(CGFloat) }
+    enum Change: Hashable, Sendable { case weight(Weight), bold, light, design(Design), italic, mono, digits, lowerCaps, upperCaps, leading(Leading), width(Width), size(CGFloat), times(CGFloat) }
     let own: Own
     var changes: [Change] = []
     init(_ o: Own) { own = o }
     public init(_ f: CTFont) { own = .core(f) }
     private func with(_ c: Change, _ on: Bool = true) -> Font { var f = self; if on { f.changes.append(c) } else { f.changes.removeAll { $0 == c } }; return f }
-    public static let `default` = body
+    /// As the one for running words, which it isn't equal to.
+    public static let `default` = body.with(.leading(.standard))
     public static let largeTitle = Font(.style(.largeTitle, nil, nil)), title = Font(.style(.title, nil, nil)), title2 = Font(.style(.title2, nil, nil)), title3 = Font(.style(.title3, nil, nil)), headline = Font(.style(.headline, nil, nil)), subheadline = Font(.style(.subheadline, nil, nil)), body = Font(.style(.body, nil, nil)), callout = Font(.style(.callout, nil, nil)), footnote = Font(.style(.footnote, nil, nil)), caption = Font(.style(.caption, nil, nil)), caption2 = Font(.style(.caption2, nil, nil))
     public static func system(_ s: TextStyle, design: Design? = nil, weight: Weight? = nil) -> Font { Font(.style(s, design, weight)) }
     public static func system(size: CGFloat, weight: Weight? = nil, design: Design? = nil) -> Font { Font(.system(size, weight, design)) }
@@ -29,13 +30,14 @@ public struct Font: Hashable, Sendable {
     public func italic() -> Font { with(.italic) }
     public func monospaced() -> Font { with(.mono) }
     public func monospacedDigit() -> Font { with(.digits) }
-    public func smallCaps() -> Font { with(.caps) }
+    public func smallCaps() -> Font { lowercaseSmallCaps().uppercaseSmallCaps() }
     public func lowercaseSmallCaps() -> Font { with(.lowerCaps) }
     public func uppercaseSmallCaps() -> Font { with(.upperCaps) }
-    public func bold(_ on: Bool) -> Font { with(.bold, on) }
+    public func bold(_ on: Bool) -> Font { with(on ? .bold : .light) }
     public func italic(_ on: Bool) -> Font { with(.italic, on) }
-    public func monospaced(_ on: Bool) -> Font { with(.mono, on) }
-    public func smallCaps(_ on: Bool) -> Font { with(.caps, on) }
+    /// Letters that are all as wide as each other stay so, on an iPhone too.
+    public func monospaced(_ on: Bool) -> Font { on ? monospaced() : self }
+    public func smallCaps(_ on: Bool) -> Font { lowercaseSmallCaps(on).uppercaseSmallCaps(on) }
     public func lowercaseSmallCaps(_ on: Bool) -> Font { with(.lowerCaps, on) }
     public func uppercaseSmallCaps(_ on: Bool) -> Font { with(.upperCaps, on) }
     public func pointSize(_ s: CGFloat) -> Font { with(.size(s)) }
@@ -81,7 +83,9 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @
         public mutating func appendInterpolation(timerInterval r: ClosedRange<Date>, pauseTime: Date? = nil, countsDown: Bool = true, showsHours: Bool = true) { pieces.append(.text(Text(timerInterval: r, pauseTime: pauseTime, countsDown: countsDown, showsHours: showsHours))) }
         public mutating func appendInterpolation<T>(_ v: T) { if let n = Between.number(v) { pieces.append(.value(n.mark, n.held)) } else { say("\(v)") } }
         public mutating func appendInterpolation<T>(_ v: T, specifier: String) { if let n = Between.number(v) { pieces.append(.value(specifier, n.held)) } else { say((v as? any CVarArg).map { String(format: specifier, $0) } ?? "\(v)") } }
-        public mutating func appendInterpolation<T>(_ v: T, formatter: Formatter) { if let f = formatter as? NumberFormatter { pieces.append(.formed(Formed(v, f))) } else { say(formatter.string(for: v) ?? "\(v)") } }
+        public mutating func appendInterpolation<T: NSObject>(_ v: T, formatter: Formatter? = nil) { if let formatter { form(v, formatter) } else { say("\(v)") } }
+        public mutating func appendInterpolation<T: ReferenceConvertible>(_ v: T, formatter: Formatter? = nil) { if let formatter { form(v, formatter) } else { say("\(v)") } }
+        private mutating func form<T>(_ v: T, _ formatter: Formatter) { if let f = formatter as? NumberFormatter { pieces.append(.formed(Formed(v, f))) } else { say(formatter.string(for: v) ?? "\(v)") } }
         public mutating func appendInterpolation<F: FormatStyle>(_ v: F.FormatInput, format: F) where F.FormatOutput == String { pieces.append(.formed(Formed(v, format))) }
         public mutating func appendInterpolation<F: FormatStyle>(_ v: F.FormatInput, format: F) where F.FormatOutput == AttributedString { pieces.append(.text(Text(format.format(v)))) }
     }
@@ -191,6 +195,7 @@ extension LocalizedStringKey: CustomReflectable {
             case .text(let t): FormatArgument(storage: .text(t))
             case .formed(let f): FormatArgument(storage: .value(f.said, nil))
             case .value(_, .words(let s)), .value(_, .styled(let s, _)): FormatArgument(storage: .value(s, nil))
+            case .value(_, .text(let t, _)): FormatArgument(storage: .value(String(t.characters), nil))
             case .value(_, .whole(let n)): FormatArgument(storage: .value(Int(n), nil))
             case .value(_, .natural(let n)): FormatArgument(storage: .value(UInt(n), nil))
             case .value(_, .real(let d)): FormatArgument(storage: .value(d, nil))
@@ -204,7 +209,13 @@ extension LocalizedStringKey: CustomReflectable {
 public struct Text: Equatable, Basic, @unchecked Sendable {
     public enum TruncationMode: Sendable { case head, tail, middle }
     public enum Case: Sendable { case uppercase, lowercase }
-    public struct DateStyle: Hashable, Sendable { let own: Int; public static let time = Self(own: 0), date = Self(own: 1), relative = Self(own: 2), offset = Self(own: 3), timer = Self(own: 4) }
+    public struct DateStyle: Hashable, Sendable, Codable {
+        enum Storage: Int, Codable { case time, date, relative, offset, timer }
+        let storage: Storage
+        var unitConfiguration: Int?
+        var own: Int { storage.rawValue }
+        public static let time = Self(storage: .time), date = Self(storage: .date), relative = Self(storage: .relative), offset = Self(storage: .offset), timer = Self(storage: .timer)
+    }
     public struct LineStyle: Hashable, Sendable { public struct Pattern: Hashable, Sendable { let own: Int; public static let solid = Self(own: 0), dot = Self(own: 1), dash = Self(own: 2), dashDot = Self(own: 3), dashDotDot = Self(own: 4) }; let pattern: Pattern, color: Color?; public init(pattern: Pattern = .solid, color: Color? = nil) { (self.pattern, self.color) = (pattern, color) }; public static let single = Self()
         /// Only one line, as it is or dotted
         public init?(nsUnderlineStyle s: NSUnderlineStyle) { self.init(nsUnderlineStyle: s, color: nil) }
@@ -229,7 +240,9 @@ public struct Text: Equatable, Basic, @unchecked Sendable {
     public nonisolated init(_ i: DateInterval) { own = .between(i.start, i.end) }
     public nonisolated init(timerInterval r: ClosedRange<Date>, pauseTime: Date? = nil, countsDown: Bool = true, showsHours: Bool = true) { own = .span(r, pauseTime, countsDown, showsHours) }
     public nonisolated init<S: NSObject>(_ v: S, formatter f: Formatter) { own = .key(LocalizedStringKey(stringInterpolation: { var i = LocalizedStringKey.StringInterpolation(literalCapacity: 0, interpolationCount: 1); i.appendInterpolation(v, formatter: f); return i }())) }
-    public nonisolated init<F: FormatStyle>(_ v: F.FormatInput, format: F) where F.FormatOutput == String { own = .formed(Formed(v, format)) }
+    public nonisolated init<S: ReferenceConvertible>(_ v: S, formatter f: Formatter) { self.init(v as! NSObject, formatter: f) }
+    public nonisolated init<F: FormatStyle>(_ v: F.FormatInput, format: F) where F.FormatInput: Equatable, F.FormatOutput == String { own = .formed(Formed(v, format)) }
+    public nonisolated init<F: FormatStyle>(_ v: F.FormatInput, format: F) where F.FormatInput: Equatable, F.FormatOutput == AttributedString { own = .live(Live(v, format)) }
     nonisolated var words: String { switch own { case .verbatim(let s): s; case .key(let k): k.words(Whereabouts()); case .formed(let f): f.said; case .between(let a, let b): Self.say(a, b, Whereabouts()); case .attributed(let a): String(a.characters); case .image: "\u{FFFC}"; case .live(let l): String(l.say(Date(), Whereabouts()).characters); case .date(let d, _): "\(d)"; case .span(let r, _, _, _): "\(r)"; case .both(let a, let b): a.words + b.words } }
     /// The words that somebody wrote, which aren't those of a date.
     nonisolated var wrote: String { switch own { case .verbatim, .key: words; case .both(let a, let b): a.wrote + b.wrote; default: "" } }
@@ -274,7 +287,13 @@ public struct Text: Equatable, Basic, @unchecked Sendable {
     public nonisolated func customAttribute<T: TextAttribute>(_ a: T) -> Text { look("customAttribute", a) }
     public nonisolated func speechSpellsOutCharacters(_ on: Bool = true) -> Text { look("speechSpellsOutCharacters", on) }
     public nonisolated func speechAlwaysIncludesPunctuation(_ on: Bool = true) -> Text { look("speechAlwaysIncludesPunctuation", on) }
+    public nonisolated func speechAdjustedPitch(_ by: Double) -> Text { look("speechAdjustedPitch", by) }
+    public nonisolated func speechAnnouncementsQueued(_ on: Bool = true) -> Text { look("speechAnnouncementsQueued", on) }
+    public nonisolated func accessibilityHeading(_ l: AccessibilityHeadingLevel) -> Text { look("accessibilityHeading", l) }
     public nonisolated func accessibilityLabel(_ t: Text) -> Text { look("accessibilityLabel", t) }
+    public nonisolated func accessibilityLabel(_ k: LocalizedStringKey) -> Text { accessibilityLabel(Text(k)) }
+    @_disfavoredOverload public nonisolated func accessibilityLabel(_ r: LocalizedStringResource) -> Text { accessibilityLabel(Text(r)) }
+    @_disfavoredOverload public nonisolated func accessibilityLabel<S: StringProtocol>(_ s: S) -> Text { accessibilityLabel(Text(s)) }
     public nonisolated func accessibilityTextContentType(_ t: AccessibilityTextContentType) -> Text { look("accessibilityTextContentType", t) }
 
 }
@@ -341,7 +360,6 @@ extension TextSelectability where Self == DisabledTextSelectability { public sta
 
 extension AttributeScopes {
     public struct SwiftUIAttributes: AttributeScope {
-        public static func _has(_ name: String) -> Bool { name.hasPrefix("SwiftUI.") || name.hasPrefix("UIAccessibility") || FoundationAttributes._has(name) }
         public enum FontAttribute: AttributedStringKey { public typealias Value = Font; public static let name = "SwiftUI.Font" }
         public enum ForegroundColorAttribute: AttributedStringKey { public typealias Value = Color; public static let name = "SwiftUI.ForegroundColor" }
         public enum BackgroundColorAttribute: AttributedStringKey { public typealias Value = Color; public static let name = "SwiftUI.BackgroundColor" }
@@ -351,13 +369,24 @@ extension AttributeScopes {
         public enum TrackingAttribute: AttributedStringKey { public typealias Value = CGFloat; public static let name = "SwiftUI.Tracking" }
         public enum BaselineOffsetAttribute: AttributedStringKey { public typealias Value = CGFloat; public static let name = "SwiftUI.BaselineOffset" }
         public let font: FontAttribute, foregroundColor: ForegroundColorAttribute, backgroundColor: BackgroundColorAttribute, strikethroughStyle: StrikethroughStyleAttribute, underlineStyle: UnderlineStyleAttribute, kern: KerningAttribute, tracking: TrackingAttribute, baselineOffset: BaselineOffsetAttribute
-        public let foundation: FoundationAttributes
+        public enum AdaptiveImageGlyphAttribute: AttributedStringKey { public typealias Value = AttributedString.AdaptiveImageGlyph; public static let name = "SwiftUI.AdaptiveImageGlyph" }
+        public let adaptiveImageGlyph: AdaptiveImageGlyphAttribute, lineHeight: CoreTextAttributes.LineHeightAttribute, alignment: CoreTextAttributes.TextAlignmentAttribute
+        public let foundation: FoundationAttributes, accessibility: AccessibilityAttributes
+    }
+    /// What lines and paragraphs are, in names that all of Apple's texts share.
+    public enum CoreTextAttributes {
+        public enum LineHeightAttribute: AttributedStringKey { public typealias Value = AttributedString.LineHeight; public static let name = "CoreText.LineHeight", runBoundaries: AttributedString.AttributeRunBoundaries? = .paragraph }
+        public enum TextAlignmentAttribute: AttributedStringKey { public typealias Value = AttributedString.TextAlignment; public static let name = "CoreText.TextAlignment", runBoundaries: AttributedString.AttributeRunBoundaries? = .paragraph }
     }
     public var swiftUI: SwiftUIAttributes.Type { SwiftUIAttributes.self }
 }
+/// The scope that goes over to and from an NSAttributedString by itself: see _LooksOfModule.
+final class _Looks: _LooksOfModule { override class var scope: any AttributeScope.Type { AttributeScopes.SwiftUIAttributes.self } }
 extension AttributeDynamicLookup { public subscript<T: AttributedStringKey>(dynamicMember path: KeyPath<AttributeScopes.SwiftUIAttributes, T>) -> T { self[T.self] } }
 
 extension AttributedString {
+    /// The side that a paragraph stands at, whatever way it is read.
+    public enum TextAlignment: Hashable, Sendable { case left, right, center }
     /// How far a line is from the next.
     public struct LineHeight: Hashable, Sendable {
         enum Own: Hashable, Sendable { case normal, exact(CGFloat), times(CGFloat), lead(CGFloat) }

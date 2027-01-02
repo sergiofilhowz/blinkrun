@@ -55,7 +55,7 @@ extension UIPageViewControllerDelegate {
     private var coming: UIViewController?, there: (() -> Void)?, away: (() -> Void)?, done: ((Bool) -> Void)?, byApp = false
 
     open override func loadView() {
-        let v = UIView(frame: UIScreen.main.bounds)
+        let v = UIView(frame: UIScreen.main.bounds).follows()
         scroll.pages = self
         scroll.delegate = self
         scroll.isPagingEnabled = true

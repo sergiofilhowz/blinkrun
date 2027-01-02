@@ -271,16 +271,20 @@ private final class Cover: NSObject, UIViewControllerAnimatedTransitioning {
 
 // MARK: Who says where what is presented stands
 
-@MainActor @preconcurrency open class UIPresentationController: NSObject, UIContentContainer {
+@MainActor @preconcurrency open class UIPresentationController: NSObject, UIContentContainer, UITraitEnvironment, UITraitChangeObservable, UIFocusEnvironment {
     private weak var shown: UIViewController?
     private weak var over: UIViewController?
     public var presentedViewController: UIViewController { shown ?? UIViewController() }
     public var presentingViewController: UIViewController { over ?? shown?.presentingViewController ?? UIViewController() }
     open weak var delegate: (any UIAdaptivePresentationControllerDelegate)?
     fileprivate(set) var room: UIView?
+    /// What is behind it in place of the system's own ground
+    open var backgroundEffect: UIVisualEffect? { didSet { shown?.stage?.setNeedsLayout() } }
     open var containerView: UIView? { room ?? shown?.stage ?? shown?.viewIfLoaded?.superview }
     open var presentedView: UIView? { shown?.viewIfLoaded }
-    open var presentationStyle: UIModalPresentationStyle { shown?.modalPresentationStyle ?? .none }
+    /// The style that it was made by
+    final var told: UIModalPresentationStyle?
+    open var presentationStyle: UIModalPresentationStyle { told ?? shown?.modalPresentationStyle ?? .none }
     public init(presentedViewController c: UIViewController, presenting: UIViewController?) { (shown, over) = (c, presenting) }
     open var frameOfPresentedViewInContainerView: CGRect { containerView?.bounds ?? .zero }
     open var shouldPresentInFullscreen: Bool { true }
@@ -294,8 +298,27 @@ private final class Cover: NSObject, UIViewControllerAnimatedTransitioning {
     open func dismissalTransitionWillBegin() {}
     open func dismissalTransitionDidEnd(_ completed: Bool) {}
     open var overrideTraitCollection: UITraitCollection? { didSet { if let shown { shown.presented(as: overrideTraitCollection) } } }
-    open lazy var traitOverrides: any UITraitOverrides = TraitChanges { [weak self] in if let self { shown?.presented(by: self.traitOverrides as? TraitChanges) } }
-    open var traitCollection: UITraitCollection { containerView?.traitCollection ?? over?.traitCollection ?? UIScreen.main.traitCollection }
+    open lazy var traitOverrides: any UITraitOverrides = TraitChanges { [weak self] in if let self { saysTraits = true; shown?.presented(by: self.traitOverrides as? TraitChanges) } }
+    private var saysTraits = false
+    open var traitCollection: UITraitCollection {
+        let from = containerView?.traitCollection ?? over?.traitCollection ?? UIScreen.main.traitCollection
+        guard saysTraits, let all = (traitOverrides as? TraitChanges)?.all, !all.isEmpty else { return from }
+        return from.modifyingTraits { t in for one in all.values { one(&t) } }
+    }
+    private lazy var hearers = TraitHearers(traitCollection)
+    func watch(_ w: TraitWatch) { hearers.add(w) }
+    func unwatch(_ r: any UITraitChangeRegistration) { hearers.remove(r) }
+    open func traitCollectionDidChange(_ previous: UITraitCollection?) {}
+    /// Who it shows has been told.
+    final func hears() { hearers.tell(self, traitCollection) }
+
+    open var preferredFocusEnvironments: [any UIFocusEnvironment] { shown.map { [$0] } ?? [] }
+    open var parentFocusEnvironment: (any UIFocusEnvironment)? { containerView?.superview }
+    open var focusItemContainer: (any UIFocusItemContainer)? { containerView }
+    open func setNeedsFocusUpdate() {}
+    open func updateFocusIfNeeded() {}
+    open func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool { true }
+    open func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {}
     open var preferredContentSize: CGSize { shown?.preferredContentSize ?? .zero }
     open func preferredContentSizeDidChange(forChildContentContainer c: any UIContentContainer) {}
     open func systemLayoutFittingSizeDidChange(forChildContentContainer c: any UIContentContainer) {}
@@ -317,7 +340,7 @@ final class UITransitionView: UIView {
 extension UIViewController: UIContentContainer {
     /// Asks at once what the app says itself of how this one comes: who says where it stands, who moves it, and whose hand that is in.
     func ownWay(over under: UIViewController, _ source: UIViewController, _ animated: Bool, in window: UIWindow) -> Passing? {
-        let d = transitioningDelegate, own = standing == .custom
+        let d = transitioningDelegate, own = standing == .custom && !(self is UIAlertController)
         let said = own ? d?.presentationController(forPresented: self, presenting: nil, source: source) : nil
         let mover = animated ? d?.animationController(forPresented: self, presenting: under, source: source) ?? grower(goes: false, over: source) : nil
         guard own || mover != nil else { return nil }
@@ -332,7 +355,7 @@ extension UIViewController: UIContentContainer {
     func ownWay(back under: UIViewController, _ animated: Bool, in window: UIWindow) -> Passing? {
         let d = transitioningDelegate, mover = animated ? d?.animationController(forDismissed: self) ?? grower(goes: true, over: wanted ?? under) : nil
         guard ownHow != nil || mover != nil else { return nil }
-        let hand = mover.flatMap { d?.interactionControllerForDismissal(using: $0) }
+        let hand = mover.flatMap { d?.interactionControllerForDismissal(using: $0) } ?? (mover as? Grower)?.hand
         let room: UIView = ownHow?.room ?? stage ?? { let how = UIPresentationController(presentedViewController: self, presenting: under), r = UITransitionView(how, in: window); (ownHow, how.room) = (how, r); return r }()
         return Passing(in: room, from: self, to: under, style: standing, mover: animated ? mover ?? Cover(change, goes: true) : nil, hand: hand)
     }

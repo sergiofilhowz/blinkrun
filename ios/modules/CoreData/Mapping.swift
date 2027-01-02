@@ -4,11 +4,19 @@
 public let NSMigrationManagerKey = "manager", NSMigrationSourceObjectKey = "source", NSMigrationDestinationObjectKey = "destination"
 public let NSMigrationEntityMappingKey = "entityMapping", NSMigrationPropertyMappingKey = "propertyMapping", NSMigrationEntityPolicyKey = "entityPolicy"
 
-public enum NSEntityMappingType: UInt, Sendable { case undefinedEntityMappingType = 0, customEntityMappingType, addEntityMappingType, removeEntityMappingType, copyEntityMappingType, transformEntityMappingType }
-open class NSPropertyMapping: NSObject, @unchecked Sendable { open var name: String?, valueExpression: NSExpression?, userInfo: [AnyHashable: Any]? }
+@_foreign public enum NSEntityMappingType: UInt, Sendable { case undefinedEntityMappingType = 0, customEntityMappingType, addEntityMappingType, removeEntityMappingType, copyEntityMappingType, transformEntityMappingType }
+open class NSPropertyMapping: NSObject, @unchecked Sendable { open var name: String?, valueExpression: NSExpression?, userInfo: [AnyHashable: Any]?
+    open override var description: String { "(NSPropertyMapping), name \(name ?? "(null)"), valueExpression \(_or(valueExpression)), userInfo \(_or(userInfo.map { $0 as NSDictionary }))" }
+}
+private func _or(_ x: Any?) -> String { x.map { "\($0)" } ?? "(null)" }
 open class NSEntityMapping: NSObject, @unchecked Sendable {
-    open var name: String!, mappingType = NSEntityMappingType.undefinedEntityMappingType, sourceEntityName: String?, sourceEntityVersionHash: Data?, destinationEntityName: String?, destinationEntityVersionHash: Data?
+    /// Without one it is called by what it makes of what.
+    open var name: String! { get { said ?? "\(sourceEntityName ?? "(null)")->\(destinationEntityName ?? "(null)")" } set { said = newValue } }
+    private final var said: String?
+    open var mappingType = NSEntityMappingType.undefinedEntityMappingType, sourceEntityName: String?, sourceEntityVersionHash: Data?, destinationEntityName: String?, destinationEntityVersionHash: Data?
     open var attributeMappings: [NSPropertyMapping]?, relationshipMappings: [NSPropertyMapping]?, sourceExpression: NSExpression?, userInfo: [AnyHashable: Any]?, entityMigrationPolicyClassName: String?
+
+    open override var description: String { "(NSEntityMapping), name \(name!), mappingType \(mappingType.rawValue), sourceEntityName \(_or(sourceEntityName)), sourceEntityVersionHash \(_or(sourceEntityVersionHash.map { $0 as NSData })), destinationEntityName \(_or(destinationEntityName)), destinationEntityVersionHash \(_or(destinationEntityVersionHash.map { $0 as NSData })), attributeMappings \((attributeMappings ?? []) as NSArray), relationshipMappings \((relationshipMappings ?? []) as NSArray), sourceExpression \(_or(sourceExpression)), entityMigrationPolicyClassName \(_or(entityMigrationPolicyClassName)), userInfo \(_or(userInfo.map { $0 as NSDictionary }))" }
 
     /// What a mapping asks for its objects when nobody says it
     static func fetching(_ entity: String) -> NSExpression { NSExpression(format: "FETCH(FUNCTION($manager, \"fetchRequestForSourceEntityNamed:predicateString:\", \"\(entity)\", \"TRUEPREDICATE\"), FUNCTION($manager, \"sourceContext\"), NO)") }
@@ -18,7 +26,8 @@ open class NSEntityMigrationPolicy: NSObject, @unchecked Sendable {
     public override init() { super.init() }
     open func begin(_ m: NSEntityMapping, with manager: NSMigrationManager) throws {}
     open func createDestinationInstances(forSource s: NSManagedObject, in m: NSEntityMapping, manager: NSMigrationManager) throws {
-        guard let name = m.destinationEntityName else { return }
+        // Apple's too says only that it can't, and not why: who wants something removed asks for none of it.
+        guard let name = m.destinationEntityName else { throw _convertNSErrorToError(nil) }
         let new = NSEntityDescription.insertNewObject(forEntityName: name, into: manager.destinationContext)
         manager.associate(sourceInstance: s, withDestinationInstance: new, for: m)
         for p in m.attributeMappings ?? [] {
@@ -45,6 +54,8 @@ open class NSMappingModel: NSObject, @unchecked Sendable {
     final var _isPlain = false
     open var entityMappings: [NSEntityMapping]! = [] { didSet { _isPlain = false } }
     public override init() { super.init() }
+    open override var description: String { "(NSMappingModel), entityMappings \(entityMappings as NSArray)" }
+    open var entityMappingsByName: [String: NSEntityMapping] { Dictionary(entityMappings.map { ($0.name ?? "", $0) }) { $1 } }
     public init?(contentsOf u: URL?) {
         super.init()
         guard let u, let data = try? Data(contentsOf: u) else { return nil }
@@ -91,7 +102,6 @@ open class NSMappingModel: NSObject, @unchecked Sendable {
         }.sorted { $0.destinationEntityName ?? "" < $1.destinationEntityName ?? "" } + a.entities.filter { e in !plan.contains { $0.old === e } }.map { e in
             let m = NSEntityMapping()
             (m.name, m.mappingType, m.sourceEntityName, m.sourceEntityVersionHash) = ("IEM_Remove_\(e.name ?? "")", .removeEntityMappingType, e.name, e.versionHash)
-            m.sourceExpression = e.name.map(NSEntityMapping.fetching)
             return m
         }
         all._isPlain = true
@@ -126,10 +136,10 @@ open class NSMigrationManager: NSObject, @unchecked Sendable {
     }
     private func _named(_ n: String) -> [_Made] { mappingModel?.entityMappings.filter { ($0.name ?? "") == n }.compactMap { _made[ObjectIdentifier($0)] } ?? [] }
     open func destinationInstances(forEntityMappingName n: String, sourceInstances s: [NSManagedObject]?) -> [NSManagedObject] {
-        _named(n).flatMap { m in s.map { $0.flatMap { m.from[ObjectIdentifier($0)] ?? [] }.map { m.pairs[$0].1 } } ?? m.pairs.map(\.1) }
+        _named(n).flatMap { m in (s ?? []).flatMap { m.from[ObjectIdentifier($0)] ?? [] }.map { m.pairs[$0].1 } }
     }
     open func sourceInstances(forEntityMappingName n: String, destinationInstances d: [NSManagedObject]?) -> [NSManagedObject] {
-        _named(n).flatMap { m in d.map { $0.flatMap { m.to[ObjectIdentifier($0)] ?? [] }.map { m.pairs[$0].0 } } ?? m.pairs.map(\.0) }
+        _named(n).flatMap { m in (d ?? []).flatMap { m.to[ObjectIdentifier($0)] ?? [] }.map { m.pairs[$0].0 } }
     }
     static func _objects(_ v: Any?) -> [NSManagedObject] {
         switch v {
@@ -165,8 +175,7 @@ open class NSMigrationManager: NSObject, @unchecked Sendable {
     public final func migrateStore(from a: URL, type: NSPersistentStore.StoreType, options: [AnyHashable: Any]? = nil, mapping m: NSMappingModel, to b: URL, type to: NSPersistentStore.StoreType, options o: [AnyHashable: Any]? = nil) throws { try migrateStore(from: a, sourceType: type.rawValue, options: options, with: m, toDestinationURL: b, destinationType: to.rawValue, destinationOptions: o) }
     open func migrateStore(from a: URL, sourceType: String, options: [AnyHashable: Any]? = nil, with m: NSMappingModel?, toDestinationURL b: URL, destinationType: String, destinationOptions: [AnyHashable: Any]? = nil) throws {
         guard let old = try _Shelf.at(a.standardizedFileURL.path, readOnly: true) else { throw _wrong(NSMigrationManagerSourceStoreError, [:]) }
-        (_stopped, mappingModel) = (nil, m)
-        _is(at: 0)
+        (_stopped, mappingModel, migrationProgress) = (nil, m, 0)
         guard let m, !m._isPlain || !usesStoreSpecificMigrationManager else {
             _ = try _Migration.made(old, b.standardizedFileURL.path, destinationModel.entities, _Migration.about(destinationModel))
             return _is(at: 1)
@@ -185,33 +194,42 @@ open class NSMigrationManager: NSObject, @unchecked Sendable {
         from[NSReadOnlyPersistentStoreOption] = true
         for k in [NSMigratePersistentStoresAutomaticallyOption, NSInferMappingModelAutomaticallyOption] { (from[k], to[k]) = (nil, nil) }
         _source = try opened(sourceModel, sourceType, a, from)
-        defer { _forget() }
+        var isDone = false
+        defer { _forget(); if !isDone { (mappingModel, migrationProgress) = (nil, 0) } }
         _destination = try opened(destinationModel, destinationType, b, to)
+        // It is the same store afterwards, with all that an app wrote beside the objects.
+        if let old = _source!.persistentStoreCoordinator!.persistentStores.first, let root = _destination!.persistentStoreCoordinator, let new = root.persistentStores.first {
+            new.identifier = old.identifier
+            root.setMetadata((old.metadata ?? [:]).merging(new.metadata ?? [:]) { $1 }, for: new)
+        }
         try _run(m.entityMappings)
         try _destination!.save()
+        // Also where there was nothing to write
+        if let new = _destination!.persistentStoreCoordinator?.persistentStores.first, let m = new._untold { new._shelf!.metadata = m; try new._shelf!.writeMeta(); new._untold = nil }
+        isDone = true
         _is(at: 1)
     }
     private func _run(_ all: [NSEntityMapping]) throws {
         let policies = try all.map { m -> NSEntityMigrationPolicy in
             guard let n = m.entityMigrationPolicyClassName, !n.isEmpty else { return NSEntityMigrationPolicy() }
-            guard let c = (NSClassFromString(n) ?? _classNamed("." + (n.split(separator: ".").last.map(String.init) ?? n))) as? NSEntityMigrationPolicy.Type else { throw _wrong(NSMigrationError, ["reason": "Unable to load migration policy class named '\(n)'"]) }
+            guard let c = (NSClassFromString(n) ?? _classNamed("." + (n.split(separator: ".").last.map(String.init) ?? n))) as? NSEntityMigrationPolicy.Type else { throw _wrong(NSMigrationError, ["NSUnderlyingException": NSException(name: .invalidArgumentException, reason: "Unable to load migration policy class named '\(n)'")]) }
             return c.init()
         }
         let steps = Float(max(1, all.count * 3))
         var done: Float = 0
+        func step() { done += 1; if done < steps { _is(at: done / steps) } }
         func each(_ body: (NSEntityMapping, NSEntityMigrationPolicy) throws -> Void) throws {
             for (m, p) in zip(all, policies) {
                 _current = m
                 try body(m, p)
                 try _goesOn()
-                done += 1
-                if done < steps { _is(at: done / steps) }
             }
         }
         try each { m, p in
             try p.begin(m, with: self)
+            step()
             try _goesOn()
-            if m.mappingType != .removeEntityMappingType, m.mappingType != .addEntityMappingType, let e = m.sourceExpression {
+            if let e = m.sourceExpression {
                 for s in Self._objects(e._value(nil, _names(m, p))) { try autoreleasepool { try p.createDestinationInstances(forSource: s, in: m, manager: self); try _goesOn() } }
             }
             try p.endInstanceCreation(forMapping: m, manager: self)
@@ -220,10 +238,12 @@ open class NSMigrationManager: NSObject, @unchecked Sendable {
             var seen = Set<ObjectIdentifier>()
             for (_, d) in _made[ObjectIdentifier(m)]?.pairs ?? [] where seen.insert(ObjectIdentifier(d)).inserted { try p.createRelationships(forDestination: d, in: m, manager: self); try _goesOn() }
             try p.endRelationshipCreation(forMapping: m, manager: self)
+            step()
         }
         try each { m, p in
             try p.performCustomValidation(forMapping: m, manager: self)
             try p.end(m, manager: self)
+            step()
         }
         _current = nil
     }
@@ -241,8 +261,11 @@ open class NSMigrationManager: NSObject, @unchecked Sendable {
     open func reset() { _made = [:]; (_current, _stopped) = (nil, nil); _is(at: 0) }
 }
 
+public let NSFetchRequestExpressionType = NSExpression.ExpressionType._fetch
 /// A fetch as an expression: `FETCH(request, context, countOnly)`
 open class NSFetchRequestExpression: NSExpression, @unchecked Sendable {
+    open override var expressionType: ExpressionType { ._fetch }
+    open override func copy(with zone: NSZone? = nil) -> Any { NSFetchRequestExpression(_own) }
     open class func expression(forFetch r: NSExpression, context c: NSExpression, countOnly: Bool) -> NSExpression { NSFetchRequestExpression(.called("FETCH", [r, c, NSExpression(forConstantValue: countOnly)])) }
     private var with: [NSExpression] { if case .called(_, let all) = _own { return all }; return [] }
     open var requestExpression: NSExpression { with[0] }

@@ -2,6 +2,7 @@
 // anywhere; their other members once the type is asked for one.
 
 import std::math
+import std::mem
 
 // A module by its name; made when it is first named.
 pub fn (w: mut Program)->module(name: u32) u32 {
@@ -68,6 +69,7 @@ pub fn (w: mut Program)->add_file(path: String, text: String, module: u32, held:
             inner: List<u32>.new(),
             late: List<u32>.new(),
             main: path.ends_with("/main.swift") || path == "main.swift",
+            ..
         },
     )
     let file: u32 = u32(w.files.len()) - 1
@@ -98,14 +100,51 @@ fn (w: mut Program)->say_failure() bool {
 
 fn (w: mut Program)->collect(file: u32) {
     w.files[usize(file)].sees->push(w.files[usize(file)].module)
-    w->collect_from(w.node(w.files[usize(file)].block).a, file)
+    let left: List<u32> = mem::replace(mut w.p.left, List<u32>.new())
+    w->collect_from(w.node(w.files[usize(file)].block).a, left, file)
+    w.files[usize(file)].left = w.p.tree->list(left)
+    if w.files[usize(file)].main {
+        w->open_guards(file)
+    }
 }
 
-fn (w: mut Program)->collect_from(list: u32, file: u32) {
+// The file is the program itself.
+pub fn (w: mut Program)->name_main(file: u32) {
+    if !w.files[usize(file)].main {
+        w.files[usize(file)].main = true
+        w->open_guards(file)
+    }
+}
+
+fn (w: mut Program)->declare_globals(item: u32, file: u32) {
+    let first: u32 = u32(w.decls.len())
+    w->declare_vars(item, 0, file, 0)
+    for d in first..<u32(w.decls.len()) {
+        w->global(w.files[usize(file)].module, d)
+    }
+}
+
+fn (w: mut Program)->open_guards(file: u32) {
+    let list: u32 = w.node(w.files[usize(file)].block).a
+    for i in 0..<w.p.tree.count(list) {
+        let item: u32 = w.p.tree.item(list, i)
+        if w.node(item).kind == Nk.Guard && w->open_guard(item, w.files[usize(file)].module) {
+            w->declare_globals(item, file)
+        }
+    }
+}
+
+// `left`: what was left unread among these, for each its name and where it begins
+fn (w: mut Program)->collect_from(list: u32, left: []u32, file: u32) {
     let module: u32 = w.files[usize(file)].module
+    var next: usize = 0
     for i in 0..<w.p.tree.count(list) {
         let item: u32 = w.p.tree.item(list, i)
         let n: Node = w.node(item)
+        for next < left.len() && left[next + 1] < n.at {
+            w->leave_global(file, left[next], left[next + 1])
+            next += 2
+        }
         match n.kind {
             Nk.Import => w->see_import(file, n)
             Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Protocol => {
@@ -114,24 +153,156 @@ fn (w: mut Program)->collect_from(list: u32, file: u32) {
             Nk.Extension => w->declare_extension(item, file)
             Nk.TypeAlias => w->global(module, w->declare_plain(item, 0, file))
             Nk.Function, Nk.Macro => w->global(module, w->declare_plain(item, 0, file))
-            Nk.Var => {
-                let first: u32 = u32(w.decls.len())
-                w->declare_vars(item, 0, file, 0)
-                for d in first..<u32(w.decls.len()) {
-                    w->global(module, d)
-                }
-            }
+            Nk.Var => w->declare_globals(item, file)
             Nk.Operator => w->declare_operator(item)
             Nk.PrecedenceGroup => w->declare_group(item)
             _ => {}
         }
     }
+    for next < left.len() {
+        w->leave_global(file, left[next], left[next + 1])
+        next += 2
+    }
+}
+
+// Puts a function or a variable among what a library's module has that is read only if somebody
+// asks for its name.
+fn (w: mut Program)->leave_global(file: u32, name: u32, at: u32) {
+    let key: u64 = pair(w.files[usize(file)].module, name)
+    w.left->push(Left{ at: at, parent: file, next: w.globals.get(key) ?? 0 })
+    w.globals->put(key, WAITS | (u32(w.left.len()) - 1))
+}
+
+// The last declared of that name of what a module has, or 0, with the others behind it, as
+// `first_member` gives it
+pub fn (w: mut Program)->first_global(module: u32, name: u32) u32 {
+    let key: u64 = pair(module, name)
+    let first: u32 = w.globals.get(key) ?? 0
+    if first < WAITS {
+        return first
+    }
+    var all: List<Left> = w.waiting_from(first)
+    w.globals->put(key, all[all.len() - 1].next)
+    for let one = all->pop() {
+        let before: u32 = u32(w.decls.len())
+        let item: u32 = w.p->member_left(one.at, w.files[usize(one.parent)].to)
+        w->say_failure()
+        w->collect_from(w.p.tree->list([item]), [], one.parent)
+        w.check_seen(before, name, one.at)
+    }
+    return w.globals.get(key) ?? 0
+}
+
+// The same for who can't have anything read: types, macros and aliases are never left.
+pub fn (w: Program).known_global(module: u32, name: u32) u32 {
+    var at: u32 = w.globals.get(pair(module, name)) ?? 0
+    for at >= WAITS {
+        at = w.left[usize(at & ~WAITS)].next
+    }
+    return at
+}
+
+// Those that wait from one on, the last one first
+fn (w: Program).waiting_from(first: u32) List<Left> {
+    var out = List<Left>.new()
+    var at: u32 = first
+    for at >= WAITS {
+        out->push(w.left[usize(at & ~WAITS)])
+        at = out[out.len() - 1].next
+    }
+    return out
+}
+
+// What was read has to be what was noted.
+fn (w: Program).check_seen(first: u32, name: u32, at: u32) {
+    if first == u32(w.decls.len()) || w.decl(first).name != name {
+        panic("${w.place_of(at)}: something else than was seen")
+    }
+}
+
+// What a `guard` among the program's own statements binds is everyone's from there on, as its
+// variables are: it becomes `let (a, b) = { guard …; return (a, b) }()`.
+fn (w: mut Program)->open_guard(node: u32, module: u32) bool {
+    let n: Node = w.node(node)
+    var names = List<u32>.new()
+    var changes = List<bool>.new()
+    for one in w.p.tree.items(n.a) {
+        let c: Node = w.node(one)
+        if c.kind != Nk.ConditionLet && c.kind != Nk.ConditionCase {
+            continue
+        }
+        w.names_of(c.a, false, mut names)
+        let first: Node = w.node(c.a)
+        for changes.len() < names.len() {
+            let as_var: bool = first.kind == Nk.Binding && first.b != 0
+            changes->push(as_var || (c.kind == Nk.ConditionLet && c.c != 0))
+        }
+    }
+    for name in names {
+        // `guard let x = x`, where there is one already, is for the statements alone.
+        if w.globals.get(pair(module, w.node(name).a)) != null {
+            return false
+        }
+    }
+    if names.len() == 0 {
+        return false
+    }
+    let at = Node{ kind: Nk.Name, at: n.at, end: n.end, a: 0, b: 0, c: 0 }
+    var items = List<u32>.new()
+    var parts = List<u32>.new()
+    for i in 0..<names.len() {
+        let name: Node = w.node(names[i])
+        let read: u32 = w.p.tree->push(name.as_kind(Nk.Name))
+        let bound: u32 = w.p.tree->push(name.as_kind(Nk.PatternName))
+        parts->push(w.p.tree->push(at.with(Nk.Argument, 0, read, 0)))
+        var how: u32 = 0
+        if changes[i] {
+            how = 1
+        }
+        items->push(w.p.tree->push(at.with(Nk.PatternItem, 0, bound, how)))
+    }
+    var value: u32 = w.node(parts[0]).b
+    var pattern: u32 = w.node(items[0]).b
+    if names.len() > 1 {
+        let all: u32 = w.p.tree->list(parts)
+        value = w.p.tree->push(at.with(Nk.Tuple, all, 0, 0))
+        let several: u32 = w.p.tree->list(items)
+        pattern = w.p.tree->push(at.with(Nk.PatternTuple, several, 0, 0))
+    }
+    let guard: u32 = w.p.tree->push(n)
+    let back: u32 = w.p.tree->push(at.with(Nk.Return, value, 0, 0))
+    let list: u32 = w.p.tree->list([guard, back])
+    let waits: bool = w.waits(list)
+    let block: u32 = w.p.tree->push(at.with(Nk.Block, list, 0, 0))
+    let record: u32 = w.p.tree->list([0, 0, 0, 0, 0, 0, block, 0])
+    var made: u32 = w.p.tree->push(at.with(Nk.Closure, record, 0, 0))
+    made = w.p.tree->push(at.with(Nk.Call, made, 0, 0))
+    if waits {
+        made = w.p.tree->push(at.with(Nk.Await, made, 0, 0))
+    }
+    made = w.p.tree->push(at.with(Nk.Try, 0, made, 0))
+    let bind: u32 = w.p.tree->push(at.with(Nk.Bind, pattern, made, 0))
+    let binds: u32 = w.p.tree->list([bind])
+    var lets: u32 = 1
+    if names.len() == 1 && changes[0] {
+        lets = 0
+    }
+    w.p.tree->put(node, at.with(Nk.Var, binds, 0, lets))
+    return true
+}
+
+fn (n: Node).with(kind: Nk, a: u32, b: u32, c: u32) Node {
+    return Node{ kind: kind, at: n.at, end: n.end, a: a, b: b, c: c }
+}
+
+fn (n: Node).as_kind(kind: Nk) Node {
+    return Node{ kind: kind, at: n.at, end: n.end, a: n.a, b: 0, c: 0 }
 }
 
 fn (w: mut Program)->global(module: u32, decl: u32) {
-    let key: u64 = pair(module, w.decl(decl).name)
-    w.decls[usize(decl)].next = w.globals.get(key) ?? 0
-    w.globals->put(key, decl)
+    let name: u32 = w.decl(decl).name
+    w.decls[usize(decl)].next = w->first_global(module, name)
+    w.globals->put(pair(module, name), decl)
 }
 
 fn (w: mut Program)->see_import(file: u32, n: Node) {
@@ -319,12 +490,12 @@ fn (w: mut Program)->link_extension(id: u32, last: bool) bool {
         w->trace_part(subject, id)
     }
     // Its types are its subject's.
-    let members: u32 = w.field(record, TY_MEMBERS)
-    w->declare_nested(members, id, subject, d.file)
+    w->declare_nested(w.types_in(d.node), id, subject, d.file)
     if w.nominals[info].opened != S_NEW {
-        w->open_part(id, subject, members)
+        let members: u32 = w->members_in(d.node)
+        w->open_part(id, subject, members, w.left_in(id))
         if w.nominals[info].opened == S_KNOWN {
-            for one in w.wrapped_statics(subject, id) {
+            for one in w->wrapped_statics(subject, id) {
                 w->declare_storage(subject, one)
             }
         }
@@ -627,7 +798,7 @@ fn (w: mut Program)->declare_type(node: u32, parent: u32, file: u32) u32 {
         )
     }
     if n.b != 0 && n.kind != Nk.Protocol && w.has_attribute(n.b, W_BIG_MODEL) {
-        w->check_as_model(n)
+        w->check_as_model(node)
     }
     w.decls[usize(id)].info = u32(w.nominals.len())
     w.nominals->push(empty_nominal(id))
@@ -636,7 +807,7 @@ fn (w: mut Program)->declare_type(node: u32, parent: u32, file: u32) u32 {
     } else if w.has_attribute(n.b, W_DYNAMIC_MEMBER_LOOKUP) {
         w.dynamic->push(id)
     }
-    w->declare_nested(w.field(n.c, TY_MEMBERS), id, id, file)
+    w->declare_nested(w.types_in(node), id, id, file)
     if (
         w.decl(parent).kind == Dk.Missing
         && w.files[usize(file)].module == w.core
@@ -1002,7 +1173,8 @@ fn (w: Program).is_elsewhere(mods: u32) bool {
 }
 
 // What Apple's `@Model` says of what it stands at.
-fn (w: mut Program)->check_as_model(n: Node) {
+fn (w: mut Program)->check_as_model(node: u32) {
+    let n: Node = w.node(node)
     let a: u32 = w.attribute_of(n.b, W_BIG_MODEL)
     let name: String = w.name_of(n.a).clone()
     if n.kind != Nk.Class {
@@ -1014,7 +1186,8 @@ fn (w: mut Program)->check_as_model(n: Node) {
     if w.p.tree.count(w.field(n.c, TY_INHERITS)) > 0 {
         return
     }
-    for one in w.p.tree.items(w.field(n.c, TY_MEMBERS)) {
+    let members: u32 = w->members_in(node)
+    for one in w.p.tree.items(members) {
         // What is behind an `#if` or a macro isn't looked through.
         match w.node(one).kind {
             Nk.Init => return
@@ -1386,7 +1559,13 @@ fn (w: mut Program)->declare_pattern(
             w->declare(Dk.Var, bind, name, mods, parent, file, flags)
         }
         Nk.PatternTyped => w->declare_pattern(n.a, bind, mods, parent, file, flags)
-        Nk.PatternItem => w->declare_pattern(n.b, bind, mods, parent, file, flags)
+        Nk.PatternItem => {
+            var how: u32 = flags
+            if n.c != 0 {
+                how = (flags & ~D_LET) | D_SETTABLE
+            }
+            w->declare_pattern(n.b, bind, mods, parent, file, how)
+        }
         Nk.PatternTuple => {
             for i in 0..<w.p.tree.count(n.a) {
                 w->declare_pattern(w.p.tree.item(n.a, i), bind, mods, parent, file, flags)
@@ -1405,49 +1584,109 @@ pub fn (w: mut Program)->open(decl: u32) {
         return
     }
     w.nominals[info].opened = S_BUSY
-    let d: Decl = w.decl(decl)
-    w->open_part(decl, decl, w.field(w.node(d.node).c, TY_MEMBERS))
+    let members: u32 = w->members_in(w.decl(decl).node)
+    w->open_part(decl, decl, members, w.left_in(decl))
     for i in 0..<w.nominals[info].extensions.len() {
         let x: u32 = w.nominals[info].extensions[i]
-        w->open_part(x, decl, w.field(w.node(w.decl(x).node).c, TY_MEMBERS))
+        let more: u32 = w->members_in(w.decl(x).node)
+        w->open_part(x, decl, more, w.left_in(x))
     }
     w.nominals[info].opened = S_KNOWN
     w->synthesize(decl)
 }
 
-fn (w: mut Program)->open_part(parent: u32, subject: u32, list: u32) {
+// `left`: what was left unread among them, see `left_in`
+fn (w: mut Program)->open_part(parent: u32, subject: u32, list: u32, left: u32) {
     let file: u32 = w.decl(parent).file
-    let info: usize = usize(w.decl(subject).info)
+    var next: usize = 0
     for i in 0..<w.p.tree.count(list) {
         let item: u32 = w.p.tree.item(list, i)
         let n: Node = w.node(item)
-        let first: u32 = u32(w.decls.len())
-        if n.kind == Nk.Function && w.is_managed(n.b) && w.field(n.c, FN_BODY) == 0 {
-            w->give_managed_body(item)
+        for next < w.p.tree.count(left) && w.p.tree.item(left, next + 1) < n.at {
+            w->leave_unread(
+                subject,
+                parent,
+                w.p.tree.item(left, next),
+                w.p.tree.item(left, next + 1),
+            )
+            next += 2
         }
-        match n.kind {
-            Nk.Function, Nk.Init, Nk.Deinit, Nk.Subscript => w->declare_plain(item, parent, file)
-            Nk.Var => w->declare_vars(item, parent, file, 0)
-            Nk.EnumCase => {
-                for k in 0..<w.p.tree.count(n.a) {
-                    let one: u32 = w.p.tree.item(n.a, k)
-                    let flags: u32 = w.flags_of(n.b) | D_STATIC
-                    let made: u32 = w->declare(
-                        Dk.Case,
-                        one,
-                        w.node(one).a,
-                        n.b,
-                        parent,
-                        file,
-                        flags,
-                    )
-                    w.nominals[info].cases->push(made)
-                }
+        w->open_member(item, parent, subject, file)
+    }
+    for next < w.p.tree.count(left) {
+        w->leave_unread(subject, parent, w.p.tree.item(left, next), w.p.tree.item(left, next + 1))
+        next += 2
+    }
+}
+
+fn (w: mut Program)->open_member(item: u32, parent: u32, subject: u32, file: u32) {
+    let n: Node = w.node(item)
+    let info: usize = usize(w.decl(subject).info)
+    let first: u32 = u32(w.decls.len())
+    if n.kind == Nk.Function && w.is_managed(n.b) && w.field(n.c, FN_BODY) == 0 {
+        w->give_managed_body(item)
+    }
+    match n.kind {
+        Nk.Function, Nk.Init, Nk.Deinit, Nk.Subscript => w->declare_plain(item, parent, file)
+        Nk.Var => w->declare_vars(item, parent, file, 0)
+        Nk.EnumCase => {
+            for k in 0..<w.p.tree.count(n.a) {
+                let one: u32 = w.p.tree.item(n.a, k)
+                let flags: u32 = w.flags_of(n.b) | D_STATIC
+                let made: u32 = w->declare(Dk.Case, one, w.node(one).a, n.b, parent, file, flags)
+                w.nominals[info].cases->push(made)
             }
-            _ => continue
         }
-        for id in first..<u32(w.decls.len()) {
-            w->member(subject, id)
+        _ => return
+    }
+    for id in first..<u32(w.decls.len()) {
+        w->member(subject, id)
+    }
+}
+
+// What the members of a library's type or extension were read without: for each its name and where
+// it begins, or 0
+fn (w: Program).left_in(place: u32) u32 {
+    return w.field(w.node(w.decl(place).node).c, TY_TYPES)
+}
+
+// Puts one among the members of a type that is read only if somebody asks for its name.
+fn (w: mut Program)->leave_unread(subject: u32, parent: u32, name: u32, at: u32) {
+    let key: u64 = pair(subject, name)
+    w.left->push(Left{ at: at, parent: parent, next: w.members.get(key) ?? 0 })
+    w.members->put(key, WAITS | (u32(w.left.len()) - 1))
+}
+
+// The last declared of the members of that name that an open type has, or 0; the others are behind
+// it, each at the `next` of the one after it. What was left unread of them is read for that.
+pub fn (w: mut Program)->first_member(decl: u32, name: u32) u32 {
+    let key: u64 = pair(decl, name)
+    let first: u32 = w.members.get(key) ?? 0
+    if first < WAITS {
+        return first
+    }
+    var all: List<Left> = w.waiting_from(first)
+    w.members->put(key, all[all.len() - 1].next)
+    for let one = all->pop() {
+        let before: u32 = u32(w.decls.len())
+        let item: u32 = w.p->member_left(one.at, w.node(w.decl(one.parent).node).end - 1)
+        w->say_failure()
+        w->open_member(item, one.parent, decl, w.decl(one.parent).file)
+        w.check_seen(before, name, one.at)
+    }
+    return w.members.get(key) ?? 0
+}
+
+// Reads all that is left of a type, for who looks at every line.
+pub fn (w: mut Program)->read_all_left(decl: u32) {
+    var parts = List<u32>.from([decl])
+    parts->append(w.nominal(decl).extensions)
+    for part in parts {
+        let left: u32 = w.left_in(part)
+        var k: usize = 0
+        for k < w.p.tree.count(left) {
+            w->first_member(decl, w.p.tree.item(left, k))
+            k += 2
         }
     }
 }
@@ -1455,9 +1694,8 @@ fn (w: mut Program)->open_part(parent: u32, subject: u32, list: u32) {
 // Puts a declaration among the members of a type.
 fn (w: mut Program)->member(subject: u32, id: u32) {
     let d: Decl = w.decl(id)
-    let key: u64 = pair(subject, d.name)
-    w.decls[usize(id)].next = w.members.get(key) ?? 0
-    w.members->put(key, id)
+    w.decls[usize(id)].next = w->first_member(subject, d.name)
+    w.members->put(pair(subject, d.name), id)
     if d.kind == Dk.Var && (d.flags & (D_STATIC | D_COMPUTED | D_REQUIREMENT | D_OVERRIDE)) == 0 {
         w.nominals[usize(w.decl(subject).info)].fields->push(id)
     } else if (d.flags & D_STATIC) == 0 && w.init_accessor(id) != 0 {

@@ -9,16 +9,24 @@ extension AttributedString {
         public var allowsExtendedAttributes: Bool, interpretedSyntax: InterpretedSyntax, failurePolicy: FailurePolicy, languageCode: String?, appliesSourcePositionAttributes: Bool
         public init(allowsExtendedAttributes: Bool = false, interpretedSyntax: InterpretedSyntax = .full, failurePolicy: FailurePolicy = .throwError, languageCode: String? = nil, appliesSourcePositionAttributes: Bool = false) { (self.allowsExtendedAttributes, self.interpretedSyntax, self.failurePolicy, self.languageCode, self.appliesSourcePositionAttributes) = (allowsExtendedAttributes, interpretedSyntax, failurePolicy, languageCode, appliesSourcePositionAttributes) }
     }
-    public init(markdown s: String, options o: MarkdownParsingOptions = .init(), baseURL: URL? = nil) throws {
+    public init(markdown s: String, options o: MarkdownParsingOptions = .init(), baseURL: URL? = nil) throws { try self.init(markdown: s, options: o, baseURL: baseURL, keys: []) }
+    /// `keys`: those of a scope, which may have names in the text.
+    init(markdown s: String, options o: MarkdownParsingOptions, baseURL: URL?, keys: [any AttributedStringKey.Type], isScoped: Bool = false) throws {
         var m = Markdown(options: o, base: baseURL)
+        m.keys = keys
+        m.isScoped = isScoped
         let s = s.utf8.contains(0) ? s.replacingOccurrences(of: "\0", with: "\u{fffd}") : s
         self.init()
-        if o.interpretedSyntax == .full { m.blocks(s.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" || $0 == "\r" }.map(String.init), nil) } else {
+        if o.interpretedSyntax == .full {
+            m.source = s.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" || $0 == "\r" }.map(String.init)
+            m.blocks(m.source, nil, Array(m.source.indices))
+        } else {
             // The marks of blocks and the ends of lines are words like others.
             var all = s.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
-            if all.contains("]:") { (all, m.links) = Markdown.definitions(all) }
-            m.words(all, nil)
+            if all.contains("]:") { (all, m.links, _) = Markdown.definitions(all, first: true) }
+            m.words(all, nil, [])
         }
+        if let e = m.wrong, o.failurePolicy == .throwError { throw e }
         self = m.out
         if let l = o.languageCode { self[AttributeScopes.FoundationAttributes.LanguageIdentifierAttribute.self] = l }
     }
@@ -37,7 +45,12 @@ extension NSAttributedString {
 @_spi(Modules) public enum CharacterNames { public static func named(_ s: String) -> String? { Markdown.entity(s) } }
 struct Markdown {
     let options: AttributedString.MarkdownParsingOptions, base: URL?
+    var keys: [any AttributedStringKey.Type] = [], isScoped = false
     var out = AttributedString(), links: [String: (to: String, title: String?)] = [:]
+    /// The lines as they were given, for who asks where something stood
+    fileprivate var source: [String] = []
+    /// What was wrong first with what stands for an attribute
+    fileprivate var wrong: (any Error)?
     private var last = 0
     /// What each item of a list, by its number, was marked with.
     private var delimiters: [Int: Character] = [:]
@@ -95,15 +108,16 @@ struct Markdown {
         return all.map { .init(alignment: $0.hasSuffix(":") ? $0.hasPrefix(":") ? .center : .right : .left) }
     }
     /// `[name]: address "title"` at the start of a paragraph.
-    static func definitions(_ s: String) -> (String, [String: (to: String, title: String?)]) {
-        var all: [String: (to: String, title: String?)] = [:], left: [Substring] = [], fresh = true, fenced = false
-        for l in s.split(separator: "\n", omittingEmptySubsequences: false) {
+    /// Last, which lines are left. `first`: only those that the text begins with.
+    static func definitions(_ s: String, first: Bool = false) -> (String, [String: (to: String, title: String?)], [Int]) {
+        var all: [String: (to: String, title: String?)] = [:], left: [Substring] = [], rows: [Int] = [], fresh = true, fenced = false
+        for (i, l) in s.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
             if l.contains("```") || l.contains("~~~") { fenced.toggle() }
             if fresh, !fenced, l.contains("]:"), let (name, to, title) = definition(l) { if all[name] == nil { all[name] = (to, title) }; continue }
-            fresh = l.allSatisfy { $0.isWhitespace || $0 == ">" }
-            left.append(l)
+            fresh = !first && l.allSatisfy { $0.isWhitespace || $0 == ">" }
+            left.append(l); rows.append(i)
         }
-        return (left.joined(separator: "\n"), all)
+        return (left.joined(separator: "\n"), all, rows)
     }
     private static func name(_ s: String) -> String { s.split { $0.isWhitespace }.joined(separator: " ").lowercased() }
     private static func definition(_ l: Substring) -> (String, String, String?)? {
@@ -186,52 +200,62 @@ struct Markdown {
         return mark == nil && text
     }
 
-    mutating func blocks(_ given: [String], _ parent: PresentationIntent?) {
-        var lines = given
-        if parent == nil, given.contains(where: { $0.contains("]:") }) { let d = Markdown.definitions(given.joined(separator: "\n")); links.merge(d.1) { a, _ in a }; if !d.1.isEmpty { lines = d.0.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) } }
-        var i = 0, text: [String] = []
+    /// `at`: which line of the source each one is.
+    fileprivate mutating func blocks(_ given: [String], _ parent: PresentationIntent?, _ at: [Int]) {
+        var lines = given, at = at
+        if parent == nil, given.contains(where: { $0.contains("]:") }) { let d = Markdown.definitions(given.joined(separator: "\n")); links.merge(d.1) { a, _ in a }; if !d.1.isEmpty { lines = d.0.split(separator: "\n", omittingEmptySubsequences: false).map(String.init); at = d.2.map { at[$0] } } }
+        var i = 0, text: [String] = [], rows: [Int] = []
         func isBlank(_ s: String) -> Bool { s.allSatisfy { $0.isWhitespace } }
         func starts(_ s: String) -> Bool { Markdown.item(s) != nil || Markdown.fence(s) != nil || Markdown.heading(s) != nil || Markdown.isRule(s) || Markdown.html(s, inText: true) != nil || Markdown.indent(s) < 4 && s.trimmed.hasPrefix(">") }
-        func flush(_ m: inout Markdown) { if !text.isEmpty { let t = text; text = []; m.words(t.joined(separator: "\n"), m.intent(.paragraph, parent)) } }
+        func flush(_ m: inout Markdown) { if !text.isEmpty { let t = text, r = rows; (text, rows) = ([], []); m.words(t.joined(separator: "\n"), m.intent(.paragraph, parent), zip(t, r).map { m.place($0, $1) }) } }
+        /// All of the lines of a block, from where the first one's words begin
+        func whole(_ first: Int, _ words: String, _ m: Markdown) -> AttributedString.MarkdownSourcePosition? {
+            guard m.options.appliesSourcePositionAttributes else { return nil }
+            let from = m.place(words, at[first]), to = at[min(i, lines.count) - 1]
+            return .init(startLine: from.line, startColumn: from.column, endLine: to + 1, endColumn: m.source[to].utf8.count)
+        }
         while i < lines.count {
             let l = lines[i]
             if isBlank(l) { flush(&self); i += 1; continue }
             if text.isEmpty, Markdown.indent(l) >= 4 {
                 var code: [String] = []
+                let first = i
                 while i < lines.count, isBlank(lines[i]) || Markdown.indent(lines[i]) >= 4 { code.append(Markdown.drop(lines[i], 4)); i += 1 }
-                while let c = code.last, isBlank(c) { code.removeLast() }
-                plain(code.joined(separator: "\n") + "\n", intent(.codeBlock(languageHint: nil), parent))
+                while let c = code.last, isBlank(c) { code.removeLast(); i -= 1 }
+                plain(code.joined(separator: "\n") + "\n", intent(.codeBlock(languageHint: nil), parent), whole(first, code[0], self))
                 continue
             }
             if let (c, n, hint) = Markdown.fence(l) {
                 flush(&self)
                 var code: [String] = []
-                let by = Markdown.indent(l)
+                let by = Markdown.indent(l), first = i
                 i += 1
                 while i < lines.count { if let f = Markdown.fence(lines[i]), f.0 == c, f.1 >= n, f.2.isEmpty { break }; code.append(Markdown.drop(lines[i], by)); i += 1 }
                 i += 1
-                plain(code.isEmpty ? "" : code.joined(separator: "\n") + "\n", intent(.codeBlock(languageHint: hint.isEmpty ? nil : hint), parent))
+                plain(code.isEmpty ? "" : code.joined(separator: "\n") + "\n", intent(.codeBlock(languageHint: hint.isEmpty ? nil : hint), parent), whole(first, Markdown.drop(l, by), self))
                 continue
             }
-            if let (n, t) = Markdown.heading(l) { flush(&self); words(t, intent(.header(level: n), parent)); i += 1; continue }
-            if !text.isEmpty, Markdown.indent(l) < 4, case let t = l.trimmed, t.allSatisfy({ $0 == "=" }) || t.allSatisfy({ $0 == "-" }) { let s = text.joined(separator: "\n"); text = []; words(s, intent(.header(level: t.first == "=" ? 1 : 2), parent)); i += 1; continue }
+            if let (n, t) = Markdown.heading(l) { flush(&self); words(t, intent(.header(level: n), parent), [place(t, at[i], after: place(l, at[i]).column - 1 + Markdown.indent(l) + n)]); i += 1; continue }
+            if !text.isEmpty, Markdown.indent(l) < 4, case let t = l.trimmed, t.allSatisfy({ $0 == "=" }) || t.allSatisfy({ $0 == "-" }) { let t2 = text, r = rows; (text, rows) = ([], []); words(t2.joined(separator: "\n"), intent(.header(level: t.first == "=" ? 1 : 2), parent), zip(t2, r).map { place($0, $1) }); i += 1; continue }
             if Markdown.isRule(l) { flush(&self); plain("⸻", intent(.thematicBreak, parent)); i += 1; continue }
             if let ends = Markdown.html(l, inText: !text.isEmpty) {
                 flush(&self)
                 var all: [String] = []
+                let first = i
                 while i < lines.count { if let e = ends { all.append(lines[i]); i += 1; if lines[i - 1].lowercased().contains(e) { break } } else { if isBlank(lines[i]) { break }; all.append(lines[i]); i += 1 } }
-                add(all.joined(separator: "\n") + "\n", Look(intent: .blockHTML, block: parent))
+                add(all.joined(separator: "\n") + "\n", Look(intent: .blockHTML, block: parent, at: whole(first, l, self)))
                 continue
             }
             if Markdown.indent(l) < 4, l.trimmed.hasPrefix(">") {
                 flush(&self)
                 var inner: [String] = []
+                let first = i
                 while i < lines.count, !isBlank(lines[i]) {
                     let t = lines[i].trimmed
                     if t.hasPrefix(">") { inner.append(String(t.dropFirst().first == " " ? t.dropFirst(2) : t.dropFirst())) } else if Markdown.item(lines[i]) != nil || Markdown.fence(lines[i]) != nil || Markdown.heading(lines[i]) != nil || Markdown.isRule(lines[i]) || !Markdown.isOpen(inner) { break } else { inner.append(lines[i]) }
                     i += 1
                 }
-                blocks(inner, intent(.blockQuote, parent))
+                blocks(inner, intent(.blockQuote, parent), Array(at[first..<i]))
                 continue
             }
             if let first = Markdown.item(l), text.isEmpty || (first.mark != 46 && first.mark != 41 || first.number == 1) && !isBlank(Markdown.drop(l, first.width)) {
@@ -240,6 +264,7 @@ struct Markdown {
                 var n = ordered ? first.number : 1
                 while i < lines.count, let one = Markdown.item(lines[i]), one.mark == first.mark, !Markdown.isRule(lines[i]) {
                     var inner = [String(lines[i].utf8.count <= one.width ? "" : String(decoding: Array(lines[i].utf8)[min(one.width, lines[i].utf8.count)...], as: UTF8.self))]
+                    let first = i
                     i += 1
                     while i < lines.count {
                         if isBlank(lines[i]) { guard inner.count > 1 || !isBlank(inner[0]), i + 1 < lines.count, isBlank(lines[i + 1]) || Markdown.indent(lines[i + 1]) >= one.width else { break }; inner.append(""); i += 1; continue }
@@ -250,7 +275,7 @@ struct Markdown {
                     }
                     let block = intent(.listItem(ordinal: n), all)
                     delimiters[last] = Character(Unicode.Scalar(one.mark))
-                    blocks(inner, block)
+                    blocks(inner, block, Array(at[first..<first + inner.count]))
                     n += 1
                     while i < lines.count, isBlank(lines[i]) { guard i + 1 < lines.count else { break }; i += 1 }
                 }
@@ -258,21 +283,50 @@ struct Markdown {
             }
             if text.isEmpty, l.contains("|"), i + 1 < lines.count, let cols = Markdown.columns(lines[i + 1]), Markdown.cells(l).count == cols.count {
                 let all = intent(.table(columns: cols), parent)
-                func row(_ m: inout Markdown, _ s: String, _ k: PresentationIntent.Kind) { let r = m.intent(k, all), c = Markdown.cells(s); for n in 0..<cols.count { let cell = m.intent(.tableCell(columnIndex: n), r); if n < c.count { m.words(c[n], cell) } } }
-                row(&self, l, .tableHeaderRow)
+                func row(_ m: inout Markdown, _ line: Int, _ k: PresentationIntent.Kind) {
+                    let r = m.intent(k, all), c = Markdown.cells(lines[line])
+                    var after = m.place(lines[line], at[line]).column - 1
+                    for n in 0..<cols.count {
+                        let cell = m.intent(.tableCell(columnIndex: n), r)
+                        if n < c.count { let p = m.place(c[n], at[line], after: after); after = p.column - 1 + c[n].utf8.count; m.words(c[n], cell, [p]) }
+                    }
+                }
+                row(&self, i, .tableHeaderRow)
                 i += 2
                 var n = 1
-                while i < lines.count, !isBlank(lines[i]), !starts(lines[i]) { row(&self, lines[i], .tableRow(rowIndex: n)); n += 1; i += 1 }
+                while i < lines.count, !isBlank(lines[i]), !starts(lines[i]) { row(&self, i, .tableRow(rowIndex: n)); n += 1; i += 1 }
                 continue
             }
-            text.append(String(l.drop { $0 == " " || $0 == "\t" })); i += 1
+            text.append(String(l.drop { $0 == " " || $0 == "\t" })); rows.append(at[i]); i += 1
         }
         flush(&self)
     }
 
     // MARK: Words
 
-    private struct Look { var intent: InlinePresentationIntent = [], link: URL?, image: URL?, title: String?, block: PresentationIntent?, marked: String? }
+    /// Where some words begin: their line, from 1, and how many bytes of it are before them, and one
+    private struct Place { var line: Int, column: Int }
+    /// Of words that end a line, or that come somewhere after so many bytes of it. Nobody looks when nobody asks.
+    private func place(_ s: String, _ line: Int, after: Int? = nil) -> Place {
+        guard options.appliesSourcePositionAttributes else { return Place(line: 1, column: 1) }
+        let all = source[line].utf8, want = Array(s.utf8)
+        guard let after else { return Place(line: line + 1, column: all.suffix(want.count).elementsEqual(want) ? all.count - want.count + 1 : all.prefix { $0 == 32 || $0 == 9 }.count + 1) }
+        var i = after
+        let bytes = Array(all)
+        while i + want.count <= bytes.count { if bytes[i..<i + want.count].elementsEqual(want) { return Place(line: line + 1, column: i + 1) }; i += 1 }
+        return Place(line: line + 1, column: min(after, bytes.count) + 1)
+    }
+    /// Of a text that is being read: how many lines and bytes are before each of its characters
+    private var starts: [Place] = [], scalars: [Unicode.Scalar] = []
+    private func position(_ s: Span) -> AttributedString.MarkdownSourcePosition? {
+        guard !starts.isEmpty, s.from < s.to else { return nil }
+        let a = starts[s.from], z = starts[s.to - 1]
+        return .init(startLine: a.line, startColumn: a.column - (s.isBare ? 1 : 0), endLine: z.line, endColumn: z.column + UTF8.width(scalars[s.to - 1]) - 1)
+    }
+    /// Which characters of it some words are. `isBare`: an address without `<` and `>`, which Apple's says to begin a place before it does.
+    private struct Span { var from: Int, to: Int, isBare = false }
+
+    private struct Look { var intent: InlinePresentationIntent = [], link: URL?, image: URL?, title: String?, block: PresentationIntent?, marked: [String] = [], at: AttributedString.MarkdownSourcePosition? }
     private mutating func add(_ s: String, _ l: Look) {
         guard !s.isEmpty else { return }
         var c = AttributeContainer()
@@ -282,53 +336,89 @@ struct Markdown {
         if let t = l.title { c[AttributeScopes.FoundationAttributes.AlternateDescriptionAttribute.self] = t }
         if let d = l.block?.delimiter(delimiters) { c[AttributeScopes.FoundationAttributes.ListItemDelimiterAttribute.self] = d }
         if let b = l.block { c[AttributeScopes.FoundationAttributes.PresentationIntentAttribute.self] = b }
-        if let m = l.marked { Grammar.looks(m, &c) }
+        for m in l.marked { Grammar.looks(m, &c); do { try MarkedLooks.looks(m, keys, &c) } catch { wrong = wrong ?? error } }
+        if let p = l.at { c[AttributeScopes.FoundationAttributes.MarkdownSourcePositionAttribute.self] = p }
         out.append(AttributedString(s, attributes: c))
     }
-    private mutating func plain(_ s: String, _ b: PresentationIntent?) { add(s, Look(block: b)) }
+    private mutating func plain(_ s: String, _ b: PresentationIntent?, _ at: AttributedString.MarkdownSourcePosition? = nil) { add(s, Look(block: b, at: at)) }
 
     private indirect enum Piece {
-        case text(String), code(String), html(String), soft, hard
-        case link([Piece], String, String?), image([Piece], String, String?), marks(UInt32, Int, opens: Bool, closes: Bool), styled([Piece], InlinePresentationIntent), marked([Piece], String)
+        case text(String, Span), code(String, Span), html(String, Span), soft, hard
+        case link([Piece], String, String?), image([Piece], String, String?), marks(UInt32, Int, opens: Bool, closes: Bool, at: Int), styled([Piece], InlinePresentationIntent), marked([Piece], String)
     }
-    mutating func words(_ s: String, _ b: PresentationIntent?) { let u = Array(s.unicodeScalars); var i = 0; var l = Look(block: b); write(Markdown.paired(inline(u, &i, u.count, inLink: false)), &l) }
+    /// `at`: where each of its lines began; without them it is one line. Apple's has all of them begin as far in as the first one does.
+    private mutating func words(_ s: String, _ b: PresentationIntent?, _ at: [Place]) {
+        let u = Array(s.unicodeScalars)
+        if options.appliesSourcePositionAttributes {
+            scalars = u
+            starts = []
+            var now = at.first ?? Place(line: 1, column: 1), n = 0
+            for c in u { starts.append(now); if c == "\n", n + 1 < at.count { n += 1; now = Place(line: at[n].line, column: at[0].column) } else { now.column += UTF8.width(c) } }
+        }
+        var i = 0, l = Look(block: b)
+        write(Markdown.paired(inline(u, &i, u.count, inLink: false)), &l)
+    }
     private mutating func write(_ all: [Piece], _ l: inout Look) {
+        var plain = "", from: Span?
+        /// Words and marks that stayed words are one.
+        func flush(_ m: inout Markdown) { if let s = from { var n = l; n.at = m.position(s); m.add(plain, n); (plain, from) = ("", nil) } }
+        func more(_ s: String, _ a: Span) { plain += s; from = Span(from: from?.from ?? a.from, to: a.to) }
         for p in all {
+            switch p {
+            case let .text(s, a): more(s, a); continue
+            case let .marks(c, k, _, _, at): more(String(repeating: Character(Unicode.Scalar(c)!), count: k), Span(from: at, to: at + k)); continue
+            default: flush(&self)
+            }
             var n = l
             switch p {
-            case let .text(s): add(s, l)
-            case let .code(s): n.intent.insert(.code); add(s, n)
-            case let .html(s): n.intent.insert(.inlineHTML); add(s, n)
+            case .text, .marks: break
+            case let .code(s, a): n.intent.insert(.code); n.at = position(a); add(s, n)
+            case let .html(s, a): n.intent.insert(.inlineHTML); n.at = position(a); add(s, n)
             case .soft: n.intent.insert(.softBreak); add(" ", n)
             case .hard: n.intent.insert(.lineBreak); add("\n", n)
-            case let .link(inner, to, title): n.link = to.isEmpty ? nil : URL(string: to, relativeTo: base); n.title = title; add(Markdown.bare(inner), n)
-            case let .image(inner, to, title): n.image = to.isEmpty ? nil : URL(string: to, relativeTo: base); n.title = title; let s = Markdown.bare(inner); add(s.isEmpty ? "\u{fffc}" : s, n)
-            case let .marks(c, k, _, _): add(String(repeating: Character(Unicode.Scalar(c)!), count: k), l)
+            case let .link(inner, to, title): n.link = to.isEmpty ? nil : URL(string: to, relativeTo: base); n.title = title; n.at = Markdown.span(inner).flatMap(position); add(Markdown.bare(inner), n)
+            case let .image(inner, to, title): n.image = to.isEmpty ? nil : URL(string: to, relativeTo: base); n.title = title; n.at = Markdown.span(inner).flatMap(position); let s = Markdown.bare(inner); add(s.isEmpty ? "\u{fffc}" : s, n)
             // A look inside of the same look ends both.
-            case let .marked(inner, with): let was = l.marked; l.marked = was.map { $0 + ", " + with } ?? with; write(inner, &l); l.marked = was
+            case let .marked(inner, with): l.marked.append(with); write(inner, &l); l.marked.removeLast()
             case let .styled(inner, i): l.intent.formUnion(i); write(inner, &l); l.intent.subtract(i)
             }
         }
+        flush(&self)
     }
     /// The words alone: a link and an image have one look all through.
     private static func bare(_ all: [Piece]) -> String {
         all.reduce(into: "") { out, p in
             switch p {
-            case let .text(s), let .code(s), let .html(s): out += s
+            case let .text(s, _), let .code(s, _), let .html(s, _): out += s
             case .soft, .hard: break
             case let .link(inner, _, _), let .image(inner, _, _), let .styled(inner, _), let .marked(inner, _): out += bare(inner)
-            case let .marks(c, k, _, _): out += String(repeating: Character(Unicode.Scalar(c)!), count: k)
+            case let .marks(c, k, _, _, _): out += String(repeating: Character(Unicode.Scalar(c)!), count: k)
             }
+        }
+    }
+    /// From the first to the last of them
+    private static func span(_ all: [Piece]) -> Span? {
+        all.reduce(nil) { (out: Span?, p) in
+            let s: Span? = switch p {
+            case let .text(_, a), let .code(_, a), let .html(_, a): a
+            case .soft, .hard: nil
+            case let .link(inner, _, _), let .image(inner, _, _), let .styled(inner, _), let .marked(inner, _): span(inner)
+            case let .marks(_, k, _, _, at): Span(from: at, to: at + k)
+            }
+            guard let s else { return out }
+            return Span(from: out?.from ?? s.from, to: s.to, isBare: out?.isBare ?? s.isBare)
         }
     }
     private static func isMark(_ c: Unicode.Scalar) -> Bool { RegexSet.has(c.value, .punctuationOrSymbol) }
 
     private func inline(_ u: [Unicode.Scalar], _ i: inout Int, _ end: Int, inLink: Bool) -> [Piece] {
-        var all: [Piece] = [], text = String.UnicodeScalarView()
+        var all: [Piece] = [], text = String.UnicodeScalarView(), begun = i
         let full = options.interpretedSyntax == .full
-        func flush() { if !text.isEmpty { all.append(.text(String(text))); text = .init() } }
+        /// What was read as plain words ends before `i`, or so many characters earlier.
+        func flush(_ less: Int = 0) { if !text.isEmpty { all.append(.text(String(text), Span(from: begun, to: i - less))); text = .init() } }
         while i < end {
             let c = u[i]
+            if text.isEmpty { begun = i }
             switch c {
             case "\\":
                 if i + 1 < end, u[i + 1] == "\n" { flush(); all.append(.hard); i += 2; while full, i < end, u[i] == " " { i += 1 } }
@@ -342,14 +432,14 @@ struct Markdown {
                 guard found >= 0 else { for _ in 0..<n { text.append(c) }; i += n; break }
                 var s = String(String.UnicodeScalarView(u[(i + n)..<found].map { $0 == "\n" ? " " : $0 }))
                 if s.count > 1, s.hasPrefix(" "), s.hasSuffix(" "), s.contains(where: { $0 != " " }) { s = String(s.dropFirst().dropLast()) }
-                flush(); all.append(.code(s)); i = found + n
+                flush(); all.append(.code(s, Span(from: i + n, to: found))); i = found + n
             case "*", "_", "~":
                 var n = 0
                 while i + n < end, u[i + n] == c { n += 1 }
                 let a = i > 0 ? u[i - 1] : " ", z = i + n < end ? u[i + n] : " "
                 let left = !z.properties.isWhitespace && (!Markdown.isMark(z) || a.properties.isWhitespace || Markdown.isMark(a)), right = !a.properties.isWhitespace && (!Markdown.isMark(a) || z.properties.isWhitespace || Markdown.isMark(z))
                 flush()
-                if c == "~", n > 2 { for _ in 0..<n { text.append(c) } } else { all.append(.marks(c.value, n, opens: c == "_" ? left && (!right || Markdown.isMark(a)) : left, closes: c == "_" ? right && (!left || Markdown.isMark(z)) : right)) }
+                if c == "~", n > 2 { begun = i; for _ in 0..<n { text.append(c) } } else { all.append(.marks(c.value, n, opens: c == "_" ? left && (!right || Markdown.isMark(a)) : left, closes: c == "_" ? right && (!left || Markdown.isMark(z)) : right, at: i)) }
                 i += n
             case "\n":
                 if !full { text.append(c); i += 1; break }
@@ -368,17 +458,17 @@ struct Markdown {
             case "<":
                 if let k = u[i..<end].firstIndex(of: ">") {
                     let s = String(String.UnicodeScalarView(u[(i + 1)..<k])), scheme = s.prefix { $0 != ":" }
-                    if !s.contains(where: { $0.isWhitespace || $0 == "<" }), s.contains(":"), scheme.count > 1, scheme.first!.isLetter, scheme.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "+.-".contains($0)) }) { flush(); all.append(.link([.text(s)], s, nil)); i = k + 1; break }
-                    if !s.contains(where: { $0.isWhitespace }), let at = s.firstIndex(of: "@"), at != s.startIndex, s[s.index(after: at)...].allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }), !s.hasSuffix("@") { flush(); all.append(.link([.text(s)], "mailto:" + s, nil)); i = k + 1; break }
+                    if !s.contains(where: { $0.isWhitespace || $0 == "<" }), s.contains(":"), scheme.count > 1, scheme.first!.isLetter, scheme.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "+.-".contains($0)) }) { flush(); all.append(.link([.text(s, Span(from: i + 1, to: k))], s, nil)); i = k + 1; break }
+                    if !s.contains(where: { $0.isWhitespace }), let at = s.firstIndex(of: "@"), at != s.startIndex, s[s.index(after: at)...].allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }), !s.hasSuffix("@") { flush(); all.append(.link([.text(s, Span(from: i + 1, to: k))], "mailto:" + s, nil)); i = k + 1; break }
                 }
-                if let k = Markdown.tag(u, i, end) { flush(); all.append(.html(String(String.UnicodeScalarView(u[i..<k])))); i = k } else { text.append(c); i += 1 }
+                if let k = Markdown.tag(u, i, end) { flush(); all.append(.html(String(String.UnicodeScalarView(u[i..<k])), Span(from: i, to: k))); i = k } else { text.append(c); i += 1 }
             case "^":
                 // `^[words](what they are)`: a look that only those who ask for it get.
                 if i + 1 < end, u[i + 1] == "[", let close = Markdown.close(u, i + 2, end), close + 1 < end, u[close + 1] == "(", let z = u[(close + 1)..<end].firstIndex(of: ")") {
                     flush()
                     var k = i + 2
                     let inner = Markdown.paired(inline(u, &k, close, inLink: inLink))
-                    if options.allowsExtendedAttributes { all.append(.marked(inner, String(String.UnicodeScalarView(u[(close + 2)..<z])))) } else { all.append(contentsOf: inner) }
+                    if options.allowsExtendedAttributes || isScoped { all.append(.marked(inner, String(String.UnicodeScalarView(u[(close + 2)..<z])))) } else { all.append(contentsOf: inner) }
                     i = z + 1
                 } else { text.append(c); i += 1 }
             case "&":
@@ -388,12 +478,12 @@ struct Markdown {
                 var n = 0
                 while n < 6, i - n > 0, u[i - n - 1].value < 128, u[i - n - 1].properties.isAlphabetic { n += 1 }
                 if n > 2, n <= text.count, i + 3 < end, u[i + 1] == "/", u[i + 2] == "/", ["http", "https", "ftp"].contains(String(String.UnicodeScalarView(u[(i - n)..<i])).lowercased()), let host = Markdown.host(u, i + 3, end, dots: 0) {
-                    text.removeLast(n); flush()
+                    text.removeLast(n); flush(n)
                     let k = Markdown.ending(u, i - n, host, end), s = String(String.UnicodeScalarView(u[(i - n)..<k]))
-                    all.append(.link([.text(s)], s, nil)); i = k
+                    all.append(.link([.text(s, Span(from: i - n, to: k, isBare: true))], s, nil)); i = k
                 } else { text.append(c); i += 1 }
             case "w" where !inLink && (i == 0 || u[i - 1].properties.isWhitespace || "*_~(".unicodeScalars.contains(u[i - 1])) && i + 4 < end && u[i + 1] == "w" && u[i + 2] == "w" && u[i + 3] == ".":
-                if let host = Markdown.host(u, i, end, dots: 1) { flush(); let k = Markdown.ending(u, i, host, end), s = String(String.UnicodeScalarView(u[i..<k])); all.append(.link([.text(s)], "http://" + s, nil)); i = k } else { text.append(c); i += 1 }
+                if let host = Markdown.host(u, i, end, dots: 1) { flush(); let k = Markdown.ending(u, i, host, end), s = String(String.UnicodeScalarView(u[i..<k])); all.append(.link([.text(s, Span(from: i, to: k, isBare: true))], "http://" + s, nil)); i = k } else { text.append(c); i += 1 }
             case "@" where !inLink:
                 func plain(_ c: Unicode.Scalar) -> Bool { c.value < 128 && (c.properties.isAlphabetic || c.properties.numericType != nil) }
                 var n = 0, k = i + 1, dots = 0
@@ -403,7 +493,8 @@ struct Markdown {
                 var name = String(String.UnicodeScalarView(text.suffix(n))) + String(String.UnicodeScalarView(u[i..<k])), to = "mailto:" + name
                 text.removeLast(n)
                 if String(text).hasSuffix("mailto:") { text.removeLast(7); name = to } else if String(text).hasSuffix("xmpp:") { text.removeLast(5); name = "xmpp:" + name; to = name }
-                flush(); all.append(.link([.text(name)], to, nil)); i = k
+                let less = name.unicodeScalars.count - (k - i)
+                flush(less); all.append(.link([.text(name, Span(from: i - less, to: k, isBare: true))], to, nil)); i = k
             default: text.append(c); i += 1
             }
         }
@@ -497,15 +588,15 @@ struct Markdown {
     private static func paired(_ given: [Piece]) -> [Piece] {
         var all = given, i = 0
         while i < all.count {
-            guard case let .marks(c, n, opens2, true) = all[i] else { i += 1; continue }
+            guard case let .marks(c, n, opens2, true, at2) = all[i] else { i += 1; continue }
             var k = i - 1, done = false
             while k >= 0 {
-                if case let .marks(d, m, true, closes1) = all[k], d == c, c != 126 || m == n, !((opens2 || closes1) && (m + n) % 3 == 0 && !(m % 3 == 0 && n % 3 == 0)) {
+                if case let .marks(d, m, true, closes1, at1) = all[k], d == c, c != 126 || m == n, !((opens2 || closes1) && (m + n) % 3 == 0 && !(m % 3 == 0 && n % 3 == 0)) {
                     let by = c == 126 ? n : m >= 2 && n >= 2 ? 2 : 1, inner = Array(all[(k + 1)..<i])
                     var new: [Piece] = []
-                    if m > by { new.append(.marks(d, m - by, opens: true, closes: closes1)) }
+                    if m > by { new.append(.marks(d, m - by, opens: true, closes: closes1, at: at1)) }
                     new.append(.styled(inner, c == 126 ? .strikethrough : by == 2 ? .stronglyEmphasized : .emphasized))
-                    if n > by { new.append(.marks(c, n - by, opens: opens2, closes: true)) }
+                    if n > by { new.append(.marks(c, n - by, opens: opens2, closes: true, at: at2 + by)) }
                     all.replaceSubrange(k...i, with: new)
                     i = k + (m > by ? 2 : 1); done = true
                     break

@@ -14,7 +14,7 @@ extension Never: TabContent { public typealias TabValue = Never }
     public static func buildIf<C: TabContent<TabValue>>(_ c: C?) -> C? { c }
     public static func buildEither<A: TabContent<TabValue>, B: TabContent<TabValue>>(first: A) -> _ConditionalContent<A, B> { _ConditionalContent(.trueContent(first)) }
     public static func buildEither<A: TabContent<TabValue>, B: TabContent<TabValue>>(second: B) -> _ConditionalContent<A, B> { _ConditionalContent(.falseContent(second)) }
-    public static func buildLimitedAvailability<C: TabContent<TabValue>>(_ c: C) -> AnyTabContent<TabValue> { AnyTabContent(c) }
+    public static func buildLimitedAvailability<C: TabContent>(_ c: C) -> AnyTabContent<C.TabValue> { AnyTabContent(c) }
 }
 extension TabContentBuilder.Content: Made { func made(_ n: Node) -> some View { own } }
 
@@ -35,8 +35,8 @@ extension Group: TabContent where Content: TabContent {
 }
 extension ForEach: TabContent where Content: TabContent {
     public typealias TabValue = Content.TabValue
-    public nonisolated init<V>(_ data: Data, @TabContentBuilder<V> content: @escaping (Data.Element) -> Content) where Data.Element: Identifiable, ID == Data.Element.ID, V == Content.TabValue { self.init(data: data, id: { $0.id }, content: content) }
-    public nonisolated init<V>(_ data: Data, id: KeyPath<Data.Element, ID>, @TabContentBuilder<V> content: @escaping (Data.Element) -> Content) where V == Content.TabValue { self.init(data: data, id: { $0[keyPath: id] }, content: content) }
+    @_disfavoredOverload public nonisolated init<V>(_ data: Data, @TabContentBuilder<V> content: @escaping (Data.Element) -> Content) where Data.Element: Identifiable, ID == Data.Element.ID, V == Content.TabValue { self.init(data: data, id: { $0.id }, content: content) }
+    @_disfavoredOverload public nonisolated init<V>(_ data: Data, id: KeyPath<Data.Element, ID>, @TabContentBuilder<V> content: @escaping (Data.Element) -> Content) where V == Content.TabValue { self.init(data: data, id: { $0[keyPath: id] }, content: content) }
 }
 
 extension TabView {
@@ -57,16 +57,25 @@ extension TabSection where Header == Text, Content: TabContent, Footer == EmptyV
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, @TabContentBuilder<TabValue> content: () -> Content) { self.content = content() }
 }
 
+extension View {
+    /// Buttons that are rows after those of the section
+    public nonisolated func sectionActions<V: View>(@ViewBuilder content: () -> V) -> some View { kept("sectionActions", AnyView(content())) }
+}
 /// What is said of tabs, as a view would be told it. Of a sidebar nothing is said on a phone, which has none.
 extension TabContent {
     private nonisolated func told<V: View>(_ v: V) -> TupleTabContent<TabValue, V> { TupleTabContent(own: v) }
     public nonisolated func customizationID(_ s: String) -> some TabContent<TabValue> { self }
     public nonisolated func customizationBehavior(_ b: TabCustomizationBehavior, for all: AdaptableTabBarPlacement...) -> some TabContent<TabValue> { self }
     public nonisolated func defaultVisibility(_ v: Visibility, for all: AdaptableTabBarPlacement...) -> some TabContent<TabValue> { self }
-    public nonisolated func tabPlacement(_ p: TabPlacement) -> some TabContent<TabValue> { self }
+    public nonisolated func tabPlacement(_ p: TabPlacement) -> some TabContent<TabValue> { told(AnyView(self).kept("tabPlacement", p)) }
     public nonisolated func sectionActions<V: View>(@ViewBuilder content: () -> V) -> some TabContent<TabValue> { self }
+    /// Whether the section that it is in is open at first where tabs are at the side, which they are on no phone
+    public nonisolated func defaultSectionExpansion(_ expansion: TabSectionExpansion) -> some TabContent<TabValue> { self }
     public nonisolated func hidden(_ off: Bool = true) -> some TabContent<TabValue> { off ? nil : self }
     public nonisolated func disabled(_ off: Bool) -> some TabContent<TabValue> { told(AnyView(self).disabled(off)) }
+    public nonisolated func dropDestination<T: Transferable>(for payloadType: T.Type = T.self, action: @escaping ([T]) -> Void) -> some TabContent<TabValue> {
+        told(AnyView(self).kept("tabDrop", T.importedTypes, Simple(near: { _ in }) { info in Loading(info.providers.filter { $0.carries(T.self) }, action).start(); return true }))
+    }
     public nonisolated func springLoadingBehavior(_ b: SpringLoadingBehavior) -> some TabContent<TabValue> { told(AnyView(self).springLoadingBehavior(b)) }
     public nonisolated func badge(_ n: Int) -> some TabContent<TabValue> { told(AnyView(self).badge(n)) }
     public nonisolated func badge(_ t: Text?) -> some TabContent<TabValue> { told(AnyView(self).badge(t)) }
@@ -87,3 +96,5 @@ extension TabContent {
     public nonisolated func contextMenu<V: View>(@ViewBuilder menuItems: () -> V) -> some TabContent<TabValue> { told(AnyView(self).contextMenu(menuItems: menuItems)) }
     public nonisolated func swipeActions<V: View>(edge: HorizontalEdge = .trailing, allowsFullSwipe: Bool = true, @ViewBuilder content: () -> V) -> some TabContent<TabValue> { self }
 }
+
+public struct TabSectionExpansion: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), collapsed = Self(own: 1), expanded = Self(own: 2) }

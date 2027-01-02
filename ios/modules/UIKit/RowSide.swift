@@ -151,9 +151,11 @@ import CoreGraphics
         return out
     }
     /// Where their titles are
-    func titles(_ r: CGRect) -> [CGRect] {
+    public func titles(_ r: CGRect) -> [CGRect] {
         zip(buttons, places(r)).map { b, place in
-            let s = words(b).1.size, p = b.size(Self.look).width, more = b.hasPicture ? (p + 5) / 2 : 0, x = place.midX - s.width / 2 + (isTurned ? 0.5 - more : more), h = s.height + UIFont.room(.footnote, size: 13)
+            let s = words(b).1.size
+            if isTall(r) { let high = (broad / 1.5).rounded(.down); return CGRect(x: place.midX - s.width / 2, y: place.midY + (high - 4.333 - s.height) / 2 + 3.667, width: s.width, height: s.height) }
+            let p = b.size(Self.look).width, more = b.hasPicture ? (p + 5) / 2 : 0, x = place.midX - s.width / 2 + (isTurned ? 0.5 - more : more), h = s.height + UIFont.room(.footnote, size: 13)
             return CGRect(x: x, y: place.midY - h / 2, width: s.width, height: h)
         }
     }
@@ -208,7 +210,7 @@ extension Looks {
         list.fill(capsule(CGRect(x: p.x - 5.5 * k, y: p.y - 0.833 * k, width: 11 * k, height: 1.667 * k)), .color(CGColor(gray: 1, alpha: 1)))
     }
     /// Three lines, to hold a row by.
-    @_spi(Modules) public static func handle(into list: DisplayList, at p: CGPoint, wide: CGFloat = 21.333, thick: CGFloat = 1.333, apart: CGFloat = 4.667, _ t: UITraitCollection) {
-        for i in -1...1 { list.fill(.rect(CGRect(x: p.x - wide / 2, y: p.y + CGFloat(i) * apart - thick / 2, width: wide, height: thick)), .color(ink(.tertiaryLabel, t))) }
+    @_spi(Modules) public static func handle(into list: DisplayList, at p: CGPoint, wide: CGFloat = 21.45, thick: CGFloat = 1.4, apart: CGFloat = 4.773, _ t: UITraitCollection) {
+        for i in -1...1 { let n = thick * 0.36; list.fill(.rounded(CGRect(x: p.x - wide / 2, y: p.y + CGFloat(i) * apart - thick / 2, width: wide, height: thick), n), .color(ink(.tertiaryLabel, t))) }
     }
 }

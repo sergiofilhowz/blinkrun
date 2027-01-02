@@ -827,7 +827,7 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
         if w.only_by_name(m, file) {
             continue
         }
-        var one: u32 = w.globals.get(pair(m, name)) ?? 0
+        var one: u32 = w->first_global(m, name)
         for one != 0 {
             if w.visible(one, file) {
                 w.s.choices->push(Choice{ decl: one, base: 0, how: HOW_PLAIN })
@@ -911,7 +911,7 @@ fn (w: mut Program)->add_namesakes(found: u32, name: u32, from: usize) {
         if m == w.core || w.only_by_name(m, file) {
             continue
         }
-        let other: u32 = w.visible_type(w.globals.get(pair(m, name)) ?? 0, file)
+        let other: u32 = w.visible_type(w.known_global(m, name), file)
         if other == 0 {
             continue
         }
@@ -938,7 +938,7 @@ fn (w: mut Program)->types_that_make(first: usize, name: u32, from: usize, call:
         if w.only_by_name(m, file) {
             continue
         }
-        let other: u32 = w.visible_type(w.globals.get(pair(m, name)) ?? 0, file)
+        let other: u32 = w.visible_type(w.known_global(m, name), file)
         if other == 0 {
             continue
         }
@@ -961,8 +961,27 @@ fn (w: mut Program)->types_that_make(first: usize, name: u32, from: usize, call:
     }
 }
 
-// Whether a type has an `init` that takes the arguments of a call, by their labels.
+// Whether a type has an `init` that takes the arguments of a call, by their labels, or has one from
+// an extension of a protocol that it conforms to.
 fn (w: mut Program)->has_init_for(type: u32, call: u32) bool {
+    if w->says_init_for(type, call) {
+        return true
+    }
+    if w.decl(type).kind == Dk.Protocol {
+        return false
+    }
+    w->trace(type)
+    let info: usize = usize(w.decl(type).info)
+    for i in 0..<w.nominals[info].conforms.len() {
+        let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i])]
+        if w->says_init_for(c.protocol, call) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (w: mut Program)->says_init_for(type: u32, call: u32) bool {
     for one in w->members_of(type, W_INIT) {
         if w->fit(call, one, w->type_of(one)) {
             return true
@@ -1399,7 +1418,15 @@ fn (w: mut Program)->call_of(node: u32, n: Node) u32 {
     if f == 0 {
         f = w->link_of(n.a, call + 1)
     }
-    return w->result_of(Ck.Apply, f, call, 0, node)
+    let out: u32 = w->result_of(Ck.Apply, f, call, 0, node)
+    if called.kind == Nk.Closure && w.field(called.a, CL_RESULT) != 0 {
+        // `let any: Any = { () -> Int in 1 }()`: it gives what it says, whatever that becomes.
+        let type: u32 = w->written(w.field(called.a, CL_RESULT))
+        if !w.types.has(type, HAS_VAR) {
+            w->add(Program.plain(Ck.Equal, type, out, 0, 0, node))
+        }
+    }
+    return out
 }
 
 fn (w: mut Program)->index_of(node: u32, n: Node) u32 {
@@ -1579,7 +1606,7 @@ pub fn (w: mut Program)->error_class() u32 {
     if at == 0 {
         return 0
     }
-    let decl: u32 = w.global_named(at - 1, W_BIG_NSERROR)
+    let decl: u32 = w->global_named(at - 1, W_BIG_NSERROR)
     if decl == 0 {
         return 0
     }
@@ -1954,7 +1981,7 @@ fn (w: mut Program)->macro_of(node: u32, n: Node) u32 {
     for i in 0..<w.files[usize(file)].sees.len() {
         let m: u32 = w.files[usize(file)].sees[i]
         for name in [n.a, marked] {
-            var one: u32 = w.globals.get(pair(m, name)) ?? 0
+            var one: u32 = w->first_global(m, name)
             for one != 0 {
                 if w.decl(one).kind == Dk.Macro || name == marked {
                     w.s.choices->push(Choice{ decl: one, base: 0, how: HOW_PLAIN })

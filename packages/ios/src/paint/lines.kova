@@ -1,5 +1,6 @@
 import gfx
 import gfx::raster
+import std
 import std::math
 import std::mem
 
@@ -70,21 +71,220 @@ fn (l: mut Lines)->press(
     painter: mut gfx::Painter,
     words: []u32,
     hash: u64,
-    spot: Spot,
+    bed: Bed,
     paint: gfx::Paint,
 ) bool {
     let known: ?Line = l.now.get(hash)
     if known != null && known.words == words {
-        painter->press(known.stamp, spot.x, spot.y, paint)
+        bed.press(mut painter, known.stamp, paint)
         return true
     }
     let old: ?Line = l.before->remove(hash)
     if old != null && old.words == words {
-        painter->press(old.stamp, spot.x, spot.y, paint)
+        bed.press(mut painter, old.stamp, paint)
         l->keep(hash, own old)
         return true
     }
     return false
+}
+
+// An iPhone keeps the pictures of its letters, and puts each on a whole px: the pen goes back to
+// the one that it is in, or to a half or a third of one for small letters, and the line that they
+// stand on goes down. Lines along the letters are drawn where they are, and so are letters with
+// them.
+enum LetterWay implements std::Equality {
+    Near,
+    // Where the pens are
+    Exact,
+    // On whole px, small ones too
+    Whole,
+}
+
+struct Stand {
+    way: LetterWay,
+    // The px of the picture that a layer keeps of what is drawn in it, as they lie on what is
+    // painted. Letters stand on those, and the picture is laid down.
+    px: ?raster::Matrix,
+}
+
+// Letters of fewer px than these stand on thirds and on halves of a px.
+const THIRDS_BELOW: f32 = 16.75
+const HALVES_BELOW: f32 = 33.5
+// What comes of numbers that aren't quite whole
+const NEARLY: f32 = 0.0157
+// A picture that gets smaller than this is drawn anew instead, for more than four px come together.
+const SMALLEST_LAID: f32 = 0.5
+
+// Says how letters stand from here on: in which way, and how many px a unit has in the picture that
+// a layer keeps of what comes now, or 0 if there is none.
+fn (h: mut Hand)->stand(r: mut Reader) {
+    let way: u32 = r->word()
+    let fine: f32 = r->number()
+    if r.bad {
+        return
+    }
+    var now: Stand = h.stands[h.stands.len() - 1]
+    match way {
+        1 => now.way = LetterWay.Exact
+        2 => now.way = LetterWay.Whole
+        _ => now.way = LetterWay.Near
+    }
+    if fine > 0.0 {
+        now.px = raster::Matrix.scaling(1.0 / fine, 1.0 / fine).then(h.painter.matrix())
+    }
+    h.stands[h.stands.len() - 1] = now
+}
+
+// Where the letters of a line are put.
+struct Bed {
+    // From the list to the px that they stand on, and back
+    on: raster::Matrix,
+    back: raster::Matrix,
+    // On how many parts of a px pens stand, or 0 where they are
+    parts: f32,
+    // For a line that is kept as a stamp
+    spot: ?Spot,
+    // From those px to the ones that are painted, if they are others
+    laid: ?raster::Matrix,
+}
+
+fn (h: Hand).bed(size: f32, drawn: bool, smooth: bool) Bed {
+    let now: Stand = h.stands[h.stands.len() - 1]
+    var on: raster::Matrix = h.painter.matrix()
+    var laid: ?raster::Matrix = null
+    let px: ?raster::Matrix = now.px
+    if px != null && smooth && !h.sees && !is_on_px(px) && gfx::mean_scale(px) >= SMALLEST_LAID {
+        let back: ?raster::Matrix = px.inverse()
+        if back != null {
+            on = tidy(on.then(back))
+            laid = px
+        }
+    }
+    var spot: ?Spot = null
+    if smooth && !h.sees {
+        spot = spot_of(on)
+    }
+    if spot != null {
+        on = spot.matrix
+    }
+    let high: f32 = size * gfx::mean_scale(on)
+    var parts: f32 = 1.0
+    if now.way == LetterWay.Exact || drawn {
+        parts = 0.0
+    } else if now.way == LetterWay.Near && smooth && high < THIRDS_BELOW {
+        parts = 3.0
+    } else if now.way == LetterWay.Near && smooth && high < HALVES_BELOW {
+        parts = 2.0
+    }
+    return Bed{
+        on: on,
+        back: on.inverse() ?? raster::IDENTITY,
+        parts: parts,
+        spot: spot,
+        laid: laid,
+    }
+}
+
+// Whether the px of a picture are those that are painted.
+fn is_on_px(m: raster::Matrix) bool {
+    return (
+        math::abs(m.a - 1.0) < 1.0e-4
+        && math::abs(m.d - 1.0) < 1.0e-4
+        && math::abs(m.b) < 1.0e-5
+        && math::abs(m.c) < 1.0e-5
+        && math::abs(m.e - math::round(m.e)) < NEARLY
+        && math::abs(m.f - math::round(m.f)) < NEARLY
+    )
+}
+
+// Without what comes of going there and back.
+fn tidy(m: raster::Matrix) raster::Matrix {
+    return raster::Matrix{
+        a: math::round(m.a * 4096.0) / 4096.0,
+        b: math::round(m.b * 4096.0) / 4096.0,
+        c: math::round(m.c * 4096.0) / 4096.0,
+        d: math::round(m.d * 4096.0) / 4096.0,
+        e: m.e,
+        f: m.f,
+    }
+}
+
+fn (b: Bed).pen(at: raster::Point) raster::Point {
+    if b.parts == 0.0 {
+        return at
+    }
+    let p: raster::Point = b.on.apply(at)
+    return b.back.apply(
+        raster::Point{
+            x: math::floor(p.x * b.parts + NEARLY) / b.parts,
+            y: math::ceil(p.y - NEARLY),
+        },
+    )
+}
+
+fn (b: Bed).press(painter: mut gfx::Painter, stamp: gfx::Stamp, paint: gfx::Paint) {
+    let spot: ?Spot = b.spot
+    if spot == null {
+        return
+    }
+    let laid: ?raster::Matrix = b.laid
+    if laid == null {
+        painter->press(stamp, spot.x, spot.y, paint)
+        return
+    }
+    let way: raster::Matrix = raster::Matrix.translation(f32(spot.x), f32(spot.y)).then(laid)
+    let seen: ?gfx::Stamp = stamp.through(way)
+    if seen != null {
+        painter->press(seen, 0, 0, paint)
+    }
+}
+
+// What a line is kept under: its words in the list and how it is put down.
+fn (b: Bed).words(r: Reader, start: usize, head: []u32) List<u32> {
+    var words = List<u32>.new()
+    words->reserve(head.len() + 5 + r.end - start)
+    words->append(head)
+    words->append([
+        f32.to_bits(b.on.a),
+        f32.to_bits(b.on.d),
+        f32.to_bits(b.on.e),
+        f32.to_bits(b.on.f),
+        f32.to_bits(b.parts),
+    ])
+    words->append(r.words[start..<r.end])
+    return words
+}
+
+// Paints the shape of a line, and keeps it if it can be a stamp.
+fn (e: mut Easel)->lay(
+    h: mut Hand,
+    whole: own raster::Path,
+    stroke: raster::Stroke,
+    bed: Bed,
+    words: own List<u32>,
+    hash: u64,
+    paint: gfx::Paint,
+) {
+    if whole.is_empty() {
+        return
+    }
+    if bed.spot != null && words.len() > 0 {
+        var shape: raster::Path = own whole
+        if stroke.width > 0.0 {
+            shape = shape.stroked(stroke, gfx::mean_scale(bed.on))
+        }
+        let stamp: ?gfx::Stamp = gfx::Stamp.of(shape, bed.on, mut e.lines.filler)
+        if stamp != null {
+            bed.press(mut h.painter, stamp, paint)
+            e.lines->keep(hash, Line{ words: own words, stamp: own stamp })
+            return
+        }
+        h.painter->fill_path(shape, raster::FillRule.NonZero, paint)
+    } else if stroke.width > 0.0 {
+        h.painter->stroke_path(whole, stroke, paint)
+    } else {
+        h.painter->fill_path(whole, raster::FillRule.NonZero, paint)
+    }
 }
 
 fn (l: mut Lines)->keep(hash: u64, line: own Line) {

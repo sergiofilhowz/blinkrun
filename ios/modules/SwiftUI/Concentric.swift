@@ -70,21 +70,43 @@ public struct ContainerRelativeShape: InsettableShape {
 }
 
 extension Edge {
-    public enum Corner: Int8, CaseIterable, Sendable {
+    public enum Corner: Int8, CaseIterable, Sendable, CustomDebugStringConvertible {
         case topLeading, topTrailing, bottomLeading, bottomTrailing
+        public var debugDescription: String { switch self { case .topLeading: ".topLeading"; case .topTrailing: ".topTrailing"; case .bottomLeading: ".bottomLeading"; case .bottomTrailing: ".bottomTrailing" } }
         /// How round one is: as round as what it lies in leaves for it, or just so much
         public struct Style: Hashable, Sendable {
             let fixed: CGFloat?, least: CGFloat
             public static let concentric = Self(fixed: nil, least: 0)
-            public static func concentric(minimum: Style) -> Self { Self(fixed: nil, least: minimum.fixed ?? minimum.least) }
+            public static func concentric(minimum: Style? = nil) -> Self { Self(fixed: nil, least: minimum.map { $0.fixed ?? $0.least } ?? 0) }
             public static func fixed(_ r: CGFloat) -> Self { Self(fixed: r, least: 0) }
         }
-        public struct Set: OptionSet, Sendable {
+        public struct Set: OptionSet, Hashable, Sendable, CustomDebugStringConvertible {
+            public var debugDescription: String { told(Corner.allCases.map { ("\($0)", Self($0)) }, of: self) }
+            public typealias Element = Self
             public let rawValue: Int8
             public init(rawValue: Int8) { self.rawValue = rawValue }
             public init(_ c: Corner) { rawValue = 1 << c.rawValue }
+            public func contains(_ corner: Corner) -> Bool { rawValue & 1 << corner.rawValue != 0 }
             public static let topLeading = Self(.topLeading), topTrailing = Self(.topTrailing), bottomLeading = Self(.bottomLeading), bottomTrailing = Self(.bottomTrailing), all: Self = [.topLeading, .topTrailing, .bottomLeading, .bottomTrailing]
+            public static let none: Self = [], top: Self = [.topLeading, .topTrailing], bottom: Self = [.bottomLeading, .bottomTrailing], leading: Self = [.topLeading, .bottomLeading], trailing: Self = [.topTrailing, .bottomTrailing]
         }
+    }
+}
+/// What a set of a few choices says it has: each of them that is in it, by name.
+func told<S: OptionSet>(_ all: [(name: String, one: S)], of s: S) -> String { "[" + all.filter { s.isSuperset(of: $0.one) }.map(\.name).joined(separator: ", ") + "]" }
+
+/// From one radius to another; where one of both has none of its own it is at once as the later one.
+extension Edge.Corner.Style: Animatable {
+    public var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(fixed ?? 0, least) }
+        set { self = Self(fixed: fixed.map { _ in newValue.first }, least: newValue.second) }
+    }
+}
+extension RoundedRectangularShapeCorners: Animatable {
+    public typealias Two = AnimatablePair<Edge.Corner.Style.AnimatableData, Edge.Corner.Style.AnimatableData>
+    public var animatableData: AnimatablePair<Two, Two> {
+        get { AnimatablePair(Two(topLeading.animatableData, topTrailing.animatableData), Two(bottomLeading.animatableData, bottomTrailing.animatableData)) }
+        set { (topLeading.animatableData, topTrailing.animatableData, bottomLeading.animatableData, bottomTrailing.animatableData) = (newValue.first.first, newValue.first.second, newValue.second.first, newValue.second.second) }
     }
 }
 extension Edge.Corner.Style: ExpressibleByIntegerLiteral, ExpressibleByFloatLiteral { public init(integerLiteral n: Int) { self.init(fixed: CGFloat(n), least: 0) }; public init(floatLiteral n: Double) { self.init(fixed: n, least: 0) } }
@@ -93,9 +115,15 @@ extension Edge.Corner.Style: ExpressibleByIntegerLiteral, ExpressibleByFloatLite
 public struct RoundedRectangularShapeCorners: Hashable, Sendable {
     public var topLeading: Edge.Corner.Style, topTrailing: Edge.Corner.Style, bottomLeading: Edge.Corner.Style, bottomTrailing: Edge.Corner.Style
     public init(topLeading: Edge.Corner.Style, topTrailing: Edge.Corner.Style, bottomLeading: Edge.Corner.Style, bottomTrailing: Edge.Corner.Style) { (self.topLeading, self.topTrailing, self.bottomLeading, self.bottomTrailing) = (topLeading, topTrailing, bottomLeading, bottomTrailing) }
-    init(_ n: CGFloat) { self.init(topLeading: .fixed(n), topTrailing: .fixed(n), bottomLeading: .fixed(n), bottomTrailing: .fixed(n)) }
+    init(each s: Edge.Corner.Style) { self.init(topLeading: s, topTrailing: s, bottomLeading: s, bottomTrailing: s) }
+    init(_ n: CGFloat) { self.init(each: .fixed(n)) }
+    public static var concentric: Self { Self(each: .concentric) }
+    public static func concentric(minimum: Edge.Corner.Style? = nil) -> Self { Self(each: minimum.map { .concentric(minimum: $0) } ?? .concentric) }
+    public static func fixed(_ r: CGFloat) -> Self { Self(r) }
+    public subscript(c: Edge.Corner) -> Edge.Corner.Style { switch c { case .topLeading: topLeading; case .topTrailing: topTrailing; case .bottomLeading: bottomLeading; case .bottomTrailing: bottomTrailing } }
 }
-public nonisolated protocol RoundedRectangularShape: Shape {
+extension RectangleCornerRadii { public subscript(c: Edge.Corner) -> CGFloat { switch c { case .topLeading: topLeading; case .topTrailing: topTrailing; case .bottomLeading: bottomLeading; case .bottomTrailing: bottomTrailing } } }
+public nonisolated protocol RoundedRectangularShape: InsettableShape {
     typealias Corners = RoundedRectangularShapeCorners
     nonisolated func corners(in size: CGSize?) -> Corners?
 }

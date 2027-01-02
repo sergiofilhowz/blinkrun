@@ -21,7 +21,7 @@ fn (w: mut Program)->builder_has(builder: u32, name: u32) bool {
     for {
         w->open(decl)
         // Its own, or one that a protocol gives it
-        if (w.members.get(pair(decl, name)) ?? 0) != 0 {
+        if w->first_member(decl, name) != 0 {
             return true
         }
         // A builder that is a class has what the one above it has.
