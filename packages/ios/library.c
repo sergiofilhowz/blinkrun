@@ -36,6 +36,12 @@ IN_A_ROW modules__CoreML_Vision_Models_swift[] = {
 IN_A_ROW modules__CoreData_SwiftUI_Fetching_swift[] = {
 #embed "../../ios/modules/_CoreData_SwiftUI/Fetching.swift" suffix(,)
 10};
+IN_A_ROW modules__Contacts_MapKit_Placemarks_swift[] = {
+#embed "../../ios/modules/_Contacts_MapKit/Placemarks.swift" suffix(,)
+10};
+IN_A_ROW modules__Contacts_CoreLocation_Placemarks_swift[] = {
+#embed "../../ios/modules/_Contacts_CoreLocation/Placemarks.swift" suffix(,)
+10};
 IN_A_ROW modules__Charts_Spatial_Angles_swift[] = {
 #embed "../../ios/modules/_Charts_Spatial/Angles.swift" suffix(,)
 10};
@@ -1323,6 +1329,9 @@ IN_A_ROW modules_MapKit_Services_swift[] = {
 IN_A_ROW modules_MapKit_Renderers_swift[] = {
 #embed "../../ios/modules/MapKit/Renderers.swift" suffix(,)
 10};
+IN_A_ROW modules_MapKit_Places_swift[] = {
+#embed "../../ios/modules/MapKit/Places.swift" suffix(,)
+10};
 IN_A_ROW modules_MapKit_MapView_swift[] = {
 #embed "../../ios/modules/MapKit/MapView.swift" suffix(,)
 10};
@@ -1430,6 +1439,9 @@ IN_A_ROW modules_HealthKit_Queries_swift[] = {
 10};
 IN_A_ROW modules_GroupActivities_GroupActivities_swift[] = {
 #embed "../../ios/modules/GroupActivities/GroupActivities.swift" suffix(,)
+10};
+IN_A_ROW modules_GeoToolbox_PlaceDescriptor_swift[] = {
+#embed "../../ios/modules/GeoToolbox/PlaceDescriptor.swift" suffix(,)
 10};
 IN_A_ROW modules_GameplayKit_Worlds_swift[] = {
 #embed "../../ios/modules/GameplayKit/Worlds.swift" suffix(,)
@@ -4101,6 +4113,7 @@ static const struct {
     {"modules/GameKit/GameKit.swift", modules_GameKit_GameKit_swift, sizeof modules_GameKit_GameKit_swift - 1},
     {"modules/GameplayKit/Chance.swift", modules_GameplayKit_Chance_swift, sizeof modules_GameplayKit_Chance_swift - 1},
     {"modules/GameplayKit/Worlds.swift", modules_GameplayKit_Worlds_swift, sizeof modules_GameplayKit_Worlds_swift - 1},
+    {"modules/GeoToolbox/PlaceDescriptor.swift", modules_GeoToolbox_PlaceDescriptor_swift, sizeof modules_GeoToolbox_PlaceDescriptor_swift - 1},
     {"modules/GroupActivities/GroupActivities.swift", modules_GroupActivities_GroupActivities_swift, sizeof modules_GroupActivities_GroupActivities_swift - 1},
     {"modules/HealthKit/Queries.swift", modules_HealthKit_Queries_swift, sizeof modules_HealthKit_Queries_swift - 1},
     {"modules/HealthKit/Samples.swift", modules_HealthKit_Samples_swift, sizeof modules_HealthKit_Samples_swift - 1},
@@ -4137,6 +4150,7 @@ static const struct {
     {"modules/MapKit/Map.swift", modules_MapKit_Map_swift, sizeof modules_MapKit_Map_swift - 1},
     {"modules/MapKit/MapContent.swift", modules_MapKit_MapContent_swift, sizeof modules_MapKit_MapContent_swift - 1},
     {"modules/MapKit/MapView.swift", modules_MapKit_MapView_swift, sizeof modules_MapKit_MapView_swift - 1},
+    {"modules/MapKit/Places.swift", modules_MapKit_Places_swift, sizeof modules_MapKit_Places_swift - 1},
     {"modules/MapKit/Renderers.swift", modules_MapKit_Renderers_swift, sizeof modules_MapKit_Renderers_swift - 1},
     {"modules/MapKit/Services.swift", modules_MapKit_Services_swift, sizeof modules_MapKit_Services_swift - 1},
     {"modules/MapKit/Shapes.swift", modules_MapKit_Shapes_swift, sizeof modules_MapKit_Shapes_swift - 1},
@@ -4566,6 +4580,8 @@ static const struct {
     {"modules/XCUIAutomation/Location.swift", modules_XCUIAutomation_Location_swift, sizeof modules_XCUIAutomation_Location_swift - 1},
     {"modules/_AVFoundation_RealityKit/Films.swift", modules__AVFoundation_RealityKit_Films_swift, sizeof modules__AVFoundation_RealityKit_Films_swift - 1},
     {"modules/_Charts_Spatial/Angles.swift", modules__Charts_Spatial_Angles_swift, sizeof modules__Charts_Spatial_Angles_swift - 1},
+    {"modules/_Contacts_CoreLocation/Placemarks.swift", modules__Contacts_CoreLocation_Placemarks_swift, sizeof modules__Contacts_CoreLocation_Placemarks_swift - 1},
+    {"modules/_Contacts_MapKit/Placemarks.swift", modules__Contacts_MapKit_Placemarks_swift, sizeof modules__Contacts_MapKit_Placemarks_swift - 1},
     {"modules/_CoreData_SwiftUI/Fetching.swift", modules__CoreData_SwiftUI_Fetching_swift, sizeof modules__CoreData_SwiftUI_Fetching_swift - 1},
     {"modules/_CoreML_Vision/Models.swift", modules__CoreML_Vision_Models_swift, sizeof modules__CoreML_Vision_Models_swift - 1},
     {"modules/_Metal_SpriteKit/Renderer.swift", modules__Metal_SpriteKit_Renderer_swift, sizeof modules__Metal_SpriteKit_Renderer_swift - 1},

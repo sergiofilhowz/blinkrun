@@ -59,6 +59,22 @@ private let world = 268_435_456.0, radius = world / (2 * .pi)
 extension MKMapPoint: Equatable { public static func == (a: Self, b: Self) -> Bool { a.x == b.x && a.y == b.y } }
 extension MKMapSize: Equatable { public static func == (a: Self, b: Self) -> Bool { a.width == b.width && a.height == b.height } }
 extension MKMapRect: Equatable { public static func == (a: Self, b: Self) -> Bool { a.origin == b.origin && a.size == b.size } }
+public func MKMapPointEqualToPoint(_ a: MKMapPoint, _ b: MKMapPoint) -> Bool { a == b }
+public func MKMapSizeEqualToSize(_ a: MKMapSize, _ b: MKMapSize) -> Bool { a == b }
+public func MKMapRectEqualToRect(_ a: MKMapRect, _ b: MKMapRect) -> Bool { a == b }
+public func MKStringFromMapPoint(_ p: MKMapPoint) -> String { "{\(tenth(p.x)), \(tenth(p.y))}" }
+public func MKStringFromMapSize(_ s: MKMapSize) -> String { "{\(tenth(s.width)), \(tenth(s.height))}" }
+public func MKStringFromMapRect(_ r: MKMapRect) -> String { "{\(MKStringFromMapPoint(r.origin)), \(MKStringFromMapSize(r.size))}" }
+private func tenth(_ v: Double) -> String { String(format: "%.1f", v) }
+public func MKMapRectDivide(_ r: MKMapRect, _ a: UnsafeMutablePointer<MKMapRect>, _ b: UnsafeMutablePointer<MKMapRect>, _ n: Double, _ e: CGRectEdge) {
+    let n = max(0, min(n, e == .minXEdge || e == .maxXEdge ? r.width : r.height))
+    switch e {
+    case .minXEdge: a.pointee = MKMapRect(x: r.minX, y: r.minY, width: n, height: r.height); b.pointee = MKMapRect(x: r.minX + n, y: r.minY, width: r.width - n, height: r.height)
+    case .maxXEdge: a.pointee = MKMapRect(x: r.maxX - n, y: r.minY, width: n, height: r.height); b.pointee = MKMapRect(x: r.minX, y: r.minY, width: r.width - n, height: r.height)
+    case .minYEdge: a.pointee = MKMapRect(x: r.minX, y: r.minY, width: r.width, height: n); b.pointee = MKMapRect(x: r.minX, y: r.minY + n, width: r.width, height: r.height - n)
+    case .maxYEdge: a.pointee = MKMapRect(x: r.minX, y: r.maxY - n, width: r.width, height: n); b.pointee = MKMapRect(x: r.minX, y: r.minY, width: r.width, height: r.height - n)
+    }
+}
 public let MKMapSizeWorld = MKMapSize.world, MKMapRectWorld = MKMapRect.world, MKMapRectNull = MKMapRect.null
 public func MKMapPointForCoordinate(_ c: CLLocationCoordinate2D) -> MKMapPoint { MKMapPoint(c) }
 public func MKMapPointsPerMeterAtLatitude(_ a: CLLocationDegrees) -> Double { 1 / MKMetersPerMapPointAtLatitude(a) }
@@ -126,12 +142,23 @@ public struct MKError: _BridgedStoredNSError, @unchecked Sendable {
     public static let airport = of("Airport"), amusementPark = of("AmusementPark"), aquarium = of("Aquarium"), atm = of("ATM"), bakery = of("Bakery"), bank = of("Bank"), beach = of("Beach"), brewery = of("Brewery"), cafe = of("Cafe"), campground = of("Campground"), carRental = of("CarRental"), evCharger = of("EVCharger"), fireStation = of("FireStation")
     public static let fitnessCenter = of("FitnessCenter"), foodMarket = of("FoodMarket"), gasStation = of("GasStation"), hospital = of("Hospital"), hotel = of("Hotel"), laundry = of("Laundry"), library = of("Library"), marina = of("Marina"), movieTheater = of("MovieTheater"), museum = of("Museum"), nationalPark = of("NationalPark"), nightlife = of("Nightlife")
     public static let park = of("Park"), parking = of("Parking"), pharmacy = of("Pharmacy"), police = of("Police"), postOffice = of("PostOffice"), publicTransport = of("PublicTransport"), restaurant = of("Restaurant"), restroom = of("Restroom"), school = of("School"), stadium = of("Stadium"), store = of("Store"), theater = of("Theater"), university = of("University"), winery = of("Winery"), zoo = of("Zoo")
+    public static let musicVenue = of("MusicVenue"), planetarium = of("Planetarium"), castle = of("Castle"), fortress = of("Fortress"), nationalMonument = of("NationalMonument"), distillery = of("Distillery"), animalService = of("AnimalService"), automotiveRepair = of("AutomotiveRepair"), beauty = of("Beauty"), mailbox = of("Mailbox"), spa = of("Spa"), fairground = of("Fairground"), rvPark = of("RVPark"), goKart = of("GoKart"), miniGolf = of("MiniGolf"), rockClimbing = of("RockClimbing")
+    public static let skatePark = of("SkatePark"), skating = of("Skating"), skiing = of("Skiing"), conventionCenter = of("ConventionCenter"), kayaking = of("Kayaking"), surfing = of("Surfing"), airportTerminal = of("AirportTerminal"), automotiveDealership = of("AutomotiveDealership"), commercialVehicleDealership = of("CommercialVehicleDealership"), informationBooth = of("InformationBooth"), motorbikeDealership = of("MotorbikeDealership"), picnicArea = of("PicnicArea"), rangerStation = of("RangerStation"), restArea = of("RestArea"), scenicView = of("ScenicView"), ticketOffice = of("TicketOffice"), visitorCenter = of("VisitorCenter")
+    public static let landmark = of("Landmark"), baseball = of("Baseball"), basketball = of("Basketball"), bowling = of("Bowling"), golf = of("Golf"), hiking = of("Hiking"), soccer = of("Soccer"), tennis = of("Tennis"), volleyball = of("Volleyball"), fishing = of("Fishing"), swimming = of("Swimming")
 }
-public final class MKPointOfInterestFilter: NSObject, NSCopying, @unchecked Sendable {
+public final class MKPointOfInterestFilter: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     private let only: Set<MKPointOfInterestCategory>?, without: Set<MKPointOfInterestCategory>
     private init(_ a: Set<MKPointOfInterestCategory>?, _ b: Set<MKPointOfInterestCategory>) { (only, without) = (a, b) }
     public convenience init(including a: [MKPointOfInterestCategory]) { self.init(Set(a), []) }
     public convenience init(excluding a: [MKPointOfInterestCategory]) { self.init(nil, Set(a)) }
+    public convenience init(includingCategories a: [MKPointOfInterestCategory]) { self.init(Set(a), []) }
+    public convenience init(excludingCategories a: [MKPointOfInterestCategory]) { self.init(nil, Set(a)) }
+    public static var supportsSecureCoding: Bool { true }
+    public func encode(with c: NSCoder) { if let only { c.encode(only.map(\.rawValue).sorted() as NSArray, forKey: "only") }; c.encode(without.map(\.rawValue).sorted() as NSArray, forKey: "without") }
+    public convenience init?(coder c: NSCoder) {
+        func all(_ k: String) -> Set<MKPointOfInterestCategory>? { (c.decodeObject(of: [NSArray.self, NSString.self], forKey: k) as? [String]).map { Set($0.map { MKPointOfInterestCategory(rawValue: $0) }) } }
+        self.init(all("only"), all("without") ?? [])
+    }
     public static let includingAll = MKPointOfInterestFilter(nil, []), excludingAll = MKPointOfInterestFilter([], [])
     public func includes(_ c: MKPointOfInterestCategory) -> Bool { only?.contains(c) ?? !without.contains(c) }
     public func excludes(_ c: MKPointOfInterestCategory) -> Bool { !includes(c) }
@@ -141,6 +168,14 @@ public final class MKDistanceFormatter: Formatter, @unchecked Sendable {
     @_foreign public enum Units: UInt, Sendable { case `default`, metric, imperial, imperialWithYards }
     @_foreign public enum DistanceUnitStyle: UInt, Sendable { case `default`, abbreviated, full }
     public var locale = Locale.current, units = Units.default, unitStyle = DistanceUnitStyle.default
+    /// The other way, for words as this one writes them; -1 is none.
+    public func distance(from s: String) -> CLLocationDistance {
+        let f = NumberFormatter(), scan = s.trimmingCharacters(in: .whitespaces), name = String(scan.reversed().prefix { $0.isLetter }.reversed()).lowercased()
+        (f.locale, f.numberStyle) = (locale, .decimal)
+        let metres: [String: Double] = ["m": 1, "meter": 1, "meters": 1, "km": 1000, "kilometer": 1000, "kilometers": 1000, "mi": 1609.344, "mile": 1609.344, "miles": 1609.344, "yd": 0.9144, "yard": 0.9144, "yards": 0.9144, "ft": 0.3048, "foot": 0.3048, "feet": 0.3048]
+        guard let n = f.number(from: scan.dropLast(name.count).trimmingCharacters(in: .whitespaces)), let m = metres[name] else { return -1 }
+        return n.doubleValue * m
+    }
     /// Rounded as somebody would say it: 0.2 miles, 350 ft.
     public func string(fromDistance d: CLLocationDistance) -> String {
         let isMetric = units == .metric || units == .default && locale.measurementSystem == .metric, yards = units == .imperialWithYards || units == .default && locale.measurementSystem == .uk

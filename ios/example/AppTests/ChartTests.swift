@@ -115,6 +115,7 @@ import XCTest
         ends = try await x(BarPlot(all, xStart: .value("from", \.from), xEnd: .value("to", \.to), yStart: \.from2, yEnd: \.to2)); XCTAssertEqual(ends, [0, 10])
         ends = try await x(RectanglePlot(all, xStart: .value("from", \.from), xEnd: .value("to", \.to), y: .value("name", \.name), height: 12)); XCTAssertEqual(ends, [0, 10])
         ends = try await x(AreaPlot(all, xStart: .value("from", \.from), xEnd: .value("to", \.to), y: .value("to", \.to))); XCTAssertEqual(ends, [0, 10])
+        ends = try await x(RectanglePlot(all, x: .value("x", \.from, \.to), y: .value("y", 0, 10))); XCTAssertEqual(ends, [0, 10])
         let curve: LinePlot<FunctionLinePlotContent> = LinePlot(x: "x", y: "y", domain: 0...2) { $0 * $0 }
         let p = try await scales(Chart { curve })
         XCTAssertEqual(try XCTUnwrap(p.yDomain(dataType: Double.self).last), 4, accuracy: 1e-9)

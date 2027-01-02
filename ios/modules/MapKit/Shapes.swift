@@ -49,6 +49,7 @@ open class MKMultiPoint: MKShape, @unchecked Sendable {
         return all.last.map { $0 > 0 ? CGFloat(all[i] / $0) : 0 } ?? 0
     }
     open func locations(atPointIndexes s: IndexSet) -> [CGFloat] { s.map { location(atPointIndex: $0) } }
+    open func locations(at s: IndexSet) -> [CGFloat] { locations(atPointIndexes: s) }
     private lazy var lengths: [Double] = { var all: [Double] = [0]; for (a, b) in zip(own, own.dropFirst()) { all.append(all.last! + hypot(b.x - a.x, b.y - a.y)) }; return all }()
 }
 open class MKPolyline: MKMultiPoint, MKOverlay, @unchecked Sendable {
@@ -89,12 +90,13 @@ open class MKPolygon: MKMultiPoint, MKOverlay, @unchecked Sendable {
     public private(set) lazy var boundingMapRect: MKMapRect = bounds(own)
     open override var coordinate: CLLocationCoordinate2D { let r = boundingMapRect; return r.isNull ? CLLocationCoordinate2D() : MKMapPoint(x: r.midX, y: r.midY).coordinate }
 }
-open class MKMultiPolyline: MKShape, MKOverlay, @unchecked Sendable { public let polylines: [MKPolyline]; public init(_ p: [MKPolyline]) { polylines = p; super.init() }; open var boundingMapRect: MKMapRect { polylines.reduce(.null) { $0.union($1.boundingMapRect) } }; open override var coordinate: CLLocationCoordinate2D { let r = boundingMapRect; return MKMapPoint(x: r.midX, y: r.midY).coordinate } }
-open class MKMultiPolygon: MKShape, MKOverlay, @unchecked Sendable { public let polygons: [MKPolygon]; public init(_ p: [MKPolygon]) { polygons = p; super.init() }; open var boundingMapRect: MKMapRect { polygons.reduce(.null) { $0.union($1.boundingMapRect) } }; open override var coordinate: CLLocationCoordinate2D { let r = boundingMapRect; return MKMapPoint(x: r.midX, y: r.midY).coordinate } }
+open class MKMultiPolyline: MKShape, MKOverlay, @unchecked Sendable { public let polylines: [MKPolyline]; public init(_ p: [MKPolyline]) { polylines = p; super.init() }; public convenience init(polylines p: [MKPolyline]) { self.init(p) }; open var boundingMapRect: MKMapRect { polylines.reduce(.null) { $0.union($1.boundingMapRect) } }; open override var coordinate: CLLocationCoordinate2D { let r = boundingMapRect; return MKMapPoint(x: r.midX, y: r.midY).coordinate } }
+open class MKMultiPolygon: MKShape, MKOverlay, @unchecked Sendable { public let polygons: [MKPolygon]; public init(_ p: [MKPolygon]) { polygons = p; super.init() }; public convenience init(polygons p: [MKPolygon]) { self.init(p) }; open var boundingMapRect: MKMapRect { polygons.reduce(.null) { $0.union($1.boundingMapRect) } }; open override var coordinate: CLLocationCoordinate2D { let r = boundingMapRect; return MKMapPoint(x: r.midX, y: r.midY).coordinate } }
 open class MKCircle: MKShape, MKOverlay, @unchecked Sendable {
     public let radius: CLLocationDistance
     private let at: CLLocationCoordinate2D
     public let boundingMapRect: MKMapRect
+    public convenience init(centerCoordinate c: CLLocationCoordinate2D, radius: CLLocationDistance) { self.init(center: c, radius: radius) }
     public init(center: CLLocationCoordinate2D, radius: CLLocationDistance) {
         (at, self.radius) = (center, radius)
         let p = MKMapPoint(center), n = radius * MKMapPointsPerMeterAtLatitude(center.latitude)

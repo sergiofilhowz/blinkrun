@@ -191,9 +191,11 @@ def main():
     def look(n, own):
         kind, path, title = n.get("type"), n.get("path") or "", n.get("title", "")
         if kind in ("struct", "class", "enum", "protocol"): own = title.split(".")[-1].split("<")[0]
-        if kind in ("struct", "class", "enum", "protocol", "typealias", "associatedtype", "method", "init", "func", "op", "subscript", "property", "case", "var", "macro") and path not in seen and not n.get("deprecated"):
+        if kind in ("struct", "class", "enum", "protocol", "typealias", "associatedtype", "method", "init", "func", "op", "subscript", "property", "case", "var", "macro") and path not in seen and not n.get("deprecated") and "/bundleresources/" not in path:
             seen.add(path)
-            owner = own or "?"
+            # An article names members of other types too: whose one is stands in its path.
+            up = path.split("/")[3:-1]
+            owner = re.sub(r"-(swift\.\w+|\w{4,5})$", "", up[-1]) if up else own or "?"
             name = re.sub(r"^((static|class|nonisolated|mutating|convenience|required|override|final)\s+)+", "", title)
             if kind in ("struct", "class", "enum", "protocol"): ok = own in types
             elif kind in ("typealias", "associatedtype"): ok = re.sub(r"^\w+\s+", "", name.split("=")[0]).strip().split("<")[0].split(":")[0].strip().split(".")[-1] in types
