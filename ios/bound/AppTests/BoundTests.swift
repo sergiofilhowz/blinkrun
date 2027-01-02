@@ -58,6 +58,8 @@ import WebKit
     @Test func aViewThatGoesAnywhere() async {
         let e = Ears(limits: false)
         #expect(await e.shows("https://elsewhere.example/") == ["may https://elsewhere.example/", "finishes"])
+        // The title comes by itself, behind the end of its page.
+        for _ in 0 ..< 400 where e.web.title != "theirs" { try? await Task.sleep(for: .milliseconds(5)) }
         #expect(e.web.title == "theirs")
         #expect(await e.says("document.title") == "WKErrorDomain 14")
         await withCheckedContinuation { e.rests = $0; e.web.loadHTMLString("<p>words", baseURL: nil) }
