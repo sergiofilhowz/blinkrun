@@ -325,8 +325,12 @@ extension Averaging {
         (mean.one, mean.told) = (now, whole)
         putsAnew(h)
     }
-    /// All stands where those before it say, and how much further on it was.
-    func stands(_ h: Host) -> CGFloat { let by = mean.slid; if by != 0 { mean.slid = 0; putsAnew(h) }; return by }
+    /// All stands where those before it say, and how much further on it was. What nobody has seen has one gap more when somebody goes beyond it.
+    func stands(_ h: Host, far: Bool) -> CGFloat {
+        let by = mean.slid, now = far && !(lazyAxis == .horizontal && lazyBox?.turned == true) ? (laid?.by as? Stack)?.all.lazy.compactMap { ($0 as? RunBox)?.gap }.first ?? 0 : 0
+        if by != now { mean.slid = now; putsAnew(h) }
+        return by - now
+    }
 }
 extension Lazy {
     /// Whether what `n` shows is out of sight. What stands for many rows, as a modifier of all of them does, never is as a whole.

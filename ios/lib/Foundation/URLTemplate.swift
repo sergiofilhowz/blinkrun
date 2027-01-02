@@ -2,10 +2,9 @@
 
 extension URL {
     public struct Template: Hashable, Sendable, CustomStringConvertible {
-        public struct VariableName: Hashable, Sendable, CustomStringConvertible, ExpressibleByStringLiteral {
+        public struct VariableName: Hashable, Sendable, CustomStringConvertible {
             let key: String
             public init(_ key: String) { self.key = key }
-            public init(stringLiteral s: String) { key = s }
             public var description: String { key }
         }
         public struct Value: Hashable, Sendable, CustomStringConvertible, ExpressibleByStringLiteral {

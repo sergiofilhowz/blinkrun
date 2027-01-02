@@ -113,7 +113,7 @@ open class Progress: NSObject, @unchecked Sendable {
         let f = ByteCountFormatter(); f.countStyle = .file; f.zeroPadsFractionDigits = true
         return f.string(fromByteCount: n)
     }
-    open override var description: String { "\(super.description) : Parent: \(parent.map { ObjectBox.at($0) } ?? "0x0") (portion: \(share)) / Fraction completed: \(String(format: "%.4f", fractionCompleted)) / Completed: \(completedUnitCount) of \(totalUnitCount)  " }
+    open override var description: String { "\(super.description) : Parent: \(parent.map { ObjectBox.at($0) } ?? "0x0") (portion: \(share)) / Fraction completed: \(String(format: "%.4f", fractionCompleted)) / Completed: \(completedUnitCount) of \(totalUnitCount) \(isCancelled ? "CANCELLED" : "") \(isPaused ? "PAUSED" : "")" + inner.map { "\n  " + $0.0.description.replacingOccurrences(of: "\n", with: "\n  ") }.joined() }
 }
 public protocol ProgressReporting: NSObjectProtocol { var progress: Progress { get } }
 

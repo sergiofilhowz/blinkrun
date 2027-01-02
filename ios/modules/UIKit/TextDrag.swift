@@ -40,6 +40,7 @@ import CoreGraphics
                 l.append(list)
             }
         }
+        if let view { d.lifts = { [weak view] in if let view { view.textDragDelegate?.textDraggableView(view, willAnimateLiftWith: DropMoves(), session: d) } } }
         d.tell = { [weak all, weak view] what in
             func over(_ o: UIDropOperation) { if let view { view.textDragDelegate?.textDraggableView(view, dragSessionDidEnd: d, with: o) } }
             switch what {
@@ -59,4 +60,50 @@ import CoreGraphics
         }
         return d
     }
+}
+
+/// What is seen of words that are carried, by the layout that they stand in: their first line, which may begin anywhere, the whole lines
+/// under it, and the last one.
+@MainActor @preconcurrency open class UITextDragPreviewRenderer: NSObject {
+    public let layoutManager: NSLayoutManager
+    private let range: NSRange, unites: Bool
+    public init(layoutManager m: NSLayoutManager, range r: NSRange, unifyRects: Bool) { (layoutManager, range, unites) = (m, r, unifyRects); super.init() }
+    public convenience init(layoutManager m: NSLayoutManager, range r: NSRange) { self.init(layoutManager: m, range: r, unifyRects: true) }
+    open func adjust(firstLineRect: UnsafeMutablePointer<CGRect>, bodyRect: UnsafeMutablePointer<CGRect>, lastLineRect: UnsafeMutablePointer<CGRect>, textOrigin: CGPoint) {}
+    private lazy var all: (first: CGRect, body: CGRect, last: CGRect) = {
+        var rows: [CGRect] = []
+        if let c = layoutManager.textContainer(forGlyphAt: range.location, effectiveRange: nil) {
+            layoutManager.enumerateEnclosingRects(forGlyphRange: range, withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: c) { r, _ in rows.append(r) }
+        }
+        var out = (first: rows.first ?? .zero, body: rows.count > 2 ? rows[1..<rows.count - 1].reduce(CGRect.null) { $0.union($1) } : .zero, last: rows.count > 1 ? rows[rows.count - 1] : .zero)
+        // Each ends where the next one begins.
+        if unites, rows.count > 1 { let next = rows.count > 2 ? out.body : out.last; out.first.size.height = next.minY - out.first.minY; if rows.count > 2 { out.body.size.height = out.last.minY - out.body.minY } }
+        adjust(firstLineRect: &out.first, bodyRect: &out.body, lastLineRect: &out.last, textOrigin: .zero)
+        return out
+    }()
+    open var firstLineRect: CGRect { all.first }
+    open var bodyRect: CGRect { all.body }
+    open var lastLineRect: CGRect { all.last }
+    open var image: UIImage {
+        let parts = [firstLineRect, bodyRect, lastLineRect].filter { !$0.isEmpty }, whole = parts.reduce(CGRect.null) { $0.union($1) }
+        guard !whole.isNull else { return UIImage() }
+        return UIGraphicsImageRenderer(bounds: whole).image { c in
+            let p = CGMutablePath()
+            for r in parts { p.addRect(r) }
+            c.cgContext.addPath(p)
+            c.cgContext.clip()
+            layoutManager.drawBackground(forGlyphRange: range, at: .zero)
+            layoutManager.drawGlyphs(forGlyphRange: range, at: .zero)
+        }
+    }
+}
+/// Carries the caret of a text of an app's own to where words would be let go.
+@MainActor @preconcurrency open class UITextCursorDropPositionAnimator: NSObject {
+    public let cursorView: (UIView & UITextCursorView)!, textInput: (UIView & UITextInput)!
+    public init!(textCursorView v: (UIView & UITextCursorView)!, textInput i: (UIView & UITextInput)!) { (cursorView, textInput) = (v, i); super.init() }
+    private static let long = 0.2
+    private func does(_ animated: Bool, _ f: @escaping () -> Void) { if animated { UIView.animate(withDuration: Self.long, animations: f) } else { f() } }
+    open func setCursorVisible(_ on: Bool, animated: Bool) { does(animated) { [self] in cursorView.alpha = on ? 1 : 0 } }
+    open func placeCursor(at p: UITextPosition!, animated: Bool) { does(animated) { [self] in cursorView.frame = textInput.caretRect(for: p) } }
+    open func animate(alongsideChanges f: (() -> Void)?, completion: (() -> Void)? = nil) { UIView.animate(withDuration: Self.long, animations: { f?() }, completion: { _ in completion?() }) }
 }

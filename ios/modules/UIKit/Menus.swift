@@ -38,7 +38,7 @@ import CoreGraphics
     public static let rest = 0.15
     /// Opens a menu at a part of a view. What was held stays in the light, drawn by `lift` in the view's own places, and the rest of the
     /// screen gets darker. The rows of a menu that opens upwards begin at the bottom, unless their order is `fixed`.
-    public static func open(_ m: UIMenu, at r: CGRect, of v: UIView, by who: AnyObject? = nil, fixed: Bool = false, margin: CGFloat = 8, lift: ((DisplayList, CGFloat) -> Void)? = nil, looks: Lifted? = nil, lifted: (() -> [NSObject])? = nil, shown: Shown? = nil, gone: (() -> Void)? = nil) {
+    public static func open(_ m: UIMenu, at r: CGRect, of v: UIView, by who: AnyObject? = nil, fixed: Bool = false, margin: CGFloat = 8, under: Bool = false, lift: ((DisplayList, CGFloat) -> Void)? = nil, looks: Lifted? = nil, lifted: (() -> [NSObject])? = nil, shown: Shown? = nil, gone: (() -> Void)? = nil) {
         guard let w = v.window else { gone?(); return }
         close()
         let s = MenuStage(m, v.convert(r, to: w), in: w)
@@ -47,8 +47,9 @@ import CoreGraphics
         // What it came out of isn't seen until it is gone.
         let away = lift == nil && who === v ? v.layer : nil
         away?.away = true
-        (s.who, s.gone, s.fixed, s.margin) = (who, gone, fixed, margin)
+        (s.who, s.gone, s.fixed, s.margin, s.isUnder) = (who, gone, fixed, margin, under)
         now = s
+        Keyboard.ducks = lift != nil
         Shells.hasEffects = true
         w.addSubview(s)
         // It appears where it is seen.
@@ -89,7 +90,9 @@ import CoreGraphics
     public static func inline(_ groups: [[UIMenuElement]]) -> [UIMenuElement] { let names: [UIMenu.Identifier] = [.standardEdit, .replace, .lookup, .share]; return groups.enumerated().filter { !$0.element.isEmpty }.map { UIMenu(identifier: $0.offset < 4 ? names[$0.offset] : nil, options: .displayInline, preferredElementSize: $0.offset == 0 ? .medium : .large, children: $0.element) } }
     /// A finger next to the row of a selection sends it away. Who only asks what is at a place doesn't.
     static func landed(_ p: CGPoint, in w: UIWindow) { if let s = now, s.window === w, s.cells?.frame.contains(s.convert(p, from: w)) == false { close() } }
-    public static func close() { guard let s = now else { return }; (now, list) = (nil, nil); s.leaves(); let f = s.gone; s.gone = nil; f?() }
+    /// Whether that is a part of the menu that is open.
+    static func holds(_ v: UIView) -> Bool { now.map { v.isDescendant(of: $0) } == true }
+    public static func close() { guard let s = now else { return }; (now, list) = (nil, nil); Keyboard.ducks = false; s.leaves(); let f = s.gone; s.gone = nil; f?() }
 }
 
 final class MenuStage: UIView {
@@ -124,7 +127,8 @@ final class MenuStage: UIView {
     /// A tap on what is lifted
     var taken: (() -> Void)?
     weak var who: AnyObject?
-    var fixed = false, margin: CGFloat = 8
+    /// `isUnder`: it leaves what it is for in sight, as words of a text, and has its own beside them.
+    var fixed = false, isUnder = false, margin: CGFloat = 8
     /// How far what was held had to move for the menu to have room.
     private var moved: CGFloat = 0
     init(_ m: UIMenu, _ from: CGRect, in w: UIWindow, inRow: Bool = false) {
@@ -308,6 +312,10 @@ final class MenuStage: UIView {
                 plate.frame = r.offsetBy(dx: 0, dy: moved)
                 (v.bounds.size, v.center, v.transform) = (page, CGPoint(x: plate.bounds.midX, y: plate.bounds.midY), abs(k - 1) < 0.01 ? .identity : CGAffineTransform(scaleX: k, y: k))
             }
+        } else if isUnder {
+            x = max(16, min(bounds.width - 16 - MenuPanel.wide, from.midX < bounds.midX ? from.minX - 28.3 : from.maxX + 28.4 - MenuPanel.wide))
+            up = from.midY > bounds.midY
+            y = up ? max(all.minY, ((from.minY - 2.4 - high) * 3).rounded() / 3) : max(all.minY, min(((from.maxY + 2.4) * 3).rounded() / 3, all.maxY - high))
         } else if let corner {
             (x, y) = (corner.x, max(all.minY, min(corner.y, all.maxY - high)))
         } else {
@@ -402,7 +410,7 @@ final class MenuStage: UIView {
         row?.performPrimaryAction()
     }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
-        // One that is on its way out takes none.
+        // On its way out it is in nobody's way.
         guard isUserInteractionEnabled else { return nil }
         // The menu of a selection takes no more than its own place: any other finger goes on to where it is, and the menu goes (see `landed`).
         if let cells { return cells.frame.contains(p) ? super.hitTest(p, with: event) : nil }
@@ -985,7 +993,7 @@ final class MenuCells: UIView {
 private final class MenuCell: UIControl {
     static let font = UIFont.own(.subheadline)
     private let own: UIMenuElement, text: NSAttributedString, lines: TextLines
-    var wide: CGFloat { (own.title.isEmpty ? 24 : (lines.size.width * 3 - 0.01).rounded(.up) / 3) + 32 }
+    var wide: CGFloat { (own.title.isEmpty ? 24 : (lines.size.width * 3 - 0.001).rounded(.up) / 3) + 32 }
     init(_ e: UIMenuElement, _ s: MenuStage) {
         (own, text) = (e, NSAttributedString(string: e.title, attributes: [.font: Self.font]))
         lines = text.lines(font: Self.font)

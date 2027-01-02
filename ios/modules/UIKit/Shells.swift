@@ -24,7 +24,7 @@ extension Thing {
                 // What covers all of it is in one view.
                 if k.kind == .other, ((k.who as? UIView)?.next as? UIViewController)?.hidesAll == true { let o = Thing(fills); (o.frame, o.kids) = (w.frame, [k]); return o }
                 guard k.who === fills else { return k }
-                return (0..<(isTabs ? 3 : 2)).reduce(k) { t, n in let o = Thing(fills); (o.frame, o.kids) = (w.frame, (n == 0 ? dims : []) + [t]); return o }
+                return (0..<(isTabs ? 3 : 2)).reduce(k) { t, n in let o = Thing(fills); (o.frame, o.kids) = (w.frame, (n == 0 ? dims + k.before : []) + [t]); return o }
             }
         }
         return self

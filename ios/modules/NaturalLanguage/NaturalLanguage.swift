@@ -25,21 +25,3 @@ public final class NLLanguageRecognizer: NSObject {
     }
     public class func dominantLanguage(for s: String) -> NLLanguage? { let r = NLLanguageRecognizer(); r.processString(s); return r.dominantLanguage }
 }
-
-/// How near words are to each other, out of Apple's table of them, which isn't here
-@_foreign public enum NLDistanceType: Int, Sendable { case cosine }
-public typealias NLDistance = Double
-open class NLEmbedding: NSObject, @unchecked Sendable {
-    open class func wordEmbedding(for l: NLLanguage) -> NLEmbedding? { unready("how near words are to each other: NLEmbedding") }
-    open class func wordEmbedding(for l: NLLanguage, revision: Int) -> NLEmbedding? { unready("how near words are to each other: NLEmbedding") }
-    open class func sentenceEmbedding(for l: NLLanguage) -> NLEmbedding? { unready("how near sentences are to each other: NLEmbedding") }
-    public init(contentsOf u: URL) throws { unready("a table of how near words are to each other") }
-    open var dimension: Int { 0 }
-    open var vocabularySize: Int { 0 }
-    open var language: NLLanguage? { nil }
-    open func contains(_ s: String) -> Bool { false }
-    open func vector(for s: String) -> [Double]? { nil }
-    open func distance(between a: String, and b: String, distanceType: NLDistanceType = .cosine) -> NLDistance { 2 }
-    open func neighbors(for s: String, maximumCount: Int, distanceType: NLDistanceType = .cosine) -> [(String, NLDistance)] { [] }
-    open func enumerateNeighbors(for s: String, maximumCount: Int, distanceType: NLDistanceType = .cosine, using f: (String, NLDistance) -> Bool) {}
-}

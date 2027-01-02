@@ -233,7 +233,7 @@ open class CKQuery: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     public func copy(with: NSZone? = nil) -> Any { let q = CKQuery(recordType: recordType, predicate: predicate); q.sortDescriptors = sortDescriptors; return q }
     open override var description: String { _said("CKQuery", "recordType=\(recordType), predicate=\(predicate)") }
 }
-open class CKLocationSortDescriptor: NSSortDescriptor, @unchecked Sendable { public let relativeLocation: CLLocation; public init(key: String, relativeLocation: CLLocation) { self.relativeLocation = relativeLocation; super.init(key: key, ascending: true, selector: nil) }; public init(coder: NSCoder) { unready("an archive of a CKLocationSortDescriptor") } }
+open class CKLocationSortDescriptor: NSSortDescriptor, @unchecked Sendable { public let relativeLocation: CLLocation; public init(key: String, relativeLocation: CLLocation) { self.relativeLocation = relativeLocation; super.init(key: key, ascending: true, selector: nil) }; public required init?(coder: NSCoder) { unready("CKLocationSortDescriptor in an archive") } }
 public final class CKServerChangeToken: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable { private override init() {}; public static var supportsSecureCoding: Bool { true }; public func encode(with: NSCoder) {}; public init?(coder: NSCoder) { nil }; public func copy(with: NSZone? = nil) -> Any { self } }
 
 // MARK: Who is told of changes

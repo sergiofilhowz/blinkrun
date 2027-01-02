@@ -39,7 +39,10 @@
             if now.count != here.count || !zip(now, here).allSatisfy({ $0 === $1 }) { for v in here { view.addSubview(v); v.layer.isWrittenAbove = true } }
         }
         hosted = placed
+        chosen?.follows()
     }
+    /// The words in one of its texts that a finger has chosen.
+    var chosen: ChosenText?
 }
 /// The view of a tree that has none any more.
 @MainActor let nowhere = UIView()
