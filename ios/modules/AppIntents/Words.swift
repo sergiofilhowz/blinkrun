@@ -35,6 +35,10 @@ public struct TypeDisplayRepresentation: Hashable, Sendable, ExpressibleByString
 public protocol InstanceDisplayRepresentable: CustomLocalizedStringResourceConvertible { var displayRepresentation: DisplayRepresentation { get } }
 extension InstanceDisplayRepresentable { public var localizedStringResource: LocalizedStringResource { displayRepresentation.title } }
 public protocol TypeDisplayRepresentable { static var typeDisplayRepresentation: TypeDisplayRepresentation { get } }
+extension PersonNameComponents: InstanceDisplayRepresentable, TypeDisplayRepresentable {
+    public var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(formatted())") }
+    public static var typeDisplayRepresentation: TypeDisplayRepresentation { "Person Name" }
+}
 public protocol StaticDisplayRepresentable: InstanceDisplayRepresentable, CaseIterable, Hashable { static var caseDisplayRepresentations: [Self: DisplayRepresentation] { get } }
 extension StaticDisplayRepresentable { public var displayRepresentation: DisplayRepresentation { Self.caseDisplayRepresentations[self] ?? "\(String(describing: self))" } }
 public protocol AppEnum: RawRepresentable, Hashable, Sendable, TypeDisplayRepresentable, StaticDisplayRepresentable, _IntentValue where RawValue: LosslessStringConvertible {}

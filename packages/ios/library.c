@@ -3000,6 +3000,9 @@ IN_A_ROW lib_Foundation_AttributeValues_swift[] = {
 IN_A_ROW lib_Foundation_AttributeScopes_swift[] = {
 #embed "../../ios/lib/Foundation/AttributeScopes.swift" suffix(,)
 10};
+IN_A_ROW lib_Foundation_AttributeObjects_swift[] = {
+#embed "../../ios/lib/Foundation/AttributeObjects.swift" suffix(,)
+10};
 IN_A_ROW lib_Foundation_AsyncText_swift[] = {
 #embed "../../ios/lib/Foundation/AsyncText.swift" suffix(,)
 10};
@@ -4186,6 +4189,7 @@ static const struct {
     {"lib/Foundation/Almanacs.swift", lib_Foundation_Almanacs_swift, sizeof lib_Foundation_Almanacs_swift - 1},
     {"lib/Foundation/Associated.swift", lib_Foundation_Associated_swift, sizeof lib_Foundation_Associated_swift - 1},
     {"lib/Foundation/AsyncText.swift", lib_Foundation_AsyncText_swift, sizeof lib_Foundation_AsyncText_swift - 1},
+    {"lib/Foundation/AttributeObjects.swift", lib_Foundation_AttributeObjects_swift, sizeof lib_Foundation_AttributeObjects_swift - 1},
     {"lib/Foundation/AttributeScopes.swift", lib_Foundation_AttributeScopes_swift, sizeof lib_Foundation_AttributeScopes_swift - 1},
     {"lib/Foundation/AttributeValues.swift", lib_Foundation_AttributeValues_swift, sizeof lib_Foundation_AttributeValues_swift - 1},
     {"lib/Foundation/AttributedMore.swift", lib_Foundation_AttributedMore_swift, sizeof lib_Foundation_AttributedMore_swift - 1},

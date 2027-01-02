@@ -38,10 +38,12 @@ extension MarkdownDecodableAttributedStringKey where Self: DecodableAttributedSt
 /// What is between the brackets, read with the keys of a scope: each value is JSON, as loose as JSON5.
 struct MarkedLooks: Decodable {
     static let keys = CodingUserInfoKey(rawValue: "keys")!
+    private static let grammar: Set = ["inflect", "morphology", "inflectionAlternative", "agreeWithArgument", "agreeWithConcept", "referentConcept"]
     var all = AttributeContainer()
     init(from d: any Decoder) throws {
         let c = try d.container(keyedBy: LookName.self)
-        for case let key as any MarkdownDecodableAttributedStringKey.Type in (d.userInfo[Self.keys] as? [any AttributedStringKey.Type] ?? []) { try read(key, c) }
+        // (Those of grammar are read by Grammar.looks, which knows more ways to write them.)
+        for case let key as any MarkdownDecodableAttributedStringKey.Type in (d.userInfo[Self.keys] as? [any AttributedStringKey.Type] ?? []) where !Self.grammar.contains(key.markdownName) { try read(key, c) }
     }
     private mutating func read<K: MarkdownDecodableAttributedStringKey>(_: K.Type, _ c: KeyedDecodingContainer<LookName>) throws {
         let name = LookName(stringValue: K.markdownName)
@@ -88,22 +90,22 @@ extension AttributeScopes {
     public var accessibility: AccessibilityAttributes.Type { AccessibilityAttributes.self }
     /// How a text is to be spoken.
     public struct AccessibilityAttributes: AttributeScope {
-        public enum AnnouncementPriorityAttribute: CodableAttributedStringKey {
+        public enum AnnouncementPriorityAttribute: CodableAttributedStringKey, MarkdownDecodableAttributedStringKey, ObjectiveCConvertibleAttributedStringKey {
             public enum AnnouncementPriority: String, Codable, Sendable { case low, `default`, high }
             public typealias Value = AnnouncementPriority; public static let name = "UIAccessibilitySpeechAttributeAnnouncementPriority"
         }
-        public enum AdjustedPitchAttribute: CodableAttributedStringKey { public typealias Value = Double; public static let name = "UIAccessibilitySpeechAttributePitch" }
-        public enum IPANotationAttribute: CodableAttributedStringKey { public typealias Value = String; public static let name = "UIAccessibilitySpeechAttributeIPANotation" }
-        public enum IncludesPunctuationAttribute: CodableAttributedStringKey { public typealias Value = Bool; public static let name = "UIAccessibilitySpeechAttributePunctuation" }
-        public enum QueueAnnouncementAttribute: CodableAttributedStringKey { public typealias Value = Bool; public static let name = "UIAccessibilitySpeechAttributeQueueAnnouncement" }
-        public enum SpellOutAttribute: CodableAttributedStringKey { public typealias Value = Bool; public static let name = "UIAccessibilitySpeechAttributeSpellOut" }
-        public enum SpeechSSMLAttribute: CodableAttributedStringKey { public typealias Value = String; public static let name = "AXSpeechAttributeSSML" }
-        public enum TextCustomAttribute: CodableAttributedStringKey { public typealias Value = [String]; public static let name = "UIAccessibilityTextAttributeCustom" }
-        public enum HeadingLevelAttribute: CodableAttributedStringKey {
+        public enum AdjustedPitchAttribute: CodableAttributedStringKey, MarkdownDecodableAttributedStringKey, ObjectiveCConvertibleAttributedStringKey { public typealias Value = Double; public static let name = "UIAccessibilitySpeechAttributePitch" }
+        public enum IPANotationAttribute: CodableAttributedStringKey, MarkdownDecodableAttributedStringKey { public typealias Value = String; public static let name = "UIAccessibilitySpeechAttributeIPANotation" }
+        public enum IncludesPunctuationAttribute: CodableAttributedStringKey, MarkdownDecodableAttributedStringKey { public typealias Value = Bool; public static let name = "UIAccessibilitySpeechAttributePunctuation" }
+        public enum QueueAnnouncementAttribute: CodableAttributedStringKey, MarkdownDecodableAttributedStringKey { public typealias Value = Bool; public static let name = "UIAccessibilitySpeechAttributeQueueAnnouncement" }
+        public enum SpellOutAttribute: CodableAttributedStringKey, MarkdownDecodableAttributedStringKey { public typealias Value = Bool; public static let name = "UIAccessibilitySpeechAttributeSpellOut" }
+        public enum SpeechSSMLAttribute: CodableAttributedStringKey, MarkdownDecodableAttributedStringKey { public typealias Value = String; public static let name = "AXSpeechAttributeSSML" }
+        public enum TextCustomAttribute: CodableAttributedStringKey, MarkdownDecodableAttributedStringKey { public typealias Value = [String]; public static let name = "UIAccessibilityTextAttributeCustom" }
+        public enum HeadingLevelAttribute: CodableAttributedStringKey, MarkdownDecodableAttributedStringKey, ObjectiveCConvertibleAttributedStringKey {
             public enum HeadingLevel: Int, Codable, Sendable { case unspecified, h1, h2, h3, h4, h5, h6 }
             public typealias Value = HeadingLevel; public static let name = "UIAccessibilityTextAttributeHeadingLevel"
         }
-        public enum TextualContextAttribute: CodableAttributedStringKey {
+        public enum TextualContextAttribute: CodableAttributedStringKey, MarkdownDecodableAttributedStringKey, ObjectiveCConvertibleAttributedStringKey {
             public enum TextualContext: String, Codable, Sendable { case plain, console, fileSystem, messaging, narrative, sourceCode, spreadsheet, wordProcessing }
             public typealias Value = TextualContext; public static let name = "UIAccessibilityTextAttributeContext"
         }

@@ -35,8 +35,8 @@ public enum InflectionRule: Hashable, Codable, Sendable {
     public static var canInflectPreferredLocalization: Bool { canInflect(language: Bundle.main.preferredLocalizations.first ?? "en") }
 }
 extension AttributeScopes.FoundationAttributes {
-    public enum InflectionRuleAttribute: CodableAttributedStringKey { public typealias Value = InflectionRule; public static let name = "NSInflect", markdownName = "inflect" }
-    public enum MorphologyAttribute: CodableAttributedStringKey { public typealias Value = Morphology; public static let name = "NSMorphology", markdownName = "morphology" }
+    public enum InflectionRuleAttribute: CodableAttributedStringKey, MarkdownDecodableAttributedStringKey { public typealias Value = InflectionRule; public static let name = "NSInflect", markdownName = "inflect" }
+    public enum MorphologyAttribute: CodableAttributedStringKey, MarkdownDecodableAttributedStringKey { public typealias Value = Morphology; public static let name = "NSMorphology", markdownName = "morphology" }
     /// What was put between words, which those go with.
     public struct LocalizedStringArgumentAttributes: AttributeScope {
         public enum LocalizedNumericArgumentAttribute: CodableAttributedStringKey {
@@ -49,10 +49,10 @@ extension AttributeScopes.FoundationAttributes {
         public let localizedNumericArgument: LocalizedNumericArgumentAttribute, localizedDateArgument: LocalizedDateArgumentAttribute, localizedDateIntervalArgument: LocalizedDateIntervalArgumentAttribute, localizedURLArgument: LocalizedURLArgumentAttribute
     }
     typealias LocalizedNumericArgumentAttribute = LocalizedStringArgumentAttributes.LocalizedNumericArgumentAttribute
-    public enum InflectionAlternativeAttribute: CodableAttributedStringKey { public typealias Value = AttributedString; public static let name = "NSInflectionAlternative", markdownName = "inflectionAlternative" }
-    public enum AgreementArgumentAttribute: CodableAttributedStringKey { public typealias Value = Int; public static let name = "NSInflectionAgreementArgument", markdownName = "agreeWithArgument" }
-    public enum AgreementConceptAttribute: CodableAttributedStringKey { public typealias Value = Int; public static let name = "NSInflectionAgreementConcept", markdownName = "agreeWithConcept" }
-    public enum ReferentConceptAttribute: CodableAttributedStringKey { public typealias Value = Int; public static let name = "NSInflectionReferentConcept", markdownName = "referentConcept" }
+    public enum InflectionAlternativeAttribute: CodableAttributedStringKey, MarkdownDecodableAttributedStringKey, ObjectiveCConvertibleAttributedStringKey { public typealias Value = AttributedString; public static let name = "NSInflectionAlternative", markdownName = "inflectionAlternative" }
+    public enum AgreementArgumentAttribute: CodableAttributedStringKey, MarkdownDecodableAttributedStringKey { public typealias Value = Int; public static let name = "NSInflectionAgreementArgument", markdownName = "agreeWithArgument" }
+    public enum AgreementConceptAttribute: CodableAttributedStringKey, MarkdownDecodableAttributedStringKey { public typealias Value = Int; public static let name = "NSInflectionAgreementConcept", markdownName = "agreeWithConcept" }
+    public enum ReferentConceptAttribute: CodableAttributedStringKey, MarkdownDecodableAttributedStringKey { public typealias Value = Int; public static let name = "NSInflectionReferentConcept", markdownName = "referentConcept" }
 }
 extension NSAttributedString.Key {
     public static let inflectionRule = Self("NSInflect"), inflectionAlternative = Self("NSInflectionAlternative")
@@ -75,19 +75,23 @@ extension AttributedString {
             let z = end(i), last = i
             while i > 0, parts[i - 1].look[All.InflectionRuleAttribute.self] == rule { i -= 1 }
             var look = parts[i].look
-            if let n = look[All.ReferentConceptAttribute.self], n > 0, n <= concepts.count, case .termsOfAddress(let all) = concepts[n - 1], let who = all.first {
-                guard let new = who.said(words(parts[i].start, z)) else { continue }
-                look[All.InflectionRuleAttribute.self] = nil
-                out.replace(parts[i].start..<z, AttributedString(new, attributes: look))
+            let tongue = look[All.LanguageIdentifierAttribute.self] ?? language, knows = Grammar.knows(tongue)
+            // Who or what is spoken of changes no word of English on a simulator, whatever the documentation says of "they".
+            if let n = look[All.ReferentConceptAttribute.self] ?? look[All.AgreementConceptAttribute.self], !knows, n > 0, n <= concepts.count, InflectionRule.canInflect(language: tongue) { unready("words that go with a concept (referentConcept, agreeWithConcept) in \(tongue)") as Void }
+            // Nothing in English goes with somebody either: then the words come that were given for it.
+            if knows, let n = look[All.AgreementConceptAttribute.self], n > 0, n <= concepts.count, let other = look[All.InflectionAlternativeAttribute.self] {
+                var other = other
+                other.mergeAttributes(look)
+                out.replace(parts[i].start..<z, other)
                 continue
             }
-            if let n = look[All.AgreementConceptAttribute.self], n > 0, n <= concepts.count { unready("words that go with a concept (agreeWithConcept) in an AttributedString") as Void }
+            // What goes with a word that was put between them is no part of what a number bends.
+            if (i...last).contains(where: { parts[$0].look[All.AgreementArgumentAttribute.self] != nil }) { continue }
             // Without any number nothing changes.
             var isMany: Bool?
             if case .explicit(let m) = rule { isMany = m.number.map { $0 != .singular } } else if let n = (i...last).lazy.compactMap({ parts[$0].look[All.LocalizedNumericArgumentAttribute.self] }).first {
                 isMany = switch n { case .int(let n): abs(n) != 1; case .uint(let n): n != 1; case .double(let d): abs(d) != 1; case .decimal(let d): d.magnitude != 1 }
             }
-            let tongue = look[All.LanguageIdentifierAttribute.self] ?? language, knows = Grammar.knows(tongue)
             if case .explicit(let m) = rule, InflectionRule.canInflect(language: tongue), m.definiteness != nil || m.grammaticalCase == .genitive || knows && m.grammaticalPerson != nil || !knows && (m.number != nil || m.grammaticalGender != nil || m.grammaticalCase != nil) { unready("words bent by more than their number in \(tongue)") as Void }
             guard let isMany else { continue }
             if !knows, isMany, InflectionRule.canInflect(language: tongue) { unready("the plural of words in \(tongue) (inflect: true)") as Void }
@@ -99,7 +103,7 @@ extension AttributedString {
             look[All.InflectionRuleAttribute.self] = nil
             out.replace(parts[i].start..<z, AttributedString(new, attributes: look))
         }
-        out.look(0..<out.text.utf8.count) { $0[All.InflectionRuleAttribute.self] = nil }
+        out.look(0..<out.text.utf8.count) { l in for k in Grammar.names { l.all[k] = nil } }
         return out
     }
 
@@ -107,10 +111,10 @@ extension AttributedString {
     @_spi(Modules) public struct Filling { public let words: String, held: Between, index: Int; public init(_ w: String, _ h: Between, _ i: Int) { (words, held, index) = (w, h, i) } }
     /// The first of those letters; the next ones are for the values after it.
     @_spi(Modules) public static let firstPlace: UInt32 = 0xF0000
+    static func number(_ h: Between) -> AttributeScopes.FoundationAttributes.LocalizedNumericArgumentAttribute.Value? { switch h { case .words, .text, .told: nil; case .whole(let n): .int(n); case .natural(let n): .uint(n); case .real(let d): .double(d); case .styled(_, let h): number(h) } }
     /// With the values in the places of their letters, each number being known as one.
     @_spi(Modules) public func filled(_ all: [Filling], numbered: Bool = false) -> AttributedString {
         typealias All = AttributeScopes.FoundationAttributes
-        func number(_ h: Between) -> All.LocalizedNumericArgumentAttribute.Value? { switch h { case .words, .text: nil; case .whole(let n): .int(n); case .natural(let n): .uint(n); case .real(let d): .double(d); case .styled(_, let h): number(h) } }
         func filling(_ u: UnicodeScalar) -> Filling? { u.value >= Self.firstPlace && Int(u.value - Self.firstPlace) < all.count ? all[Int(u.value - Self.firstPlace)] : nil }
         guard text.unicodeScalars.contains(where: { filling($0) != nil }) || parts.contains(where: { $0.look[All.LinkAttribute.self] != nil }) else { return self }
         var out = AttributedString()
@@ -121,16 +125,20 @@ extension AttributedString {
                 for (n, one) in all.enumerated() { new = new.replacingOccurrences(of: "%F3%B\(n >> 12)%\(String(0x80 + n >> 6 & 63, radix: 16, uppercase: true))%\(String(0x80 + n & 63, radix: 16, uppercase: true))", with: one.words.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "") }
                 look[All.LinkAttribute.self] = URL(string: new)
             }
+            // Words that go with a number are as all others beside one.
+            if let n = look[All.AgreementArgumentAttribute.self], look[All.InflectionRuleAttribute.self] != nil, n > 0, n <= all.count, Self.number(all[n - 1].held) != nil { look[All.AgreementArgumentAttribute.self] = nil }
             for u in words(parts[i].start, end(i)).unicodeScalars {
                 guard let one = filling(u) else { s.unicodeScalars.append(u); continue }
                 out += AttributedString(s, attributes: look)
                 s = ""
                 var its = look
-                its[All.LocalizedNumericArgumentAttribute.self] = number(one.held)
-                if numbered { its[All.ReplacementIndexAttribute.self] = one.index + 1 }
+                its[All.LocalizedNumericArgumentAttribute.self] = Self.number(one.held)
+                if case .told(_, let v) = one.held { switch v { case .date(let d): its[All.LocalizedStringArgumentAttributes.LocalizedDateArgumentAttribute.self] = d; case .span(let r): its[All.LocalizedStringArgumentAttributes.LocalizedDateIntervalArgumentAttribute.self] = r; case .link(let u): its[All.LinkAttribute.self] = u } }
+                if case .text(_, alone: true) = one.held {} else if numbered { its[All.ReplacementIndexAttribute.self] = one.index + 1 }
                 if case .text(let t, _) = one.held {
+                    // What is said of the words around it goes before its own.
                     var t = t
-                    t.mergeAttributes(its, mergePolicy: .keepCurrent)
+                    t.mergeAttributes(its)
                     out += t
                     continue
                 }
@@ -147,6 +155,9 @@ extension NSAttributedString {
 }
 
 enum Grammar {
+    /// What is said of words for their bending, which goes with it
+    static let names = [All.InflectionRuleAttribute.name, All.ReferentConceptAttribute.name, All.AgreementConceptAttribute.name, All.AgreementArgumentAttribute.name, All.InflectionAlternativeAttribute.name]
+    private typealias All = AttributeScopes.FoundationAttributes
     static func knows(_ language: String) -> Bool { language == "en" || language.hasPrefix("en-") || language.hasPrefix("en_") }
 
     /// What is between the brackets of `^[words](inflect: true, morphology: { number: "plural" })`.
@@ -257,7 +268,7 @@ enum English {
     private static let usualMen: Set<String> = ["human", "german", "roman", "shaman", "talisman", "ottoman", "caiman", "norman"]
     private static let still: Set<String> = ["sheep", "fish", "deer", "series", "species", "aircraft", "spacecraft", "hovercraft", "moose", "salmon", "trout", "shrimp", "bison", "swine", "offspring", "jellyfish", "shellfish", "goldfish", "starfish", "swordfish", "news", "yen", "min", "sec", "hr", "kg", "lb", "software", "furniture", "luggage", "homework", "metadata", "headquarters", "crossroads", "means", "pants", "jeans", "shorts", "scissors", "glasses", "trousers", "access", "cash", "buffalo", "subtask", "cal", "kcal", "mph", "bpm"]
     /// An `o` that takes `es`.
-    private static let os: Set<String> = ["hero", "superhero", "potato", "tomato", "echo", "torpedo", "veto", "mosquito", "tornado", "volcano", "embargo", "domino", "cargo"]
+    private static let os: Set<String> = ["hero", "superhero", "potato", "tomato", "echo", "torpedo", "veto", "mosquito", "tornado", "volcano", "embargo", "domino", "cargo", "negro"]
     /// A `ch` that is a `k`.
     private static let hard: Set<String> = ["stomach", "monarch", "patriarch", "matriarch", "epoch", "tech", "eunuch", "loch"]
     /// Ends in `s` and is one.

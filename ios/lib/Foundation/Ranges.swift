@@ -268,7 +268,10 @@ public struct IndexSet: BidirectionalCollection, SetAlgebra, Hashable, Codable, 
     }
 }
 
-open class NSIndexSet: NSObject, NSCopying, NSMutableCopying, @unchecked Sendable {
+open class NSIndexSet: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, @unchecked Sendable {
+    public required init?(coder c: NSCoder) { unready("a set of indexes from an archive") }
+    open func encode(with c: NSCoder) { unready("a set of indexes in an archive") as Void }
+    public class var supportsSecureCoding: Bool { true }
     var held: IndexSet
     public override init() { held = IndexSet() }
     public init(index: Int) { held = IndexSet(integer: index) }
@@ -378,7 +381,10 @@ extension IndexPath {
     /// That of a whole section, or of a whole collection, has none.
     public var item: Int { get { count > 1 ? self[1] : NSNotFound } set { self[1] = newValue } }
 }
-open class NSIndexPath: NSObject, NSCopying, @unchecked Sendable {
+open class NSIndexPath: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    public required init?(coder c: NSCoder) { unready("an index path from an archive") }
+    open func encode(with c: NSCoder) { unready("an index path in an archive") as Void }
+    public class var supportsSecureCoding: Bool { true }
     let held: IndexPath
     public init(indexPath: IndexPath) { held = indexPath }
     public override convenience init() { self.init(indexPath: IndexPath()) }

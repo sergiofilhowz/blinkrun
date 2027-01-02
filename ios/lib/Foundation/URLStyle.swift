@@ -7,7 +7,7 @@ extension URL {
     public init<S: Foundation.ParseStrategy>(_ v: S.ParseInput, strategy: S) throws where S.ParseOutput == URL { self = try strategy.parse(v) }
 
     public struct FormatStyle: ParseableFormatStyle, Sendable {
-        public enum Component: Int, Codable, Hashable, Sendable { case scheme, user, password, host, port, path, query, fragment }
+        public enum Component: Int, Codable, Hashable, Sendable, CustomStringConvertible { case scheme, user, password, host, port, path, query, fragment; public var description: String { ["scheme", "user", "password", "host", "port", "path", "query", "fragment"][rawValue] } }
         /// Whether a part is shown, which another part of the same URL may say.
         fileprivate enum When: Codable, Hashable, Sendable {
             case always, never, notForHTTP, when(Component, Set<String>), unless(Component, Set<String>)

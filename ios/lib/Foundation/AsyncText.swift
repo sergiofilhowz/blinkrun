@@ -85,7 +85,8 @@ extension URL {
     public struct AsyncBytes: AsyncSequence, Sendable {
         public typealias Element = UInt8
         let url: URL
-        public struct AsyncIterator: AsyncIteratorProtocol {
+        public typealias AsyncIterator = Iterator
+        public struct Iterator: AsyncIteratorProtocol {
             public typealias Element = UInt8
             let url: URL
             var bytes: URLSession.AsyncBytes.AsyncIterator?

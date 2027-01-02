@@ -70,4 +70,22 @@ final class SoughtTests: XCTestCase {
         XCTAssertEqual(found("1", "½", .caseInsensitive), "-")
         XCTAssertEqual(found("4", "Ⅳ", .caseInsensitive), "-")
     }
+
+    func testANasalIsTheDotAboveTheLetterBefore() {
+        XCTAssertEqual(found("हिंदी", "हिन्दी"), "0+6")
+        XCTAssertEqual(found("हिन्दी", "हिंदी"), "0+5")
+        XCTAssertEqual(found("हि", "हिन्दी"), "0+2")
+        XCTAssertEqual(found("हि", "हिन्दी", .caseInsensitive), "-", "it would end before a nasal, which is one piece with what it goes with")
+        XCTAssertEqual(found("संबंध", "सम्बन्ध", .caseInsensitive), "0+7")
+        XCTAssertEqual(found("हिंदी", "हिन्दी", [], nil), "-")
+    }
+
+    func testCoreFoundationFindsADigitOfEveryWriting() {
+        func find(_ n: String, _ s: String, _ o: CFStringCompareFlags) -> Int { CFStringFind(s as CFString, n as CFString, o).location }
+        XCTAssertEqual(find("1", "١٢٣", []), -1)
+        XCTAssertEqual(find("1", "١٢٣", .compareCaseInsensitive), 0)
+        XCTAssertEqual(find("2", "x²", .compareCaseInsensitive), 1)
+        XCTAssertEqual(find("كتاب", "كِتَاب", .compareCaseInsensitive), -1)
+        XCTAssertEqual(find("كتاب", "كِتَاب", [.compareCaseInsensitive, .compareDiacriticInsensitive]), 0)
+    }
 }

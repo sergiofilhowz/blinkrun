@@ -262,7 +262,8 @@ public struct URL: Hashable, Codable, CustomStringConvertible, CustomDebugString
 /// Whether there is a folder there, through links.
 func isFolder(_ path: String) -> Bool { let s = _native_stat(path, true); return !s.isEmpty && s[0] & 0o170000 == 0o040000 }
 
-public struct URLQueryItem: Hashable, CustomStringConvertible, CustomDebugStringConvertible, Codable, Sendable {
+public struct URLQueryItem: Hashable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable, Codable, Sendable {
+    public var customMirror: Mirror { Mirror(self, children: [("name", name)] + (value.map { [("value", $0)] } ?? []), displayStyle: .struct) }
     public var name: String, value: String?
     public init(name: String, value: String?) { (self.name, self.value) = (name, value) }
     public var description: String { value.map { "\(name)=\($0)" } ?? name }

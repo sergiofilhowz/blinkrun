@@ -281,7 +281,13 @@ extension String {
             return order == .forward ? r : r.reversed
         }
     }
-    public struct Comparator: SortComparator, Sendable {
+    public struct Comparator: SortComparator, Codable, Sendable {
+        private enum Keys: CodingKey { case options, locale, order }
+        public init(from d: any Decoder) throws {
+            let c = try d.container(keyedBy: Keys.self)
+            self.init(options: CompareOptions(rawValue: try c.decode(UInt.self, forKey: .options)), locale: try c.decodeIfPresent(Locale.self, forKey: .locale), order: try c.decode(SortOrder.self, forKey: .order))
+        }
+        public func encode(to e: any Encoder) throws { var c = e.container(keyedBy: Keys.self); try c.encode(options.rawValue, forKey: .options); try c.encodeIfPresent(locale, forKey: .locale); try c.encode(order, forKey: .order) }
         public let options: CompareOptions, locale: Locale?
         public var order: SortOrder
         public init(options: CompareOptions, locale: Locale? = Locale.current, order: SortOrder = .forward) { (self.options, self.locale, self.order) = (options, locale, order) }

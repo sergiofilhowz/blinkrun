@@ -478,6 +478,15 @@ extension ContiguousArray: MutableDataProtocol where Element == UInt8 {}
 
 // MARK: Bytes in an object
 
+/// An object's bytes are gone through as those of a Data.
+extension NSData: DataProtocol {
+    public typealias Index = Int
+    public typealias Element = UInt8
+    public var startIndex: Int { 0 }
+    public var endIndex: Int { length }
+    public subscript(i: Int) -> UInt8 { held[held.startIndex + i] }
+    public var regions: CollectionOfOne<Data> { CollectionOfOne(held) }
+}
 open class NSData: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, @unchecked Sendable {
     public typealias ReadingOptions = Data.ReadingOptions
     public typealias WritingOptions = Data.WritingOptions

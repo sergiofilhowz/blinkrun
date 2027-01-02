@@ -1,7 +1,7 @@
 // Looking for one text in another and comparing two, as Foundation does it: by whole characters, so that `e` isn't found in `é`.
 // Most of it goes over the UTF-8 bytes; characters are only taken apart when something in them isn't ASCII.
 
-@_foreign("NSComparisonResult") public enum ComparisonResult: Int, Sendable { case orderedAscending = -1, orderedSame, orderedDescending }
+@_foreign("NSComparisonResult") public enum ComparisonResult: Int, Codable, Sendable { case orderedAscending = -1, orderedSame, orderedDescending }
 public typealias Comparator = (Any, Any) -> ComparisonResult
 
 extension String {
@@ -108,6 +108,8 @@ extension StringProtocol {
     }
     /// One after the other, from the end with `.backwards`, for as long as `more` wants another.
     func findAll(_ needle: some StringProtocol, _ o: String.CompareOptions, from: Index, to: Index, loose: Bool = false, locale: Locale? = nil, _ more: (Range<Index>) -> Bool) {
+        // Who doesn't look at marks doesn't look letter by letter either.
+        let o = loose && o.contains(.diacriticInsensitive) ? o.subtracting(.literal) : o
         var a = utf8.distance(from: startIndex, to: from), z = utf8.distance(from: startIndex, to: to)
         let backwards = o.contains(.backwards), tongue = o.contains(.caseInsensitive) && locale?.hasTwoIs == true ? locale : nil
         /// Says what was found, and goes on behind it.
@@ -122,7 +124,7 @@ extension StringProtocol {
                 let plainNeedle = isASCII(n), folds = o.folds
                 if folds, !(plainNeedle && isASCII(text)) { return false }
                 // A digit is found in every writing.
-                if loose, plainNeedle, !o.contains(.literal), n.contains(where: { $0 >= 48 && $0 <= 57 }), !isASCII(text) { return false }
+                if loose, plainNeedle, !o.contains(.literal) || o.contains(.caseInsensitive), n.contains(where: { $0 >= 48 && $0 <= 57 }), !isASCII(text) { return false }
                 if !plainNeedle, !o.contains(.literal), !(isPlain(n) && isPlain(text)) { return false }
                 // With an ASCII needle the only other ways to write it are three signs that hardly anybody writes.
                 let anyCase = o.contains(.caseInsensitive), s = ByteSearch(text: text, needle: anyCase ? n.map(lower) : Array(n), anyCase: anyCase, loose: loose), literal = o.contains(.literal), twins = plainNeedle && !literal ? twins(n) : []
@@ -179,6 +181,8 @@ struct FoldedSearch {
     /// Nothing of a character that is only marks.
     static func seen(_ s: String, _ o: String.CompareOptions, _ l: Locale?) -> [UInt32] {
         let all = folded(o.contains(.literal) ? s : s.precomposedStringWithCanonicalMapping, o, l).unicodeScalars
+        // Without regard to case a digit is the same in every writing, letter by letter too.
+        if o.contains([.caseInsensitive, .literal]) { return all.map { c in c.value >= 0x80 ? c.properties.numericValue.flatMap { c.properties.numericType != .numeric && $0 >= 0 && $0 < 10 ? 48 + UInt32($0) : nil } ?? c.value : c.value } }
         // The colour of a skin is taken for a mark here, and nowhere else.
         return o.contains(.diacriticInsensitive) ? all.compactMap { (0x1F3FB...0x1F3FF).contains($0.value) ? nil : $0.value } : all.map { $0.value }
     }

@@ -1,4 +1,6 @@
-open class NSNotification: NSObject, NSCopying, @unchecked Sendable {
+open class NSNotification: NSObject, NSCopying, NSCoding, @unchecked Sendable {
+    public required init?(coder c: NSCoder) { unready("a notification from an archive") }
+    open func encode(with c: NSCoder) { unready("a notification in an archive") as Void }
     @_foreign("NSNotificationName") public struct Name: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(_ s: String) { rawValue = s }

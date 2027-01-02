@@ -42,7 +42,7 @@ extension AttributedString {
     public init(_ s: DiscontiguousAttributedSubstring) { self.init(); for r in s.ranges.ranges { append(s.whole[r]) } }
 }
 
-@dynamicMemberLookup public struct DiscontiguousAttributedSubstring: Hashable, CustomStringConvertible, Sendable {
+@dynamicMemberLookup public struct DiscontiguousAttributedSubstring: AttributedStringAttributeMutation, Hashable, CustomStringConvertible, Sendable {
     var whole: AttributedString
     let ranges: RangeSet<AttributedString.Index>
     public var base: AttributedString { whole }

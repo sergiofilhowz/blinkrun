@@ -4,7 +4,10 @@
 // MARK: Pointers in a row
 
 /// Places for pointers, some of them empty. Of objects that are held weakly, one that ends leaves its place empty.
-open class NSPointerArray: NSObject, NSCopying, @unchecked Sendable {
+open class NSPointerArray: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    public required init?(coder c: NSCoder) { unready("an NSPointerArray from an archive") }
+    open func encode(with c: NSCoder) { unready("an NSPointerArray in an archive") as Void }
+    public class var supportsSecureCoding: Bool { true }
     private struct Place { weak var weakly: AnyObject?; var held: AnyObject?; var bare: UnsafeMutableRawPointer? }
     private enum Way { case weak, strong, bare }
     private var places: [Place] = []

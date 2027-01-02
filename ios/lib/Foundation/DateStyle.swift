@@ -229,7 +229,8 @@ extension Date {
             public mutating func appendInterpolation(timeZone: FormatStyle.Symbol.TimeZone) { said += timeZone.said }
         }
     }
-    public struct VerbatimFormatStyle: Foundation.FormatStyle, Sendable {
+    public struct VerbatimFormatStyle: ParseableFormatStyle, Sendable {
+        public var parseStrategy: ParseStrategy { ParseStrategy(said, locale, timeZone, calendar) }
         let said: String
         public var locale: Locale?, timeZone: TimeZone, calendar: Calendar
         public init(format: FormatString, locale: Locale? = nil, timeZone: TimeZone, calendar: Calendar) { (said, self.locale, self.timeZone, self.calendar) = (format.said, locale, timeZone, calendar) }
@@ -240,6 +241,7 @@ extension Date {
     }
     public struct ParseStrategy: Foundation.ParseStrategy, Sendable {
         public let format: String
+        fileprivate init(_ said: String, _ l: Locale?, _ z: TimeZone, _ c: Calendar) { (format, locale, timeZone, calendar, isLenient, twoDigitStartDate) = (said, l, z, c, true, Date(timeIntervalSince1970: 0)) }
         public var locale: Locale?, timeZone: TimeZone, calendar: Calendar, isLenient: Bool, twoDigitStartDate: Date
         public init(format: FormatString, locale: Locale? = nil, timeZone: TimeZone, calendar: Calendar = Calendar(identifier: .gregorian), isLenient: Bool = true, twoDigitStartDate: Date = Date(timeIntervalSince1970: 0)) { (self.format, self.locale, self.timeZone, self.calendar, self.isLenient, self.twoDigitStartDate) = (format.said, locale, timeZone, calendar, isLenient, twoDigitStartDate) }
         /// The date that a text starts with: what comes after it isn't looked at.

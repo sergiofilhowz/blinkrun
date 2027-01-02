@@ -8,7 +8,7 @@
     public static let effectiveIconKey = Self(rawValue: "NSURLEffectiveIconKey"), fileAllocatedSizeKey = Self(rawValue: "NSURLFileAllocatedSizeKey"), fileResourceIdentifierKey = Self(rawValue: "NSURLFileResourceIdentifierKey")
     public static let fileResourceTypeKey = Self(rawValue: "NSURLFileResourceTypeKey"), fileSecurityKey = Self(rawValue: "NSURLFileSecurityKey"), fileSizeKey = Self(rawValue: "NSURLFileSizeKey")
     public static let generationIdentifierKey = Self(rawValue: "NSURLGenerationIdentifierKey"), hasHiddenExtensionKey = Self(rawValue: "NSURLHasHiddenExtensionKey"), isAliasFileKey = Self(rawValue: "NSURLIsAliasFileKey")
-    public static let isApplicationKey = Self(rawValue: "NSURLIsApplicationKey"), isDirectoryKey = Self(rawValue: "NSURLIsDirectoryKey"), isExcludedFromBackupKey = Self(rawValue: "NSURLIsExcludedFromBackupKey")
+    public static let isApplicationKey = Self(rawValue: "_NSURLIsApplicationKey"), isDirectoryKey = Self(rawValue: "NSURLIsDirectoryKey"), isExcludedFromBackupKey = Self(rawValue: "NSURLIsExcludedFromBackupKey")
     public static let isExecutableKey = Self(rawValue: "NSURLIsExecutableKey"), isHiddenKey = Self(rawValue: "NSURLIsHiddenKey"), isMountTriggerKey = Self(rawValue: "NSURLIsMountTriggerKey")
     public static let isPackageKey = Self(rawValue: "NSURLIsPackageKey"), isReadableKey = Self(rawValue: "NSURLIsReadableKey"), isRegularFileKey = Self(rawValue: "NSURLIsRegularFileKey")
     public static let isSymbolicLinkKey = Self(rawValue: "NSURLIsSymbolicLinkKey"), isSystemImmutableKey = Self(rawValue: "NSURLIsSystemImmutableKey"), isUbiquitousItemKey = Self(rawValue: "NSURLIsUbiquitousItemKey")
@@ -56,6 +56,13 @@ public struct URLResourceValues: @unchecked Sendable {
     var changed: Set<URLResourceKey> = []
     public init() {}
     init(_ all: [URLResourceKey: Any]) { allValues = all }
+    /// A file whose kind was asked for before anybody knew the kinds: it is told when somebody reads it.
+    struct Untold { let url: URL }
+    @_spi(Modules) public func kind(_ k: URLResourceKey) -> Any? {
+        guard let u = allValues[k] as? Untold else { return allValues[k] }
+        guard let kind = URL.kind else { unready("the kind of a file (\(k.rawValue)) without UniformTypeIdentifiers") }
+        return kind(u.url, k)
+    }
     func held<T>(_ k: URLResourceKey) -> T? { allValues[k] as? T }
     mutating func set(_ k: URLResourceKey, _ v: Any?) { allValues[k] = v; changed.insert(k) }
 
@@ -87,8 +94,8 @@ public struct URLResourceValues: @unchecked Sendable {
     public var parentDirectory: URL? { held(.parentDirectoryURLKey) }
     public var path: String? { held(.pathKey) }
     public var canonicalPath: String? { held(.canonicalPathKey) }
-    public var typeIdentifier: String? { held(.typeIdentifierKey) }
-    public var localizedTypeDescription: String? { held(.localizedTypeDescriptionKey) }
+    public var typeIdentifier: String? { kind(.typeIdentifierKey) as? String }
+    public var localizedTypeDescription: String? { kind(.localizedTypeDescriptionKey) as? String }
     public var preferredIOBlockSize: Int? { held(.preferredIOBlockSizeKey) }
     public var fileResourceType: URLFileResourceType? { held(.fileResourceTypeKey) }
     public var fileResourceIdentifier: (any NSCopying & NSSecureCoding & NSObjectProtocol)? { allValues[.fileResourceIdentifierKey] as? NSData }
@@ -140,7 +147,11 @@ extension URL {
     public func resourceValues(forKeys keys: Set<URLResourceKey>) throws -> URLResourceValues {
         guard isFileURL else { return URLResourceValues() }
         let p = path
-        guard let s = Files.stat(p, follow: false) else { throw missing() }
+        guard let s = Files.stat(p, follow: false) else {
+            // Some are known of what isn't there.
+            guard keys.allSatisfy({ $0 == .isExcludedFromBackupKey || $0 == .localizedLabelKey || $0.rawValue.contains("Ubiquitous") }) else { throw missing() }
+            return URLResourceValues(keys.contains(.isExcludedFromBackupKey) ? [.isExcludedFromBackupKey: false] : [:])
+        }
         let type = Files.type(s), folder = type == Files.folderBit
         var out: [URLResourceKey: Any] = [:], volume: [Int]?
         func room(_ i: Int) -> Int { if volume == nil { volume = _native_volume(p) }; return volume!.isEmpty ? 0 : volume![i] }
@@ -160,10 +171,11 @@ extension URL {
             case .isHiddenKey: v = Paths.last(p).utf8.first == 46 || s[16] & Files.unseen != 0
             case .hasHiddenExtensionKey: v = Files.finder(p) & Files.Finder.ending != 0
             case .isUserImmutableKey: v = s[16] & Files.locked != 0
-            case .isAliasFileKey, .isUbiquitousItemKey, .isSystemImmutableKey, .isMountTriggerKey, .volumeIsRemovableKey, .volumeIsEjectableKey: v = false
-            case .isReadableKey: v = _native_access(p, 4) == 0
-            case .isWritableKey: v = FileManager.default.isWritableFile(atPath: p)
-            case .isExecutableKey: v = _native_access(p, 1) == 0
+            case .isAliasFileKey: v = type == Files.linkBit
+            case .isSystemImmutableKey, .isMountTriggerKey, .volumeIsRemovableKey, .volumeIsEjectableKey: v = false
+            case .isReadableKey: v = type == Files.linkBit || _native_access(p, 4) == 0
+            case .isWritableKey: v = type == Files.linkBit || FileManager.default.isWritableFile(atPath: p)
+            case .isExecutableKey: v = type == Files.linkBit || _native_access(p, 1) == 0
             case .isExcludedFromBackupKey: v = _native_mark(p, URL.backup) != nil
             case .labelNumberKey: v = 0
             case .fileProtectionKey: v = type == Files.fileBit ? URLFileProtection.completeUntilFirstUserAuthentication : nil
@@ -172,11 +184,11 @@ extension URL {
             case .contentAccessDateKey: v = Files.date(s, 8)
             case .contentModificationDateKey: v = Files.date(s, 10)
             case .attributeModificationDateKey: v = Files.date(s, 12)
-            case .linkCountKey: v = s[4]
+            case .linkCountKey: v = folder ? 1 : s[4]
             case .parentDirectoryURLKey: v = p == "/" ? nil : deletingLastPathComponent()
-            case .preferredIOBlockSizeKey: v = 4096
+            case .preferredIOBlockSizeKey: v = 1 << 20
             case .fileSizeKey, .totalFileSizeKey: v = folder ? nil : s[1]
-            case .fileAllocatedSizeKey, .totalFileAllocatedSizeKey: v = folder ? nil : s[7] * 512
+            case .fileAllocatedSizeKey, .totalFileAllocatedSizeKey: v = folder ? nil : type == Files.linkBit ? 0 : s[7] * 512
             case .fileResourceTypeKey: v = folder ? URLFileResourceType.directory : type == Files.fileBit ? .regular : type == Files.linkBit ? .symbolicLink : type == 0o140000 ? .socket : type == 0o010000 ? .namedPipe : type == 0o020000 ? .characterSpecial : type == 0o060000 ? .blockSpecial : .unknown
             case .fileResourceIdentifierKey: v = NSData(data: Data((0..<16).map { UInt8(truncatingIfNeeded: ($0 < 8 ? s[2] : s[3]) >> (($0 & 7) * 8)) }))
             case .volumeIdentifierKey: v = NSNumber(value: s[3])
@@ -186,20 +198,16 @@ extension URL {
             case .volumeAvailableCapacityKey: v = room(2)
             case .volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityForOpportunisticUsageKey: v = Int64(room(2))
             case .volumeIsReadOnlyKey: v = false
-            case .volumeIsLocalKey, .volumeIsInternalKey, .volumeIsBrowsableKey, .volumeIsRootFileSystemKey, .volumeSupportsSymbolicLinksKey, .volumeSupportsHardLinksKey, .volumeSupportsCaseSensitiveNamesKey, .volumeSupportsCasePreservedNamesKey: v = true
-            case .volumeSupportsFileCloningKey: v = false
-            case .contentTypeKey, .typeIdentifierKey, .localizedTypeDescriptionKey: v = URL.kind?(self, k)
+            case .volumeIsLocalKey, .volumeIsInternalKey, .volumeIsEncryptedKey, .volumeIsJournalingKey: v = true
+            case .volumeIsBrowsableKey, .volumeIsRootFileSystemKey, .volumeIsAutomountedKey, .volumeSupportsRenamingKey: v = false
+            case .contentTypeKey, .typeIdentifierKey, .localizedTypeDescriptionKey: v = URL.kind.map { $0(self, k) as Any } ?? URLResourceValues.Untold(url: self)
             case .directoryEntryCountKey: v = folder ? _native_list(p).count : nil
             case .isSparseKey: v = type == Files.fileBit && s[7] * 512 < s[1]
-            case .isPurgeableKey, .mayShareFileContentKey, .volumeIsAutomountedKey, .volumeIsEncryptedKey: v = false
-            case .mayHaveExtendedAttributesKey, .volumeIsJournalingKey: v = true
+            case .isPurgeableKey, .mayShareFileContentKey, .mayHaveExtendedAttributesKey: v = false
             case .fileIdentifierKey, .fileContentIdentifierKey: v = Int64(truncatingIfNeeded: s[2])
-            case .volumeTypeNameKey: v = "apfs"
-            case .volumeLocalizedFormatDescriptionKey: v = "APFS"
-            default:
-                // What the disk can do, of which nobody has asked yet
-                if k.rawValue.hasPrefix("NSURLVolumeSupports") { unready("URL.resourceValues(\(k.rawValue))") as Void }
-                v = nil
+            case .volumeMaximumFileSizeKey: v = (1 << 55) - 1
+            // An iPhone's disk can do all else that there is a name for. (A simulator's, which is a Mac's, takes `a` and `A` for one name.)
+            default: v = k.rawValue.hasPrefix("NSURLVolumeSupports") ? true : nil
             }
             if let v { out[k] = v }
         }
@@ -221,12 +229,14 @@ extension URL {
             case .creationDateKey: if let d = values.creationDate { Files.setMade(p, d) }
             case .contentModificationDateKey: written = values.contentModificationDate
             case .contentAccessDateKey: read = values.contentAccessDate.map(Files.nanoseconds)
-            case .nameKey: if let n = values.name { let to = deletingLastPathComponent().appendingPathComponent(n); try FileManager.default.moveItem(atPath: p, toPath: to.path); self = to }
             default: break
             }
         }
-        if written != nil || read != nil { _ = Files.setTimes(path, s, read: read, written: written) }
-        if values.changed.contains(.isUserImmutableKey), values.isUserImmutable ?? false { Files.setFlag(path, Files.locked, true) }
+        if written != nil || read != nil { _ = Files.setTimes(p, s, read: read, written: written) }
+        // The address goes on to say the old name.
+        let now = values.name.map { deletingLastPathComponent().appendingPathComponent($0).path } ?? p
+        if now != p { try FileManager.default.moveItem(atPath: p, toPath: now) }
+        if values.changed.contains(.isUserImmutableKey), values.isUserImmutable ?? false { Files.setFlag(now, Files.locked, true) }
     }
     public mutating func removeCachedResourceValue(forKey k: URLResourceKey) {}
     public mutating func removeAllCachedResourceValues() {}

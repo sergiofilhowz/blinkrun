@@ -397,7 +397,12 @@ extension PredicateBindings { mutating func put(_ k: PredicateExpressions.Variab
         public var _says: _Asked { var all = [expression._says]; repeat all.append((each input)._says); return .call("evaluate", all) }
     }
     /// A regular expression that can be written down
-    public struct PredicateRegex: RegexComponent, CustomStringConvertible, @unchecked Sendable {
+    public struct PredicateRegex: RegexComponent, CustomStringConvertible, Codable, @unchecked Sendable {
+        public init(from d: any Decoder) throws {
+            let c = try d.singleValueContainer(), s = try c.decode(String.self)
+            do { (regex, stringRepresentation) = (try Regex(s), s) } catch { throw DecodingError.dataCorruptedError(in: c, debugDescription: "\(error)") }
+        }
+        public func encode(to e: any Encoder) throws { var c = e.singleValueContainer(); try c.encode(stringRepresentation) }
         public let regex: Regex<AnyRegexOutput>
         public let stringRepresentation: String
         /// Only one that is a text, and not what a builder or a modifier made

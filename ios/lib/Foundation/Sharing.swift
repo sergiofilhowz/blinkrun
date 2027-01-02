@@ -230,6 +230,14 @@ open class NSUserActivity: NSObject, @unchecked Sendable {
     open class func deleteSavedUserActivities(withPersistentIdentifiers i: [PersistentIdentifier], completionHandler f: @escaping () -> Void) { DispatchQueue.global().async(execute: f) }
     open class func deleteAllSavedUserActivities(completionHandler f: @escaping () -> Void) { DispatchQueue.global().async(execute: f) }
 }
+/// As what one window gives another that is dragged out of it
+extension NSUserActivity: NSItemProviderReading, NSItemProviderWriting {
+    public static var readableTypeIdentifiersForItemProvider: [String] { [kind] }
+    public static var writableTypeIdentifiersForItemProvider: [String] { [kind] }
+    private static let kind = "com.apple.uikit.useractivity"
+    public func loadData(withTypeIdentifier t: String, forItemProviderCompletionHandler f: @escaping @Sendable (Data?, (any Error)?) -> Void) -> Progress? { unready("an NSUserActivity as what is dragged or copied") }
+    public static func object(withItemProviderData d: Data, typeIdentifier t: String) throws -> Self { unready("an NSUserActivity from what was dragged or copied") }
+}
 public protocol NSUserActivityDelegate: NSObjectProtocol {
     func userActivityWillSave(_ a: NSUserActivity)
     func userActivityWasContinued(_ a: NSUserActivity)

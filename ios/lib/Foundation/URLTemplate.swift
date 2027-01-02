@@ -7,7 +7,7 @@ extension URL {
             public init(_ key: String) { self.key = key }
             public var description: String { key }
         }
-        public struct Value: Hashable, Sendable, CustomStringConvertible, ExpressibleByStringLiteral {
+        public struct Value: Hashable, Sendable, CustomStringConvertible, ExpressibleByStringLiteral, ExpressibleByArrayLiteral, ExpressibleByDictionaryLiteral {
             enum Kind: Hashable, Sendable { case text(String), list([String]), pairs([Pair]) }
             struct Pair: Hashable, Sendable { let key: String, value: String }
             let kind: Kind
@@ -16,6 +16,8 @@ extension URL {
             public static func associativeList(_ all: some Sequence<(key: String, value: String)>) -> Value { Value(kind: .pairs(all.map { Pair(key: $0.key, value: $0.value) })) }
             init(kind: Kind) { self.kind = kind }
             public init(stringLiteral s: String) { kind = .text(s) }
+            public init(arrayLiteral all: String...) { kind = .list(all) }
+            public init(dictionaryLiteral all: (String, String)...) { kind = .pairs(all.map { Pair(key: $0.0, value: $0.1) }) }
             public var description: String {
                 switch kind { case .text(let s): s; case .list(let all): "\(all)"; case .pairs(let all): "[\(all.map { "\"\($0.key)\": \"\($0.value)\"" }.joined(separator: ", "))]" }
             }
