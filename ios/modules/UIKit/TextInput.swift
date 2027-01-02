@@ -458,7 +458,7 @@ extension UITextViewDelegate {
     /// How links look, whatever is said of them in the text: as what can be tapped, if the app doesn't say it.
     open var linkTextAttributes: [NSAttributedString.Key: Any]! { get { ownLinks ?? [.foregroundColor: tintColor as Any] } set { ownLinks = newValue; setNeedsDisplay() } }
     open var textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0), dataDetectorTypes: UIDataDetectorTypes = [], allowsEditingTextAttributes = false, clearsOnInsertion = false, usesStandardTextScaling = false
-    @_foreign public nonisolated enum BorderStyle: Int, Sendable { case none, roundedRect }
+    @_foreign public nonisolated enum BorderStyle: Int, Sendable { case none; @available(iOS, unavailable) case roundedRect }
     open var isFindInteractionEnabled = false { didSet {
         guard isFindInteractionEnabled != oldValue else { return }
         if isFindInteractionEnabled { let i = UIFindInteraction(sessionDelegate: finds); findInteraction = i; addInteraction(i) } else if let i = findInteraction { findInteraction = nil; removeInteraction(i) }
@@ -468,7 +468,8 @@ extension UITextViewDelegate {
     /// What a search has found in it, and which of them it is at; and whether that may be only looked at.
     final var found: [(range: NSRange, isNow: Bool)] = []
     @_spi(Modules) public final var keepsWords = false
-    open var borderStyle = BorderStyle.none { didSet { if borderStyle != .none { unready("a text view with a border") } } }
+    /// A phone has no other.
+    open var borderStyle = BorderStyle.none
     open var adjustsFontForContentSizeCategory = false { didSet { grow() } }
     private func grow() { if adjustsFontForContentSizeCategory, let f = font?.again(traitCollection) { font = f } }
     override func traitsMayHaveChanged() { super.traitsMayHaveChanged(); grow() }

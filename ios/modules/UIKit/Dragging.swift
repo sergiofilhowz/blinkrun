@@ -9,7 +9,7 @@ import CoreGraphics
 @MainActor @preconcurrency public final class UIDragItem: NSObject { public let itemProvider: NSItemProvider; public var localObject: Any?, previewProvider: (() -> UIDragPreview?)?; public init(itemProvider: NSItemProvider) { self.itemProvider = itemProvider } }
 @MainActor @preconcurrency public final class UIDragPreview: NSObject { public let view: UIView, parameters: UIDragPreviewParameters; public init(view: UIView, parameters: UIDragPreviewParameters) { (self.view, self.parameters) = (view, parameters) }; public convenience init(view: UIView) { self.init(view: view, parameters: UIDragPreviewParameters()) } }
 @MainActor @preconcurrency open class UIPreviewParameters: NSObject {
-    open var visiblePath: UIBezierPath?, backgroundColor: UIColor!, shadowPath: UIBezierPath?
+    open var visiblePath: UIBezierPath?, backgroundColor: UIColor! = .systemBackground, shadowPath: UIBezierPath?
     public override init() { super.init() }
     /// Around lines of words there is a little room.
     public init(textLineRects all: [NSValue]) { super.init(); let p = UIBezierPath(); for r in all { p.append(UIBezierPath(roundedRect: r.cgRectValue.insetBy(dx: -6, dy: -4), cornerRadius: 6)) }; visiblePath = p }
@@ -28,6 +28,8 @@ import CoreGraphics
     public init(view: UIView, parameters: UIPreviewParameters, target: UIPreviewTarget) { (self.view, self.parameters, self.target) = (view, parameters, target) }
     public convenience init(view: UIView, parameters: UIPreviewParameters) { self.init(view: view, parameters: parameters, target: UIPreviewTarget(container: view.superview ?? view, center: view.center)) }
     public convenience init(view: UIView) { self.init(view: view, parameters: UIPreviewParameters()) }
+    /// What a view is lifted as where an app says nothing: as it is, without a ground.
+    static func plain(_ v: UIView) -> UITargetedPreview { let p = UIPreviewParameters(); p.backgroundColor = .clear; return UITargetedPreview(view: v, parameters: p) }
     open var size: CGSize { parameters.visiblePath?.bounds.size ?? view.bounds.size }
     open func retargetedPreview(with t: UIPreviewTarget) -> Self {
         (self is UITargetedDragPreview ? UITargetedDragPreview(view: view, parameters: parameters, target: t) : UITargetedPreview(view: view, parameters: parameters, target: t)) as! Self

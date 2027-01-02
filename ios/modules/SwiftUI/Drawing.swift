@@ -366,7 +366,7 @@ extension Box {
     private final func draw(_ pen: Pen) {
         switch self {
         case let b as PressBox where b.node?.isAway == true: break
-        case let b as Marked where b === MenuReader.lifted && !MenuReader.isLifting: break
+        case _ where MenuReader.hides(self): break
         case let b as Marked: b.look(pen)
         case let b as any Drawn: b.look(pen)
         case let b as RowBox: b.look(pen)

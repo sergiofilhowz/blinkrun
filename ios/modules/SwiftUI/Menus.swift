@@ -59,7 +59,7 @@ extension Node {
             return Menus.Shown(c, s)
         }
         Menus.open(UIMenu(children: all), at: at, of: h.view, fixed: fixed || env.menuOrder == .fixed, margin: low ? 28 : 8, lift: lift, looks: held.flatMap { $0() }.map { b in
-            Menus.Lifted(path: b.shape(for: .contextMenuPreview)) { [weak b, weak h] on in MenuReader.lifted = on && !(b is RowBox) ? b : nil; h?.redrawn() }
+            Menus.Lifted(path: b.shape(for: .contextMenuPreview), round: (b as? RowBox)?.kind == .cards ? 26 : 15) { [weak b, weak h] on in MenuReader.lifted = on ? b : nil; MenuReader.row = on ? (b as? RowBox)?.key : nil; h?.redrawn() }
         }, lifted: held.map { f in { f()?.spoken() ?? [] } }, shown: plate) { [weak self] in if MenuReader.away === self { MenuReader.away = nil }; DispatchQueue.main.async { MainActor.assumeIsolated { open.end() } } }
     }
     fileprivate var envInMenu: EnvironmentValues {
@@ -100,6 +100,9 @@ extension Marked {
 @MainActor enum MenuReader {
     /// What is lifted over a menu isn't seen where it was, but for its picture over the menu.
     static weak var lifted: Box?
+    /// A row may be made anew while its menu is open.
+    static var row: AnyHashable?
+    static func hides(_ b: Box) -> Bool { !isLifting && (b === lifted || row != nil && (b as? RowBox).map { $0.key == row } == true) }
     static var isLifting = false
     static weak var away: Node? { didSet { oldValue?.host?.redrawn(); away?.host?.redrawn() } }
     /// What is in the menu that is open

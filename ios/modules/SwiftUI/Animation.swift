@@ -4,6 +4,11 @@ public nonisolated protocol Animatable { associatedtype AnimatableData: VectorAr
 extension Animatable where AnimatableData == EmptyAnimatableData { public var animatableData: EmptyAnimatableData { get { EmptyAnimatableData() } set {} } }
 extension Animatable where Self: VectorArithmetic { public var animatableData: Self { get { self } set { self = newValue } } }
 public protocol VectorArithmetic: AdditiveArithmetic { mutating func scale(by: Double); var magnitudeSquared: Double { get } }
+extension VectorArithmetic {
+    public func scaled(by k: Double) -> Self { var v = self; v.scale(by: k); return v }
+    public mutating func interpolate(towards o: Self, amount: Double) { self += (o - self).scaled(by: amount) }
+    public func interpolated(towards o: Self, amount: Double) -> Self { var v = self; v.interpolate(towards: o, amount: amount); return v }
+}
 extension Float: VectorArithmetic, Animatable { public mutating func scale(by k: Double) { self *= Float(k) }; public var magnitudeSquared: Double { Double(self * self) } }
 extension Double: VectorArithmetic, Animatable { public mutating func scale(by k: Double) { self *= k }; public var magnitudeSquared: Double { self * self } }
 extension CGFloat: VectorArithmetic, Animatable { public mutating func scale(by k: Double) { self *= k }; public var magnitudeSquared: Double { Double(self * self) } }

@@ -220,7 +220,7 @@ extension UIContextMenuInteractionDelegate {
         let moves = MenuMoves(shown)
         delegate?.contextMenuInteraction(self, willDisplayMenuFor: c, animator: moves)
         moves.go()
-        Menus.open(m, of: delegate?.contextMenuInteraction(self, configuration: c, highlightPreviewForItemWithIdentifier: c.identifier) ?? UITargetedPreview(view: view), by: view, shown: shown.map { s in s.onPlate { [weak self] in
+        Menus.open(m, of: delegate?.contextMenuInteraction(self, configuration: c, highlightPreviewForItemWithIdentifier: c.identifier) ?? .plain(view), by: view, shown: shown.map { s in s.onPlate { [weak self] in
             guard let self else { return }
             let moves = MenuMoves(s)
             delegate?.contextMenuInteraction(self, willPerformPreviewActionForMenuWith: c, animator: moves)
