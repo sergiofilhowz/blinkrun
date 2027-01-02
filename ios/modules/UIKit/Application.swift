@@ -518,6 +518,8 @@ extension UIApplication {
     private var keepsClear: UIEdgeInsets {
         guard windowScene != nil else { return .zero }
         let all = Phone.current.safeArea, screen = UIScreen.main.bounds
+        // One that is larger than the screen either way keeps all of it clear, also at an edge that it doesn't come to.
+        if frame.width > screen.width || frame.height > screen.height { return all }
         func part(_ n: CGFloat, _ off: CGFloat) -> CGFloat { max(0, min(n, n - off)) }
         return UIEdgeInsets(top: part(all.top, frame.minY), left: part(all.left, frame.minX), bottom: part(all.bottom, screen.maxY - frame.maxY), right: part(all.right, screen.maxX - frame.maxX))
     }

@@ -125,19 +125,27 @@ fn (r: mut Reader)->frame() u32 {
 
 // ---- turns -------------------------------------------------------------------------------------
 
+// How long a script may run without an end, in milliseconds. All pages have one thread here, where
+// each has a process of its own on an iPhone: there one that never ends holds up nobody else.
+const ENDLESS: f64 = 10000.0
+
+// A script of its ran until it was ended. To all who wait for an answer it still runs.
+fn (v: View).is_stuck() bool {
+    return v.tab.vm.is_terminated()
+}
+
 fn (v: View).wants_turn(now: f64) bool {
-    return (
-        v.is_cut
-        || v.inbox.len() > 0
-        || v.inbound.len() > 0
-        || v.letters.len() > 0
-        || v.next_deadline() <= now
-    )
+    return v.has_mail() || v.next_deadline() <= now || (v.is_cut && !v.is_stuck())
+}
+
+// Somebody said something to it. One that is stuck only hears of its end.
+fn (v: View).has_mail() bool {
+    return v.inbox.len() > 0 || (!v.is_stuck() && (v.inbound.len() > 0 || v.letters.len() > 0))
 }
 
 // When it has something to do by itself: a timer, a frame, a piece of the picture that is owed.
 fn (v: View).next_deadline() f64 {
-    if v.is_closed {
+    if v.is_closed || v.is_stuck() {
         return f64.INF
     }
     var first: f64 = v.tab.next_deadline() ?? f64.INF
@@ -155,6 +163,14 @@ const MOST_ROUNDS: u32 = 64
 // One turn: what came goes in, tasks run, a frame is drawn if one is due, and the app hears of it
 // all.
 fn (v: mut View)->turn(template: web::Tab) {
+    if v.is_stuck() {
+        for let word = v.inbox->pop_first() {
+            if word[0] == APP_CLOSES {
+                v->obey(own word)
+            }
+        }
+        return
+    }
     v.tab->know_template(template)
     v->take_what_came()
     if v.letters.len() > 0 {
@@ -164,6 +180,9 @@ fn (v: mut View)->turn(template: web::Tab) {
     v.is_cut = false
     for let word = v.inbox->pop_first() {
         v->obey(own word)
+        if v.is_stuck() {
+            return
+        }
         v->look_around()
         if v.late.len() > 0 {
             v.is_cut = true
@@ -176,6 +195,9 @@ fn (v: mut View)->turn(template: web::Tab) {
     for _ in 0..<MOST_ROUNDS {
         let now: f64 = clock()
         v.tab->run_tasks(template, now)
+        if v.is_stuck() {
+            return
+        }
         v->look_around()
         let due: ?f64 = v.tab.next_deadline()
         if due == null || due > now || v.tab.page.wants_frame() || v.asked.len() > 0 {

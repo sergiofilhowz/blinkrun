@@ -74,6 +74,27 @@ import XCTest
         w.rootViewController = c; w.makeKeyAndVisible(); w.layoutIfNeeded()
         XCTAssertEqual(Set(got), [601])
     }
+    /// A frame around nothing is there where it is all there is, and not among others.
+    func testAFrameAroundNothingIsThereByItself() {
+        func size(_ v: some View) -> String {
+            let r = ImageRenderer(content: v)
+            r.scale = 1
+            return r.cgImage.map { "\($0.width)x\($0.height)" } ?? "none"
+        }
+        struct Maybe: View { let on: Bool; var body: some View { if on { Color.red } } }
+        let framed = Maybe(on: false).frame(width: 40, height: 50)
+        XCTAssertEqual(size(Maybe(on: false)), "none")
+        XCTAssertEqual(size(framed), "40x50")
+        XCTAssertEqual(size(framed.padding(10)), "60x70")
+        XCTAssertEqual(size(AnyView(framed).opacity(0.5)), "40x50")
+        XCTAssertEqual(size(framed.id(3)), "none")
+        XCTAssertEqual(size(ScrollView { framed }.fixedSize()), "40x50")
+        XCTAssertEqual(size(HStack(spacing: 0) { framed; Color.red.frame(width: 7, height: 7) }), "7x7")
+        var seen: [CGSize] = []
+        let over = Color.red.frame(width: 90, height: 90).overlay { framed.onGeometryChange(for: CGSize.self) { $0.size } action: { seen.append($0) } }
+        XCTAssertEqual(size(over), "90x90")
+        XCTAssertEqual(seen.last, CGSize(width: 40, height: 50))
+    }
     func testAPileBesideALineHasAllThatIsLeft() {
         let all = CGSize(width: 400, height: 788)
         XCTAssertEqual(left(Color.red), all)

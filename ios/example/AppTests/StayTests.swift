@@ -52,7 +52,10 @@ import XCTest
         // Of more than are in sight none of these stands any more where one of them did, and nobody stays.
         XCTAssertEqual(goes(34) { $0.items.removeFirst(10) }[0], 0)
         XCTAssertEqual(goes(34) { m in m.items.removeAll { [1, 3, 5].contains($0.id) } }, [-144, 0])
-        XCTAssertEqual(goes(34) { $0.items.append($0.items.remove(at: 2)) }, [-48, 0])
+        // Where all is as long as it was nobody stays.
+        XCTAssertEqual(goes(34) { $0.items.append($0.items.remove(at: 2)) }, [0, -48])
+        XCTAssertEqual(goes(34) { $0.items.removeFirst(); $0.items.append(Item(id: 1000)) }, [0, -48])
+        XCTAssertEqual(goes(34) { $0.items.removeFirst(2); $0.items.append(Item(id: 1000)) }, [-96, 0])
         XCTAssertEqual(goes(22, uneven: true) { $0.items.insert(Item(id: 1000, high: 60), at: 2) }[1], 0, accuracy: 0.34)
         // Below it nothing has to go along.
         XCTAssertEqual(goes(33) { $0.items.insert(Item(id: 1000, high: 60), at: 36) }, [0, 0])
@@ -77,6 +80,84 @@ import XCTest
         change(model)
         wait()
         return [v.contentOffset.y + 62 - at, (model.spots[row] ?? .nan) - was].map { $0.rounded() }
+    }
+    /// Rows that are out of sight since others went say so, and so do those that are gone, wherever they were.
+    func testWhoIsOutOfSightSaysSo() {
+        @Observable @MainActor final class Rows { var all = Array(0..<400); @ObservationIgnored var shown: Set<Int> = [] }
+        struct Page: View {
+            let rows: Rows
+            var body: some View { ScrollView { LazyVStack(spacing: 0) { ForEach(rows.all, id: \.self) { i in Color.red.frame(height: 40).onAppear { rows.shown.insert(i) }.onDisappear { rows.shown.remove(i) } } } } }
+        }
+        func shows(from at: [CGFloat], _ change: (Rows) -> Void) -> (ClosedRange<Int>?, CGFloat) {
+            let rows = Rows()
+            window.frame.size = CGSize(width: 300, height: 600)
+            window.rootViewController = UIHostingController(rootView: Page(rows: rows).ignoresSafeArea())
+            wait()
+            let v = scroll(in: window)!
+            for y in at { v.contentOffset.y = y; wait() }
+            change(rows)
+            wait()
+            return (rows.shown.min().map { $0...rows.shown.max()! }, v.contentOffset.y)
+        }
+        func near(_ r: (ClosedRange<Int>?, CGFloat), _ rows: ClosedRange<Int>, at y: CGFloat, line: UInt = #line) {
+            XCTAssertEqual(r.1, y, line: line)
+            guard let some = r.0 else { return XCTFail("none shows", line: line) }
+            // No further than a page from what is in sight.
+            XCTAssertTrue(some.lowerBound >= rows.lowerBound - 15 && some.lowerBound <= rows.lowerBound && some.upperBound >= rows.upperBound && some.upperBound <= rows.upperBound + 15, "\(some)", line: line)
+        }
+        near(shows(from: [9800]) { _ in }, 245...259, at: 9800)
+        near(shows(from: [9800]) { $0.all.removeFirst(100) }, 345...359, at: 9800)
+        near(shows(from: [9800]) { $0.all = Array(250..<700) }, 495...509, at: 9800)
+        // By steps, as a finger goes.
+        let steps = Array(stride(from: CGFloat(15400), through: 6000, by: -200))
+        near(shows(from: steps) { _ in }, 150...164, at: 6000)
+        near(shows(from: steps) { $0.all = Array(1000..<1200) }, 1150...1164, at: 6000)
+        // What is shorter than that leaves the scroll view where it is, and nothing shows.
+        for some in [1000..<1030, 1000..<1003, 0..<0] { XCTAssertNil(shows(from: [15400, 15000, 14600, 14200, 13800, 6000]) { $0.all = Array(some) }.0) }
+    }
+    /// Each row says where it is and which it is, as others come before it where all begins.
+    func testRowsSayWhereTheyAreAsOthersCome() {
+        struct Stand: Equatable { let top: CGFloat, index: Int }
+        @Observable @MainActor final class Rows { var all = Array(100..<200); @ObservationIgnored var stands: [Int: Stand] = [:]; @ObservationIgnored var told = 0 }
+        struct Page: View {
+            let rows: Rows
+            var body: some View {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(rows.all.enumerated()), id: \.element) { i, one in
+                            Color.red.frame(height: 48).onGeometryChange(for: Stand.self) { Stand(top: $0.frame(in: .named("rows")).minY, index: i) } action: { rows.stands[one] = $0; rows.told += 1 }
+                        }
+                    }
+                    .coordinateSpace(.named("rows"))
+                }
+            }
+        }
+        let rows = Rows()
+        window.frame.size = CGSize(width: 300, height: 600)
+        window.rootViewController = UIHostingController(rootView: Page(rows: rows).ignoresSafeArea())
+        wait()
+        XCTAssertEqual(rows.stands[103], Stand(top: 144, index: 3))
+        rows.all.insert(99, at: 0)
+        wait()
+        XCTAssertEqual(rows.stands[103], Stand(top: 192, index: 4))
+        rows.all.insert(98, at: 0)
+        wait()
+        XCTAssertEqual(rows.stands[103], Stand(top: 240, index: 5))
+    }
+    /// A row that went out of sight says nothing any more of where it is.
+    func testWhoWentSaysNotWhereItIs() {
+        @MainActor final class Spots { var all: [Int: CGFloat] = [:] }
+        let spots = Spots()
+        window.frame.size = CGSize(width: 300, height: 600)
+        window.rootViewController = UIHostingController(rootView: ScrollView { LazyVStack(spacing: 0) { ForEach(0..<400, id: \.self) { i in
+            Color.red.frame(height: 40).onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { spots.all[i] = $0 }.onDisappear { spots.all[i] = nil }
+        } } }.ignoresSafeArea())
+        wait()
+        for y in stride(from: CGFloat(250), through: 5000, by: 250) { scroll(in: window)!.contentOffset.y = y; RunLoop.main.run(until: Date() + 0.02) }
+        wait()
+        XCTAssertGreaterThanOrEqual(spots.all.keys.min()!, 110)
+        XCTAssertEqual(spots.all[125], 0)
+        XCTAssertLessThanOrEqual(spots.all.keys.max()!, 155)
     }
     func testWhoStays() {
         let new = Item(id: 1000, high: 60)

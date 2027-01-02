@@ -82,7 +82,12 @@ extension UIScrollViewDelegate {
     open var contentSize = CGSize.zero { didSet { if contentSize != oldValue { stays(contentOffset) }; bars?.place(); aligns() } }
     open var contentInset = UIEdgeInsets.zero { didSet { if contentInset != oldValue { let at = contentOffset; if Keyboard.place != nil { wasTouched = true }; insetsChanged(); stays(at); aligns() } } }
     /// Apple's sets where it is anew then, and who watches that hears of it.
-    private func stays(_ at: CGPoint) { if contentOffset == at, _isWatched(self) { changed(\UIScrollView.contentOffset, from: at, to: at) } }
+    /// SwiftUI's own says so once who asked for the places of what is in there has heard of them.
+    @_spi(Modules) public final var later: ((@escaping () -> Void) -> Void)?
+    private func stays(_ at: CGPoint) {
+        if let later { later { [weak self] in if let self { stays(contentOffset) } }; return }
+        if contentOffset == at, _isWatched(self) { changed(\UIScrollView.contentOffset, from: at, to: at) }
+    }
     open var contentInsetAdjustmentBehavior = ContentInsetAdjustmentBehavior.automatic { didSet { if contentInsetAdjustmentBehavior != oldValue { setNeedsLayout() } } }
     open var adjustedContentInset: UIEdgeInsets { var i = restingInset; if refreshControl?.isRefreshing == true { i.top += UIRefreshControl.room }; return i }
     /// What lies over its content now: a large title that has gone takes no room any more.
@@ -203,6 +208,8 @@ extension UIScrollViewDelegate {
     var pulled = CGPoint.zero
     /// Whether a finger has moved it since somebody last wanted to know.
     @_spi(Modules) public var wentByHand = false
+    /// Somebody tells its delegate of a finger that isn't there, as tests do: where it goes meanwhile is as by hand.
+    @_spi(Modules) public var isToldHeld = false { didSet { if isToldHeld { wentByHand = true } } }
     @_spi(Modules) public internal(set) var going = Going.stands {
         didSet {
             guard going != oldValue else { return }

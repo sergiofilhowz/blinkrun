@@ -30,6 +30,8 @@ struct Mean {
     /// The part that was in sight when it last counted
     var seen: (from: CGFloat, to: CGFloat)? { didSet { far = max(far, seen?.to ?? 0) } }
     private(set) var far: CGFloat = 0
+    /// How long all in the scroll view was then
+    var long: CGFloat = 0
     /// A view around it was made anew; some came that weren't there before; the first ones were taken.
     var asks = false, grew = false, begun = false
     var now: CGFloat? { count > 0 ? sum / count : nil }
@@ -46,6 +48,8 @@ struct Looked {
     var along = -1
     /// All that was there before, and where, which of all the elements those were, and how far all had been scrolled
     var there: [(node: WeakNode, at: CGFloat)] = [], places = 0..<0, scrolled: CGFloat = 0
+    /// And how long all was.
+    var long: CGFloat = 0
 }
 /// A node that has elements without boxes.
 @MainActor protocol Sleeper: Named {
@@ -326,6 +330,7 @@ extension Averaging {
         let ends = last.map { !($0 is RunBox || $0.core is LateBox) && $0.frame.origin[axis] < to } ?? false || whole > told && to > from + told - 0.01
         guard anyhow || ends || grew && (whole > told * 1.1 || whole < told / 1.1) else { return }
         guard whole != mean.told || now != used else { return }
+        if now != used, let canvas = box.canvas { marks(canvas, h) }
         (mean.one, mean.told) = (now, whole)
         putsAnew(h)
     }
@@ -342,12 +347,22 @@ extension Averaging {
         return by - now
     }
 }
+extension Node {
+    /// Of what is in a lazy container: whether it is out of sight of that, or of another around it
+    var isOutOfSight: Bool? {
+        var some = false
+        for up in ups() { if let up = up as? any Lazy { some = true; if up.hides(self) { return true } } }
+        return some ? false : nil
+    }
+}
 extension Lazy {
     /// Whether what `n` shows is out of sight. What stands for many rows, as a modifier of all of them does, never is as a whole.
     func hides(_ n: Node) -> Bool {
         for up in n.ups() { if up === self { break }; if up.rests { return true } }
         guard n.boxes.count < 2, (n.boxes.first?.core as? LateBox)?.count ?? 1 < 2, let canvas = lazyBox?.canvas, let scroll = canvas.view as? UIScrollView, let mine = (self as? ListNode)?.row(of: n) ?? n.lone(under: self), mine.canvas === canvas else { return false }
-        return scroll.bounds.width > 0 && !shows(mine.frame, in: Host.reads ? far(scroll) : scroll.bounds)
+        // While everybody is told, it is as it was when those who are in sight got their view, wherever the app scrolls as it hears.
+        let seen = n.host?.isBusy == true ? looked?.seen ?? scroll.bounds : scroll.bounds
+        return seen.width > 0 && !shows(mine.frame, in: Host.reads ? far(scroll, seen) : seen)
     }
     /// What only touches the edge of a stack's room isn't in sight; what has no length is, where it stands.
     private func shows(_ r: CGRect, in seen: CGRect) -> Bool {
@@ -355,13 +370,14 @@ extension Lazy {
         return r.intersects(seen.insetBy(dx: lazyAxis == .horizontal ? edge : -0.01, dy: lazyAxis == .vertical ? edge : -0.01))
     }
     /// Who reads the screen for a test is told of a page more before and after what is in sight. A list tells only what shows.
-    private func far(_ v: UIScrollView) -> CGRect {
-        guard !(self is ListNode) else { return v.bounds }
+    private func far(_ v: UIScrollView, _ bounds: CGRect? = nil) -> CGRect {
+        let bounds = bounds ?? v.bounds
+        guard !(self is ListNode) else { return bounds }
         let free = v.bounds.inset(by: (v as? HostingScrollView)?.shown ?? v.adjustedContentInset).size
-        var r = v.bounds.insetBy(dx: lazyAxis == .horizontal ? -free.width : 0, dy: lazyAxis == .vertical ? -free.height : 0)
+        var r = bounds.insetBy(dx: lazyAxis == .horizontal ? -free.width : 0, dy: lazyAxis == .vertical ? -free.height : 0)
         // It ends where what is in there is said to end.
         let end = lazyBox?.frame.maxOn(lazyAxis) ?? 0
-        r.size[lazyAxis] = max(v.bounds.maxOn(lazyAxis), min(r.maxOn(lazyAxis), end)) - r.origin[lazyAxis]
+        r.size[lazyAxis] = max(bounds.maxOn(lazyAxis), min(r.maxOn(lazyAxis), end)) - r.origin[lazyAxis]
         return r
     }
     /// What puts the elements, and all that it puts
@@ -458,10 +474,12 @@ extension Lazy {
     /// Elements are about to come, go or change places: where all stands that is in sight or less than a page from it. Where all begins is in sight nobody stays.
     func keeps(_ h: Host) {
         let turn = h.isBusy ? h.turn : h.turn + 1
+        // Who asked for that hears of it before they are laid out, wherever it is scrolled to.
+        h.follows = true
         guard looked != nil, looked!.along != turn, !(self is ListNode), let own = stood?.first, let laid = laid(own), let canvas = own.canvas, let scroll = canvas.view as? UIScrollView, scroll.contentOffset[lazyAxis] > 0.01 else { return }
         let axis = lazyAxis, seen = Host.reads ? far(scroll) : scroll.bounds, zero = zero(laid.all)
         var i = 0, some: [Int] = []
-        (looked!.along, looked!.there, looked!.scrolled) = (turn, [], scroll.contentOffset[axis])
+        (looked!.along, looked!.there, looked!.scrolled, looked!.long) = (turn, [], scroll.contentOffset[axis], scroll.contentSize[axis])
         for b in laid.all where b.canvas === canvas {
             if let late = late(b) {
                 if let by = late.by { some += by.between(seen.origin[axis], seen.maxOn(axis), of: late).filter { shows(by.spot($0, of: late), in: seen) }.map { i + $0 } }
@@ -472,18 +490,18 @@ extension Lazy {
             }
         }
         looked!.places = some.min().map { $0..<some.max()! + 1 } ?? 0..<0
-        h.follows = true
     }
     /// Where the scroll view stands at the beginning
     private func least(_ v: UIScrollView) -> CGFloat { lazyAxis == .horizontal ? -v.adjustedContentInset.left : -v.adjustedContentInset.top }
     private func late(_ b: Box) -> LateBox? { (b as? RunBox)?.late ?? b.core as? LateBox }
     /// The first that is left of them stays where it is, if it is still one of those: as the twelfth, say, where the twelfth to the fiftieth had been there.
     /// The scroll view goes along with it, before anything is sent on its way: what stays doesn't move then, and the others go as they look. Nobody stays
-    /// where nobody is one of those any more, or where all would begin after that.
+    /// where nobody is one of those any more, or where all would begin after that, or where all is as long as before: as one comes at the end for one that goes above.
     func follow(_ h: Host) {
         guard looked?.along == h.turn, let laid, let canvas = lazyBox?.canvas, let scroll = canvas.view as? UIScrollView else { return }
         let zero = zero(laid.all), there = looked!.there
         looked!.there = []
+        if abs(scroll.contentSize[lazyAxis] - looked!.long) < 0.01 { (looked!.along, looked!.first.node) = (-1, nil); return }
         var i = 0, which: [ObjectIdentifier: Int] = [:]
         for b in laid.all where b.canvas === canvas { which[ObjectIdentifier(b)] = i; i += late(b)?.count ?? 1 }
         guard let one = there.lazy.compactMap({ one in one.node.node.flatMap { n in n.gone ? nil : n.made?.first.flatMap { self.outer($0, laid.by, canvas) }.flatMap { b in which[ObjectIdentifier(b)].map { (node: n, was: one.at, at: self.start(b.frame, b) - zero, place: $0) } } } }).first(where: { self.looked!.places.contains($0.place) }),
@@ -555,16 +573,20 @@ extension Lazy {
     /// It scrolled, or is in its place for the first time.
     private func counts(after seen: CGRect, _ h: Host) {
         guard let me = self as? any Averaging else { return }
-        let now = (from: seen.origin[lazyAxis], to: seen.maxOn(lazyAxis))
+        let now = (from: seen.origin[lazyAxis], to: seen.maxOn(lazyAxis)), long = (lazyBox?.canvas?.view as? UIScrollView)?.contentSize[lazyAxis] ?? 0
         if let was = me.mean.seen {
             guard was != now else { return }
+            let grown = long - me.mean.long
+            me.mean.long = long
+            // Who stays at the end as all gets longer or shorter sees nothing else, and would get ever further with each time it counts that.
+            if abs(grown) > 0.01, abs(now.from - was.from - grown) < 1 { return me.mean.seen = now }
             me.mean.add(lengths(min(was.from, now.from), now.to))
             me.mean.seen = now
             me.tell(h, anyhow: false)
         } else {
             let all = lengths(now.from, now.to)
             guard !all.isEmpty else { return }
-            me.mean.seen = now
+            (me.mean.seen, me.mean.long) = (now, long)
             // In an app that has just begun how long it is is told anew with what is in sight, and elsewhere as later on.
             me.mean.add(all, Host.reads || !h.isNew ? 2 : 3)
             me.tell(h, anyhow: h.isNew)
@@ -580,6 +602,16 @@ extension Lazy {
     private func zero(_ all: [Box]) -> CGFloat { all.first.map { lazyAxis == .horizontal && $0.turned ? 0 : start(row($0).frame, $0) } ?? 0 }
     /// Where something begins, from right to left too
     private func start(_ r: CGRect, _ b: Box) -> CGFloat { lazyAxis == .horizontal && b.turned ? r.maxX : r.origin[lazyAxis] }
+    /// Those that nobody has seen are about to be taken for another length: what is in sight stays where it is, unless somebody stays already.
+    fileprivate func marks(_ canvas: Board, _ h: Host) {
+        guard let laid, let seen = looked?.seen, looked!.along != h.turn, looked!.first.node == nil else { return }
+        for b in laid.all where b.canvas === canvas && shows(b.frame, in: seen) {
+            let one = row(b)
+            guard !(one is RunBox), !(one.core is LateBox), let n = sequence(first: one, next: { $0.inside.first }).first(where: { $0.node !== self })?.core.node else { continue }
+            (looked!.first.node, looked!.at) = (n, start(one.frame, b) - zero(laid.all))
+            return
+        }
+    }
     /// Before others get their view: what stays where it is, and who rests from now on. Those that showed until now still have to hear that they don't.
     /// What is given back is the first thing in sight, if it has no view yet.
     private func look(_ canvas: Board, _ all: [any Sleeper]) -> (of: any Sleeper, at: Int)? {
@@ -610,6 +642,8 @@ extension Lazy {
             let (r, q) = (row(a).frame, row(z).frame)
             return (min(r.origin[axis], q.origin[axis]), max(r.origin[axis] + r.size[axis], q.origin[axis] + q.size[axis]), row(a).proposal[axis.other])
         }
+        /// One of those that were in sight until others went is far from it at once, and hasn't said so yet.
+        func owes(_ n: Node) -> Bool { var some = false; n.each { if !some, $0.watched, ($0 as? any Settling)?.isShown == true { some = true } }; return some }
         for s in all {
             let (nodes, which) = (s.all, s.awake)
             var out: [Resting] = []
@@ -619,7 +653,7 @@ extension Lazy {
                     guard out.count + some.count < nodes.count - 1, let made = nodes[i].made, !made.contains(where: { $0.section != nil }) else { break }
                     // One that shows nothing goes with those beside it.
                     if made.isEmpty { some.append(Resting(at: which[i], node: nodes[i], length: 0, across: nil, tally: Tally())); continue }
-                    guard let r = room(made), r.to < least || r.at > most else { break }
+                    guard let r = room(made), r.to < least || r.at > most, !owes(nodes[i]) else { break }
                     var t = Tally()
                     for b in made { t.add(b, b.proposal) }
                     out += some

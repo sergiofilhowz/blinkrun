@@ -286,6 +286,11 @@
             let all = CGRect(x: whole.minX + i.left, y: whole.minY + i.top, width: max(0, whole.width - i.left - i.right), height: max(0, whole.height - i.top - i.bottom))
             // The keyboard takes from the room at the bottom; how far it would go without is kept for those who don't mind.
             let covered = keys.map { $0 < all.maxY } ?? false, safe = covered ? CGRect(x: all.minX, y: all.minY, width: all.width, height: max(0, keys! - all.minY)) : all, own = covered ? all.maxY : nil
+            // Who asked for a change hears of other elements before they are laid out: the scroll view still stands where it did.
+            if follows, round < 20, view.window != nil {
+                inWaves(watching.compactMap { ($0.node as? any Settling).flatMap { $0.acts && !$0.isTold && !$0.gone ? $0 : nil } }) { $0.hears() }
+                if !late.isEmpty { continue }
+            }
             if unplaced_ || last.map({ $0 != (whole, safe, own) }) ?? true { unplaced_ = false; last = (whole, safe, own); place(whole, safe, own); follow(); stir() }
             watching.removeAll { $0.node == nil || $0.node!.gone || !$0.node!.watched }
             let all = watching.compactMap { one in (one.node as? any Settling).map { (node: $0, acts: $0.acts || $0.isTold) } }
@@ -297,8 +302,12 @@
             // What is in a list, on a page or on a screen of a stack is in a tree of its own, and comes after all that isn't.
             let measured = all.reversed().filter { !$0.acts && $0.node.measures && !($0.node is any Lazy) }, deep = measured.map(\.node.inTrees)
             for k in Set(deep).sorted() { for (i, one) in measured.enumerated() where deep[i] == k && !one.node.gone { one.node.settle(self) } }
+            let more = grown; grown = []
+            for f in more { f() }
             // Who has just got a view has no place yet: whether it shows isn't known before that.
+            let again = back; back = []
             if unplaced_, round < 40 { continue }
+            for f in again { f() }
             let heard = !fresh.isEmpty
             if !tell(all.compactMap { $0.acts && !$0.node.gone && !$0.node.isTold ? $0.node : nil }, mayWait: round < 20) { continue }
             for one in all.reversed() where one.node.isTold && !one.node.gone { one.node.settle(self) }
@@ -315,6 +324,10 @@
         // Sizes that never come to rest are no reason to leave a canvas empty.
         draw()
     }
+    /// Those of lazy containers that are in sight again and say where they are, if they still are once all is in its place
+    var back: [() -> Void] = []
+    /// What scroll views say of how long all has become, once who asked for places has heard of them
+    var grown: [() -> Void] = []
     /// Elements of a lazy container come or go before what is in sight of it.
     var follows = false
     private func follow() {
@@ -324,6 +337,11 @@
     }
     /// A lazy container scrolled, or its rows got their views, since anybody was told.
     var rouses = false
+    private func inWaves(_ all: [any Settling], _ f: (any Settling) -> Void) {
+        var waves: [[any Settling]] = [[]]
+        for n in all { let w = Int(n.tells ? n.turns : n.wave); while waves.count <= w { waves.append([]) }; waves[w].append(n) }
+        for wave in waves { for n in wave.reversed() where !n.gone { f(n) } }
+    }
     /// Of what was made together, the last is told first; what is in a tree of its own was made after all that is around it.
     private func tell(_ all: [any Settling], mayWait: Bool) -> Bool {
         if all.isEmpty { return true }
@@ -337,11 +355,6 @@
                 if !late.isEmpty, mayWait { waits = true; return }
                 for some in own { inWaves(some) { $0.settle(self) } }
             } else { inWaves(all) { $0.settle(self) } }
-        }
-        func inWaves(_ all: [any Settling], _ f: (any Settling) -> Void) {
-            var waves: [[any Settling]] = [[]]
-            for n in all { let w = Int(n.tells ? n.turns : n.wave); while waves.count <= w { waves.append([]) }; waves[w].append(n) }
-            for wave in waves { for n in wave.reversed() where !n.gone { f(n) } }
         }
         // The first screen of a stack was there before what lies over it from the beginning.
         func inOrder(_ all: [any Settling]) { if fresh.count > 1 { each(all.filter { isFresh($0) }); each(all.filter { !isFresh($0) }) } else { each(all) } }
@@ -474,7 +487,7 @@ final class RootNode: OneNode {
         open(view)
     }
     var box: Box { boxes[0] }
-    override func makeBoxes() -> [Box] { let all = kid?.boxes ?? []; return [all.count == 1 ? all[0] : Stack(.vertical, HorizontalAlignment.center.id, nil, all, self)] }
+    override func makeBoxes() -> [Box] { let all = kid?.alone ?? []; return [all.count == 1 ? all[0] : Stack(.vertical, HorizontalAlignment.center.id, nil, all, self)] }
 }
 
 extension EnvironmentValues {
@@ -734,7 +747,9 @@ extension GeometryProxy {
 }
 extension Box {
     /// Its frame in a space: its own, the window's, or one that a view around it named.
-    func frame(in s: CoordinateSpace) -> CGRect {
+    /// How far all is scrolled is no part of where something lies in it, nor is what adding and taking that away loses.
+    func frame(in s: CoordinateSpace) -> CGRect { place(in: s).tidy(env.displayScale) }
+    private func place(in s: CoordinateSpace) -> CGRect {
         switch s {
         case .local: return CGRect(origin: .zero, size: frame.size)
         case .global: return shown(frame)

@@ -98,3 +98,14 @@ test "a list says how a picture is made smaller" (sim: testing::World) {
         testing::expect(math::abs(i32(s.pixel(0, 1) & 0xFF) - i32(wanted[i])) <= 1)
     }
 }
+
+test "a picture of one px is the mean of all there are" {
+    let small: gfx::Surface = weighed(
+        striped(21, 9, slope),
+        raster::Rect{ left: 0.0, top: 0.0, right: 21.0, bottom: 9.0 },
+        1,
+        1,
+    )
+    let all: List<u32> = row(small)
+    testing::expect(all.len() == 1 && all[0] >= 99 && all[0] <= 101)
+}

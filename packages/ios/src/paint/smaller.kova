@@ -128,16 +128,16 @@ fn same_row(a: []u32, b: []u32) bool {
 
 fn covers(from: usize, to: usize) List<Cover> {
     var out = List<Cover>.new()
-    var step: f32 = 1.0
-    if to > 1 {
-        step = f32(from - 1) / f32(to - 1)
+    // A picture of one px is the mean of all there are.
+    if to == 1 {
+        let shares = List<f32>.filled(from, 1.0 / f32(from))
+        out->push(Cover{ first: 0, shares: own shares })
+        return out
     }
+    let step: f32 = f32(from - 1) / f32(to - 1)
     let scale: f32 = math::max(step, 1.0)
     for i in 0..<to {
-        var middle: f32 = f32(i) * step
-        if to == 1 {
-            middle = f32(from - 1) / 2.0
-        }
+        let middle: f32 = f32(i) * step
         let first: i32 = i32(math::ceil(middle - 2.0 * scale))
         let last: i32 = i32(math::floor(middle + 2.0 * scale))
         let begin: i32 = math::clamp(first, 0, i32(from) - 1)

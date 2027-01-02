@@ -264,7 +264,7 @@ fn (e: mut Engine)->wait(io: std::Io) {
 fn (e: Engine).next_deadline() f64 {
     var first: f64 = f64.INF
     for view in e.views.values() {
-        if view.inbox.len() > 0 || view.inbound.len() > 0 || view.letters.len() > 0 {
+        if view.has_mail() {
             return 0
         }
         first = math::min(first, view.next_deadline())
@@ -315,7 +315,9 @@ fn (e: mut Engine)->turn_view(id: u32, cpu: std::Cpu) {
     store->lend(mut view.tab, mut e.machine)
     turns(e.line.pages, id)
     view.tiling.next = e.next_picture
+    e.machine.until = clock() + ENDLESS
     view->turn(e.template)
+    e.machine.until = f64.INF
     store->take_back(mut view.tab, mut e.machine)
     store->take_tabs_back(mut e.views)
     let letters: List<web::Letter> = store.shared->take_mail()

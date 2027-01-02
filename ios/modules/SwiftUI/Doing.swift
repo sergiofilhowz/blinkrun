@@ -113,7 +113,14 @@ final class KeptNode<Content: View>: Node {
     override func passes(_ from: Node) -> Bool { kid == nil || from === kid }
     override func makeBoxes() -> [Box] {
         guard let kid else { return [] }
-        let all = kid.boxes
+        return boxes(around: kid.boxes)
+    }
+    override var aroundNothing: [Box] {
+        guard name != "id", let kid else { return [] }
+        let inner = kid.aroundNothing
+        return boxes(around: inner.isEmpty ? [Pile(.center, [], self)] : inner)
+    }
+    private func boxes(around all: [Box]) -> [Box] {
         if name == "background" || name == "overlay" || name == "mask", values.count > 1, let a = values[1] as? Alignment {
             let bleeds = name == "background" && values[0] is Color
             share(all)
@@ -132,7 +139,8 @@ final class KeptNode<Content: View>: Node {
         }
         // What is only seen, touched or heard isn't needed where nobody sees, touches or hears.
         if doing == nil, marks.contains(name), !ofRows.contains(name) { return all.map { $0.core is LateBox ? $0 : wrap(name, values, $0, side.flatMap(\.boxes), self) } }
-        return all.map { b in doing.map { $0.wrap(b, self) } ?? wrap(name, values, b, side.flatMap(\.boxes), self) }
+        let whole = name == "safeAreaInset" || name == "safeAreaBar"
+        return all.map { b in doing.map { $0.wrap(b, self) } ?? wrap(name, values, b, side.flatMap { whole ? $0.alone : $0.boxes }, self) }
     }
     private func share(_ all: [Box]) {
         let keys = all.compactMap { $0.core is LateBox ? nil : $0.core.node.map { ObjectIdentifier($0) } }
@@ -150,7 +158,7 @@ final class KeptNode<Content: View>: Node {
         for k in keys where k != s.first && s.more[k] == nil { s.more[k] = Self.growAny(nil, view, side[0].env, self) }
         host?.isWaking = was
     }
-    private func layer(of b: Box) -> [Box] { let n = shared.flatMap { s in b.core.node.flatMap { s.more[ObjectIdentifier($0)] } }; return n?.boxes ?? side.flatMap(\.boxes) }
+    private func layer(of b: Box) -> [Box] { let n = shared.flatMap { s in b.core.node.flatMap { s.more[ObjectIdentifier($0)] } }; return n?.alone ?? side.flatMap(\.alone) }
     override func again() { waiting = false; if now == .willAppear { phase(.identity) } else { doing?.again() } }
     func settle(_ h: Host) { doing?.settle(h) }
     func hears() { doing?.hears() }
@@ -495,12 +503,13 @@ final class Measures<T: Equatable>: Doing {
     let of: (GeometryProxy) -> T, tell_: (T, T) -> Void
     private var was: T?
     override var measures: Bool { true }
+    private var isOut = false
     private weak var box: Box?
     private var safe = EdgeInsets()
     private lazy var inTrees_ = super.inTrees
     override var inTrees: Int { inTrees_ }
     nonisolated init(_ of: @escaping (GeometryProxy) -> T, _ f: @escaping (T, T) -> Void) { (self.of, tell_) = (of, f) }
-    override func began(after old: Doing?) { if let old = old as? Measures<T> { (was, box, safe) = (old.was, old.box, old.safe) } }
+    override func began(after old: Doing?) { if let old = old as? Measures<T> { (was, box, safe, isOut) = (old.was, old.box, old.safe, old.isOut) } }
     override func wrap(_ b: Box, _ n: Node) -> Box {
         let m = Said(b, n)
         m.hears = { [weak self, unowned m] g in self?.safe = g.covered(m.frame, m.env.layoutDirection == .rightToLeft) }
@@ -509,8 +518,16 @@ final class Measures<T: Equatable>: Doing {
     }
     override func settle(_ h: Host) {
         guard let box, box.canvas != nil else { return }
-        // One of a lazy stack that was only measured, and never in sight, says nothing.
-        if was == nil, let node, node.ups().contains(where: { ($0 as? any Lazy)?.hides(node) ?? false }) { return }
+        // One of a lazy stack that was only measured, and never in sight, says nothing. One that goes says where it is once more, and nothing after that.
+        // One that comes says so once it is certain that it does: until all is in its place, it may go again.
+        if let node, let isHidden = node.isOutOfSight {
+            if isHidden { if isOut || was == nil { isOut = true; return }; isOut = true }
+            else if isOut || was == nil { return h.back.append { [weak self, weak h] in if let self, let h, self.node?.gone == false { isOut = false; says(h) } } }
+        }
+        says(h)
+    }
+    private func says(_ h: Host) {
+        guard let box, box.canvas != nil else { return }
         // Nor does one on a page that was never in sight.
         if was == nil, let page = sequence(first: box as Box, next: \.over).lazy.compactMap({ $0 as? PageBox }).first, !page.isSeen { return }
         // Where something in what turns or grows is, is told with each picture of that; what only moves is told where it goes.

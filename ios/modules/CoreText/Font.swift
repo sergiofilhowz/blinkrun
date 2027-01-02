@@ -635,6 +635,8 @@ public final class CTFontDescriptor: NSObject, NSCopying, NSSecureCoding, @unche
     public func encode(with coder: NSCoder) {
         func plain(_ v: Any) -> Any {
             if let d = v as? [NSString: Any] { return Dictionary(uniqueKeysWithValues: d.map { ($0.key as String, plain($0.value)) }) }
+            // The axes of a font have numbers for names.
+            if let d = v as? [Int: Any] { return Dictionary(uniqueKeysWithValues: d.map { ("#\($0.key)", plain($0.value)) }) }
             if let a = v as? [Any] { return a.map(plain) }
             if let s = v as? String { return s }
             if let n = CoreGraphics.number(v) { return Double(n) }
@@ -645,7 +647,10 @@ public final class CTFontDescriptor: NSObject, NSCopying, NSSecureCoding, @unche
     public convenience init?(coder: NSCoder) {
         guard let all = coder.decodeObject(of: [NSDictionary.self, NSArray.self, NSNumber.self], forKey: "UIFontDescriptorAttributes") as? [String: Any] else { return nil }
         func known(_ v: Any) -> Any {
-            if let d = v as? [String: Any] { return Dictionary(uniqueKeysWithValues: d.map { ($0.key as NSString, known($0.value)) }) }
+            if let d = v as? [String: Any] {
+                let axes = d.compactMap { k, v in k.hasPrefix("#") ? Int(k.dropFirst()).map { ($0, known(v)) } : nil }
+                return !d.isEmpty && axes.count == d.count ? Dictionary(uniqueKeysWithValues: axes) as Any : Dictionary(uniqueKeysWithValues: d.map { ($0.key as NSString, known($0.value)) })
+            }
             if let a = v as? [Any] { return a.map(known) }
             return v
         }

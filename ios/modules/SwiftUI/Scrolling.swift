@@ -155,8 +155,12 @@ class ScrollNode: OneNode, Scrolls {
     private(set) var axes: Axis.Set = .vertical
     var axes_: Axis.Set { axes }
     private lazy var canvas = Board(view)
-    /// Apple's has one; what it is told, the view here is told by itself.
-    private final class Heard: NSObject, UIScrollViewDelegate {}
+    /// Apple's has one; what it is told, the view here is told by itself, but for a finger that somebody only speaks of.
+    private final class Heard: NSObject, UIScrollViewDelegate {
+        func scrollViewWillBeginDragging(_ v: UIScrollView) { if v.going == .stands { v.isToldHeld = true } }
+        func scrollViewDidEndDragging(_ v: UIScrollView, willDecelerate goesOn: Bool) { if !goesOn { v.isToldHeld = false } }
+        func scrollViewDidEndDecelerating(_ v: UIScrollView) { v.isToldHeld = false }
+    }
     private let heard = Heard()
     private var fresh = true, held: UnitPoint?, wants: [(role: ScrollAnchorRole?, at: UnitPoint?)] = []
     var scroll: UIScrollView? { view }
@@ -268,7 +272,7 @@ class ScrollNode: OneNode, Scrolls {
     func content(_ all: [Box]) -> Box { all.count == 1 ? all[0] : Stack(.vertical, HorizontalAlignment.center.id, nil, all, self) }
 
     override func passes(_ from: Node) -> Bool { false }
-    override func makeBoxes() -> [Box] { let b = ScrollBox(content(kid?.boxes ?? []), self); return [b] }
+    override func makeBoxes() -> [Box] { let b = ScrollBox(content(kid?.alone ?? []), self); return [b] }
     final class ScrollBox: Box {
         let own: Box
         /// Gone, when somebody still holds a box of a view that is.
@@ -315,7 +319,11 @@ class ScrollNode: OneNode, Scrolls {
         view.spared = (room.minY < frame.minY ? g.kept.top : 0, room.maxY > frame.maxY ? g.kept.bottom : 0)
         view.loose = UIEdgeInsets(top: margins.top + tall + drawer, left: margins.leading, bottom: margins.bottom, right: margins.trailing)
         if view.contentInset != under { view.contentInset = under }
-        if view.contentSize != size { view.contentSize = size }
+        if view.contentSize != size {
+            if let host { view.later = { [weak host] f in host?.grown.append(f) } }
+            view.contentSize = size
+            view.later = nil
+        }
         lastRoom = room.size
         // What is shorter than its room is at the start of it, or where the anchor says.
         let a = anchor(.alignment) ?? UnitPoint(x: 0, y: axes.contains(.vertical) ? 0 : 0.5)
@@ -705,12 +713,14 @@ final class TargetsInSight<ID: Hashable>: Doing {
         if let was, was != now { tell_(now) }
     }
 }
+/// Where a scroll view was when whoever holds it somewhere last looked. It outlives him: another takes his place whenever the view is made again.
+@MainActor private final class Footing { var at: (at: CGPoint, size: CGSize)? }
 /// Holds a scroll view where a binding says, by name, and the other way round.
 final class ScrollTo<V: Hashable>: Doing {
     let place: Binding<V?>, anchor: UnitPoint?
     private var was: V??
     nonisolated init(_ b: Binding<V?>, _ a: UnitPoint?) { (place, anchor) = (b, a) }
-    override func began(after old: Doing?) { let old = old as? ScrollTo<V>; (was, offset) = (old?.was ?? nil, old?.offset) }
+    override func began(after old: Doing?) { let old = old as? ScrollTo<V>; (was, footing) = (old?.was ?? nil, old?.footing ?? footing) }
     override func settle(_ h: Host) {
         let now = reading { place.wrappedValue }
         guard let node, let s = node.firstScroll, let v = s.scroll, v.bounds.width > 0 else { return }
@@ -720,7 +730,7 @@ final class ScrollTo<V: Hashable>: Doing {
             // Whoever watches the binding hears of it before it goes there.
             if let now { let (a, m) = (h.scrolls.anchor ?? anchor, h.motion(for: s)); if began { node.scrollTo(AnyHashable(now), a, with: m) } else { h.settled { [weak node] in node?.scrollTo(AnyHashable(now), a, with: m) } } }
             offset = nil
-            h.settled { [weak self, weak v] in if let v { self?.offset = (v.contentOffset, v.contentSize) } }
+            h.settled { [footing, weak v] in if let v { footing.at = (v.contentOffset, v.contentSize) } }
             return
         }
         // On its way there it isn't anybody's choice.
@@ -735,9 +745,10 @@ final class ScrollTo<V: Hashable>: Doing {
             place.wrappedValue = top
         }
         if offset != nil { offset = (v.contentOffset, v.contentSize) }
-        if v.going == .stands { v.wentByHand = false }
+        if v.going == .stands, !v.isToldHeld { v.wentByHand = false }
     }
-    private var offset: (at: CGPoint, size: CGSize)?
+    private var footing = Footing()
+    private var offset: (at: CGPoint, size: CGSize)? { get { footing.at } set { footing.at = newValue } }
 }
 /// Shows how far something is scrolled, for a moment.
 final class Flashes<V: Equatable>: Doing {
@@ -750,9 +761,10 @@ final class Flashes<V: Equatable>: Doing {
 /// Holds a scroll view where a position says, and tells the position where a finger went.
 final class ScrollAt: Doing {
     let place: Binding<ScrollPosition>, anchor: UnitPoint?
-    private var was: ScrollPosition?, offset: (at: CGPoint, size: CGSize)?
+    private var was: ScrollPosition?, footing = Footing()
+    private var offset: (at: CGPoint, size: CGSize)? { get { footing.at } set { footing.at = newValue } }
     nonisolated init(_ b: Binding<ScrollPosition>, _ a: UnitPoint?) { (place, anchor) = (b, a) }
-    override func began(after old: Doing?) { let old = old as? ScrollAt; (was, offset) = (old?.was, old?.offset) }
+    override func began(after old: Doing?) { let old = old as? ScrollAt; (was, footing) = (old?.was, old?.footing ?? footing) }
     override func settle(_ h: Host) {
         let now = reading { place.wrappedValue }
         guard let node, let s = node.firstScroll, let v = s.scroll, v.bounds.width > 0 else { return }
@@ -771,11 +783,11 @@ final class ScrollAt: Doing {
             // One that is on its way goes on, unless it has to be elsewhere at once.
             if !now.isPositionedByUser, !(s is any Listing), m == nil || v.going != .glides { if began { go() } else { h.settled(go) } }
             offset = nil
-            h.settled { [weak self, weak v] in if let v { self?.offset = (v.contentOffset, v.contentSize) } }
+            h.settled { [footing, weak v] in if let v { footing.at = (v.contentOffset, v.contentSize) } }
             return
         }
         guard let old = offset else { return }
-        defer { offset = (v.contentOffset, v.contentSize); if v.going == .stands { v.wentByHand = false } }
+        defer { offset = (v.contentOffset, v.contentSize); if v.going == .stands, !v.isToldHeld { v.wentByHand = false } }
         if v.isScrollAnimating { return }
         if old.size != v.contentSize {
             // What it names stays in sight as others come and go, and so does the edge it is at.

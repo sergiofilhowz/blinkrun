@@ -70,6 +70,10 @@ enum Reading {
     /// Those that are on the screen, though they may not be right any more.
     final var old: [Box]? { shown ?? last }
     func makeBoxes() -> [Box] { kids.flatMap(\.boxes) }
+    /// Its boxes where it is all there is, as in a screen or over something else: a frame is there then around nothing too.
+    final var alone: [Box] { let all = boxes; return all.isEmpty ? aroundNothing : all }
+    /// What a modifier that has nothing to go around puts there where it is all there is.
+    var aroundNothing: [Box] { [] }
     /// Whether the boxes of this one under it go up as they are, or each with something around it.
     final var watched = false
     func passes(_ kid: Node) -> Bool { true }
@@ -354,6 +358,7 @@ final class BodyNode<V: View>: Node {
     private var start: V?
     private let kept = Kept_.of(V.self)
     override var kids: [Node] { kid.map { [$0] } ?? [] }
+    override var aroundNothing: [Box] { kid?.aroundNothing ?? [] }
 
     override func take(_ new: Any, _ env: EnvironmentValues) {
         let new = new as! V, old = self.env
