@@ -60,12 +60,15 @@ extension NSNull: CAAction { public func run(forKey event: String, object: Any, 
     func action(for layer: CALayer, forKey event: String) -> (any CAAction)?
     /// What a view of UIKit's own shows, straight into the list.
     func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat)
+    /// The same over all that the layer holds, for one that `paintsOver`.
+    func paintOver(_ layer: CALayer, into list: DisplayList, scale: CGFloat)
     /// It is this layer's turn, which has nothing to lay out, but asked for it.
     func turns(_ layer: CALayer)
 }
 extension CALayerDelegate {
     public func turns(_ layer: CALayer) {}
     public func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {}
+    public func paintOver(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {}
     public func display(_ layer: CALayer) {}
     public func draw(_ layer: CALayer, in ctx: CGContext) {}
     public func layoutSublayers(of layer: CALayer) {}
@@ -115,7 +118,7 @@ extension CALayerDelegate {
         for f in begins { f() }
         for f in each.values { f() }
         laysOut = true
-        MainActor.assumeIsolated { pass() }
+        atOnce { MainActor.assumeIsolated { pass() } }
         laysOut = false
         // All is laid out before the first is drawn. Who draws may set others going, or ask for a layout, as Lottie's does.
         let all = due
@@ -128,7 +131,7 @@ extension CALayerDelegate {
         let some = moving
         moving = []
         for one in some { one.redrawMoving() }
-        for one in new { one.isSeen = true }
+        for one in new { one.comes() }
         for one in all { one.sees() }
         new = []
         go()
@@ -140,17 +143,21 @@ extension CALayerDelegate {
         for f in then { f() }
     }
     /// What was set going since the last picture, and the layers in which something moves
-    nonisolated(unsafe) private static var begun: [CAAnimation] = [], movers: [CALayer] = []
+    nonisolated(unsafe) private static var begun: [(layer: CALayer, all: [CAAnimation])] = [], gone: [CAAnimation] = [], movers: [CALayer] = []
+    private static func waits() { if begun.isEmpty, gone.isEmpty { if pass != nil { ask() } else { after(0) { settle() } } } }
     static func begins(_ a: CAAnimation, in l: CALayer) {
-        if begun.isEmpty { if pass != nil { ask() } else { after(0) { settle() } } }
-        begun.append(a)
+        waits()
+        if let i = begun.lastIndex(where: { $0.layer === l }) { begun[i].all.append(a) } else { begun.append((l, [a])) }
         if !l.isMover { l.isMover = true; movers.append(l) }
     }
-    /// With the picture what was set going is said to have begun, and what moves in nothing that a screen shows is over: measured.
+    /// It was taken out. That is told with the picture, too.
+    static func ends(_ a: CAAnimation) { waits(); gone.append(a) }
+    /// With the picture what was set going is said to have begun, of a layer the last one first, and what moves in nothing that a screen shows is over: measured.
     private static func settle() {
-        let (said, all) = (begun, movers)
-        (begun, movers) = ([], [])
-        for a in said { a.delegate?.animationDidStart(a) }
+        let (said, out, all) = (begun, gone, movers)
+        (begun, gone, movers) = ([], [], [])
+        for (layer, all) in said { for a in all { a.isNew = false }; for a in all.reversed() { layer.starts(a) } }
+        for a in out { a.stops(false) }
         movers = all.filter { $0.goesOn() } + movers
     }
     /// What changed since the last picture, each as what brings back how it was and gives what brings the new one again; whose sublayers
@@ -282,13 +289,25 @@ extension CALayerDelegate {
             for one in oldValue ?? [] where one.superlayer === self && !(kids ?? []).contains(one) { one.superlayer = nil; if tells, let d = one.delegate { Frame.held.append(d) } }
             for one in kids ?? [] { one.superlayer = self }
             if tells, Frame.swapped.insert(ObjectIdentifier(self)).inserted { let old = oldValue; Frame.changed.append { [self] in let new = sublayers; sublayers = old; return { self.sublayers = new } } }
-            if !Self.isQuiet { setNeedsLayout() }
+            if !Self.isQuiet, !isSorting { setNeedsLayout() }
         }
     }
-    open func addSublayer(_ layer: CALayer) { layer.removeFromSuperlayer(); sublayers = (sublayers ?? []) + [layer] }
-    open func insertSublayer(_ layer: CALayer, at: UInt32) { layer.removeFromSuperlayer(); var all = sublayers ?? []; all.insert(layer, at: min(Int(at), all.count)); sublayers = all }
-    open func insertSublayer(_ layer: CALayer, below other: CALayer?) { layer.removeFromSuperlayer(); insertSublayer(layer, at: UInt32(sublayers?.firstIndex { $0 === other } ?? 0)) }
-    open func insertSublayer(_ layer: CALayer, above other: CALayer?) { layer.removeFromSuperlayer(); insertSublayer(layer, at: UInt32((sublayers?.firstIndex { $0 === other }).map { $0 + 1 } ?? sublayers?.count ?? 0)) }
+    /// Those in it are the same, in another order: that asks for no layout, or who brings one of them to the front in each would never be done.
+    private var isSorting = false
+    private func put(_ layer: CALayer, _ at: ([CALayer]) -> Int) {
+        let isMine = layer.superlayer === self && mask !== layer
+        if !isMine { layer.removeFromSuperlayer() }
+        var all = sublayers ?? []
+        if isMine { all.removeAll { $0 === layer } }
+        all.insert(layer, at: max(0, min(at(all), all.count)))
+        isSorting = isMine
+        defer { isSorting = false }
+        sublayers = all
+    }
+    open func addSublayer(_ layer: CALayer) { put(layer) { $0.count } }
+    open func insertSublayer(_ layer: CALayer, at: UInt32) { put(layer) { _ in Int(at) } }
+    open func insertSublayer(_ layer: CALayer, below other: CALayer?) { put(layer) { $0.firstIndex { $0 === other } ?? 0 } }
+    open func insertSublayer(_ layer: CALayer, above other: CALayer?) { put(layer) { all in all.firstIndex { $0 === other }.map { $0 + 1 } ?? all.count } }
     open func replaceSublayer(_ old: CALayer, with new: CALayer) { guard let at = sublayers?.firstIndex(of: old) else { return }; new.removeFromSuperlayer(); sublayers?[at] = new }
     open func removeFromSuperlayer() {
         guard let superlayer else { return }
@@ -326,6 +345,8 @@ extension CALayerDelegate {
     open var shadowPath: CGPath?
     /// Draws what is in it, with something before and after that.
     @_spi(Modules) public var around: ((CALayer, DisplayList, (DisplayList) -> Void) -> Void)?
+    /// Its delegate has something to draw over all that it holds.
+    @_spi(Modules) public final var paintsOver = false
     /// It is laid out as those that lie in the layer are, and knows what it covers as they do.
     open var mask: CALayer? {
         didSet {
@@ -424,7 +445,10 @@ extension CALayerDelegate {
     }
     /// It is a window's that a screen shows. What is in no such one has no picture, isn't drawn, and nothing in it moves: measured.
     @_spi(Modules) public final var isScreen = false
-    @_spi(Modules) public final var isShown: Bool { var l = self; while let over = l.above { l = over }; return l.isScreen }
+    /// It was one, and is hidden: what is in it goes on moving.
+    @_spi(Modules) public final var isBehind = false
+    private var root: CALayer { var l = self; while let over = l.above { l = over }; return l }
+    @_spi(Modules) public final var isShown: Bool { root.isScreen }
     /// What is in it isn't flattened into its plane, and it has no look of its own.
     var spreads: Bool { false }
     /// How what is in it is turned each time that it is there.
@@ -432,12 +456,17 @@ extension CALayerDelegate {
     /// The time for what is in it.
     func below(_ t: CFTimeInterval) -> CFTimeInterval { clock(t) }
 
-    open func setNeedsLayout() { layout_ = true; Frame.ask() }
+    /// How often anything was asked to lay itself out.
+    nonisolated(unsafe) private static var asks = 0
+    open func setNeedsLayout() { layout_ = true; Self.asks += 1; Frame.ask() }
     open func needsLayout() -> Bool { layout_ }
     open func layoutIfNeeded() {
         if let superlayer, superlayer.layout_, !superlayer.isLaying { return superlayer.layoutIfNeeded() }
-        layoutDown(Frame.isPassing && isShown)
+        let draws = Frame.isPassing && isShown
+        // Who is laid out may ask for a layout of what is around it, or beside it, which had its turn: it goes on until nobody does.
+        for _ in 0..<100 { let was = Self.asks; layoutDown(draws); if Self.asks == was || !asksAgain { break } }
     }
+    private var asksAgain: Bool { layout_ && !isLaying || (sublayers ?? []).contains { $0.asksAgain } }
     /// What its view has to do in its turn, even if there is nothing to lay out
     @_spi(Modules) public final var isDue = false { didSet { if isDue { Frame.ask() } } }
     /// It is laying out what is in it: who of those asks for a layout gets its own, and not this one again.
@@ -451,7 +480,7 @@ extension CALayerDelegate {
             defer { isLaying = false }
             if lays { layoutSublayers() } else { MainActor.assumeIsolated { delegate?.turns(self) } }
         }
-        if draws { if !isSeen { Frame.new.append(self) }; redrawMoving(); if display_, isTold { Frame.due.append(self) } }
+        if draws { if !isSeen || home != above.map(ObjectIdentifier.init) { Frame.new.append(self) }; redrawMoving(); if display_, isTold { Frame.due.append(self) } }
         for one in sublayers ?? [] { one.layoutDown(draws) }
         mask?.layoutDown(draws)
     }
@@ -470,9 +499,12 @@ extension CALayerDelegate {
     nonisolated(unsafe) static var isStill = false
     static func still(_ body: () -> Void) { let was = isStill; isStill = true; body(); isStill = was }
     /// Whether it was on a screen before: only then does it move by itself.
-    var isSeen = false
+    private(set) var isSeen = false
+    /// What it was in then
+    private var home: ObjectIdentifier?
+    fileprivate func comes() { isSeen = true; home = above.map(ObjectIdentifier.init) }
     /// What was put into it while it was drawn has come to the screen with it.
-    fileprivate func sees() { for one in kids ?? [] where !one.isSeen { one.isSeen = true; one.sees() } }
+    fileprivate func sees() { for one in kids ?? [] where !one.isSeen { one.comes(); one.sees() } }
     private(set) var animations: [(key: String, animation: CAAnimation)] = []
     private var told: Set<ObjectIdentifier> = []
     open var actions: [String: any CAAction]?
@@ -497,8 +529,12 @@ extension CALayerDelegate {
         own.tally?.lands()
         own.crowd = CATransaction.crowd
         if let key { stop { $0 == key } }
-        animations.append((key ?? UUID().uuidString, own))
-        own.meter?.holds(self, animations.last!.key)
+        (own.isNew, own.isAsked) = (true, !CAAnimation.isRunning)
+        let named = (key: key ?? UUID().uuidString, animation: own)
+        // What a view sets going by itself goes before what the app put there, which wins where both move the same: measured.
+        let at = own.isAsked || (own as? CAPropertyAnimation)?.isAdditive != true ? nil : animations.firstIndex { $0.animation.isAsked }
+        animations.insert(named, at: at ?? animations.count)
+        own.meter?.holds(self, named.key)
         if redraws(own) { Frame.ask() }
         Frame.begins(own, in: self)
         watch(own)
@@ -506,10 +542,27 @@ extension CALayerDelegate {
     fileprivate var isMover = false
     /// Whether something in it still moves, if a screen shows it. What is to stay when it is over stays here, too.
     fileprivate func goesOn() -> Bool {
-        guard !animations.isEmpty, !isShown else { isMover = !animations.isEmpty; return isMover }
+        guard !animations.isEmpty, { let r = root; return !r.isScreen && !r.isBehind }() else { isMover = !animations.isEmpty; return isMover }
         isMover = false
-        for (key, a) in animations where a.isRemovedOnCompletion && a.meter?.isMoving != false { stop { $0 == key }; a.meter?.lets(self, key) }
+        let all = animations
+        animations.removeAll { $0.animation.isRemovedOnCompletion }
+        if all.contains(where: { redraws($0.animation) }) { setNeedsDisplay(); Frame.ask() }
+        for (key, a) in all.reversed() {
+            let id = ObjectIdentifier(a), isNews = a.isRemovedOnCompletion ? told.remove(id) == nil : told.insert(id).inserted
+            if isNews { a.stops(false) }
+            if a.isRemovedOnCompletion { a.meter?.lets(self, key) }
+        }
         return false
+    }
+    /// It is said to have begun when it does: one that is for later then, and one in a layer whose clock stands when that goes.
+    fileprivate func starts(_ a: CAAnimation) {
+        if !a.hasBegun, a.meter == nil, animations.contains(where: { $0.animation === a }), isMover, { let r = root; return r.isScreen || r.isBehind }() {
+            let now = Frame.time, on = clock(now + 1) - clock(now)
+            guard on != 0 else { return }
+            let wait = on > 0 ? unclock(a.beginTime) - now : 0
+            if wait > 0.001 { nonisolated(unsafe) let a = a; return Frame.after(wait) { [weak self] in self?.starts(a) } }
+        }
+        a.starts()
     }
     /// The seconds until an animation is over, if ever.
     private func left(_ a: CAAnimation) -> Double? {
@@ -524,13 +577,12 @@ extension CALayerDelegate {
         nonisolated(unsafe) let a = a
         Frame.after(wait) { [weak self] in self?.end(a) }
     }
-    private func watchAll() { guard speed != 0 else { return }; for (_, a) in animations { watch(a) }; for l in sublayers ?? [] { l.watchAll() } }
+    private func watchAll() { guard speed != 0 else { return }; for (_, a) in animations { if !a.isNew { starts(a) }; watch(a) }; for l in sublayers ?? [] { l.watchAll() } }
     private func end(_ a: CAAnimation) {
         guard animations.contains(where: { $0.animation === a }), !told.contains(ObjectIdentifier(a)), let left = left(a) else { return }
         if left > 0.001 { return watch(a) }
         if a.isRemovedOnCompletion { animations.removeAll { $0.animation === a }; if redraws(a) { setNeedsDisplay(); Frame.ask() } } else { told.insert(ObjectIdentifier(a)) }
-        a.delegate?.animationDidStop(a, finished: true)
-        a.isOver(true)
+        a.stops(true)
     }
     /// Whether what moves is something that an app's own layer draws: then it is drawn again for every picture, and once more when that is over.
     private func redraws(_ a: CAAnimation) -> Bool { names(a).contains { Self.needsDisplay(forKey: $0) } }
@@ -557,7 +609,7 @@ extension CALayerDelegate {
         let gone = animations.filter { which($0.key) }
         animations.removeAll { which($0.key) }
         if gone.contains(where: { redraws($0.animation) }) { setNeedsDisplay(); Frame.ask() }
-        for (_, a) in gone where told.remove(ObjectIdentifier(a)) == nil { a.delegate?.animationDidStop(a, finished: false); a.isOver(false) }
+        for (key, a) in gone { a.meter?.yields(self, key); if told.remove(ObjectIdentifier(a)) == nil { Frame.ends(a) } }
     }
     open func removeAnimation(forKey key: String) { stop { $0 == key } }
     open func removeAllAnimations() { stop { _ in true } }
@@ -681,7 +733,16 @@ extension CALayerDelegate {
     }
     /// What moves it, and how far that goes
     @_spi(Modules) public var reach: CAAnimation.Reach { animations.isEmpty ? .going : animations.lazy.map(\.animation.reach).max { $0.rawValue < $1.rawValue }! }
-    open func presentation() -> Self? { origin == nil ? isShown ? asShown() : nil : self }
+    /// As it was in the last picture that it was in, in what it is in now: what the app set going since isn't in it yet. Measured.
+    open func presentation() -> Self? {
+        guard origin == nil else { return self }
+        guard isSeen, above == nil || home == above.map(ObjectIdentifier.init) else { return nil }
+        let was = Self.isPast
+        Self.isPast = true
+        defer { Self.isPast = was }
+        return asShown()
+    }
+    nonisolated(unsafe) static var isPast = false
     /// A layer of its own that is as this one is shown now. What lies in it is made the same way once somebody looks.
     @_spi(Modules) public final func asShown() -> Self {
         let undo = animations.isEmpty ? nil : enact(Frame.time)

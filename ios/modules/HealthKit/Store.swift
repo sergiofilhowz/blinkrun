@@ -228,3 +228,7 @@ open class HKHealthStore: NSObject, @unchecked Sendable {
         return names[n] ?? n.reduce(into: "") { s, c in if c.isUppercase, !s.isEmpty, s.last?.isUppercase == false { s += " " }; s.append(c) }
     }
 }
+extension UIScene.ConnectionOptions {
+    /// No workout goes on here once its app has gone, and so none opens it again.
+    public var shouldHandleActiveWorkoutRecovery: Bool { false }
+}

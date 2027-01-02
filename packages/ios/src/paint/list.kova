@@ -383,23 +383,71 @@ fn (r: mut Reader)->glass() Glass {
         bend: r->number(),
         line: r->number(),
         glow: r->number(),
+        more: [r->number(), r->number()],
         side: [r->number(), r->number()],
         cap: [r->number(), r->number()],
-        hue_wide: 0.0,
-        hue_narrow: 0.0,
-        hue_share: 0.0,
+        away: 0.0,
+        out: 0.0,
+        share: [4]f32.filled(0.0),
+        light: 0.0,
         tint: null,
     }
     let more: u32 = r->word()
     if (more & 1) != 0 {
-        g.hue_wide = math::clamp(r->number(), 0.0, 200.0)
-        g.hue_narrow = math::clamp(r->number(), 0.0, 200.0)
-        g.hue_share = r->share()
+        g.away = math::clamp(r->number(), 0.0, 200.0)
+        g.out = math::clamp(r->number(), 0.0, 400.0)
+        g.share = r->curve()
+        g.light = r->share()
     }
     if (more & 2) != 0 {
-        g.tint = Light3{ r: r->share(), g: r->share(), b: r->share() }
+        g.tint = Tint{
+            share: r->share(),
+            hair: r->word() != 0,
+            low: r->light(),
+            high: r->light(),
+            from: r->number(),
+            way: r->number(),
+            chroma: r->number(),
+        }
     }
     return g
+}
+
+fn (r: mut Reader)->light() Light3 {
+    return Light3{ r: r->number(), g: r->number(), b: r->number() }
+}
+
+fn (r: mut Reader)->veil() Veil {
+    var v = Veil{
+        box: r->rect(),
+        wide: math::clamp(r->number(), 0.0, 200.0),
+        up: r->share(),
+        down: r->share(),
+        chroma: r->number(),
+        curve: r->curve(),
+        add: [r->number(), r->number(), r->number()],
+        share: r->share(),
+        blurs: List<f32>.new(),
+        stops: List<Stop>.new(),
+    }
+    for _ in 0..<r->count(1) {
+        v.blurs->push(math::clamp(r->number(), 0.1, 200.0))
+    }
+    for _ in 0..<r->count(5) {
+        v.stops->push(
+            Stop{
+                at: r->number(),
+                plain: math::max(r->number(), 0.0),
+                deep: math::max(r->number(), 0.0),
+                glass: r->share(),
+                tone: r->share(),
+            },
+        )
+    }
+    if v.blurs.len() == 0 || v.stops.len() == 0 {
+        r.bad = true
+    }
+    return v
 }
 
 // What is filled, drawn along or cut out.

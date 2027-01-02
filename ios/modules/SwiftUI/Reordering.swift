@@ -9,12 +9,12 @@ public struct ReorderableSingleCollectionIdentifier: Hashable, Sendable { init()
 public struct ReorderDifference<ItemID: Hashable, CollectionID: Hashable> {
     public struct Destination {
         public enum Position { case before(ItemID), end }
-        public let position: Position, collectionID: CollectionID
+        public var position: Position, collectionID: CollectionID
         public init(position: Position, collectionID: CollectionID) { (self.position, self.collectionID) = (position, collectionID) }
         public init(position: Position) where CollectionID == ReorderableSingleCollectionIdentifier { self.init(position: position, collectionID: .init()) }
         init?(_ p: Reorder.Place) { guard let c = p.collection.base as? CollectionID else { return nil }; self.init(position: (p.before?.base as? ItemID).map { .before($0) } ?? .end, collectionID: c) }
     }
-    public let sources: [ItemID], destination: Destination
+    public var sources: [ItemID], destination: Destination
 }
 extension ReorderDifference: Equatable {}
 extension ReorderDifference: Hashable {}

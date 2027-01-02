@@ -281,6 +281,8 @@ extension EnvironmentValues {
     public var controlSize: ControlSize { get { self[own: keys.size] } set { self[own: keys.size] = newValue } }
     public var supportsMultipleWindows: Bool { self[own: keys.several] }
     public var defaultMinListRowHeight: CGFloat { get { self[own: keys.row] } set { self[own: keys.row] = newValue } }
+    /// What a row has at least: what an app said, or what goes by the size of the text.
+    var leastRow: CGFloat { own[ObjectIdentifier(keys.row)] as? CGFloat ?? [49, 50, 51, 52, 54, 56, 59][min(6, DynamicTypeSize.allCases.firstIndex(of: dynamicTypeSize) ?? 3)] }
     public var headerProminence: Prominence { get { told("headerProminence") ?? .standard } set { self[told: "headerProminence"] = [newValue] } }
     public var defaultMinListHeaderHeight: CGFloat? { get { self[own: keys.header] } set { self[own: keys.header] = newValue } }
     // What VoiceOver and the settings say, unless a test puts its own.
@@ -388,6 +390,7 @@ final class FocusCell<V: Hashable> {
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == URL { self.init(store, { $0.url(forKey: key) ?? wrappedValue }, { $0.set($1, forKey: key) }) }
     /// As the JSON of what somebody changed of the tabs
     public init(wrappedValue: Value = TabViewCustomization(), _ key: String, store: UserDefaults? = nil) where Value == TabViewCustomization { self.init(store, { $0.data(forKey: key).flatMap { try? JSONDecoder().decode(TabViewCustomization.self, from: $0) } ?? wrappedValue }, { $0.set(try? JSONEncoder().encode($1), forKey: key) }) }
+    public init<RowValue: Identifiable>(wrappedValue: Value = TableColumnCustomization<RowValue>(), _ key: String, store: UserDefaults? = nil) where Value == TableColumnCustomization<RowValue> { self.init(store, { $0.data(forKey: key).flatMap { try? JSONDecoder().decode(Value.self, from: $0) } ?? wrappedValue }, { $0.set(try? JSONEncoder().encode($1), forKey: key) }) }
     /// What isn't there is nil, and nil takes it away.
     private static func maybe<T>(_ key: String, _ store: UserDefaults?, _ read: @escaping (UserDefaults) -> T?) -> Self where Value == T? { Self(store, read, { $0.set($1, forKey: key) }) }
     public init(_ key: String, store: UserDefaults? = nil) where Value == Bool? { self = Self.maybe(key, store) { $0.object(forKey: key) == nil ? nil : $0.bool(forKey: key) } }
@@ -412,6 +415,7 @@ extension View {
     public init(wrappedValue: Value, _ key: String) { self.init(wrappedValue, key) }
     public init<T>(_ key: String) where Value == T? { self.init(nil, key) }
     public init(wrappedValue: Value = TabViewCustomization(), _ key: String, store: UserDefaults? = nil) where Value == TabViewCustomization { self.init(wrappedValue, key) }
+    public init<RowValue: Identifiable>(wrappedValue: Value = TableColumnCustomization<RowValue>(), _ key: String) where Value == TableColumnCustomization<RowValue> { self.init(wrappedValue, key) }
     public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }
     public var projectedValue: Binding<Value> { Binding(get: { own.value }, set: { own.value = $0 }) }
 }
@@ -437,6 +441,12 @@ extension View {
     public nonisolated func backgroundPreferenceValue<K: PreferenceKey, V: View>(_ key: K.Type = K.self, alignment: Alignment = .center, @ViewBuilder _ content: @escaping (K.Value) -> V) -> some View { kept("backgroundPreferenceValue", WithPreference(key, alignment, front: false, content)) }
 }
 public struct Anchor<Value>: @unchecked Sendable { public struct Source: @unchecked Sendable { let name: String, values: [Any] }; let source: Source, spot: GeometryProxy.Spot, at: CGRect }
+extension Anchor.Source {
+    /// Several places at once, or perhaps none.
+    public init<T>(_ array: [Anchor<T>.Source]) where Value == [T] { self.init { g, spot, at in array.map { g[Anchor<T>(source: $0, spot: spot, at: at)] } } }
+    public init<T>(_ anchor: Anchor<T>.Source?) where Value == T? { self.init { g, spot, at in anchor.map { g[Anchor<T>(source: $0, spot: spot, at: at)] } } }
+    private init(_ each: @escaping (GeometryProxy, GeometryProxy.Spot, CGRect) -> Value) { self.init(name: "each", values: [each]) }
+}
 extension Anchor: Equatable where Value: Equatable { public static func == (a: Self, b: Self) -> Bool { a.at == b.at && a.spot.same(b.spot) } }
 extension Anchor: Hashable where Value: Hashable { public func hash(into h: inout Hasher) { h.combine(at) } }
 extension Anchor.Source where Value == CGRect { public static var bounds: Self { Self(name: "bounds", values: []) }; public static func rect(_ r: CGRect) -> Self { Self(name: "rect", values: [r]) } }

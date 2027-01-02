@@ -56,10 +56,11 @@ public enum SystemFormatStyle: Sendable {
         }
         public func format(_ d: Date) -> AttributedString {
             let (all, shown) = parts(d), minus = d < anchor
-            // Of minutes and seconds, with or without hours, all of them are said as on a clock.
-            if allowed == [.minute, .second] && most > 1 || allowed == [.hour, .minute, .second] && most > 2 {
+            // Of minutes and seconds, with or without hours, all of them are said as on a clock, where as many are asked for as there are.
+            if allowed == [.minute, .second] && most == 2 || allowed == [.hour, .minute, .second] && most == 3 {
                 let gone = Duration.seconds(abs(all.reduce(0) { $0 * 60 + $1.n })), hours = allowed.count == 3 && all[0].n > 0
-                return said(AttributedString(gone.formatted(.time(pattern: hours ? .hourMinuteSecond : .minuteSecond).locale(locale))), minus)
+                // Thousands of minutes are written without a mark between them.
+                return said(AttributedString(gone.formatted(.time(pattern: hours ? .hourMinuteSecond : .minuteSecond).locale(locale)).replacingOccurrences(of: locale.groupingSeparator ?? ",", with: "")), minus)
             }
             // A day without hours is a day; an hour without minutes says so.
             return said(locale.spans(all[shown].enumerated().filter { $0.offset == 0 || $0.element.n != 0 || $0.element.at > 4 && all[shown.lowerBound].at > 3 }.map { ($0.element.at, $0.element.n) }), minus)
@@ -142,7 +143,7 @@ public enum SystemFormatStyle: Sendable {
             return s
         }
         private func close(_ d: Date, _ way: Int) -> Date? {
-            let edge = isNow(d) ? near.anchor.addingTimeInterval(way > 0 ? 30.5 : -29.5).moved(0, way > 0 ? .up : .down, past: way < 0) : way > 0 ? near.discreteInput(after: d) : near.discreteInput(before: d)
+            let edge = isNow(d) ? near.anchor.addingTimeInterval(way > 0 ? (d < near.anchor ? 30.5 : 29.5) : d > near.anchor ? -30.5 : -29.5) : way > 0 ? near.discreteInput(after: d) : near.discreteInput(before: d)
             // A minute after it is there half a second later than a minute before it was.
             return edge.map { way > 0 && !isNow(d) && isNow($0) || $0 < d && isNow($0) ? (way > 0 ? $0 : min($0, near.anchor.addingTimeInterval(30.5).moved(0, .down, past: true))) : $0 }
         }
@@ -154,20 +155,25 @@ public enum SystemFormatStyle: Sendable {
             let now = start(d)
             func isOther(_ x: Date) -> Bool { start(x) != now }
             var all = edges(d > near.anchor).filter { $0 > d }.flatMap { [$0.addingTimeInterval(-0.5).moved(0, .up, past: d < near.anchor), $0.moved(0, .up, past: d > near.anchor)] }
-            if now == nil { if let soon = close(d, 1) { all.append(soon) } } else if d < near.anchor {
+            let soon = now == nil ? close(d, 1) : nil
+            if let soon { all.append(soon) } else if now != nil, d < near.anchor {
                 // It is near from some number of hours, minutes or seconds on.
                 all += [84599.5, 3569.5, 59.5].map { near.anchor.addingTimeInterval(-$0).moved(0, .up, past: true) }
             }
-            return all.filter { $0 > d && (now == nil && said($0) != said(d) || isOther($0)) }.min()
+            return all.filter { $0 > d && (now == nil && (isNow(d) && $0 == soon || said($0) != said(d)) || isOther($0)) }.min()
         }
         public func discreteInput(before d: Date) -> Date? {
             let now = start(d)
             func isOther(_ x: Date) -> Bool { start(x) != now }
             var all = edges(d > near.anchor).filter { $0 <= d }.flatMap { [$0, $0.moved(0, .down, past: true), $0.addingTimeInterval(-0.5).moved(0, .down, past: true)] }
-            if now == nil { if let soon = close(d, -1) { all.append(soon) } } else if d > near.anchor {
+            let soon = now == nil ? close(d, -1) : nil
+            if let soon { all.append(soon) } else if now != nil, d > near.anchor {
                 all += [84599.5, 3569.5, 59.5].map { near.anchor.addingTimeInterval($0).moved(0, .down, past: true) }
             }
-            return all.filter { $0 < d && (now == nil && said($0) != said(d) || isOther($0)) }.max()
+            let last = all.filter { $0 < d && (now == nil && (isNow(d) && $0 == soon || said($0) != said(d)) || isOther($0)) }.max()
+            // Where its name began to be said that moment itself is told.
+            guard now != nil, d > near.anchor, let last, let edge = edges(true).filter({ $0 <= d }).max(), abs(edge.timeIntervalSince(last)) < 1 else { return last }
+            return edge
         }
     }
 

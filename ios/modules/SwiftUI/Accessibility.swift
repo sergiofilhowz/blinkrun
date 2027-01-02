@@ -14,6 +14,7 @@ public struct AccessibilityCustomContentKey: Equatable, Sendable {
     public init(_ labelKey: LocalizedStringKey, id: String) { self.init(Text(labelKey), id: id) }
     public init(_ labelKey: LocalizedStringKey) { let t = Text(labelKey); self.init(t, id: t.words) }
     @_disfavoredOverload public init(_ label: LocalizedStringResource, id: String) { self.init(Text(label), id: id) }
+    @_disfavoredOverload public init(_ label: LocalizedStringResource) { let t = Text(label); self.init(t, id: t.words) }
 }
 /// What a modifier says of a view's elements. All those below that have no view of their own to show give one of these.
 nonisolated public struct AccessibilityAttachmentModifier: ViewModifier { public typealias Body = Never; let name: String, values: [Any] }
@@ -94,6 +95,9 @@ extension View {
     public nonisolated func accessibilityCustomContent(_ key: AccessibilityCustomContentKey, _ valueKey: LocalizedStringKey, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityCustomContent(key, Text(valueKey), importance: importance) }
     @_disfavoredOverload public nonisolated func accessibilityCustomContent<V: StringProtocol>(_ key: AccessibilityCustomContentKey, _ value: V, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityCustomContent(key, Text(value), importance: importance) }
     @_disfavoredOverload public nonisolated func accessibilityCustomContent(_ key: AccessibilityCustomContentKey, _ valueResource: LocalizedStringResource, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityCustomContent(key, Text(valueResource), importance: importance) }
+    @_disfavoredOverload public nonisolated func accessibilityCustomContent(_ label: LocalizedStringResource, _ value: Text, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityCustomContent(AccessibilityCustomContentKey(label), value, importance: importance) }
+    @_disfavoredOverload public nonisolated func accessibilityCustomContent(_ label: LocalizedStringResource, _ value: LocalizedStringResource, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityCustomContent(label, Text(value), importance: importance) }
+    @_disfavoredOverload public nonisolated func accessibilityCustomContent<V: StringProtocol>(_ label: LocalizedStringResource, _ value: V, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityCustomContent(label, Text(value), importance: importance) }
     public nonisolated func accessibilityCustomContent(_ label: Text, _ value: Text, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityCustomContent(AccessibilityCustomContentKey(label, id: label.words), value, importance: importance) }
     public nonisolated func accessibilityCustomContent(_ labelKey: LocalizedStringKey, _ value: Text, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityCustomContent(AccessibilityCustomContentKey(labelKey), value, importance: importance) }
     public nonisolated func accessibilityCustomContent(_ labelKey: LocalizedStringKey, _ valueKey: LocalizedStringKey, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityCustomContent(labelKey, Text(valueKey), importance: importance) }
@@ -160,7 +164,16 @@ public struct AccessibilityRotorEntry<ID: Hashable>: BasicRotorContent {
 extension AccessibilityRotorEntry {
     @_disfavoredOverload public nonisolated init<L: StringProtocol>(_ label: L, _ id: ID, in namespace: Namespace.ID, textRange: Range<String.Index>? = nil, prepare: @escaping () -> Void = {}) { self.init(label, id: id, in: namespace, textRange: textRange, prepare: prepare) }
 }
-extension AccessibilityRotorEntry where ID == Never { public nonisolated init(_ t: Text? = nil, textRange: Range<String.Index>, prepare: @escaping () -> Void = {}) {} }
+extension AccessibilityRotorEntry {
+    @_disfavoredOverload public nonisolated init(_ r: LocalizedStringResource, id: ID, textRange: Range<String.Index>? = nil, prepare: @escaping () -> Void = {}) { self.init(Text(r), id: id, textRange: textRange, prepare: prepare) }
+    @_disfavoredOverload public nonisolated init(_ r: LocalizedStringResource, id: ID, in n: Namespace.ID, textRange: Range<String.Index>? = nil, prepare: @escaping () -> Void = {}) { self.init(Text(r), id: id, in: n, textRange: textRange, prepare: prepare) }
+}
+extension AccessibilityRotorEntry where ID == Never {
+    public nonisolated init(_ t: Text? = nil, textRange: Range<String.Index>, prepare: @escaping () -> Void = {}) {}
+    public nonisolated init(_ k: LocalizedStringKey, textRange: Range<String.Index>, prepare: @escaping () -> Void = {}) { self.init(Text(k), textRange: textRange, prepare: prepare) }
+    @_disfavoredOverload public nonisolated init(_ r: LocalizedStringResource, textRange: Range<String.Index>, prepare: @escaping () -> Void = {}) { self.init(Text(r), textRange: textRange, prepare: prepare) }
+    @_disfavoredOverload public nonisolated init<L: StringProtocol>(_ s: L, textRange: Range<String.Index>, prepare: @escaping () -> Void = {}) { self.init(Text(s), textRange: textRange, prepare: prepare) }
+}
 public struct TupleRotorContent<T>: BasicRotorContent { let value: T }
 extension Optional: AccessibilityRotorContent where Wrapped: AccessibilityRotorContent { public typealias Body = Never; public var body: Never { unready("the body of \(Self.self)") } }
 extension Group: AccessibilityRotorContent where Content: AccessibilityRotorContent {
@@ -171,8 +184,8 @@ extension Group: AccessibilityRotorContent where Content: AccessibilityRotorCont
 extension ForEach: AccessibilityRotorContent where Content: AccessibilityRotorContent {
     public typealias Body = Never
     public var body: Never { unready("the body of a ForEach") }
-    public nonisolated init(_ data: Data, id: KeyPath<Data.Element, ID>, @AccessibilityRotorContentBuilder content: @escaping (Data.Element) -> Content) { self.init(data: data, id: { $0[keyPath: id] }, content: content) }
-    public nonisolated init(_ data: Data, @AccessibilityRotorContentBuilder content: @escaping (Data.Element) -> Content) where Data.Element: Identifiable, ID == Data.Element.ID { self.init(data: data, id: { $0.id }, content: content) }
+    @_disfavoredOverload public nonisolated init(_ data: Data, id: KeyPath<Data.Element, ID>, @AccessibilityRotorContentBuilder content: @escaping (Data.Element) -> Content) { self.init(data: data, id: { $0[keyPath: id] }, content: content) }
+    @_disfavoredOverload public nonisolated init(_ data: Data, @AccessibilityRotorContentBuilder content: @escaping (Data.Element) -> Content) where Data.Element: Identifiable, ID == Data.Element.ID { self.init(data: data, id: { $0.id }, content: content) }
 }
 @resultBuilder public struct AccessibilityRotorContentBuilder {
     public static func buildExpression<C: AccessibilityRotorContent>(_ c: C) -> C { c }
@@ -197,6 +210,10 @@ extension View {
     public nonisolated func accessibilityRotor(_ k: LocalizedStringKey, textRanges: [Range<String.Index>]) -> some View { self }
     @_disfavoredOverload public nonisolated func accessibilityRotor<S: StringProtocol>(_ s: S, textRanges: [Range<String.Index>]) -> some View { self }
     public nonisolated func accessibilityRotor(_ r: AccessibilitySystemRotor, textRanges: [Range<String.Index>]) -> some View { self }
+    @_disfavoredOverload public nonisolated func accessibilityRotor<C: AccessibilityRotorContent>(_ r: LocalizedStringResource, @AccessibilityRotorContentBuilder entries: @escaping () -> C) -> some View { self }
+    @_disfavoredOverload public nonisolated func accessibilityRotor<E: Identifiable>(_ r: LocalizedStringResource, entries: [E], entryLabel: KeyPath<E, String>) -> some View { self }
+    @_disfavoredOverload public nonisolated func accessibilityRotor<E, ID: Hashable>(_ r: LocalizedStringResource, entries: [E], entryID: KeyPath<E, ID>, entryLabel: KeyPath<E, String>) -> some View { self }
+    @_disfavoredOverload public nonisolated func accessibilityRotor(_ r: LocalizedStringResource, textRanges: [Range<String.Index>]) -> some View { self }
     public nonisolated func accessibilityRotorEntry<ID: Hashable>(id: ID, in n: Namespace.ID) -> some View { self }
     /// Where who hears the screen takes a view up and lets it go, and what is said as it scrolls
 }

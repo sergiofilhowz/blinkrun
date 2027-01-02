@@ -214,6 +214,19 @@ extension Animation {
     /// Until it is as good as there, in seconds, and until nothing of it moves any more.
     var lasts: Double { Self.lasts(own, false) }
     var rests: Double { Self.lasts(own, true) }
+    /// What scrolls along a spring stands still when a CASpringAnimation would.
+    var scrolls: Double {
+        func long(_ o: Own) -> Double {
+            switch o {
+            case .spring(let s, _): Self.rests(s, 0)
+            case .delayed(let o, let d): long(o) + d
+            case .faster(let o, let k): long(o) / max(k, 0.001)
+            case .told(let o, _): long(o)
+            default: Self.lasts(o, true)
+            }
+        }
+        return long(own)
+    }
     private static func lasts(_ o: Own, _ rest: Bool) -> Double {
         switch o {
         case .curve(_, let d): return d

@@ -1,5 +1,5 @@
 import XCTest
-import UIKit
+@_spi(Fingers) import UIKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -76,6 +76,72 @@ import UniformTypeIdentifiers
         XCTAssertEqual(cells(c).map(\.0)[3...].map { $0 }.first, "View Less")
         XCTAssertEqual(cells(c).last?.0, "Save to Files")
         XCTAssertEqual(cells(c).last?.1.frame.size, CGSize(width: 370, height: 151.0 / 3))
+    }
+
+    /// Large letters have it as high as the screen, with a row for each thing that it does; on its side a phone leaves a tenth of the screen free at both sides.
+    func testItStandsInLargeLettersAndOnItsSide() async throws {
+        let w = UIWindow.ofThePhone(), c = UIActivityViewController(activityItems: ["Words"], applicationActivities: nil)
+        XCTAssertEqual(c.preferredContentSize, CGSize(width: 384, height: 364))
+        w.rootViewController = UIViewController()
+        w.makeKeyAndVisible()
+        defer { w.isHidden = true }
+        w.rootViewController!.present(c, animated: false)
+        await until { c.view.bounds.width == 384 }
+        w.layoutIfNeeded()
+        XCTAssertEqual(cells(c).map(\.0), ["Copy", "Save to Files"])
+        w.traitOverrides.preferredContentSizeCategory = .accessibilityLarge
+        await until { c.view.bounds.width == 402 }
+        w.layoutIfNeeded()
+        XCTAssertEqual(c.view.convert(c.view.bounds, to: nil), CGRect(x: 0, y: 63, width: 402, height: 811))
+        XCTAssertEqual(cells(c).map { $0.1.convert($0.1.bounds, to: nil).minY.rounded() }, [293, 363])
+        XCTAssertEqual(cells(c).map(\.1.bounds.width), [370, 370])
+    }
+    /// What the app hears as it goes: the one who shared it after it is gone, and the delegate only of a tap beside it.
+    func testWhoHearsThatItWent() async throws {
+        final class Hears: NSObject, UIAdaptivePresentationControllerDelegate {
+            var all: [String] = []
+            func presentationControllerWillDismiss(_ c: UIPresentationController) { all.append("will") }
+            func presentationControllerDidDismiss(_ c: UIPresentationController) { all.append("did") }
+        }
+        for (pulls, said) in [(false, ["will", "completion, gone", "did"]), (true, ["completion, gone"])] {
+            let w = UIWindow.ofThePhone(), c = UIActivityViewController(activityItems: ["Words"], applicationActivities: nil), h = Hears()
+            let root = UIViewController()
+            w.rootViewController = root
+            w.makeKeyAndVisible()
+            c.presentationController?.delegate = h
+            c.completionWithItemsHandler = { _, _, _, _ in h.all.append("completion, " + (root.presentedViewController == nil ? "gone" : "there")) }
+            root.present(c, animated: false)
+            await until { c.view.bounds.width == 384 }
+            let f = Finger(CGPoint(x: 200, y: pulls ? 530 : 200), in: w)
+            let t = ProcessInfo.processInfo.systemUptime
+            f.down(at: t)
+            if pulls { for i in 1...16 { f.move(to: CGPoint(x: 200, y: 530 + 20 * CGFloat(i)), at: t + 0.02 * Double(i)) } }
+            f.up(at: t + 0.4)
+            await until { h.all.count == said.count }
+            XCTAssertEqual(h.all, said)
+            w.isHidden = true
+        }
+    }
+    /// A link stands for all that is shared with it, and an app to open it in is there only if there is nothing else. A document has its first page at its head.
+    func testWhatStandsAtItsHead() async throws {
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("Two pages.pdf")
+        try UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 300, height: 400)).writePDF(to: u) { $0.beginPage(); $0.beginPage() }
+        func head(_ items: [Any]) async -> (words: [String], picture: CGFloat, apps: [String], does: [String]) {
+            let c = UIActivityViewController(activityItems: items, applicationActivities: nil), w = open(c)
+            defer { w.isHidden = true }
+            await until { c.view.bounds.width == 384 }
+            w.layoutIfNeeded()
+            let words = all(c.view, UILabel.self).filter { !($0.superview is UIControl) }
+            return (words.compactMap(\.text), words.first?.superview?.subviews.first?.frame.width ?? 0, all(c.view, UIControl.self).filter { $0.accessibilityIdentifier == "shareCell" }.compactMap(\.accessibilityLabel), cells(c).map(\.0))
+        }
+        let link = URL(string: "https://example.com/a")!, both = await head(["Some words", link, UIImage()]), one = await head([link]), paper = await head([u])
+        XCTAssertEqual(both.words, ["example.com"])
+        XCTAssertEqual(both.apps, ["Reminders", "More"])
+        XCTAssertEqual(one.apps, ["Reminders", "Safari", "More"])
+        XCTAssertEqual(paper.words.first, "Two pages")
+        XCTAssertEqual(paper.picture, 48)
+        XCTAssertEqual(paper.apps, ["Preview", "More"])
+        XCTAssertEqual(paper.does, ["Copy", "Markup", "Print", "Save to Files"])
     }
 
     private struct Note: Transferable {

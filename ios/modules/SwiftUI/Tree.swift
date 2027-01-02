@@ -53,6 +53,8 @@ enum Reading {
     private var shown: [Box]?
     /// The boxes it had before it was another shape.
     private var last: [Box]?
+    /// Those that were put in their places last, though it may be of another shape by now
+    final var stood: [Box]? { last ?? shown }
     /// New boxes of its own begin where those were that they take the place of.
     private func hand(_ old: [Box], to new: [Box]) {
         let a = old.filter { $0.node === self }, b = new.filter { $0.node === self }

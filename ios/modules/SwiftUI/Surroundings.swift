@@ -32,7 +32,7 @@ extension EnvironmentValues {
     public var supportsRemoteScenes: Bool { false }
     public var badgeProminence: BadgeProminence { get { self[own: keys.badge] } set { self[own: keys.badge] = newValue } }
     public var buttonSizing: ButtonSizing { get { self[own: keys.sizing] } set { self[own: keys.sizing] = newValue } }
-    public internal(set) var toolbarTitleAlignment: ToolbarTitleAlignment { get { self[own: keys.title] } set { self[own: keys.title] = newValue } }
+    public var toolbarTitleAlignment: ToolbarTitleAlignment { get { self[own: keys.title] } set { self[own: keys.title] = newValue } }
 }
 public enum SidebarRowSize: Hashable, Sendable { case small, medium, large }
 public struct TabBarPlacement: Hashable, Sendable {

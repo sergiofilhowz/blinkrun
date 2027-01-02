@@ -29,9 +29,10 @@ import CoreGraphics
     }
     /// Nil where nothing in it says anything of its size.
     func fit(_ a: UICollectionViewLayoutAttributes) -> CGSize? { fit(self, a) }
+    /// Where its constraints leave it free it stays as large as it is.
     func fit(_ v: UIView, _ a: UICollectionViewLayoutAttributes) -> CGSize? {
         guard v is UIStackView || v.subviews.contains(where: { !$0.translatesAutoresizingMaskIntoConstraints }) else { return nil }
-        return v.systemLayoutSizeFitting(CGSize(width: a.guesses.wide ? 0 : a.size.width, height: a.guesses.high ? 0 : a.size.height), withHorizontalFittingPriority: a.guesses.wide ? .fittingSizeLevel : .required, verticalFittingPriority: a.guesses.high ? .fittingSizeLevel : .required)
+        return v.systemLayoutSizeFitting(a.size, withHorizontalFittingPriority: a.guesses.wide ? .fittingSizeLevel : .required, verticalFittingPriority: a.guesses.high ? .fittingSizeLevel : .required)
     }
     /// It is there again as something else.
     func begins() {}
@@ -167,7 +168,7 @@ import CoreGraphics
         if let shown, shown.frame != contentView.bounds { shown.frame = contentView.bounds }
         let w = contentView.bounds.width, out = a.size.width - w, b = a.copy() as! UICollectionViewLayoutAttributes
         b.size.width = w
-        guard let s = shown.map({ v in v.systemLayoutSizeFitting(CGSize(width: a.guesses.wide ? 0 : w, height: a.guesses.high ? 0 : a.size.height), withHorizontalFittingPriority: a.guesses.wide ? .fittingSizeLevel : .required, verticalFittingPriority: a.guesses.high ? .fittingSizeLevel : .required) }) ?? fit(contentView, b) else { return nil }
+        guard let s = shown.map({ v in v.systemLayoutSizeFitting(CGSize(width: w, height: a.size.height), withHorizontalFittingPriority: a.guesses.wide ? .fittingSizeLevel : .required, verticalFittingPriority: a.guesses.high ? .fittingSizeLevel : .required) }) ?? fit(contentView, b) else { return nil }
         return CGSize(width: s.width + out, height: s.height)
     }
 
@@ -523,7 +524,7 @@ final class CellSign: UIView {
     }
     override func fit(_ a: UICollectionViewLayoutAttributes) -> CGSize? {
         // What it shows says how high it is at least, and no row is without a height.
-        guard let s = super.fit(a), s.height > 0 else { return CGSize(width: a.size.width, height: max(row?.look.isSide == true ? 44 : 52, a.size.height)) }
+        guard let s = super.fit(a) else { return CGSize(width: a.size.width, height: max(row?.look.isSide == true ? 44 : 52, a.size.height)) }
         return CGSize(width: s.width, height: max(shown is UIListContentView ? least : 0, s.height))
     }
 

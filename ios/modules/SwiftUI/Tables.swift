@@ -11,7 +11,7 @@ extension Never: SortComparator { public typealias Compared = Never; public var 
 /// A column as the table has it
 struct ColumnOf {
     let label: AnyView, cell: (Any) -> AnyView
-    var shows = Visibility.automatic, wide: (least: CGFloat, most: CGFloat) = (0, .infinity), aligns = TableColumnAlignment.automatic
+    var shows = Visibility.automatic, wide: (least: CGFloat, most: CGFloat) = (10, .infinity), aligns = TableColumnAlignment.automatic
     /// How its rows are put in order, and what the app calls it where it lets somebody change the columns
     var sorts: (any SortComparator)?, id: String?
 }
@@ -36,15 +36,17 @@ public struct TableColumn<RowValue: Identifiable, Sort: SortComparator, Content:
     public typealias TableColumnBody = Never
     let label: Label, content: (RowValue) -> Content
     let sorts: Sort?
-    var wide: (least: CGFloat, most: CGFloat) = (0, .infinity), aligns = TableColumnAlignment.automatic
+    var wide: (least: CGFloat, most: CGFloat) = (10, .infinity), aligns = TableColumnAlignment.automatic
     nonisolated init(own label: Label, sorts: Sort? = nil, _ content: @escaping (RowValue) -> Content) { (self.label, self.sorts, self.content) = (label, sorts, content) }
     var columns: [ColumnOf] { let f = content; return [ColumnOf(label: AnyView(label), cell: { AnyView(f($0 as! RowValue)) }, wide: wide, aligns: aligns, sorts: sorts)] }
-    public nonisolated func width(_ n: CGFloat? = nil) -> TableColumn<RowValue, Sort, Content, Label> { var c = self; c.wide = (n ?? 0, n ?? .infinity); return c }
-    public nonisolated func width(min: CGFloat? = nil, ideal: CGFloat? = nil, max: CGFloat? = nil) -> TableColumn<RowValue, Sort, Content, Label> { var c = self; c.wide = (min ?? 0, max ?? .infinity); return c }
+    public nonisolated func width(_ n: CGFloat? = nil) -> TableColumn<RowValue, Sort, Content, Label> { var c = self; c.wide = (n ?? 10, n ?? .infinity); return c }
+    public nonisolated func width(min: CGFloat? = nil, ideal: CGFloat? = nil, max: CGFloat? = nil) -> TableColumn<RowValue, Sort, Content, Label> { var c = self; c.wide = (min ?? 10, max ?? .infinity); return c }
     public nonisolated func alignment(_ a: TableColumnAlignment) -> TableColumn<RowValue, Sort, Content, Label> { var c = self; c.aligns = a; return c }
 }
 public struct TableColumnAlignment: Hashable, Sendable {
     let name: String
+    /// Where between the two sides of its column something is
+    var place: CGFloat { name == "center" ? 0.5 : name == "trailing" || name.hasPrefix("numeric") ? 1 : 0 }
     public static let automatic = Self(name: "automatic"), leading = Self(name: "leading"), center = Self(name: "center"), trailing = Self(name: "trailing"), numeric = Self(name: "numeric")
     public static func numeric(_ s: Locale.NumberingSystem) -> Self { Self(name: "numeric \(s.identifier)") }
 }
@@ -79,6 +81,39 @@ extension TableColumn where Sort == KeyPathComparator<RowValue>, Label == Text {
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ t: S, value p: KeyPath<RowValue, String>, comparator: String.StandardComparator = .localizedStandard, @ViewBuilder content: @escaping (RowValue) -> Content) { self.init(own: Text(t), sorts: KeyPathComparator(p, comparator: comparator), content) }
     public nonisolated init(_ t: Text, value p: KeyPath<RowValue, String>, comparator: String.StandardComparator = .localizedStandard, @ViewBuilder content: @escaping (RowValue) -> Content) { self.init(own: t, sorts: KeyPathComparator(p, comparator: comparator), content) }
 }
+/// Of objects, in an order that a fetch request takes too.
+extension TableColumn where RowValue: NSObject, Sort == SortDescriptor<RowValue>, Label == Text {
+    public nonisolated init<V: Comparable>(_ t: LocalizedStringKey, value p: KeyPath<RowValue, V>, @ViewBuilder content: @escaping (RowValue) -> Content) { self.init(own: Text(t), sorts: SortDescriptor(p), content) }
+    @_disfavoredOverload public nonisolated init<V: Comparable>(_ t: LocalizedStringResource, value p: KeyPath<RowValue, V>, @ViewBuilder content: @escaping (RowValue) -> Content) { self.init(own: Text(t), sorts: SortDescriptor(p), content) }
+    @_disfavoredOverload public nonisolated init<V: Comparable, S: StringProtocol>(_ t: S, value p: KeyPath<RowValue, V>, @ViewBuilder content: @escaping (RowValue) -> Content) { self.init(own: Text(t), sorts: SortDescriptor(p), content) }
+    public nonisolated init<V: Comparable>(_ t: Text, value p: KeyPath<RowValue, V>, @ViewBuilder content: @escaping (RowValue) -> Content) { self.init(own: t, sorts: SortDescriptor(p), content) }
+    public nonisolated init<V: Comparable>(_ t: LocalizedStringKey, value p: KeyPath<RowValue, V?>, @ViewBuilder content: @escaping (RowValue) -> Content) { self.init(own: Text(t), sorts: SortDescriptor(p), content) }
+    @_disfavoredOverload public nonisolated init<V: Comparable>(_ t: LocalizedStringResource, value p: KeyPath<RowValue, V?>, @ViewBuilder content: @escaping (RowValue) -> Content) { self.init(own: Text(t), sorts: SortDescriptor(p), content) }
+    @_disfavoredOverload public nonisolated init<V: Comparable, S: StringProtocol>(_ t: S, value p: KeyPath<RowValue, V?>, @ViewBuilder content: @escaping (RowValue) -> Content) { self.init(own: Text(t), sorts: SortDescriptor(p), content) }
+    public nonisolated init<V: Comparable>(_ t: Text, value p: KeyPath<RowValue, V?>, @ViewBuilder content: @escaping (RowValue) -> Content) { self.init(own: t, sorts: SortDescriptor(p), content) }
+    public nonisolated init(_ t: LocalizedStringKey, value p: KeyPath<RowValue, Bool>, @ViewBuilder content: @escaping (RowValue) -> Content) { self.init(own: Text(t), sorts: SortDescriptor(p), content) }
+    @_disfavoredOverload public nonisolated init(_ t: LocalizedStringResource, value p: KeyPath<RowValue, Bool>, @ViewBuilder content: @escaping (RowValue) -> Content) { self.init(own: Text(t), sorts: SortDescriptor(p), content) }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ t: S, value p: KeyPath<RowValue, Bool>, @ViewBuilder content: @escaping (RowValue) -> Content) { self.init(own: Text(t), sorts: SortDescriptor(p), content) }
+    public nonisolated init(_ t: Text, value p: KeyPath<RowValue, Bool>, @ViewBuilder content: @escaping (RowValue) -> Content) { self.init(own: t, sorts: SortDescriptor(p), content) }
+    public nonisolated init(_ t: LocalizedStringKey, value p: KeyPath<RowValue, Bool?>, @ViewBuilder content: @escaping (RowValue) -> Content) { self.init(own: Text(t), sorts: SortDescriptor(p), content) }
+    @_disfavoredOverload public nonisolated init(_ t: LocalizedStringResource, value p: KeyPath<RowValue, Bool?>, @ViewBuilder content: @escaping (RowValue) -> Content) { self.init(own: Text(t), sorts: SortDescriptor(p), content) }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ t: S, value p: KeyPath<RowValue, Bool?>, @ViewBuilder content: @escaping (RowValue) -> Content) { self.init(own: Text(t), sorts: SortDescriptor(p), content) }
+    public nonisolated init(_ t: Text, value p: KeyPath<RowValue, Bool?>, @ViewBuilder content: @escaping (RowValue) -> Content) { self.init(own: t, sorts: SortDescriptor(p), content) }
+    public nonisolated init(_ t: LocalizedStringKey, value p: KeyPath<RowValue, String>, comparator: String.StandardComparator = .localizedStandard, @ViewBuilder content: @escaping (RowValue) -> Content) { self.init(own: Text(t), sorts: SortDescriptor(p, comparator: comparator), content) }
+    @_disfavoredOverload public nonisolated init(_ t: LocalizedStringResource, value p: KeyPath<RowValue, String>, comparator: String.StandardComparator = .localizedStandard, @ViewBuilder content: @escaping (RowValue) -> Content) { self.init(own: Text(t), sorts: SortDescriptor(p, comparator: comparator), content) }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ t: S, value p: KeyPath<RowValue, String>, comparator: String.StandardComparator = .localizedStandard, @ViewBuilder content: @escaping (RowValue) -> Content) { self.init(own: Text(t), sorts: SortDescriptor(p, comparator: comparator), content) }
+    public nonisolated init(_ t: Text, value p: KeyPath<RowValue, String>, comparator: String.StandardComparator = .localizedStandard, @ViewBuilder content: @escaping (RowValue) -> Content) { self.init(own: t, sorts: SortDescriptor(p, comparator: comparator), content) }
+    public nonisolated init(_ t: LocalizedStringKey, value p: KeyPath<RowValue, String?>, comparator: String.StandardComparator = .localizedStandard, @ViewBuilder content: @escaping (RowValue) -> Content) { self.init(own: Text(t), sorts: SortDescriptor(p, comparator: comparator), content) }
+    @_disfavoredOverload public nonisolated init(_ t: LocalizedStringResource, value p: KeyPath<RowValue, String?>, comparator: String.StandardComparator = .localizedStandard, @ViewBuilder content: @escaping (RowValue) -> Content) { self.init(own: Text(t), sorts: SortDescriptor(p, comparator: comparator), content) }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ t: S, value p: KeyPath<RowValue, String?>, comparator: String.StandardComparator = .localizedStandard, @ViewBuilder content: @escaping (RowValue) -> Content) { self.init(own: Text(t), sorts: SortDescriptor(p, comparator: comparator), content) }
+    public nonisolated init(_ t: Text, value p: KeyPath<RowValue, String?>, comparator: String.StandardComparator = .localizedStandard, @ViewBuilder content: @escaping (RowValue) -> Content) { self.init(own: t, sorts: SortDescriptor(p, comparator: comparator), content) }
+}
+extension TableColumn where RowValue: NSObject, Sort == SortDescriptor<RowValue>, Content == Text, Label == Text {
+    public nonisolated init(_ t: LocalizedStringKey, value p: KeyPath<RowValue, String>, comparator: String.StandardComparator = .localizedStandard) { self.init(own: Text(t), sorts: SortDescriptor(p, comparator: comparator)) { Text($0[keyPath: p]) } }
+    @_disfavoredOverload public nonisolated init(_ t: LocalizedStringResource, value p: KeyPath<RowValue, String>, comparator: String.StandardComparator = .localizedStandard) { self.init(own: Text(t), sorts: SortDescriptor(p, comparator: comparator)) { Text($0[keyPath: p]) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ t: S, value p: KeyPath<RowValue, String>, comparator: String.StandardComparator = .localizedStandard) { self.init(own: Text(t), sorts: SortDescriptor(p, comparator: comparator)) { Text($0[keyPath: p]) } }
+    public nonisolated init(_ t: Text, value p: KeyPath<RowValue, String>, comparator: String.StandardComparator = .localizedStandard) { self.init(own: t, sorts: SortDescriptor(p, comparator: comparator)) { Text($0[keyPath: p]) } }
+}
 extension TableColumn where Sort == KeyPathComparator<RowValue>, Content == Text, Label == Text {
     public nonisolated init(_ t: LocalizedStringKey, value p: KeyPath<RowValue, String>, comparator: String.StandardComparator = .localizedStandard) { self.init(own: Text(t), sorts: KeyPathComparator(p, comparator: comparator)) { Text($0[keyPath: p]) } }
     @_disfavoredOverload public nonisolated init(_ t: LocalizedStringResource, value p: KeyPath<RowValue, String>, comparator: String.StandardComparator = .localizedStandard) { self.init(own: Text(t), sorts: KeyPathComparator(p, comparator: comparator)) { Text($0[keyPath: p]) } }
@@ -96,7 +131,7 @@ public struct TupleTableColumnContent<RowValue: Identifiable, Sort: SortComparat
     public typealias TableRowValue = RowValue
     public typealias TableColumnSortComparator = Sort
     public typealias TableColumnBody = Never
-    public let value: T
+    public var value: T
     let all: [any TableColumnContent]
     nonisolated init(_ v: T, _ all: [any TableColumnContent]) { (value, self.all) = (v, all) }
     var columns: [ColumnOf] { all.flatMap { SwiftUI.columns($0) } }
@@ -225,7 +260,7 @@ public struct DisclosureTableRow<Label: TableRowContent, Content: TableRowConten
     public nonisolated init<V: Identifiable>(_ v: V, isExpanded: Binding<Bool>? = nil, @TableRowBuilder<V> content: @escaping () -> Content) where Label == TableRow<V> { (label, open, self.content) = (TableRow(v), isExpanded, content) }
     func rows(_ c: @escaping CellOf) -> AnyView {
         let inner = { SwiftUI.rows(content(), c) }, l = SwiftUI.rows(label, c)
-        return AnyView(InOneColumn(own: open.map { AnyView(DisclosureGroup(isExpanded: $0, content: inner, label: { l })) } ?? AnyView(DisclosureGroup(content: inner, label: { l }))))
+        return open.map { AnyView(DisclosureGroup(isExpanded: $0, content: inner, label: { l })) } ?? AnyView(DisclosureGroup(content: inner, label: { l }))
     }
 }
 /// A row for each of some values
@@ -241,18 +276,12 @@ public struct TableOutlineGroupContent<Data: RandomAccessCollection>: OwnRows wh
     public typealias TableRowValue = Data.Element
     public typealias TableRowBody = Never
     let data: Data, children: KeyPath<Data.Element, Data?>
-    func rows(_ c: @escaping CellOf) -> AnyView { AnyView(InOneColumn(own: OutlineGroup(data, children: children) { c($0) })) }
-}
-/// Trees are told apart from rows only where there is one column.
-private struct InOneColumn<V: View>: View {
-    let own: V
-    @Environment(\.isInTable) private var isInTable
-    var body: some View { if isInTable { let _: Never = unready("a table whose rows open, where there is room for more than its first column") } else { own } }
+    func rows(_ c: @escaping CellOf) -> AnyView { AnyView(OutlineGroup(data, children: children) { c($0) }) }
 }
 public struct TupleTableRowContent<Value: Identifiable, T>: OwnRows {
     public typealias TableRowValue = Value
     public typealias TableRowBody = Never
-    public let value: T
+    public var value: T
     let all: [any TableRowContent]
     nonisolated init(_ v: T, _ all: [any TableRowContent]) { (value, self.all) = (v, all) }
     func rows(_ c: @escaping CellOf) -> AnyView { AnyView(ForEach(all.indices, id: \.self) { SwiftUI.rows(all[$0], c) }) }
@@ -286,8 +315,8 @@ extension ForEach: TableRowContent where Content: TableRowContent {
     public typealias TableRowValue = Content.TableRowValue
     public typealias TableRowBody = Never
     public var tableRowBody: Never { return fatalError() }
-    public nonisolated init<V>(_ data: Data, @TableRowBuilder<V> content: @escaping (Data.Element) -> Content) where Data.Element: Identifiable, ID == Data.Element.ID, V == Content.TableRowValue { self.init(data: data, id: { $0.id }, content: content) }
-    public nonisolated init<V>(_ data: Data, id: KeyPath<Data.Element, ID>, @TableRowBuilder<V> content: @escaping (Data.Element) -> Content) where V == Content.TableRowValue { self.init(data: data, id: { $0[keyPath: id] }, content: content) }
+    @_disfavoredOverload public nonisolated init<V>(_ data: Data, @TableRowBuilder<V> content: @escaping (Data.Element) -> Content) where Data.Element: Identifiable, ID == Data.Element.ID, V == Content.TableRowValue { self.init(data: data, id: { $0.id }, content: content) }
+    @_disfavoredOverload public nonisolated init<V>(_ data: Data, id: KeyPath<Data.Element, ID>, @TableRowBuilder<V> content: @escaping (Data.Element) -> Content) where V == Content.TableRowValue { self.init(data: data, id: { $0[keyPath: id] }, content: content) }
 }
 extension ForEach where Data.Element: Identifiable, ID == Data.Element.ID, Content == TableRow<Data.Element> { public nonisolated init(_ data: Data) { self.init(data: data, id: { $0.id }, content: { TableRow($0) }) } }
 extension ForEach: Rowed where Content: TableRowContent { func rows(_ c: @escaping CellOf) -> AnyView { let f = content; return AnyView(ForEach<Data, ID, AnyView>(data: data, id: id) { SwiftUI.rows(f($0), c) }) } }
@@ -296,7 +325,7 @@ extension OutlineGroup: TableRowContent where Parent: TableRowContent, Parent ==
     public typealias TableRowBody = Never
     public var tableRowBody: Never { return fatalError() }
 }
-extension OutlineGroup: Rowed where Parent: TableRowContent, Parent == Leaf, Parent == Subgroup, Data.Element == Parent.TableRowValue { func rows(_ c: @escaping CellOf) -> AnyView { AnyView(InOneColumn(own: Self.tree(all, c))) } }
+extension OutlineGroup: Rowed where Parent: TableRowContent, Parent == Leaf, Parent == Subgroup, Data.Element == Parent.TableRowValue { func rows(_ c: @escaping CellOf) -> AnyView { AnyView(Self.tree(all, c)) } }
 extension OutlineGroup where Parent: TableRowContent, Parent == Leaf {
     fileprivate static func tree(_ all: [One], _ c: @escaping CellOf) -> AnyView {
         AnyView(ForEach(all) { one in
@@ -305,12 +334,18 @@ extension OutlineGroup where Parent: TableRowContent, Parent == Leaf {
         })
     }
 }
-extension OutlineGroup where Data.Element: Identifiable, ID == Data.Element.ID, Parent == TableRow<Data.Element>, Leaf == TableRow<Data.Element>, Subgroup == TableRow<Data.Element> {
-    /// Its rows are those of the table, each with what is in it under it.
-    public nonisolated init<DataElement>(_ data: Data, children: KeyPath<DataElement, Data?>) where ID == DataElement.ID, DataElement: Identifiable, DataElement == Data.Element {
-        func all(_ d: Data) -> [One] { d.map { e in One(id: e.id, leaf: { TableRow(e) }, inner: nil, under: e[keyPath: children].map { d in { all(d) } }) } }
-        self.all = all(data)
+/// Its rows are those of the table, each with what is in it under it.
+extension OutlineGroup where ID == Data.Element.ID, Parent: TableRowContent, Parent == Leaf, Leaf == Subgroup, Data.Element == Parent.TableRowValue, Data.Element: Identifiable {
+    nonisolated private init(of root: some Sequence<Data.Element>, _ id: @escaping (Data.Element) -> ID, _ children: @escaping (Data.Element) -> Data?, _ row: @escaping (Data.Element) -> Leaf) {
+        func all(_ d: some Sequence<Data.Element>) -> [One] { d.map { e in One(id: id(e), leaf: { row(e) }, inner: nil, under: children(e).map { d in { all(d) } }) } }
+        self.all = all(root)
     }
+    public nonisolated init<DataElement>(_ data: Data, children: KeyPath<DataElement, Data?>) where ID == DataElement.ID, Parent == TableRow<DataElement>, Leaf == TableRow<DataElement>, Subgroup == TableRow<DataElement>, DataElement: Identifiable, DataElement == Data.Element { self.init(of: data, { $0.id }, { $0[keyPath: children] }) { TableRow($0) } }
+    public nonisolated init<DataElement>(_ root: DataElement, children: KeyPath<DataElement, Data?>) where ID == DataElement.ID, Parent == TableRow<DataElement>, Leaf == TableRow<DataElement>, Subgroup == TableRow<DataElement>, DataElement: Identifiable, DataElement == Data.Element { self.init(of: CollectionOfOne(root), { $0.id }, { $0[keyPath: children] }) { TableRow($0) } }
+    public nonisolated init<DataElement>(_ data: Data, children: KeyPath<DataElement, Data?>, @TableRowBuilder<DataElement> content: @escaping (DataElement) -> Leaf) where ID == DataElement.ID, DataElement: Identifiable, DataElement == Data.Element { self.init(of: data, { $0.id }, { $0[keyPath: children] }, content) }
+    public nonisolated init<DataElement>(_ root: DataElement, children: KeyPath<DataElement, Data?>, @TableRowBuilder<DataElement> content: @escaping (DataElement) -> Leaf) where ID == DataElement.ID, DataElement: Identifiable, DataElement == Data.Element { self.init(of: CollectionOfOne(root), { $0.id }, { $0[keyPath: children] }, content) }
+    public nonisolated init<DataElement>(_ data: Data, id: KeyPath<DataElement, ID>, children: KeyPath<DataElement, Data?>, @TableRowBuilder<DataElement> content: @escaping (DataElement) -> Leaf) where ID == DataElement.ID, DataElement: Identifiable, DataElement == Data.Element { self.init(of: data, { $0[keyPath: id] }, { $0[keyPath: children] }, content) }
+    public nonisolated init<DataElement>(_ root: DataElement, id: KeyPath<DataElement, ID>, children: KeyPath<DataElement, Data?>, @TableRowBuilder<DataElement> content: @escaping (DataElement) -> Leaf) where ID == DataElement.ID, DataElement: Identifiable, DataElement == Data.Element { self.init(of: CollectionOfOne(root), { $0[keyPath: id] }, { $0[keyPath: children] }, content) }
 }
 extension OutlineSubgroupChildren: TableRowContent { public typealias TableRowValue = Never; public typealias TableRowBody = Never; public var tableRowBody: Never { return fatalError() } }
 extension Optional: TableRowContent where Wrapped: TableRowContent { public typealias TableRowBody = Never; public var tableRowBody: Never { return fatalError() } }
@@ -370,9 +405,11 @@ extension Table: Made {
         let all = columns(all).filter { c in let said = c.id.flatMap { custom?($0) } ?? .automatic; return (said == .automatic ? c.shows : said) != .hidden }
         if n.env.horizontalSizeClass == .regular {
             let heads = n.env.told("tableColumnHeaders") as Visibility? != .hidden
-            List<Value.ID, AnyView>(choice: choice, content: rows(own) { v in AnyView(TableLine(columns: all, value: v, id: (v as? Value)?.id, choice: choice)) })
-                .environment(\.isInTable, true).listStyle(TableLook())
-                .safeAreaBar(edge: .top, spacing: 0) { if heads { TableHead(columns: all, order: order) } }
+            List<Value.ID, _>(choice: choice, content: Group {
+                if heads { Section { EmptyView() } header: { TableHead(columns: all, order: order, asks: choice?.many == true) } }
+                rows(own) { v in AnyView(TableLine(columns: all, value: v, id: (v as? Value)?.id, choice: choice)) }
+            })
+            .environment(\.tableDepth, 0).listStyle(TableLook())
         } else { List<Value.ID, AnyView>(choice: choice, content: rows(own) { v in all.first?.cell(v) ?? AnyView(EmptyView()) }).listStyle(.plain) }
     }
 }
@@ -402,10 +439,12 @@ extension KeyPathComparator: OnPath { fileprivate var path: AnyKeyPath { keyPath
 
 /// Rows that are as wide as a card without one, with a pill behind those that are chosen
 struct TableLook: ListStyle {}
-private nonisolated(unsafe) let inTable = OwnKey(false)
-extension EnvironmentValues { var isInTable: Bool { get { self[own: inTable] } set { self[own: inTable] = newValue } } }
+private nonisolated(unsafe) let depth = OwnKey(Int?.none)
+/// How many others a row of a table is in, where that shows its columns
+extension EnvironmentValues { var tableDepth: Int? { get { self[own: depth] } set { self[own: depth] = newValue } } }
 
 /// What a table shows at the places of its columns, eight points apart: what may be wider is as wide as there is room, all of them alike.
+/// What needs more room than there is goes out at both sides.
 private struct Across: Layout {
     let columns: [ColumnOf]
     func widths(_ room: CGFloat) -> [CGFloat] {
@@ -422,9 +461,10 @@ private struct Across: Layout {
         return CGSize(width: w, height: zip(subviews, widths(w)).map { $0.sizeThatFits(ProposedViewSize(width: $1, height: nil)).height }.max() ?? 0)
     }
     func placeSubviews(in r: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = r.minX
-        for (i, w) in widths(r.width).enumerated() where i < subviews.count {
-            let how = columns[i].aligns.name, k: CGFloat = how == "center" ? 0.5 : how == "trailing" || how.hasPrefix("numeric") ? 1 : 0
+        let all = widths(r.width)
+        var x = r.minX + min(0, r.width - all.reduce(8 * CGFloat(all.count - 1), +)) / 2
+        for (i, w) in all.enumerated() where i < subviews.count {
+            let k = columns[i].aligns.place
             subviews[i].place(at: CGPoint(x: x + w * k, y: r.midY), anchor: UnitPoint(x: k, y: 0.5), proposal: ProposedViewSize(width: w, height: nil))
             x += w + 8
         }
@@ -432,78 +472,82 @@ private struct Across: Layout {
 }
 private struct TableLine: View {
     let columns: [ColumnOf], value: Any, id: Any?, choice: Choice?
+    @Environment(\.tableDepth) private var depth
+    @Environment(\.editMode) private var edits
     var body: some View {
-        let on = choice.map { c in id.flatMap { c.fits($0) }.map { c.now().contains($0) } ?? false } ?? false
-        Across(columns: columns) { ForEach(columns.indices, id: \.self) { i in HStack(spacing: 0) { columns[i].cell(value) }.foregroundStyle(i == 0 ? HierarchicalShapeStyle.primary : .secondary) } }
-            .foregroundStyle(on ? Color.white : .primary).fontWeight(on ? .medium : nil)
+        let on = choice.map { c in id.flatMap { c.fits($0) }.map { c.now().contains($0) } ?? false } ?? false, far = 20 * CGFloat(depth ?? 0)
+        Across(columns: columns) { ForEach(columns.indices, id: \.self) { i in HStack(spacing: 0) { columns[i].cell(value) }.padding(.leading, i == 0 ? far : 0).foregroundStyle(i == 0 ? HierarchicalShapeStyle.primary : .secondary) } }
+            .foregroundStyle(on ? Color.white : .primary).fontWeight(on && edits?.wrappedValue.isEditing != true ? .medium : nil).lineLimit(1)
             .environment(\.backgroundProminence, on ? .increased : .standard)
+            .alignmentGuide(.listRowSeparatorLeading) { _ in far }
     }
 }
 private struct AfterIt: LabelStyle { func makeBody(configuration c: Configuration) -> some View { HStack(spacing: 8) { c.title; c.icon } } }
 /// The names of the columns, which put the rows in order where those say how
 private struct TableHead: View {
-    let columns: [ColumnOf], order: Ordering?
+    let columns: [ColumnOf], order: Ordering?, asks: Bool
+    @Environment(\.editMode) private var edits
     var body: some View {
+        // Beside the circles of what can be chosen the first is as far in once more.
+        let far: CGFloat = asks && edits?.wrappedValue.isEditing == true ? 36 : 0
         Across(columns: columns) {
             ForEach(columns.indices, id: \.self) { i in
-                if let order, let c = columns[i].sorts {
-                    let way = order.way(c)
-                    Button { order.tap(c) } label: {
-                        Group { if let way { Label { columns[i].label } icon: { Image(systemName: way == .forward ? "chevron.up" : "chevron.down").imageScale(.small) }.labelStyle(AfterIt()) } else { columns[i].label } }
-                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain).foregroundStyle(.tint)
-                } else { HStack(spacing: 0) { columns[i].label } }
+                let k = columns[i].aligns.place
+                Group {
+                    if let order, let c = columns[i].sorts {
+                        let way = order.way(c)
+                        Button { order.tap(c) } label: {
+                            Group { if let way { Label { columns[i].label } icon: { Image(systemName: way == .forward ? "chevron.up" : "chevron.down").imageScale(.small) }.labelStyle(AfterIt()) } else { columns[i].label } }
+                                .frame(maxWidth: .infinity, alignment: Alignment(horizontal: k == 0 ? .leading : k == 1 ? .trailing : .center, vertical: .center)).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    } else { HStack(spacing: 0) { columns[i].label } }
+                }
+                .padding(.leading, i == 0 ? far : 0)
             }
         }
-        .font(.subheadline.weight(.semibold)).lineLimit(1)
-        .padding(.horizontal, 24).frame(height: 40)
+        .padding(.leading, far)
+        .font(.subheadline.weight(.semibold)).foregroundStyle(.tint).lineLimit(1)
     }
 }
 extension Table { public nonisolated init<Data: RandomAccessCollection>(_ data: Data, @TableColumnBuilder<Value, Never> columns: () -> Columns) where Rows == TableForEachContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Never { (choice, own, all) = (nil, TableForEachContent(data), columns()) } }
-extension Table { public nonisolated init<Data: RandomAccessCollection>(_ data: Data, children: KeyPath<Value, Data?>, @TableColumnBuilder<Value, Never> columns: () -> Columns) where Rows == TableOutlineGroupContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Never { (choice, own, all) = (nil, TableOutlineGroupContent(data: data, children: children), columns()) } }
 extension Table { public nonisolated init(of: Value.Type, @TableColumnBuilder<Value, Never> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) where Columns.TableColumnSortComparator == Never { (choice, own, all) = (nil, rows(), columns()) } }
 extension Table { public nonisolated init<Data: RandomAccessCollection>(_ data: Data, columnCustomization: Binding<TableColumnCustomization<Value>>, @TableColumnBuilder<Value, Never> columns: () -> Columns) where Rows == TableForEachContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Never { (choice, own, all) = (nil, TableForEachContent(data), columns()); custom = { columnCustomization.wrappedValue[visibility: $0] } } }
-extension Table { public nonisolated init<Data: RandomAccessCollection>(_ data: Data, children: KeyPath<Value, Data?>, columnCustomization: Binding<TableColumnCustomization<Value>>, @TableColumnBuilder<Value, Never> columns: () -> Columns) where Rows == TableOutlineGroupContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Never { (choice, own, all) = (nil, TableOutlineGroupContent(data: data, children: children), columns()); custom = { columnCustomization.wrappedValue[visibility: $0] } } }
+extension Table { public nonisolated init<Data: RandomAccessCollection>(_ data: Data, children: KeyPath<Value, Data?>, columnCustomization: Binding<TableColumnCustomization<Value>>? = nil, @TableColumnBuilder<Value, Never> columns: () -> Columns) where Rows == TableOutlineGroupContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Never { (choice, own, all) = (nil, TableOutlineGroupContent(data: data, children: children), columns()); if let columnCustomization { custom = { columnCustomization.wrappedValue[visibility: $0] } } } }
 extension Table { public nonisolated init(of: Value.Type, columnCustomization: Binding<TableColumnCustomization<Value>>, @TableColumnBuilder<Value, Never> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) where Columns.TableColumnSortComparator == Never { (choice, own, all) = (nil, rows(), columns()); custom = { columnCustomization.wrappedValue[visibility: $0] } } }
 extension Table { public nonisolated init<Data: RandomAccessCollection>(_ data: Data, selection: Binding<Value.ID?>, @TableColumnBuilder<Value, Never> columns: () -> Columns) where Rows == TableForEachContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Never { (choice, own, all) = (Choice(selection), TableForEachContent(data), columns()) } }
-extension Table { public nonisolated init<Data: RandomAccessCollection>(_ data: Data, children: KeyPath<Value, Data?>, selection: Binding<Value.ID?>, @TableColumnBuilder<Value, Never> columns: () -> Columns) where Rows == TableOutlineGroupContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Never { (choice, own, all) = (Choice(selection), TableOutlineGroupContent(data: data, children: children), columns()) } }
 extension Table { public nonisolated init(selection: Binding<Value.ID?>, @TableColumnBuilder<Value, Never> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) where Columns.TableColumnSortComparator == Never { (choice, own, all) = (Choice(selection), rows(), columns()) } }
 extension Table { public nonisolated init(of: Value.Type, selection: Binding<Value.ID?>, @TableColumnBuilder<Value, Never> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) where Columns.TableColumnSortComparator == Never { (choice, own, all) = (Choice(selection), rows(), columns()) } }
 extension Table { public nonisolated init<Data: RandomAccessCollection>(_ data: Data, selection: Binding<Value.ID?>, columnCustomization: Binding<TableColumnCustomization<Value>>, @TableColumnBuilder<Value, Never> columns: () -> Columns) where Rows == TableForEachContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Never { (choice, own, all) = (Choice(selection), TableForEachContent(data), columns()); custom = { columnCustomization.wrappedValue[visibility: $0] } } }
-extension Table { public nonisolated init<Data: RandomAccessCollection>(_ data: Data, children: KeyPath<Value, Data?>, selection: Binding<Value.ID?>, columnCustomization: Binding<TableColumnCustomization<Value>>, @TableColumnBuilder<Value, Never> columns: () -> Columns) where Rows == TableOutlineGroupContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Never { (choice, own, all) = (Choice(selection), TableOutlineGroupContent(data: data, children: children), columns()); custom = { columnCustomization.wrappedValue[visibility: $0] } } }
+extension Table { public nonisolated init<Data: RandomAccessCollection>(_ data: Data, children: KeyPath<Value, Data?>, selection: Binding<Value.ID?>, columnCustomization: Binding<TableColumnCustomization<Value>>? = nil, @TableColumnBuilder<Value, Never> columns: () -> Columns) where Rows == TableOutlineGroupContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Never { (choice, own, all) = (Choice(selection), TableOutlineGroupContent(data: data, children: children), columns()); if let columnCustomization { custom = { columnCustomization.wrappedValue[visibility: $0] } } } }
 extension Table { public nonisolated init(selection: Binding<Value.ID?>, columnCustomization: Binding<TableColumnCustomization<Value>>, @TableColumnBuilder<Value, Never> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) where Columns.TableColumnSortComparator == Never { (choice, own, all) = (Choice(selection), rows(), columns()); custom = { columnCustomization.wrappedValue[visibility: $0] } } }
 extension Table { public nonisolated init(of: Value.Type, selection: Binding<Value.ID?>, columnCustomization: Binding<TableColumnCustomization<Value>>, @TableColumnBuilder<Value, Never> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) where Columns.TableColumnSortComparator == Never { (choice, own, all) = (Choice(selection), rows(), columns()); custom = { columnCustomization.wrappedValue[visibility: $0] } } }
 extension Table { public nonisolated init<Data: RandomAccessCollection>(_ data: Data, selection: Binding<Set<Value.ID>>, @TableColumnBuilder<Value, Never> columns: () -> Columns) where Rows == TableForEachContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Never { (choice, own, all) = (Choice(selection), TableForEachContent(data), columns()) } }
-extension Table { public nonisolated init<Data: RandomAccessCollection>(_ data: Data, children: KeyPath<Value, Data?>, selection: Binding<Set<Value.ID>>, @TableColumnBuilder<Value, Never> columns: () -> Columns) where Rows == TableOutlineGroupContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Never { (choice, own, all) = (Choice(selection), TableOutlineGroupContent(data: data, children: children), columns()) } }
 extension Table { public nonisolated init(selection: Binding<Set<Value.ID>>, @TableColumnBuilder<Value, Never> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) where Columns.TableColumnSortComparator == Never { (choice, own, all) = (Choice(selection), rows(), columns()) } }
 extension Table { public nonisolated init(of: Value.Type, selection: Binding<Set<Value.ID>>, @TableColumnBuilder<Value, Never> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) where Columns.TableColumnSortComparator == Never { (choice, own, all) = (Choice(selection), rows(), columns()) } }
 extension Table { public nonisolated init<Data: RandomAccessCollection>(_ data: Data, selection: Binding<Set<Value.ID>>, columnCustomization: Binding<TableColumnCustomization<Value>>, @TableColumnBuilder<Value, Never> columns: () -> Columns) where Rows == TableForEachContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Never { (choice, own, all) = (Choice(selection), TableForEachContent(data), columns()); custom = { columnCustomization.wrappedValue[visibility: $0] } } }
-extension Table { public nonisolated init<Data: RandomAccessCollection>(_ data: Data, children: KeyPath<Value, Data?>, selection: Binding<Set<Value.ID>>, columnCustomization: Binding<TableColumnCustomization<Value>>, @TableColumnBuilder<Value, Never> columns: () -> Columns) where Rows == TableOutlineGroupContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Never { (choice, own, all) = (Choice(selection), TableOutlineGroupContent(data: data, children: children), columns()); custom = { columnCustomization.wrappedValue[visibility: $0] } } }
+extension Table { public nonisolated init<Data: RandomAccessCollection>(_ data: Data, children: KeyPath<Value, Data?>, selection: Binding<Set<Value.ID>>, columnCustomization: Binding<TableColumnCustomization<Value>>? = nil, @TableColumnBuilder<Value, Never> columns: () -> Columns) where Rows == TableOutlineGroupContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Never { (choice, own, all) = (Choice(selection), TableOutlineGroupContent(data: data, children: children), columns()); if let columnCustomization { custom = { columnCustomization.wrappedValue[visibility: $0] } } } }
 extension Table { public nonisolated init(selection: Binding<Set<Value.ID>>, columnCustomization: Binding<TableColumnCustomization<Value>>, @TableColumnBuilder<Value, Never> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) where Columns.TableColumnSortComparator == Never { (choice, own, all) = (Choice(selection), rows(), columns()); custom = { columnCustomization.wrappedValue[visibility: $0] } } }
 extension Table { public nonisolated init(of: Value.Type, selection: Binding<Set<Value.ID>>, columnCustomization: Binding<TableColumnCustomization<Value>>, @TableColumnBuilder<Value, Never> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) where Columns.TableColumnSortComparator == Never { (choice, own, all) = (Choice(selection), rows(), columns()); custom = { columnCustomization.wrappedValue[visibility: $0] } } }
 extension Table { public nonisolated init<Data: RandomAccessCollection, Sort: SortComparator>(_ data: Data, sortOrder: Binding<[Sort]>, @TableColumnBuilder<Value, Sort> columns: () -> Columns) where Rows == TableForEachContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Sort { (choice, own, all) = (nil, TableForEachContent(data), columns()); order = Ordering(sortOrder) } }
-extension Table { public nonisolated init<Data: RandomAccessCollection, Sort: SortComparator>(_ data: Data, children: KeyPath<Value, Data?>, sortOrder: Binding<[Sort]>, @TableColumnBuilder<Value, Sort> columns: () -> Columns) where Rows == TableOutlineGroupContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Sort { (choice, own, all) = (nil, TableOutlineGroupContent(data: data, children: children), columns()); order = Ordering(sortOrder) } }
 extension Table { public nonisolated init<Sort: SortComparator>(sortOrder: Binding<[Sort]>, @TableColumnBuilder<Value, Sort> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) where Columns.TableColumnSortComparator == Sort { (choice, own, all) = (nil, rows(), columns()); order = Ordering(sortOrder) } }
 extension Table { public nonisolated init<Sort: SortComparator>(of: Value.Type, sortOrder: Binding<[Sort]>, @TableColumnBuilder<Value, Sort> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) where Columns.TableColumnSortComparator == Sort { (choice, own, all) = (nil, rows(), columns()); order = Ordering(sortOrder) } }
 extension Table { public nonisolated init<Data: RandomAccessCollection, Sort: SortComparator>(_ data: Data, sortOrder: Binding<[Sort]>, columnCustomization: Binding<TableColumnCustomization<Value>>, @TableColumnBuilder<Value, Sort> columns: () -> Columns) where Rows == TableForEachContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Sort { (choice, own, all) = (nil, TableForEachContent(data), columns()); order = Ordering(sortOrder); custom = { columnCustomization.wrappedValue[visibility: $0] } } }
-extension Table { public nonisolated init<Data: RandomAccessCollection, Sort: SortComparator>(_ data: Data, children: KeyPath<Value, Data?>, sortOrder: Binding<[Sort]>, columnCustomization: Binding<TableColumnCustomization<Value>>, @TableColumnBuilder<Value, Sort> columns: () -> Columns) where Rows == TableOutlineGroupContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Sort { (choice, own, all) = (nil, TableOutlineGroupContent(data: data, children: children), columns()); order = Ordering(sortOrder); custom = { columnCustomization.wrappedValue[visibility: $0] } } }
+extension Table { public nonisolated init<Data: RandomAccessCollection, Sort: SortComparator>(_ data: Data, children: KeyPath<Value, Data?>, sortOrder: Binding<[Sort]>, columnCustomization: Binding<TableColumnCustomization<Value>>? = nil, @TableColumnBuilder<Value, Sort> columns: () -> Columns) where Rows == TableOutlineGroupContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Sort { (choice, own, all) = (nil, TableOutlineGroupContent(data: data, children: children), columns()); order = Ordering(sortOrder); if let columnCustomization { custom = { columnCustomization.wrappedValue[visibility: $0] } } } }
 extension Table { public nonisolated init<Sort: SortComparator>(sortOrder: Binding<[Sort]>, columnCustomization: Binding<TableColumnCustomization<Value>>, @TableColumnBuilder<Value, Sort> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) where Columns.TableColumnSortComparator == Sort { (choice, own, all) = (nil, rows(), columns()); order = Ordering(sortOrder); custom = { columnCustomization.wrappedValue[visibility: $0] } } }
 extension Table { public nonisolated init<Sort: SortComparator>(of: Value.Type, sortOrder: Binding<[Sort]>, columnCustomization: Binding<TableColumnCustomization<Value>>, @TableColumnBuilder<Value, Sort> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) where Columns.TableColumnSortComparator == Sort { (choice, own, all) = (nil, rows(), columns()); order = Ordering(sortOrder); custom = { columnCustomization.wrappedValue[visibility: $0] } } }
 extension Table { public nonisolated init<Data: RandomAccessCollection, Sort: SortComparator>(_ data: Data, selection: Binding<Value.ID?>, sortOrder: Binding<[Sort]>, @TableColumnBuilder<Value, Sort> columns: () -> Columns) where Rows == TableForEachContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Sort { (choice, own, all) = (Choice(selection), TableForEachContent(data), columns()); order = Ordering(sortOrder) } }
-extension Table { public nonisolated init<Data: RandomAccessCollection, Sort: SortComparator>(_ data: Data, children: KeyPath<Value, Data?>, selection: Binding<Value.ID?>, sortOrder: Binding<[Sort]>, @TableColumnBuilder<Value, Sort> columns: () -> Columns) where Rows == TableOutlineGroupContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Sort { (choice, own, all) = (Choice(selection), TableOutlineGroupContent(data: data, children: children), columns()); order = Ordering(sortOrder) } }
 extension Table { public nonisolated init<Sort: SortComparator>(selection: Binding<Value.ID?>, sortOrder: Binding<[Sort]>, @TableColumnBuilder<Value, Sort> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) where Columns.TableColumnSortComparator == Sort { (choice, own, all) = (Choice(selection), rows(), columns()); order = Ordering(sortOrder) } }
 extension Table { public nonisolated init<Sort: SortComparator>(of: Value.Type, selection: Binding<Value.ID?>, sortOrder: Binding<[Sort]>, @TableColumnBuilder<Value, Sort> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) where Columns.TableColumnSortComparator == Sort { (choice, own, all) = (Choice(selection), rows(), columns()); order = Ordering(sortOrder) } }
 extension Table { public nonisolated init<Data: RandomAccessCollection, Sort: SortComparator>(_ data: Data, selection: Binding<Value.ID?>, sortOrder: Binding<[Sort]>, columnCustomization: Binding<TableColumnCustomization<Value>>, @TableColumnBuilder<Value, Sort> columns: () -> Columns) where Rows == TableForEachContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Sort { (choice, own, all) = (Choice(selection), TableForEachContent(data), columns()); order = Ordering(sortOrder); custom = { columnCustomization.wrappedValue[visibility: $0] } } }
-extension Table { public nonisolated init<Data: RandomAccessCollection, Sort: SortComparator>(_ data: Data, children: KeyPath<Value, Data?>, selection: Binding<Value.ID?>, sortOrder: Binding<[Sort]>, columnCustomization: Binding<TableColumnCustomization<Value>>, @TableColumnBuilder<Value, Sort> columns: () -> Columns) where Rows == TableOutlineGroupContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Sort { (choice, own, all) = (Choice(selection), TableOutlineGroupContent(data: data, children: children), columns()); order = Ordering(sortOrder); custom = { columnCustomization.wrappedValue[visibility: $0] } } }
+extension Table { public nonisolated init<Data: RandomAccessCollection, Sort: SortComparator>(_ data: Data, children: KeyPath<Value, Data?>, selection: Binding<Value.ID?>, sortOrder: Binding<[Sort]>, columnCustomization: Binding<TableColumnCustomization<Value>>? = nil, @TableColumnBuilder<Value, Sort> columns: () -> Columns) where Rows == TableOutlineGroupContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Sort { (choice, own, all) = (Choice(selection), TableOutlineGroupContent(data: data, children: children), columns()); order = Ordering(sortOrder); if let columnCustomization { custom = { columnCustomization.wrappedValue[visibility: $0] } } } }
 extension Table { public nonisolated init<Sort: SortComparator>(selection: Binding<Value.ID?>, sortOrder: Binding<[Sort]>, columnCustomization: Binding<TableColumnCustomization<Value>>, @TableColumnBuilder<Value, Sort> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) where Columns.TableColumnSortComparator == Sort { (choice, own, all) = (Choice(selection), rows(), columns()); order = Ordering(sortOrder); custom = { columnCustomization.wrappedValue[visibility: $0] } } }
 extension Table { public nonisolated init<Sort: SortComparator>(of: Value.Type, selection: Binding<Value.ID?>, sortOrder: Binding<[Sort]>, columnCustomization: Binding<TableColumnCustomization<Value>>, @TableColumnBuilder<Value, Sort> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) where Columns.TableColumnSortComparator == Sort { (choice, own, all) = (Choice(selection), rows(), columns()); order = Ordering(sortOrder); custom = { columnCustomization.wrappedValue[visibility: $0] } } }
 extension Table { public nonisolated init<Data: RandomAccessCollection, Sort: SortComparator>(_ data: Data, selection: Binding<Set<Value.ID>>, sortOrder: Binding<[Sort]>, @TableColumnBuilder<Value, Sort> columns: () -> Columns) where Rows == TableForEachContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Sort { (choice, own, all) = (Choice(selection), TableForEachContent(data), columns()); order = Ordering(sortOrder) } }
-extension Table { public nonisolated init<Data: RandomAccessCollection, Sort: SortComparator>(_ data: Data, children: KeyPath<Value, Data?>, selection: Binding<Set<Value.ID>>, sortOrder: Binding<[Sort]>, @TableColumnBuilder<Value, Sort> columns: () -> Columns) where Rows == TableOutlineGroupContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Sort { (choice, own, all) = (Choice(selection), TableOutlineGroupContent(data: data, children: children), columns()); order = Ordering(sortOrder) } }
 extension Table { public nonisolated init<Sort: SortComparator>(selection: Binding<Set<Value.ID>>, sortOrder: Binding<[Sort]>, @TableColumnBuilder<Value, Sort> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) where Columns.TableColumnSortComparator == Sort { (choice, own, all) = (Choice(selection), rows(), columns()); order = Ordering(sortOrder) } }
 extension Table { public nonisolated init<Sort: SortComparator>(of: Value.Type, selection: Binding<Set<Value.ID>>, sortOrder: Binding<[Sort]>, @TableColumnBuilder<Value, Sort> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) where Columns.TableColumnSortComparator == Sort { (choice, own, all) = (Choice(selection), rows(), columns()); order = Ordering(sortOrder) } }
 extension Table { public nonisolated init<Data: RandomAccessCollection, Sort: SortComparator>(_ data: Data, selection: Binding<Set<Value.ID>>, sortOrder: Binding<[Sort]>, columnCustomization: Binding<TableColumnCustomization<Value>>, @TableColumnBuilder<Value, Sort> columns: () -> Columns) where Rows == TableForEachContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Sort { (choice, own, all) = (Choice(selection), TableForEachContent(data), columns()); order = Ordering(sortOrder); custom = { columnCustomization.wrappedValue[visibility: $0] } } }
-extension Table { public nonisolated init<Data: RandomAccessCollection, Sort: SortComparator>(_ data: Data, children: KeyPath<Value, Data?>, selection: Binding<Set<Value.ID>>, sortOrder: Binding<[Sort]>, columnCustomization: Binding<TableColumnCustomization<Value>>, @TableColumnBuilder<Value, Sort> columns: () -> Columns) where Rows == TableOutlineGroupContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Sort { (choice, own, all) = (Choice(selection), TableOutlineGroupContent(data: data, children: children), columns()); order = Ordering(sortOrder); custom = { columnCustomization.wrappedValue[visibility: $0] } } }
+extension Table { public nonisolated init<Data: RandomAccessCollection, Sort: SortComparator>(_ data: Data, children: KeyPath<Value, Data?>, selection: Binding<Set<Value.ID>>, sortOrder: Binding<[Sort]>, columnCustomization: Binding<TableColumnCustomization<Value>>? = nil, @TableColumnBuilder<Value, Sort> columns: () -> Columns) where Rows == TableOutlineGroupContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Sort { (choice, own, all) = (Choice(selection), TableOutlineGroupContent(data: data, children: children), columns()); order = Ordering(sortOrder); if let columnCustomization { custom = { columnCustomization.wrappedValue[visibility: $0] } } } }
 extension Table { public nonisolated init<Sort: SortComparator>(selection: Binding<Set<Value.ID>>, sortOrder: Binding<[Sort]>, columnCustomization: Binding<TableColumnCustomization<Value>>, @TableColumnBuilder<Value, Sort> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) where Columns.TableColumnSortComparator == Sort { (choice, own, all) = (Choice(selection), rows(), columns()); order = Ordering(sortOrder); custom = { columnCustomization.wrappedValue[visibility: $0] } } }
 extension Table { public nonisolated init<Sort: SortComparator>(of: Value.Type, selection: Binding<Set<Value.ID>>, sortOrder: Binding<[Sort]>, columnCustomization: Binding<TableColumnCustomization<Value>>, @TableColumnBuilder<Value, Sort> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) where Columns.TableColumnSortComparator == Sort { (choice, own, all) = (Choice(selection), rows(), columns()); order = Ordering(sortOrder); custom = { columnCustomization.wrappedValue[visibility: $0] } } }
 

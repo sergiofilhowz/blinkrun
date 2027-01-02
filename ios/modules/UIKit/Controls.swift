@@ -22,7 +22,7 @@ private extension UIButton.ButtonType {
     open var imageView: UIImageView? { places(); return isSign ? nil : shown }
     /// Who asks for the words or the picture finds them where they belong, also before any layout: measured.
     private var placed: CGSize?, isPlacing = false
-    private func places() { if look == nil, placed != bounds.size, !isPlacing, !bounds.isEmpty { place() } }
+    private func places() { if let look { if !look.isDressed { look.dress() } } else if placed != bounds.size, !isPlacing { place() } }
     private func place() {
         isPlacing = true
         let c = bounds.inset(by: contentEdgeInsets)
@@ -90,7 +90,7 @@ private extension UIButton.ButtonType {
     open var preferredMenuElementOrder = UIContextMenuConfiguration.ElementOrder.automatic
     // A phone has no pointer, and its buttons look as on a tablet.
     open var isPointerInteractionEnabled = false, pointerStyleProvider: PointerStyleProvider?
-    public typealias PointerStyleProvider = (_ button: UIButton, _ proposedEffect: UIPointerEffect, _ proposedShape: UIPointerShape) -> UIPointerStyle?
+    public typealias PointerStyleProvider = UIButtonPointerStyleProvider
     open var preferredBehavioralStyle = UIBehavioralStyle.automatic
     open var behavioralStyle: UIBehavioralStyle { .pad }
     open var isHovered: Bool { false }
@@ -170,10 +170,10 @@ private extension UIButton.ButtonType {
         titleLabel.textColor = isPicked && colors[state] == nil ? .systemBackground : currentTitleColor
         titleLabel.shadowColor = currentTitleShadowColor
         titleLabel.alpha = isPicked ? 1 : pale
-        // The system's button shows a symbol large, unless the app said how.
-        func large(_ i: UIImage) -> UIImage { let i = i.renderingMode == .automatic ? i.withRenderingMode(.alwaysTemplate) : i; return i.symbolName != nil && i.symbolLook == Symbol.Look() ? i.with(look: Symbol.Look(scale: .large)) : i }
-        let sized = currentPreferredSymbolConfiguration.flatMap { c in currentImage?.symbolName == nil ? nil : currentImage?.applyingSymbolConfiguration(c) }
-        imageView.image = system ? sized.map { $0.renderingMode == .automatic ? $0.withRenderingMode(.alwaysTemplate) : $0 } ?? currentImage.map(large) : sized ?? currentImage
+        // The system's button shows a symbol large, unless the app said of its scale.
+        func large(_ i: UIImage) -> UIImage { (i.renderingMode == .automatic ? i.withRenderingMode(.alwaysTemplate) : i).inLarge }
+        let sized = currentPreferredSymbolConfiguration.flatMap { c in currentImage?.symbolName == nil ? nil : currentImage?.applyingSymbolConfiguration(c) }, image = system ? currentImage?.seen(traitCollection) : currentImage
+        imageView.image = system ? (sized ?? image).map(large) : sized ?? image
         if adjustsImageSizeForAccessibilityContentSizeCategory { imageView.image = imageView.image?.grown(traitCollection) }
         imageView.tintColor = isPicked ? .systemBackground : system && !isEnabled ? .tertiaryLabel : tintColor
         imageView.alpha = isPicked ? 1 : fades ? 0.5 : pale
@@ -356,12 +356,16 @@ private extension UIButton.ButtonType {
     }
     public override init(frame: CGRect) { super.init(frame: frame) }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
-    open override var intrinsicContentSize: CGSize { style == .large || style == .whiteLarge ? CGSize(width: 37, height: 37) : CGSize(width: 20, height: 20) }
+    open override var intrinsicContentSize: CGSize { let s: CGFloat = side ?? (isLarge ? 37 : 20); return CGSize(width: s, height: s) }
+    /// How large it is where that isn't for its style to say, which goes on saying what its strokes are like
+    var side: CGFloat? { didSet { if side != oldValue { invalidateIntrinsicContentSize(); setNeedsDisplay() } } }
+    private var isLarge: Bool { style == .large || style == .whiteLarge }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { intrinsicContentSize }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let s = intrinsicContentSize
-        if isAnimating || !hidesWhenStopped { Looks.spinner(into: list, in: CGRect(x: bounds.midX - s.width / 2, y: bounds.midY - s.height / 2, width: s.width, height: s.height), color.resolvedColor(with: traitCollection).cgColor) }
+        if isAnimating || !hidesWhenStopped { Looks.spinner(into: list, in: CGRect(x: bounds.midX - s.width / 2, y: bounds.midY - s.height / 2, width: s.width, height: s.height), color.resolvedColor(with: traitCollection).cgColor, large: isLarge) }
     }
     open func startAnimating() { isAnimating = true; isHidden = false }
     open func stopAnimating() { isAnimating = false; isHidden = hidesWhenStopped }
 }
+public typealias UIButtonPointerStyleProvider = (_ button: UIButton, _ proposedEffect: UIPointerEffect, _ proposedShape: UIPointerShape) -> UIPointerStyle?

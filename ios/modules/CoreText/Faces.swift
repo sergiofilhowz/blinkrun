@@ -164,8 +164,16 @@ public func CTFontCopyName(_ f: CTFont, _ key: CFString) -> CFString? {
 public func CTFontCopyDefaultCascadeListForLanguages(_ f: CTFont, _ languages: CFArray?) -> CFArray? { Faces.others(of: f.face).compactMap { Faces.usual($0) }.map { CTFontDescriptor([kCTFontNameAttribute: $0.postScript]) } as NSArray }
 public func CTFontCopyDisplayName(_ f: CTFont) -> CFString { f.names.full as CFString }
 public func CTFontCopyLocalizedName(_ f: CTFont, _ key: CFString, _ language: UnsafeMutablePointer<Unmanaged<CFString>?>?) -> CFString? { CTFontCopyName(f, key) }
-public func CTFontGetSymbolicTraits(_ f: CTFont) -> CTFontSymbolicTraits { CTFontSymbolicTraits(rawValue: f.lentName == Writers.pictures ? 0xC000_2000 : f.descriptor.signs) }
-public func CTFontCopyTraits(_ f: CTFont) -> CFDictionary { [kCTFontSymbolicTrait: f.descriptor.signs, kCTFontWeightTrait: f.weight, kCTFontWidthTrait: f.width, kCTFontSlantTrait: f.face?.lean ?? (f.descriptor.signs & 1 != 0 ? 0.07 : 0)] as [NSString: Any] as CFDictionary }
+public func CTFontGetSymbolicTraits(_ f: CTFont) -> CTFontSymbolicTraits { CTFontSymbolicTraits(rawValue: f.signs) }
+extension CTFont {
+    /// What Core Text says of a font, which isn't all that its description says: the system's own are made of several.
+    fileprivate var signs: UInt32 {
+        if lentName == Writers.pictures { return 0xC000_2000 }
+        guard isSystem else { return descriptor.signs }
+        return (lentName == nil ? descriptor.signs : descriptor.signs & ~(1 << 10)) | 1 << 14 | (spread < 0 ? 1 << 15 : spread > 0 ? 1 << 16 : 0)
+    }
+}
+public func CTFontCopyTraits(_ f: CTFont) -> CFDictionary { [kCTFontSymbolicTrait: f.signs, kCTFontWeightTrait: NSNumber(value: f.isSystem ? Double(Float(f.weight)) : Double(f.weight)), kCTFontWidthTrait: f.width, kCTFontSlantTrait: f.face?.lean ?? (f.descriptor.signs & 1 != 0 ? 0.07 : 0)] as [NSString: Any] as CFDictionary }
 public func CTFontGetUnitsPerEm(_ f: CTFont) -> UInt32 { UInt32(f.file?.unitsPerEm ?? f.face?.unitsPerEm ?? 2048) }
 public func CTFontGetSlantAngle(_ f: CTFont) -> CGFloat { f.file.map { CGFloat($0.italicAngle) } ?? f.face?.angle ?? (f.descriptor.signs & 1 != 0 ? -10 : 0) }
 public func CTFontCreateCopyWithSymbolicTraits(_ f: CTFont, _ size: CGFloat, _ matrix: UnsafePointer<CGAffineTransform>?, _ traits: CTFontSymbolicTraits, _ mask: CTFontSymbolicTraits) -> CTFont? {

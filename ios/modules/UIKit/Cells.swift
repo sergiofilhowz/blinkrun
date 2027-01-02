@@ -330,12 +330,19 @@ final class Hairline: UIView {
     private var inset: UIEdgeInsets?
     /// In groups that are edited the line begins with the words where one reads from the right, and further out where one reads from the left: both measured.
     open var separatorInset: UIEdgeInsets {
-        get { told ?? table.map { t in UIEdgeInsets(top: 0, left: t.style == .insetGrouped ? edits && start > 0 ? flips ? 16 + start + indent : 16 : 20 : 20, bottom: 0, right: t.style == .insetGrouped ? 20 : max(16, t.sideRoom)) }.map { var e = $0; e.left = pictureEnd ?? e.left - near + clear.lead; e.right += clear.end; return e } ?? UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 0) }
-        set { inset = newValue; setNeedsLayout() }
+        get { edges ?? table.map { t in UIEdgeInsets(top: 0, left: t.style == .insetGrouped ? edits && start > 0 ? flips ? 16 + start + indent : 16 : 20 : 20, bottom: 0, right: t.style == .insetGrouped ? 20 : max(16, t.sideRoom)) }.map { var e = $0; e.left = pictureEnd ?? e.left - near + clear.lead; e.right += clear.end; return e } ?? fresh }
+        // A cell may say it in each of its layouts.
+        set { if inset != newValue { inset = newValue; setNeedsLayout() } }
     }
     /// What the app gave it or its table, and that from its edges: its words begin there too, or after its picture.
     private var told: UIEdgeInsets? { inset ?? (table?.isInsetGiven == true ? table!.separatorInset : nil) }
-    private var edges: UIEdgeInsets? { told.map { table?.fromEdges($0) ?? $0 } }
+    private var edges: UIEdgeInsets? { told.map { i in
+        guard let table, table.separatorInsetReference == .fromAutomaticInsets else { return i }
+        let m: CGFloat = table.style == .insetGrouped ? 20 : 16
+        return UIEdgeInsets(top: i.top, left: i.left + m + clear.lead, bottom: i.bottom, right: i.right + m + clear.end)
+    } }
+    /// Of one that is being made for a table: who changes only its left gets the table's right and eight points more. Measured.
+    private var fresh: UIEdgeInsets { let i = UITableView.asking?.separatorInset ?? .zero; return UIEdgeInsets(top: 0, left: i.left + 8, bottom: 0, right: i.right + 8) }
     /// Where the words begin that come after a picture.
     private var pictureEnd: CGFloat? {
         let off = flips ? bounds.width - contentView.frame.maxX : contentView.frame.minX
@@ -363,7 +370,7 @@ final class Hairline: UIView {
         put(&over, top, table?.style == .plain ? CGRect(origin: CGPoint(x: line.minX, y: 0), size: line.size) : CGRect(x: 0, y: 0, width: bounds.width, height: 1))
         put(&under, bottom, whole ? CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1) : line)
     }
-    private var line: CGRect { let i = table == nil && inset == nil ? UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 8) : edges ?? separatorInset; return CGRect(x: flips ? i.right : i.left, y: bounds.height - 1, width: max(0, bounds.width - i.left - i.right), height: 1) }
+    private var line: CGRect { let i = separatorInset; return CGRect(x: flips ? i.right : i.left, y: bounds.height - 1, width: max(0, bounds.width - i.left - i.right), height: 1) }
     /// Of its section
     var isLast = false
     /// The margins that the table has for its rows.
@@ -410,7 +417,7 @@ final class Hairline: UIView {
         let lead = start, m = side, x = free.lead - within.lead + lead
         if !held { end += within.end }
         put(contentView, CGRect(x: x, y: 0, width: max(0, end - x), height: h))
-        let first = (lead > 0 ? 16 : m) + indent, last = held ? 8 : m, margins = UIEdgeInsets(top: 15, left: flip ? last : first, bottom: 15, right: flip ? first : last)
+        let first = (lead > 0 ? 16 : m) + (shown == nil ? 0 : indent), last = held ? 8 : m, margins = UIEdgeInsets(top: 15, left: flip ? last : first, bottom: 15, right: flip ? first : last)
         if contentView.layoutMargins != margins { contentView.layoutMargins = margins }
         if let shown { shown.frame = contentView.bounds; if (content as? UIListContentConfiguration)?.image != nil { shown.layoutIfNeeded() } } else { place(contentView.bounds.size, held) }
     }
@@ -423,7 +430,7 @@ final class Hairline: UIView {
         let flip = flips, w = size.width, h = size.height
         func put(_ v: UIView?, _ r: CGRect) { guard !only, let v else { return }; let r = flip && r != .zero ? CGRect(x: w - r.maxX, y: r.minY, width: r.width, height: r.height) : r; if v.frame != r { v.frame = r } }
         // Of one that is in no table, as measured, the words begin four points earlier.
-        let indent = indent + within.lead, given = start > 0 || table == nil ? nil : edges?.left, lead = given.map { $0 + indent } ?? (start > 0 || table == nil ? 16 : 20 - near) + indent, right = held ? 8 : side + within.end
+        let indent = indent + within.lead, given = table == nil ? nil : edges.map { max(16, $0.left - clear.lead - start) }, lead = given.map { $0 + indent } ?? (start > 0 || table == nil ? 16 : 20 - near) + indent, right = held ? 8 : side + within.end
         var x = lead
         // Large words need more where a switch is.
         let extra = stacks ? ((edits ? editingAccessoryView : accessoryView) as? UISwitch)?.bounds.height ?? 0 : 0
@@ -492,9 +499,10 @@ final class Hairline: UIView {
             let s = shown.systemLayoutSizeFitting(CGSize(width: wide, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
             return CGSize(width: target.width, height: max((content as? UIListContentConfiguration)?.least(traitCollection) ?? 0, s.height) + 1)
         }
-        if contentView.subviews.contains(where: { !$0.translatesAutoresizingMaskIntoConstraints }) {
-            let s = contentView.systemLayoutSizeFitting(CGSize(width: wide, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
-            if s.height > 0 { return CGSize(width: target.width, height: s.height + 1) }
+        // One that is free to be higher is almost as high as any other; one that has to be nothing is as high as its line.
+        if contentView.tied?.held.isEmpty == false {
+            let s = contentView.systemLayoutSizeFitting(CGSize(width: wide, height: RowSizes(traitCollection).one - 2), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+            return CGSize(width: target.width, height: s.height + 1)
         }
         return CGSize(width: target.width, height: place(contentView.bounds.size, contentView.layoutMargins.right == 8, only: true))
     }
@@ -556,11 +564,11 @@ extension Looks {
         for s in [CGSize(width: 11 * k, height: 1.667 * k), CGSize(width: 1.667 * k, height: 11 * k)] { list.fill(capsule(CGRect(x: p.x - s.width / 2, y: p.y - s.height / 2, width: s.width, height: s.height)), .color(CGColor(gray: 1, alpha: 1))) }
     }
     /// A ring, and a filled one with a check where the row is chosen.
-    @_spi(Modules) public static func choice(into list: DisplayList, at p: CGPoint, on: Bool, tint: CGColor, look: Symbol.Look = Symbol.Look(size: 17, scale: .large), _ t: UITraitCollection) {
+    @_spi(Modules) public static func choice(into list: DisplayList, at p: CGPoint, on: Bool, tint: CGColor, isOnTint: Bool = false, look: Symbol.Look = Symbol.Look(size: 17, scale: .large), _ t: UITraitCollection) {
         let name = on ? "checkmark.circle.fill" : "circle", s = Symbol(name), size = s.size(look), k = size.width * 9 / 25.667
-        // The check is white, and no hole in the disc.
-        if on { list.fill(.path(CGPath(ellipseIn: CGRect(x: p.x - k, y: p.y - k, width: 2 * k, height: 2 * k), transform: nil)), .color(CGColor(gray: 1, alpha: 1))) }
-        s.write(into: list, in: CGRect(x: p.x - size.width / 2, y: p.y - size.height / 2, width: size.width, height: size.height), look: look, .color(on ? tint : ink(.tertiaryLabel, t)))
+        // The check is white, and no hole in the disc. On a ground of the tint the disc is white, and the check a hole.
+        if on, !isOnTint { list.fill(.path(CGPath(ellipseIn: CGRect(x: p.x - k, y: p.y - k, width: 2 * k, height: 2 * k), transform: nil)), .color(CGColor(gray: 1, alpha: 1))) }
+        s.write(into: list, in: CGRect(x: p.x - size.width / 2, y: p.y - size.height / 2, width: size.width, height: size.height), look: look, .color(on ? isOnTint ? CGColor(gray: 1, alpha: 1) : tint : ink(.tertiaryLabel, t)))
     }
 }
 

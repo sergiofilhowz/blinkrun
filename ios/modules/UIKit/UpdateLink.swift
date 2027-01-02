@@ -3,11 +3,12 @@ import Foundation
 
 // What goes along with each picture of the screen, in the phases that one is made in. Times aren't measured yet.
 
-@_foreign public nonisolated struct UIUpdateActionPhase: Hashable, Sendable {
+public nonisolated final class UIUpdateActionPhase: NSObject, @unchecked Sendable {
     let place: Int
-    public static let afterUpdateScheduled = Self(place: 0), beforeEventDispatch = Self(place: 1), afterEventDispatch = Self(place: 2), beforeCADisplayLinkDispatch = Self(place: 3), afterCADisplayLinkDispatch = Self(place: 4)
-    public static let beforeCATransactionCommit = Self(place: 5), afterCATransactionCommit = Self(place: 6), beforeLowLatencyEventDispatch = Self(place: 7), afterLowLatencyEventDispatch = Self(place: 8)
-    public static let beforeLowLatencyCATransactionCommit = Self(place: 9), afterLowLatencyCATransactionCommit = Self(place: 10), afterUpdateComplete = Self(place: 11)
+    private init(place p: Int) { place = p; super.init() }
+    public static let afterUpdateScheduled = UIUpdateActionPhase(place: 0), beforeEventDispatch = UIUpdateActionPhase(place: 1), afterEventDispatch = UIUpdateActionPhase(place: 2), beforeCADisplayLinkDispatch = UIUpdateActionPhase(place: 3), afterCADisplayLinkDispatch = UIUpdateActionPhase(place: 4)
+    public static let beforeCATransactionCommit = UIUpdateActionPhase(place: 5), afterCATransactionCommit = UIUpdateActionPhase(place: 6), beforeLowLatencyEventDispatch = UIUpdateActionPhase(place: 7), afterLowLatencyEventDispatch = UIUpdateActionPhase(place: 8)
+    public static let beforeLowLatencyCATransactionCommit = UIUpdateActionPhase(place: 9), afterLowLatencyCATransactionCommit = UIUpdateActionPhase(place: 10), afterUpdateComplete = UIUpdateActionPhase(place: 11)
 }
 @MainActor @preconcurrency public final class UIUpdateInfo: NSObject {
     public let modelTime: TimeInterval, completionDeadlineTime: TimeInterval, estimatedPresentationTime: TimeInterval

@@ -400,4 +400,25 @@ final class FontTests: XCTestCase {
         XCTAssertTrue((48..<108).contains { x in (20..<28).contains { y in p.at(CGFloat(x), CGFloat(y))[3] > 0 } })
         XCTAssertFalse((0..<40).contains { x in (20..<28).contains { y in p.at(CGFloat(x), CGFloat(y))[3] > 0 } })
     }
+    /// What a font of SwiftUI is somewhere, as an iPhone tells it.
+    @MainActor func testFontsAreResolved() {
+        let c = EnvironmentValues().fontResolutionContext
+        func size(_ f: Font) -> CGFloat { f.resolve(in: c).pointSize }
+        XCTAssertEqual([Font.body.scaled(by: 0.33), .title.scaled(by: 0.33), .caption2.scaled(by: 0.33), .system(size: 20).scaled(by: 0.33)].map(size), [5.5, 9.25, 3.75, 6.5])
+        XCTAssertEqual(size(.body.pointSize(10).scaled(by: 2)), 20)
+        func line(_ f: Font) -> CGFloat { let t = f.resolve(in: c).ctFont; return CTFontGetAscent(t) + CTFontGetDescent(t) + CTFontGetLeading(t) }
+        XCTAssertEqual(line(.body.bold().scaled(by: 1.5)), 33, accuracy: 0.001)
+        XCTAssertEqual(line(.system(size: 20).leading(.loose)), line(.system(size: 20)))
+        // Bold letters go, and a weight that isn't bold stays.
+        XCTAssertFalse(Font.body.weight(.heavy).bold(false).resolve(in: c).isBold)
+        XCTAssertTrue(Font.headline.bold(false).resolve(in: c).isBold)
+        XCTAssertEqual(Font.system(size: 20, weight: .medium).bold(false).resolve(in: c).weight.hashValue, Font.system(size: 20, weight: .medium).resolve(in: c).weight.hashValue)
+        // Only one kind of small capitals is taken back, and letters that lean have none.
+        let lower = Font.body.smallCaps().lowercaseSmallCaps(false).resolve(in: c)
+        XCTAssertEqual([lower.isSmallCaps, lower.isLowercaseSmallCaps, lower.isUppercaseSmallCaps], [false, false, true])
+        XCTAssertFalse(Font.body.italic().smallCaps().resolve(in: c).isSmallCaps)
+        XCTAssertTrue(Font.body.italic().monospaced().resolve(in: c).isItalic)
+        XCTAssertEqual(CTFontCopyPostScriptName(Font.body.monospaced().resolve(in: c).ctFont) as String, ".SFUIMono-Regular")
+        XCTAssertNotEqual(Font.default, .body)
+    }
 }

@@ -279,10 +279,12 @@ private final class Cover: NSObject, UIViewControllerAnimatedTransitioning {
     open weak var delegate: (any UIAdaptivePresentationControllerDelegate)?
     fileprivate(set) var room: UIView?
     /// What is behind it in place of the system's own ground
-    open var backgroundEffect: UIVisualEffect? { didSet { if backgroundEffect != nil { unready("the ground of what is presented: backgroundEffect") as Void } } }
+    open var backgroundEffect: UIVisualEffect? { didSet { shown?.stage?.setNeedsLayout() } }
     open var containerView: UIView? { room ?? shown?.stage ?? shown?.viewIfLoaded?.superview }
     open var presentedView: UIView? { shown?.viewIfLoaded }
-    open var presentationStyle: UIModalPresentationStyle { shown?.modalPresentationStyle ?? .none }
+    /// The style that it was made by
+    final var told: UIModalPresentationStyle?
+    open var presentationStyle: UIModalPresentationStyle { told ?? shown?.modalPresentationStyle ?? .none }
     public init(presentedViewController c: UIViewController, presenting: UIViewController?) { (shown, over) = (c, presenting) }
     open var frameOfPresentedViewInContainerView: CGRect { containerView?.bounds ?? .zero }
     open var shouldPresentInFullscreen: Bool { true }
@@ -319,7 +321,7 @@ final class UITransitionView: UIView {
 extension UIViewController: UIContentContainer {
     /// Asks at once what the app says itself of how this one comes: who says where it stands, who moves it, and whose hand that is in.
     func ownWay(over under: UIViewController, _ source: UIViewController, _ animated: Bool, in window: UIWindow) -> Passing? {
-        let d = transitioningDelegate, own = standing == .custom
+        let d = transitioningDelegate, own = standing == .custom && !(self is UIAlertController)
         let said = own ? d?.presentationController(forPresented: self, presenting: nil, source: source) : nil
         let mover = animated ? d?.animationController(forPresented: self, presenting: under, source: source) ?? grower(goes: false, over: source) : nil
         guard own || mover != nil else { return nil }

@@ -109,4 +109,48 @@ import XCTest
         XCTAssertEqual((v.attributedText.attribute(.paragraphStyle, at: n + 5, effectiveRange: nil) as? NSParagraphStyle)?.alignment, .right)
         window.isHidden = true
     }
+    private struct Green: AttributedTextValueConstraint {
+        typealias Scope = AttributeScopes.SwiftUIAttributes
+        typealias AttributeKey = AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute
+        func constrain(_ c: inout Attributes) { c.foregroundColor = c.underlineStyle == nil ? nil : .green }
+    }
+    private struct Rules: AttributedTextFormattingDefinition { typealias Scope = AttributeScopes.SwiftUIAttributes; var body: some AttributedTextFormattingDefinition<AttributeScopes.SwiftUIAttributes> { Green() } }
+    private struct Ruled: View { @ObservedObject var kept: Kept; var body: some View { Writes(kept: kept).attributedTextFormattingDefinition(Rules()) } }
+    /// Bold letters that somebody makes in an editor get into the app's text, and what the editor doesn't allow goes with the first change.
+    func testAnEditorMakesLettersBold() throws {
+        let k = Kept(), host = UIHostingController(rootView: Ruled(kept: k)), window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        func turn() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)); window.layoutIfNeeded() }
+        k.text[k.text.range(of: "ello")!].foregroundColor = .red
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.rootViewController = nil; window.isHidden = true }
+        turn()
+        let v = try XCTUnwrap(find(host.view))
+        XCTAssertTrue(v.becomeFirstResponder())
+        XCTAssertEqual(k.text[k.text.range(of: "ello")!].foregroundColor, .red)
+        v.selectedRange = NSRange(location: 6, length: 5)
+        XCTAssertTrue(v.canPerformAction(#selector(UIResponder.toggleBoldface(_:)), withSender: nil))
+        v.toggleBoldface(nil)
+        v.toggleUnderline(nil)
+        turn()
+        let world = k.text.range(of: "world")!
+        XCTAssertEqual(k.text[world].font, Font.default.bold())
+        XCTAssertNotNil(k.text[world].underlineStyle)
+        XCTAssertEqual(k.text[world].foregroundColor, .green)
+        XCTAssertNil(k.text[k.text.range(of: "ello")!].foregroundColor)
+        // What is written next is bold by itself.
+        v.selectedRange = NSRange(location: 0, length: 0)
+        v.toggleBoldface(nil)
+        v.insertText("X")
+        turn()
+        XCTAssertEqual(k.text[k.text.range(of: "X")!].font, Font.default.bold())
+        XCTAssertNil(k.text[k.text.range(of: "H")!].font)
+    }
+    /// Lines from the right that stand at the left have their blanks outside, and those of both sides are as wide as the widest.
+    func testLinesOfBothDirections() {
+        func wide(_ s: String, _ width: CGFloat, _ way: Text.AlignmentStrategy) -> CGFloat { UIHostingController(rootView: Text(s).multilineTextAlignment(strategy: way)).sizeThatFits(in: CGSize(width: width, height: 1000)).width }
+        let s = "\u{5E9}\u{5DC}\u{5D5}\u{5DD} \u{5DC}\u{5DB}\u{5D5}\u{5DC}\u{5DD} \u{5D5}\u{5DC}\u{5DB}\u{5DC} \u{5D4}\u{5E2}\u{5D5}\u{5DC}\u{5DD}"
+        XCTAssertEqual(wide(s, 150, .writingDirectionBased) - wide(s, 150, .layoutBased), 4.333, accuracy: 0.4)
+        XCTAssertLessThan(wide("Hello there, you all!\n\u{5E9}\u{5DC}\u{5D5}\u{5DD}!", 300, .writingDirectionBased), 160)
+    }
 }

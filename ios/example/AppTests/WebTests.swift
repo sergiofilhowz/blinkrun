@@ -68,6 +68,16 @@ import Network
         func webView(_ w: WKWebView, runJavaScriptConfirmPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping @MainActor (Bool) -> Void) { heard.append("asks \(m)"); completionHandler(true) }
     }
 
+    /// A page and its app have one clock, also while neither has anything to do.
+    @Test func whatAPageWaitsFor() async {
+        let ears = Ears(), began = Date()
+        await ears.show("<script>const told = webkit.messageHandlers.told; for (const s of [1000, 3000]) setTimeout(() => told.postMessage(`page ${s}`), s); </script>")
+        ears.heard = []
+        for s in [0.5, 2, 4] { try? await Task.sleep(for: .seconds(began.addingTimeInterval(s).timeIntervalSinceNow)); ears.heard.append("app \(s)") }
+        #expect(ears.heard == ["app 0.5", "told page 1000", "app 2.0", "told page 3000", "app 4.0"])
+        let now = try? await ears.web.evaluateJavaScript("Date.now()") as? Double
+        #expect(abs((now ?? 0) / 1000 - Date().timeIntervalSince1970) < 0.5)
+    }
     @Test func aPageOfWords() async throws {
         let e = Ears()
         #expect(e.web.url == nil && !e.web.isLoading)

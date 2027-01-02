@@ -50,46 +50,56 @@ import CoreGraphics
         }
     }
     private static func mixed(_ grey: CGFloat, _ share: CGFloat) -> [CGFloat] { let k = 1 - share, g = grey * share; return [k, 0, 0, 0, g, 0, k, 0, 0, g, 0, 0, k, 0, g, 0, 0, 0, 1, 0] }
-    /// What a piece of glass is there for: a bar or a button, or something that comes over a screen, which is brighter, mixes more of
-    /// what is below and next to it, and has a wider shadow.
-    public enum Glazing { case bar, sheet, question, balloon, menu, banner }
     /// The words and signs of a bar's button that can't be pressed.
     public static func offInk(loud: Bool, dark: Bool) -> CGColor { dark ? CGColor(gray: 1, alpha: loud ? 0.28 : 0.245) : CGColor(gray: 0, alpha: loud ? 0.37 : 0.31) }
     /// UIKit makes its own plain ones pale twice.
     static func offItemInk(loud: Bool, dark: Bool) -> CGColor { let c = offInk(loud: loud, dark: dark); return loud ? c : c.copy(alpha: c.alpha * c.alpha)! }
-    /// The system's glass with its shadow. A tint takes the place of the glass's own tone.
-    /// `melted`: a container draws its pieces, each look of them over the one before; only the first has a shadow. `body`: the plate without its arrow.
-    public static func glass(into list: DisplayList, _ s: Outline, clear: Bool = false, tint: CGColor? = nil, off: Bool = false, as what: Glazing = .bar, small: CGFloat? = nil, shade: Bool = true, melted: Int? = nil, body: Outline? = nil, dark: Bool) {
-        if melted == nil, let pool = list.follower as? GlassPool { return pool.add(s, GlassPool.Look(clear: clear, tint: tint, off: off, what: what, dark: dark), list) }
-        // What is large is another glass than a bar's: what is sharp under it is hardly seen in it, and its shadow is wide.
-        let small = small ?? min(s.bounds.width, s.bounds.height), large = what == .bar ? !clear && small > 100 : what != .banner, isFirst = melted ?? 0 == 0
-        if shade, isFirst, !clear { list.shadow(s, CGSize(width: 0, height: 8), sigma: large ? 16 : 2.75, CGColor(gray: 0, alpha: large ? 0.12 : 0.0125), hollow: true) }
-        var g = clear ? ListGlass(wide: 0.8, narrow: 0.8, up: 1, down: 1, tone: ListTone(1.061, [0.125, 0.953, 0.002, 0.002]), dark: true)
-            : dark ? ListGlass(wide: 16, narrow: 0.45, up: 0.08, down: 0.5, tone: ListTone(1.3, [0.1255, 0.979, -0.3455, -0.0335]), dark: true)
-            : ListGlass(wide: 16, narrow: 0.45, up: 0.5, down: 0.1, tone: ListTone(0.945, [0.5216, 0.4739, 0.0483, -0.0517]), dark: false)
-        if clear { (g.line, g.glow) = (0.52, 0.219) } else if dark { g.soft = 0.42 }
-        if what == .sheet {
-            g.narrow = 7
-            g.tone = dark ? ListTone(1.29, [0.1256, 0.9809, -0.5868, -0.0485]) : ListTone(0.95, [0.5215, 0.4972, -0.021, 0])
-            g.soft = dark ? 0.58 : 0
-        } else if large {
-            g.tone = dark ? ListTone(1.31, [0.1236, 0.8838, -0.3745, -0.1554]) : ListTone(0.965, [0.5336, 0.5438, 0.0122, -0.0932])
-            g.soft = dark ? 0.72 : -0.05
-            (g.wide, g.narrow, g.up, g.down) = dark ? (24, 6.2, 0.15, 0.6) : (16, 5.6, 0.45, 0.1)
-            if !dark { g.hue = (50, 10, 0.6) }
+    /// What a tint makes of glass: in the light it gets darker the darker that is, in the dark lighter the lighter it is. Its light and its saturation are those of HSL; a grey has neither hue nor that, and goes another way.
+    static func tinted(_ c: [CGFloat], _ share: CGFloat, clear: Bool, dark: Bool) -> ListTint {
+        let most = c.max()!, least = c.min()!, l = (most + least) / 2, isDark = dark && !clear
+        let (from, way): (CGFloat, CGFloat) = isDark ? (-0.213, 1.7) : (-0.143, 1.134)
+        if most - least < 1e-3 {
+            let low = 1.18 * l - 0.209
+            return ListTint(share: share, hair: !dark, low: [low, low, low], high: [CGFloat](repeating: low + (isDark ? 0.174 : 0.271), count: 3), from: from, way: way, chroma: 0.3)
         }
-        if let c = tint?.rgba, c.3 > 0 { g.soft = 0; g.hue = nil; g.tone = ListTone(0, dark ? [0, 0.06, 0, 0] : [-0.12, 0.12, 0, 0], add: [c.0, c.1, c.2]); g.tint = tint }
+        let light: CGFloat = isDark ? 1.092 : 0.59, full: CGFloat = isDark ? 0.956 : 1.21
+        let to = l * light, k = full * (1 - abs(2 * to - 1)) / (1 - abs(2 * l - 1))
+        let other = c.map { max(0, min(1, to + ($0 - l) * k)) }
+        return ListTint(share: share, hair: !dark, low: isDark ? c : other, high: isDark ? other : c, from: from, way: way)
+    }
+    /// The system's glass with its shadow.
+    /// Small glass is another than large glass, and between 60 and 160 points the one becomes the other: in large glass hardly anything is sharp, its colour comes from farther away too, and its shadow is wide.
+    /// `small`: how high it counts as, if not as high or wide as it is. `melted`: a container draws its pieces, each look of them over the one before; only the first has a shadow. `body`: the plate without its arrow.
+    public static func glass(into list: DisplayList, _ s: Outline, clear: Bool = false, tint: CGColor? = nil, off: Bool = false, sheet: Bool = false, small: CGFloat? = nil, shade: Bool = true, melted: Int? = nil, body: Outline? = nil, dark: Bool) {
+        if melted == nil, let pool = list.follower as? GlassPool { return pool.add(s, GlassPool.Look(clear: clear, tint: tint, off: off, dark: dark), list) }
+        let small = small ?? min(s.bounds.width, s.bounds.height), isFirst = melted ?? 0 == 0
+        let size = clear ? 0 : sheet ? 1 : max(0, min(1, (small - 60) / 100)), tone = dark && !sheet ? max(0, min(1, (small - 64) / 40)) : size
+        func of(_ small: CGFloat, _ large: CGFloat, _ k: CGFloat) -> CGFloat { small + (large - small) * k }
+        func tones(_ small: [CGFloat], _ large: [CGFloat]) -> [CGFloat] { zip(small, large).map { of($0, $1, tone) } }
+        if shade, isFirst, !clear { list.shadow(s, CGSize(width: 0, height: 8), sigma: of(2.75, 17, size), CGColor(gray: 0, alpha: of(0.0125, dark ? 0.18 : 0.12, size)), hollow: true) }
+        var g = clear ? ListGlass(wide: 1.3, narrow: 1.3, up: 1, down: 1, tone: ListTone(1.061, [0.125, 0.953, 0.002, 0.002]), dark: true)
+            : dark ? ListGlass(wide: 15.5, narrow: of(0.35, 5.5, size), up: 0.05, down: 0.49, tone: ListTone(of(1.3, 1.34, tone), tones([0.1255, 0.979, -0.3455, -0.0335], [0.1264, 0.9, -0.4486, -0.103])), dark: true)
+            : ListGlass(wide: 15.5, narrow: of(0.35, 5.7, size), up: 0.505, down: 0.05, tone: ListTone(of(0.945, 0.925, tone), tones([0.5216, 0.4739, 0.0483, -0.0517], [0.5328, 0.5418, 0.0158, -0.0953])), dark: false)
+        if clear { (g.line, g.glow, g.more) = (0.264, 0.111, (1.54, 1.54)) } else { g.soft = dark ? of(0.42, 0.758, tone) : of(0, -0.114, tone) }
+        if sheet {
+            (g.wide, g.narrow, g.up, g.down) = dark ? (16, 7, 0.08, 0.5) : (16, 7, 0.5, 0.1)
+            (g.tone, g.soft) = dark ? (ListTone(1.29, [0.1256, 0.9809, -0.5868, -0.0485]), 0.58) : (ListTone(0.95, [0.5215, 0.4972, -0.021, 0]), 0)
+        } else if size > 0 {
+            // The brighter it is there in the light, and the darker in the dark, the more of its colour comes from far away.
+            g.away = (96, 100, (dark ? [0.331, -0.949, 1.078, -0.369] : [0.065, 0.142, 0.305, 0.04]).map { $0 * size }, dark ? 0.492 : 0.242)
+        }
+        if let c = tint?.rgba, c.3 > 0 { g.tint = tinted([c.0, c.1, c.2], c.3, clear: clear, dark: dark) }
         // What would have a tint, and can't be pressed.
-        if off { g.soft = 0; g.hue = nil; g.tint = nil; g.tone = dark ? ListTone(0, [0.231, 0.75, 0, 0]) : ListTone(0, [0.53, 0.31, 0, 0]); if !dark { (g.side, g.cap) = ((0.36, 0), (0.21, 0)) } }
-        // The lens is strong in large pieces, and small ones have none.
-        if large, !dark { (g.reach, g.bend) = (what == .sheet ? 18 : 24, 45) }
-        g.bend *= max(0, min(1, (small - 52) / 68))
+        if off { g.soft = 0; g.away = nil; g.tint = nil; g.tone = dark ? ListTone(0, [0.231, 0.75, 0, 0]) : ListTone(0, [0.53, 0.31, 0, 0]); if !dark { (g.side, g.cap) = ((0.36, 0), (0.21, 0)) } }
+        // The lens at its edge, which shows what lies farther in: it goes by how high the glass is up to a height.
+        (g.reach, g.bend) = clear ? (16, 28.4) : sheet ? (18, 45) : (min(24, small / 4), min(45, small / 2))
         list.glass(g, in: s)
-        // Its rim throws a pale shadow into it, farther from above.
-        if !clear, isFirst, case .rounded(let r, let corners, _) = body ?? s, r.width > 16, r.height > 16 {
+        // Its rim throws a pale shadow into it, farther from above, but not on a colour.
+        let bare = 1 - (g.tint?.share ?? 0)
+        if !clear, isFirst, bare > 0, case .rounded(let r, let corners, _) = body ?? s, r.width > 16, r.height > 16 {
             list.save()
             list.clip(s)
-            list.shade(around: .rounded(r.insetBy(dx: 8, dy: 8), corners.map { max(0, $0 - 8) }, smooth: false), CGSize(width: 0, height: 7.5), sigma: large ? 5 : 2.6, CGColor(gray: 0, alpha: large ? 0.02 : 0.0175))
+            list.shade(around: .rounded(r.insetBy(dx: 8, dy: 8), corners.map { max(0, $0 - 8) }, smooth: false), CGSize(width: 0, height: 7.5), sigma: of(2.6, 5, size), CGColor(gray: 0, alpha: of(0.0175, 0.02, size) * bare))
             list.restore()
         }
     }
@@ -277,8 +287,8 @@ import CoreGraphics
     public static let tabPicture = Symbol.Look(size: 18, weight: UIFont.Weight.medium.rawValue, scale: .large), tabMiddle: CGFloat = 20
     /// The tabs at the bottom lie a little over each other, and `over` says how far. All are as wide as the longest of their names asks, or wider where there are four or five,
     /// which take all the room; where that leaves too little, each has the room of its own name, more or less of it as the screen has more or less. Measured with 91 bars.
-    public static func tabs(_ names: [String], picture: CGFloat = 0, in room: CGFloat = 352) -> (wide: [CGFloat], over: CGFloat) {
-        let font = UIFont.systemFont(ofSize: 10, weight: .medium), words = names.map { (NSAttributedString(string: $0, attributes: [.font: font]).size().width * 3).rounded(.up) / 3 }, n = CGFloat(names.count), widest = max(54, words.max() ?? 0)
+    public static func tabs(_ names: [String], picture: CGFloat = 0, in room: CGFloat = 352, font own: UIFont? = nil) -> (wide: [CGFloat], over: CGFloat) {
+        let font = own ?? .systemFont(ofSize: 10, weight: .medium), words = names.map { (NSAttributedString(string: $0, attributes: [.font: font]).size().width * 3).rounded(.up) / 3 }, n = CGFloat(names.count), widest = max(54, words.max() ?? 0)
         func even(_ w: CGFloat) -> ([CGFloat], CGFloat) { (names.map { _ in w }, n > 1 ? max(8, (n * w - room) / (n - 1)) : 0) }
         if n < 2 { return even(min(widest + 40, room - 48)) }
         let most = (room + 8 * (n - 1)) / n
@@ -293,8 +303,7 @@ import CoreGraphics
         return (own.map { over + (all < free ? $0 * free / all : $0 - (all - free) / n) }, over)
     }
     /// Those beside one to search in that stands apart: three or four take all the room that leaves, and two where the row is `full`.
-    public static func tabsBeside(_ names: [String], full: Bool) -> (wide: [CGFloat], over: CGFloat) {
-        let room: CGFloat = 282
+    public static func tabsBeside(_ names: [String], full: Bool, in room: CGFloat = 282) -> (wide: [CGFloat], over: CGFloat) {
         if names.count == 2, full { return ([room / 2, room / 2], 0) }
         if names.count == 3 { return fullTabs(3, in: room) }
         let font = UIFont.systemFont(ofSize: 10, weight: .medium)
@@ -304,14 +313,14 @@ import CoreGraphics
     /// Under what an app has over them, few tabs are as wide as that.
     public static func fullTabs(_ n: Int, in room: CGFloat = 352) -> (wide: [CGFloat], over: CGFloat) {
         guard n > 1 else { return ([CGFloat](repeating: room, count: n), 0) }
-        let w = (room + 8 * CGFloat(n - 1)) / CGFloat(n) + 1.333
+        let w = (room + 8 * CGFloat(n - 1)) / CGFloat(n) + 4 / 3
         return ([CGFloat](repeating: w, count: n), (CGFloat(n) * w - room) / CGFloat(n - 1))
     }
     /// On a phone that lies on its side a name is beside its picture, and a tab is as wide as the two of them.
     public static let tabPictureLying = Symbol.Look(size: 17.2, weight: UIFont.Weight.regular.rawValue, scale: .medium)
     public static func tab(lying name: String, _ picture: CGFloat?) -> CGFloat {
         let font = UIFont.systemFont(ofSize: 12), wide = NSAttributedString(string: name, attributes: [.font: font]).lines(font: font).size.width
-        return (picture.map { $0 + 8 } ?? 0) + (wide * 3).rounded(.up) / 3 + 18
+        return max(66, (picture.map { $0 + 8 } ?? 7) + (wide * 3).rounded(.up) / 3 + 18)
     }
     /// What lies under the one that shows
     public static func tabOn(into list: DisplayList, _ r: CGRect, dark: Bool) {
@@ -326,26 +335,35 @@ import CoreGraphics
     /// What a tab says at its corner. Without a font it is that of a bar whose app says nothing of looks.
     struct Badge { var words: String?, font: UIFont?, ink = CGColor(gray: 1, alpha: 1), ground: CGColor, by = UIOffset.zero, wordsBy = UIOffset.zero
         init(words: String?, ground: CGColor) { (self.words, self.ground) = (words, ground) } }
-    static func tab(into list: DisplayList, in r: CGRect, _ picture: UIImage?, turned: Bool, flip: Bool = false, _ name: String, badge: Badge, on: Bool, ink: CGColor, words: CGColor, font own: UIFont?, by: UIOffset = .zero, scale: CGFloat) {
+    static func tab(into list: DisplayList, in r: CGRect, _ picture: UIImage?, turned: Bool, flip: Bool = false, _ name: String, badge: Badge, on: Bool, ink: CGColor, words: CGColor, font own: UIFont?, by: UIOffset = .zero, isRound: Bool = false, scale: CGFloat) {
         func px(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
-        let lies = r.height < 50, across = lies ? picture.map { r.minX + 6 + $0.size.width / 2 } ?? r.midX : r.midX, down = lies || name.isEmpty ? r.midY : tabMiddle
+        // A picture that lies there without a name isn't quite in the middle.
+        let lies = r.height < 50, isBare = name.isEmpty && picture != nil, across = lies && !isRound ? isBare ? r.midX + 3.167 : picture.map { r.minX + 6 + $0.size.width / 2 } ?? r.midX : r.midX, down = lies || isRound ? r.midY : tabMiddle
         if let picture {
             let at = place(picture, middle: CGPoint(x: across, y: down), scale: scale)
             if turned { list.mirror(in: at) }
             picture.write(into: list, in: at, tint: picture.renderingMode == .alwaysOriginal ? nil : ink)
             if turned { list.mirror(in: at) }
         }
-        func line(_ t: String, _ f: UIFont, _ c: CGColor, middle: CGPoint, _ room: CGFloat = r.width) { let s = NSAttributedString(string: t, attributes: [.font: f]), l = s.lines(width: room, atMost: 1, font: f); s.write(l, at: CGPoint(x: px(middle.x - l.size.width / 2), y: px(middle.y - l.size.height / 2)), font: f, color: c, into: list) }
-        let from = picture.map { r.minX + 14 + $0.size.width } ?? r.minX + 6
-        line(name, own ?? .systemFont(ofSize: lies ? 12 : 10, weight: on ? .semibold : lies ? .regular : .medium), words, middle: CGPoint(x: (lies ? (from + r.maxX - 12) / 2 : r.midX) + by.horizontal, y: (lies ? r.midY : 40.5) + by.vertical))
+        /// Too long a line has its letters nearer to each other. Without a middle from top to bottom it ends at the foot of its room.
+        func line(_ t: String, _ f: UIFont, _ c: CGColor, middle x: CGFloat, _ y: CGFloat? = nil, foot: CGFloat = 0, _ room: CGFloat) -> CGFloat {
+            var s = NSAttributedString(string: t, attributes: [.font: f]), l = s.lines(width: room, atMost: 1, font: f)
+            if l.truncated, let one = s.tightened(l, room, f) { s = one; l = s.lines(width: room, atMost: 1, font: f) }
+            let wide = min(room, l.size.width)
+            s.write(l, at: CGPoint(x: px(x - wide / 2), y: px(y.map { $0 - l.size.height / 2 } ?? foot - (l.size.height * 3).rounded(.up) / 3)), font: f, color: c, into: list)
+            return wide
+        }
+        // Of more lines there is the first one.
+        let from = picture.map { r.minX + 14 + $0.size.width } ?? r.minX + 15, mid = (lies ? isBare ? across + picture!.size.width / 2 + 8 : (from + r.maxX - 12) / 2 : r.midX) + by.horizontal
+        let long = isRound ? 0 : line(name.prefix { !$0.isNewline }.description, own ?? .systemFont(ofSize: lies ? 12 : 10, weight: on ? .semibold : lies ? .regular : .medium), words, middle: mid, lies ? r.midY + by.vertical : nil, foot: 47 + by.vertical, lies ? r.width : max(54, r.width - 22))
         if let t = badge.words {
             // At the picture's corner where a line ends, and no further out of the tab than the glass goes
             let f = badge.font ?? .systemFont(ofSize: 12, weight: .medium), size = NSAttributedString(string: t, attributes: [.font: f]).size(), high = (size.height * 3).rounded(.up) / 3 + 4, w = min(64, max(high, (size.width * 3).rounded(.up) / 3 + 8))
-            // On its side that of a bar with an appearance stands at the end of the name.
-            var b = CGRect(x: px(lies ? badge.font != nil ? min(r.maxX - 12 - 5, r.maxX + 4 - w) : across + 5 : min(r.midX + (picture?.size.width ?? 0) / 2 - 5, r.maxX + 4 - w)), y: lies ? badge.font != nil ? 0 : -2 : 2, width: w, height: high).offsetBy(dx: badge.by.horizontal, dy: badge.by.vertical)
+            // On its side it stands at the end of the name.
+            var b = CGRect(x: px(min(lies && !isRound ? mid + long / 2 - 5 : r.midX + (picture?.size.width ?? 0) / 2 - 5, r.maxX + 4 - w)), y: lies && !isRound ? 0 : 2, width: w, height: high).offsetBy(dx: badge.by.horizontal, dy: badge.by.vertical)
             if flip { b.origin.x = r.minX + r.maxX - b.maxX }
             list.fill(capsule(b), .color(badge.ground))
-            line(t, f, badge.ink, middle: CGPoint(x: b.midX + badge.wordsBy.horizontal, y: b.midY + badge.wordsBy.vertical), w - 7.9)
+            _ = line(t, f, badge.ink, middle: b.midX + badge.wordsBy.horizontal, b.midY + badge.wordsBy.vertical, w - 7.9)
         }
     }
     /// The dots of pages: how far from one another, how large, and the room of each. `less`: how many at each end are smaller, for there are more of them than are seen.
@@ -361,8 +379,8 @@ import CoreGraphics
         if w > 0 { list.fill(bar(min(w, r.width)), .color(tint)) }
     }
     /// Eight strokes, one brighter than the next. It is seen at one moment of its turn, always the same.
-    public static func spinner(into list: DisplayList, in r: CGRect, _ color: CGColor) {
-        let k = min(r.width, r.height), large = k > 28, out: CGFloat = large ? 17.5 * k / 37 : k / 2, long: CGFloat = large ? 12.67 * k / 37 : k / 3, wide: CGFloat = large ? 5 * k / 37 : 2.67 * k / 20
+    public static func spinner(into list: DisplayList, in r: CGRect, _ color: CGColor, large: Bool? = nil) {
+        let k = min(r.width, r.height), large = large ?? (k > 28), out: CGFloat = large ? 17.5 * k / 37 : k / 2, long: CGFloat = large ? 12.67 * k / 37 : k / 3, wide: CGFloat = large ? 5 * k / 37 : 2.67 * k / 20
         // Round once a second, from one of the eight to the next.
         let step = Frame.spinsNot ? 0 : Int((Frame.time * 8).rounded(.down).truncatingRemainder(dividingBy: 8))
         if !Frame.spinsNot { Frame.moves = true }

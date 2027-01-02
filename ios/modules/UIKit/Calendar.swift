@@ -189,7 +189,7 @@ final class MonthView: UIView {
     private final class Cell: UIControl {
         weak var page: MonthView?
         /// What stands under its number
-        var mark: UICalendarView.Decoration? { didSet { if mark !== oldValue { own?.removeFromSuperview(); own = mark?.view?(); if let own { frameOfMark.isUserInteractionEnabled = false; frameOfMark.clipsToBounds = true; addSubview(frameOfMark); frameOfMark.addSubview(own) } } } }
+        var mark: UICalendarView.Decoration? { didSet { if mark !== oldValue { own?.removeFromSuperview(); own = mark?.view?(); if let own { frameOfMark.isUserInteractionEnabled = false; frameOfMark.clipsToBounds = true; addSubview(frameOfMark); frameOfMark.addSubview(own); setNeedsLayout() } } } }
         private var own: UIView?
         /// An app's view under a day is cut off where the next day's begins.
         private lazy var frameOfMark = UIView()
@@ -331,7 +331,7 @@ final class PickerPlate: UIView {
         list.save()
         list.transform(CGAffineTransform(translationX: at.x * (1 - share), y: at.y * (1 - share)).scaledBy(x: share, y: share))
         if share < 1 { list.layer(opacity: share) }
-        Looks.glass(into: list, .rounded(plate.frame, 34, smooth: true), as: .balloon, dark: traitCollection.userInterfaceStyle == .dark)
+        Looks.glass(into: list, .rounded(plate.frame, 34, smooth: true), dark: traitCollection.userInterfaceStyle == .dark)
         if share < 1 { list.restore() }
         list.restore()
     }

@@ -64,6 +64,16 @@ public enum ListFilter {
         let (r, g, b): (CGFloat, CGFloat, CGFloat) = (0.2126, 0.7152, 0.0722), t = 1 - s
         return .colors([r * t + s, g * t, b * t, 0, 0, r * t, g * t + s, b * t, 0, 0, r * t, g * t, b * t + s, 0, 0, 0, 0, 0, 1, 0])
     }
+    /// Changes of colours that follow each other are one: nothing is cut off at black and white between them.
+    public static func joined(_ all: [ListFilter]) -> [ListFilter] {
+        all.reduce(into: []) { out, one in
+            guard case .colors(let b) = one, case .colors(let a)? = out.last else { return out.append(one) }
+            out[out.count - 1] = .colors((0..<20).map { n in
+                let (i, j) = (n / 5 * 5, n % 5)
+                return (0..<4).reduce(j == 4 ? b[i + 4] : 0) { $0 + b[i + $1] * a[$1 * 5 + j] }
+            })
+        }
+    }
     /// Black that is as opaque as a colour is light, however opaque that was; `luminance` counts what is half gone for half.
     public static var lightness: ListFilter { .colors([CGFloat](repeating: 0, count: 15) + [0.2126, 0.7152, 0.0722, 0, 0]) }
     /// It makes other colours of colours, and leaves how opaque they are.
@@ -74,12 +84,27 @@ public struct ListTone {
     public var chroma: CGFloat, curve: [CGFloat], add: [CGFloat]
     public init(_ chroma: CGFloat, _ curve: [CGFloat], add: [CGFloat] = [0, 0, 0]) { (self.chroma, self.curve, self.add) = (chroma, curve, add) }
 }
+/// What a colour of the app's makes of glass, as a layer over what the glass is without it: how opaque it is, whether the hair around the glass has it too, what it is over a dark glass and over a light one (red, green, blue), how far from the one to the other over black, and how much farther over white, and how much is seen of the glass's own colour.
+public struct ListTint {
+    public var share: CGFloat, hair: Bool, low: [CGFloat], high: [CGFloat], from: CGFloat, way: CGFloat, chroma: CGFloat
+    public init(share: CGFloat, hair: Bool, low: [CGFloat], high: [CGFloat], from: CGFloat, way: CGFloat, chroma: CGFloat = 0) { (self.share, self.hair, self.low, self.high, self.from, self.way, self.chroma) = (share, hair, low, high, from, way, chroma) }
+}
 /// Glass: a wide blur of what is below and a narrow one, how far each colour goes towards the narrow one where that is brighter (`up`) and where it is darker (`down`), the tone (whose chroma is less by `soft` the brighter it is below), how far
 /// from the edge a lens bends the narrow blur and how much, the light on its edges (a line, and a glow at its top and bottom), and how dark the hair around it is at the sides and above and below: over black, and how much that changes up to white.
-/// `hue`: the blurs of the colours, where these are others than those of the brightness. `tint`: the colour of the hair around glass that has one.
+/// `away`: a third blur, seen from `out` farther out at the edge, that some of the colour comes from, how much of it by the brightness of the two others (as a tone's curve), and how much of that holds for the brightness too. `tint`: a colour that the app gave it.
 public struct ListGlass {
-    public var wide: CGFloat, narrow: CGFloat, up: CGFloat, down: CGFloat, tone: ListTone, soft: CGFloat = 0, reach: CGFloat = 11, bend: CGFloat = 54, line: CGFloat = 0.2, glow: CGFloat = 0.084, side: (CGFloat, CGFloat) = (0.9, -0.585), cap: (CGFloat, CGFloat), hue: (wide: CGFloat, narrow: CGFloat, share: CGFloat)?, tint: CGColor?
+    public var wide: CGFloat, narrow: CGFloat, up: CGFloat, down: CGFloat, tone: ListTone, soft: CGFloat = 0, reach: CGFloat = 11, bend: CGFloat = 54, line: CGFloat = 0.2, glow: CGFloat = 0.084, more: (CGFloat, CGFloat) = (-0.6, -0.28), side: (CGFloat, CGFloat) = (0.9, -0.585), cap: (CGFloat, CGFloat), away: (blur: CGFloat, out: CGFloat, share: [CGFloat], light: CGFloat)?, tint: ListTint?
     public init(wide: CGFloat, narrow: CGFloat, up: CGFloat, down: CGFloat, tone: ListTone, dark: Bool) { (self.wide, self.narrow, self.up, self.down, self.tone, cap) = (wide, narrow, up, down, tone, dark ? (0, 0) : (0.262, -0.161)) }
+}
+/// What lies over a page where that goes on under a bar. At each height what is there is blurred (`plain`), and as much as `glass` says of it is a wide blur and a narrow one (`deep`) mixed as in glass; then as much as `tone` says goes through the
+/// tone. Between two stops it goes evenly from one to the other. `blurs`: the narrow ones that are made, what is between two of them is mixed of both. `share`: how much of all of it is there.
+public struct ListVeil {
+    public struct Stop {
+        public var at: CGFloat, plain: CGFloat, deep: CGFloat, glass: CGFloat, tone: CGFloat
+        public init(_ at: CGFloat, plain: CGFloat = 0, deep: CGFloat = 0, glass: CGFloat = 0, tone: CGFloat = 0) { (self.at, self.plain, self.deep, self.glass, self.tone) = (at, plain, deep, glass, tone) }
+    }
+    public var wide: CGFloat, up: CGFloat, down: CGFloat, tone: ListTone, share: CGFloat = 1, blurs: [CGFloat], stops: [Stop]
+    public init(wide: CGFloat, up: CGFloat, down: CGFloat, tone: ListTone, blurs: [CGFloat], stops: [Stop]) { (self.wide, self.up, self.down, self.tone, self.blurs, self.stops) = (wide, up, down, tone, blurs, stops) }
 }
 /// A line drawn along a shape.
 public struct ListLine {
@@ -254,11 +279,22 @@ public final class DisplayList: @unchecked Sendable {
         op(14) {
             put(g.wide, g.narrow, g.up, g.down, g.tone.chroma, g.soft)
             for x in g.tone.curve + g.tone.add { put(x) }
-            put(g.reach, g.bend, g.line, g.glow, g.side.0, g.side.1, g.cap.0, g.cap.1)
-            words.append((g.hue == nil ? 0 : 1) | (g.tint == nil ? 0 : 2))
-            if let h = g.hue { put(h.wide, h.narrow, h.share) }
-            if let c = g.tint?.rgba { put(c.0, c.1, c.2) }
+            put(g.reach, g.bend, g.line, g.glow, g.more.0, g.more.1, g.side.0, g.side.1, g.cap.0, g.cap.1)
+            words.append((g.away == nil ? 0 : 1) | (g.tint == nil ? 0 : 2))
+            if let a = g.away { put(a.blur, a.out); for x in a.share { put(x) }; put(a.light) }
+            if let t = g.tint { put(t.share); words.append(t.hair ? 1 : 0); for x in t.low + t.high { put(x) }; put(t.from, t.way, t.chroma) }
             put(s)
+        }
+    }
+    public func veil(_ v: ListVeil, in r: CGRect) {
+        op(17) {
+            put(r.minX, r.minY, r.width, r.height, v.wide, v.up, v.down, v.tone.chroma)
+            for x in v.tone.curve + v.tone.add { put(x) }
+            put(v.share)
+            words.append(UInt32(v.blurs.count))
+            for b in v.blurs { put(b) }
+            words.append(UInt32(v.stops.count))
+            for s in v.stops { put(s.at, s.plain, s.deep, s.glass, s.tone) }
         }
     }
     public func fill(_ s: Outline, _ ink: Ink, rule: CGPathFillRule = .winding, blend: CGBlendMode = .normal, opacity: CGFloat = 1, smooth: Bool = true) { op(8) { put(rule); put(blend); put(opacity); put(ink, smooth); put(s) } }

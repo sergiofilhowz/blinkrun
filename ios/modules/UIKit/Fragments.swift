@@ -268,11 +268,16 @@ extension NSTextLayoutManagerDelegate {
         (resolvesNaturalAlignmentWithBaseWritingDirection, limitsLayoutForSuspiciousContents) = (c.decodeBool(forKey: "sidesByWords"), c.decodeBool(forKey: "limits"))
         textContainer = c.decodeObject(of: NSTextContainer.self, forKey: "textContainer")
     }
+    // One container has the whole text, and its lines go across.
+    open func enumerateContainerBoundaries(from: any NSTextLocation, reverse: Bool, using block: (any NSTextLocation, UnsafeMutablePointer<ObjCBool>) -> Void) { var stop = ObjCBool(false); block(reverse ? documentRange.location : documentRange.endLocation, &stop) }
+    open func textLayoutOrientation(at: any NSTextLocation) -> NSTextSelectionNavigation.LayoutOrientation { .horizontal }
     open func replace(_ m: NSTextContentManager) { let old = textContentManager; old?.removeTextLayoutManager(self); m.addTextLayoutManager(self) }
 
     private var isDrawing = false
-    func changed() { fragments = [:]; (isReady, isAsked) = (false, false); inner.invalidateLayout(forCharacterRange: NSRange(), actualCharacterRange: nil); seen() }
-    private func seen() { guard !isDrawing, let v = textViewportLayoutController.surface else { return }; v.setNeedsDisplay(); if NSTextAttachment.hasViews { v.setNeedsLayout() } }
+    /// Who shows the text hears once that it has to be laid out again.
+    private func asks() { let c = textViewportLayoutController; if c.isLaid { c.isLaid = false; c.delegate?.textViewportLayoutControllerReceivedSetNeedsLayout(c) } }
+    func changed() { asks(); fragments = [:]; (isReady, isAsked) = (false, false); inner.invalidateLayout(forCharacterRange: NSRange(), actualCharacterRange: nil); seen() }
+    private func seen() { guard !isDrawing, let v = textViewportLayoutController.surface else { return }; v.setNeedsDisplay(); if NSTextAttachment.hasOwn { v.setNeedsLayout() } }
     /// Whether an app has a word in how paragraphs are drawn.
     var isDrawnByFragments: Bool { delegate != nil || renderingAttributesValidator != nil }
     func draw(_ r: NSRange, at p: CGPoint, in ctx: CGContext) {
@@ -524,7 +529,7 @@ extension NSTextLayoutManagerDelegate {
         (inner, from, row, own) = (m, i - marks, r, o)
         super.init()
     }
-    /// A line that stands in no text: as much of these words as is asked for, however wide.
+    /// A line that stands in no text: as much of these words as is asked for, however wide. It can be drawn, but it says of no letter where it is, as on an iPhone.
     public convenience init(attributedString s: NSAttributedString, range r: NSRange) {
         let text = NSTextStorage(attributedString: s.attributedSubstring(from: r)), m = NSLayoutManager(), c = NSTextContainer(size: .zero)
         (c.lineFragmentPadding, c.maximumNumberOfLines) = (0, 1)
@@ -532,7 +537,7 @@ extension NSTextLayoutManagerDelegate {
         m.addTextContainer(c)
         var one = m.rows(NSRange(location: 0, length: r.length), extra: true).first ?? NSLayoutManager.Row()
         one.range = 0..<r.length
-        self.init(s, one, from: -r.location, in: m, at: CGRect(x: 0, y: 0, width: one.width, height: one.rect.height), own: (text, c))
+        self.init(s, one, from: -r.location, in: m, at: .zero, own: (text, c))
     }
     public convenience init(string: String, attributes a: [NSAttributedString.Key: Any] = [:], range r: NSRange) { self.init(attributedString: NSAttributedString(string: string, attributes: a), range: r) }
     public required convenience init?(coder c: NSCoder) {
@@ -540,7 +545,7 @@ extension NSTextLayoutManagerDelegate {
         self.init(attributedString: s, range: NSRange(location: r[0].intValue, length: r[1].intValue))
     }
     open func draw(at p: CGPoint, in ctx: CGContext) { inner.draw(NSRange(row.range), at: CGPoint(x: p.x - row.x, y: p.y - row.rect.minY), in: ctx) }
-    open func locationForCharacter(at i: Int) -> CGPoint { CGPoint(x: i >= NSMaxRange(characterRange) ? row.width : i < marks && row.mark != nil ? i == 0 ? 0 : inner.pen(from + marks) - row.x - (i == marks - 1 ? 0 : 25) : inner.pen(from + i) - row.x, y: row.base) }
+    open func locationForCharacter(at i: Int) -> CGPoint { own != nil ? .zero : CGPoint(x: i >= NSMaxRange(characterRange) ? row.width : i < marks && row.mark != nil ? i == 0 ? 0 : inner.pen(from + marks) - row.x - (i == marks - 1 ? 0 : 25) : inner.pen(from + i) - row.x, y: row.base) }
     private func glyph(_ p: CGPoint) -> (Int, CGFloat) {
         var part: CGFloat = 0
         guard let c = inner.textContainers.first, !row.range.isEmpty else { return (characterRange.location, 0) }
@@ -594,8 +599,10 @@ extension NSString: NSTextViewportRenderingSurfaceKey {}
                 return true
             }
         }
+        isLaid = true
         delegate.textViewportLayoutControllerDidLayout(self)
     }
+    var isLaid = false
     @discardableResult open func relocateViewport(to l: any NSTextLocation) -> CGFloat { guard let f = textLayoutManager?.textLayoutFragment(for: l) else { return 0 }; viewportBounds.origin.y = f.layoutFragmentFrame.minY; return viewportBounds.minY }
     open func adjustViewport(byVerticalOffset y: CGFloat) { viewportBounds.origin.y += y }
 }
@@ -625,14 +632,14 @@ open nonisolated class NSTextSelection: NSObject, NSSecureCoding {
     @_foreign public enum Affinity: Int, Sendable { case upstream, downstream }
     public let textRanges: [NSTextRange], granularity: Granularity, affinity: Affinity
     open internal(set) var isTransient = false
-    open var anchorPositionOffset: CGFloat = 0, isLogical = true, secondarySelectionLocation: (any NSTextLocation)?, typingAttributes: [NSAttributedString.Key: Any] = [:]
+    open var anchorPositionOffset: CGFloat = 0, isLogical = false, secondarySelectionLocation: (any NSTextLocation)?, typingAttributes: [NSAttributedString.Key: Any] = [:]
     public init(_ all: [NSTextRange], affinity a: Affinity, granularity g: Granularity) { (textRanges, affinity, granularity) = (all, a, g); super.init() }
     public convenience init(ranges: [NSTextRange], affinity: Affinity, granularity: Granularity) { self.init(ranges, affinity: affinity, granularity: granularity) }
     public convenience init(location: any NSTextLocation, affinity: Affinity) { self.init(location, affinity: affinity) }
     public convenience init(range: NSTextRange, affinity: Affinity, granularity: Granularity) { self.init([range], affinity: affinity, granularity: granularity) }
     public convenience init(_ l: any NSTextLocation, affinity: Affinity) { self.init([NSTextRange(location: l)], affinity: affinity, granularity: .character) }
     public required init?(coder: NSCoder) { unready("a selection out of an archive") }
-    open func textSelection(_ all: [NSTextRange]) -> NSTextSelection { let s = NSTextSelection(all, affinity: affinity, granularity: granularity); (s.anchorPositionOffset, s.isLogical, s.typingAttributes) = (anchorPositionOffset, isLogical, typingAttributes); return s }
+    open func textSelection(_ all: [NSTextRange]) -> NSTextSelection { let s = NSTextSelection(all, affinity: affinity, granularity: granularity); (s.isLogical, s.typingAttributes) = (isLogical, typingAttributes); return s }
 }
 @MainActor @preconcurrency public protocol NSTextSelectionDataSource: NSObjectProtocol {
     var documentRange: NSTextRange { get }

@@ -32,7 +32,7 @@ import XCTest
         XCTAssertEqual(c.selectedTab, plain)
         XCTAssertEqual(c.tabBar.items?.first?.selectedImage, UIImage(systemName: "star.fill"))
         XCTAssertNil(plain.managingTabGroup)
-        XCTAssertEqual(c.contentLayoutGuide.layoutFrame, CGRect(x: 0, y: 0, width: 402, height: 791))
+        XCTAssertEqual(c.contentLayoutGuide.layoutFrame, CGRect(x: 0, y: 62, width: 402, height: 729))
         c.selectedTab = find
         await until { seeker.isActive }
         XCTAssertTrue(seeker.isActive)
