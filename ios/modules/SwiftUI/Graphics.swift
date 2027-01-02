@@ -84,7 +84,13 @@ public struct GraphicsContext: @unchecked Sendable {
         public func firstBaseline(in s: CGSize) -> CGFloat { lines(s).lines.first?.baseline ?? 0 }
         public func lastBaseline(in s: CGSize) -> CGFloat { lines(s).lines.last?.baseline ?? 0 }
     }
-    public struct ResolvedImage { let own: Image, env: EnvironmentValues; public var shading: Shading?; public var size: CGSize { own.natural(env) }; public var baseline: CGFloat { size.height } }
+    public struct ResolvedImage {
+        let own: Image, env: EnvironmentValues
+        public var shading: Shading?
+        public var size: CGSize { own.natural(env) }
+        /// From the top
+        public var baseline: CGFloat { let high = size.height, s = own.sign(env); return s.map { high - $0.baseline(env.symbolLook) + $0.free(env.symbolLook).bottom } ?? high }
+    }
     /// A view among the canvas's symbols, as it is drawn by itself.
     public struct ResolvedSymbol { let list: DisplayList; public let size: CGSize }
     @MainActor final class Book {
@@ -172,7 +178,8 @@ public struct GraphicsContext: @unchecked Sendable {
     /// The one that is added last comes first.
     public mutating func addFilter(_ f: Filter, options: FilterOptions = []) { filters.insert(options.contains(.linearColor) ? f.inLight : f, at: 0) }
     public func resolve(_ t: Text) -> ResolvedText { ResolvedText(own: t, env: environment) }
-    public func resolve(_ i: Image) -> ResolvedImage { ResolvedImage(own: i, env: environment) }
+    /// A symbol is only as large as what is painted of it, and fills what it is drawn in with that.
+    public func resolve(_ i: Image) -> ResolvedImage { ResolvedImage(own: i.symbolName != nil && !i.stretches ? i.resizable() : i, env: environment) }
     public func resolve(_ s: Shading) -> Shading { s }
     public func resolveSymbol<ID: Hashable>(id: ID) -> ResolvedSymbol? { MainActor.assumeIsolated { book?.find(id) } }
     public func fill(_ p: Path, with s: Shading, style: FillStyle = FillStyle()) { add(.fill(p, s, style)) }
