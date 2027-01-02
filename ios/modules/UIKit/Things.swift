@@ -240,7 +240,7 @@ final class AskedPiece: UIAccessibilityElement {
             let t = Thing(s), pages = max(1, Int(full.rounded(.up))), left = long - room
             t.frame = place
             // The part of it that is seen, three points from its ends: as long as what is seen is of the whole. Until somebody scrolls it is as it was with nothing in it.
-            if !(s is UITableView || s is UITextView), !s.hasShownBars, s.isRows || s is UICollectionView || left > 0 && s.adjustedContentInset == .zero {
+            if s.isPaper && left <= 0 || !(s is UITableView || s is UITextView) && !s.hasShownBars && (s.isRows || s is UICollectionView || left > 0 && s.adjustedContentInset == .zero) {
                 let k = Thing(s)
                 k.frame = thumb(max(place.width, place.height) - 10 + past, 7)
                 t.kids = [k]
@@ -261,9 +261,9 @@ final class AskedPiece: UIAccessibilityElement {
             kids.append(t)
         }
         // A sheet may be a little smaller than it is laid out.
-        let (beside, under) = s.barRoom(), k = s.bounds.width > 0 ? r.width / s.bounds.width : 1, rows = s is UITableView || s is UITextView
+        let (beside, under) = s.barRoom(), k = s.bounds.width > 0 ? r.width / s.bounds.width : 1, rows = s is UITableView || s is UITextView || s.isPaper
         for _ in 0..<(rows ? 1 : 2) {
-            if s.showsVerticalScrollIndicator, size.height > 0 || s is UITableView, (s as? UITextView)?.isField != true {
+            if s.showsVerticalScrollIndicator, size.height > 0 || s is UITableView || s.isPaper, (s as? UITextView)?.isField != true {
                 let w = min(30 * k, r.width / 2), y = r.minY + beside.top * k
                 // All of it is as far to the left of the bar as ever, be that outside of what it belongs to; that of a text is there altogether.
                 let over = s.layer.isMirrored, x = over ? r.maxX - (beside.left + 6) * k : turned ? r.minX + (beside.left + (s is UITextView ? -6 : 3)) * k : r.maxX - (beside.right + 6) * k
@@ -271,7 +271,7 @@ final class AskedPiece: UIAccessibilityElement {
                 let past = (s.isRows || s is UICollectionView) && s.convert(s.bounds, to: nil).minY > 0.5 ? max(0, beside.bottom - i.bottom) * k : 0
                 bar(String(system: "Vertical scroll bar"), size.height / room.height, size.height + r.height - room.height, r.height, s.contentOffset.y + i.top, CGRect(x: over ? x : x + 3 * k - w, y: y, width: w, height: r.height - (beside.top + beside.bottom) * k), { CGRect(x: x, y: y + $0, width: 3 * k, height: $1) }, past: past)
             }
-            if s.showsHorizontalScrollIndicator, size.width > 0 {
+            if s.showsHorizontalScrollIndicator, size.width > 0 || s.isPaper {
                 let short: CGFloat = under.right == 0 && s.showsVerticalScrollIndicator && (size.height > room.height || !(s is UITextView)) ? 3 : 0, x = r.minX + under.left * k, y = r.maxY - under.bottom * k
                 bar(String(system: "Horizontal scroll bar"), across: true, size.width / room.width, size.width + r.width - room.width, r.width, s.contentOffset.x + i.left, CGRect(x: x, y: y - 3 * k - min(30 * k, r.height / 2), width: r.width - (under.left + under.right) * k, height: min(30 * k, r.height / 2)), { CGRect(x: x + (turned ? short : 0) + $0, y: y - 6 * k, width: $1, height: 3 * k) }, short: short)
             }

@@ -45,3 +45,7 @@ SpriteKit SKLightNode.ambientColor: as soon as a sprite is to be lit, the consol
 SpriteKit SKView.disableDepthStencilBuffer: saves memory, and shows nothing
 SpriteKit SKTileSet.defaultTileGroup: what Xcode's editor fills a new map with
 SpriteKit SKTileSet.defaultTileSize: what Xcode's editor makes a new map of
+
+# What belongs to a palette that isn't drawn: showing it says so on the console.
+PencilKit PKToolPicker.*: how the palette looks and where it is remembered
+PencilKit PKToolPickerCustomItem.*: how a tool looks in the palette

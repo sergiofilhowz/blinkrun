@@ -171,6 +171,8 @@ extension UIScrollViewDelegate {
     @_spi(Modules) open func went(from: Going, to: Going) {}
     /// Each thing in it is a row by itself.
     @_spi(Modules) open var isRows: Bool { false }
+    /// Something to draw on: its bars are there with nothing in it.
+    @_spi(Modules) open var isPaper: Bool { false }
     /// Where it comes to rest, for one that only rests at some places.
     @_spi(Modules) open func landing(_ to: CGPoint, from: CGPoint, _ speed: CGPoint) -> CGPoint { to }
     /// Goes on without a finger.
