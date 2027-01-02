@@ -111,6 +111,11 @@ import Foundation
         }
     }
 
+    /// What its px are if none of them lets anything through, for a PNG that has an opacity for each.
+    var ifOpaque: PixelKind? { guard type == "public.png", var f = frames.first, frames.count == 1, f.isClear, f.bits == 8, f.table == nil else { return nil }; f.isClear = false; return usual(f) }
+    /// Whether something shows through one of its pictures. Of a PNG only its px tell.
+    @_spi(Modules) public func isClear(_ at: Int) -> Bool { frames[at].isClear && (ifOpaque == nil || CGImage(file: data).map { !Painter.isOpaque($0) } ?? true) }
+
     // MARK: The kinds of file
 
     private func png() {
@@ -409,7 +414,8 @@ import Foundation
         guard let p = pixels(i) else {
             if frames.count > 1, all == nil { all = Painter.frames(data).map(\.image) }
             let g = frames.count == 1 ? CGImage(file: data, times: times) : i < all!.count ? all![i] : nil
-            if let g { g.lies(f.kind!, row: (g.width * f.kind!.each + 7) / 8); g.from = type }
+            // Of one that may be opaque its px tell, once somebody asks.
+            if let g { if ifOpaque == nil { g.lies(f.kind!, row: (g.width * f.kind!.each + 7) / 8) }; g.from = type }
             return g
         }
         let g = CGImage(width: f.width, height: f.height, bitsPerComponent: f.kind!.bits, bitsPerPixel: f.kind!.each, bytesPerRow: row, space: f.kind!.space!, bitmapInfo: f.kind!.info, provider: p, decode: nil, shouldInterpolate: true, intent: .defaultIntent)

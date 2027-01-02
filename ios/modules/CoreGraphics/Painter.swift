@@ -5,7 +5,7 @@ import Native
 /// it is another one beside it, `paint` of packages/ios, which stays open as long as the app runs. The px of a picture stay with the painter,
 /// under a number; what the requests are is in packages/ios/src/paint/answer.kova and screen.kova.
 public enum Painter {
-    enum Request: UInt32 { case paint = 1, decode = 3, encodePNG, encodeJPEG, header, frames, outlines, pixels, keep, forget, give, take, paintThere, shape, decodeSmaller, levels, symbol, zlib, show = 20, tell, clusters, rest, photo, encodePhoto }
+    enum Request: UInt32 { case paint = 1, decode = 3, encodePNG, encodeJPEG, header, frames, outlines, pixels, keep, forget, give, take, paintThere, shape, decodeSmaller, levels, symbol, zlib, show = 20, tell, clusters, rest, photo, encodePhoto, isOpaque }
     /// Whether the painter sees this program's memory, so that an address is enough.
     static let isHere = _native_host(0, []) != nil
     private static let lock = NSRecursiveLock()
@@ -161,6 +161,8 @@ public enum Painter {
             return (CGImage(painted: first + UInt32(i), width: Int(number(a, at + 4)), height: Int(number(a, at + 8))), Double(number(a, at)) / 1000)
         }
     }
+    /// Whether nothing shows through it
+    static func isOpaque(_ i: CGImage) -> Bool { i.bring(); return must(.isOpaque, four(i.listNumber)).first == 1 }
     public static func png(_ i: CGImage, interlaced: Bool = false) -> Data { i.bring(); return Data(must(.encodePNG, four(i.listNumber) + four(interlaced ? 1 : 0))) }
     /// How coarse light and colour are, row by row, each from 1 to 255.
     public static func jpeg(_ i: CGImage, light: [UInt8], color: [UInt8], halved: Bool, gray: Bool = false, steps: Bool = false) -> Data { i.bring(); return Data(must(.encodeJPEG, four(i.listNumber) + light + color + [gray ? 2 : halved ? 1 : 0, steps ? 1 : 0])) }

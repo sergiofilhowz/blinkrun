@@ -350,6 +350,7 @@ extension CALayerDelegate {
     open func render(in ctx: CGContext) {
         let one = origin ?? self, list = DisplayList(), scale = max(1, abs(ctx.ctm.a))
         one.layoutIfNeeded()
+        list.isOfContext = true
         if origin == nil { Self.still { one.writeOwn(into: list, scale: scale) } } else { let undo = one.enact(Frame.time); one.writeOwn(into: list, scale: scale); undo?() }
         ctx.add(.list(list))
     }

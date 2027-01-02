@@ -50,7 +50,12 @@ public final class CGImage: Hashable, @unchecked Sendable {
     var kind: PixelKind {
         if let known { return known }
         return lock.withLock {
-            if known == nil { let k = encoded.flatMap { PictureFile($0)?.frames.first?.kind } ?? .painted; (known, row) = (k, (width * k.each + 7) / 8) }
+            if known == nil {
+                let f = encoded.flatMap { PictureFile($0) }, k = f?.frames.first?.kind ?? .painted
+                (known, row) = (k, (width * k.each + 7) / 8)
+                // A PNG with an opacity that is whole everywhere is one without.
+                if let plain = f?.ifOpaque, Painter.isOpaque(self) { (known, row) = (plain, width * plain.each / 8) }
+            }
             return known!
         }
     }
@@ -158,6 +163,8 @@ public final class CGImage: Hashable, @unchecked Sendable {
     }
     /// What was just painted is said to lie in memory like this, if somebody looks.
     func lies(_ k: PixelKind, row: Int) { (known, self.row) = (k, row) }
+    /// Made smaller for a view to show: colours, and after them an opacity if it has one.
+    @_spi(Modules) public func asShown(of i: CGImage) { lies(PixelKind(bits: 8, each: 32, info: CGBitmapInfo(rawValue: ([CGImageAlphaInfo.none, .noneSkipLast, .noneSkipFirst].contains(i.alphaInfo) ? CGImageAlphaInfo.noneSkipLast : .premultipliedLast).rawValue), space: .rgb), row: (4 * width + 15) / 16 * 16) }
     /// One of which more is to come.
     @_spi(Modules) public func isPart() { let k = kind; if k.space?.model == .rgb, k.each == 32 { lies(PixelKind(bits: 8, each: 32, info: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue), space: k.space), row: row) } }
     /// One drawn anew from another lies as a small picture does: colours after the opacity, and none but it where there are no colours.
@@ -209,7 +216,8 @@ public final class CGImage: Hashable, @unchecked Sendable {
             let list = DisplayList()
             list.image(self, from: r, to: CGRect(x: 0, y: 0, width: r.width, height: r.height), by: .nearest)
             let i = list.image(width: Int(r.width), height: Int(r.height), scale: 1)
-            if !k.isPainted { i.lies(k, row: 4 * Int(r.width)) }
+            // Of a file's own rows nothing is left; what was drawn in memory is looked at where it lies.
+            i.lies(k, row: encoded != nil ? 4 * Int(r.width) : bytesPerRow)
             return i
         }
         let own = dataProvider!.data! as Data, each = bitsPerPixel / 8, row = Int(r.width) * each

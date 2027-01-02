@@ -305,10 +305,25 @@ extension CAShapeLayer {
     }
 }
 extension CAGradientLayer {
+    /// A context mixes them as any gradient of which no space is said: in that of the screens of long ago, with what it can't hold cut off.
+    /// Numbers of no screen in particular are mixed as they are, and each px goes through that space by itself.
+    private static func inContext(_ all: [(color: CGColor, at: CGFloat)]) -> [Ink.Stop] {
+        var all = all
+        if all.allSatisfy({ $0.color.colorSpace?.name as String? == "kCGColorSpaceDeviceRGB" }) {
+            let given = all
+            for (a, b) in zip(given, given.dropFirst()) where b.at > a.at && a.color != b.color {
+                let x = a.color.components ?? [], y = b.color.components ?? []
+                for k in 1..<16 { let t = CGFloat(k) / 16; if let c = CGColor(colorSpace: a.color.colorSpace!, components: zip(x, y).map { $0 + ($1 - $0) * t }) { all.append((c, a.at + (b.at - a.at) * t)) } }
+            }
+            all = all.enumerated().sorted { ($0.element.at, $0.offset) < ($1.element.at, $1.offset) }.map(\.element)
+        }
+        return CGGradient(colorsSpace: nil, colors: all.map(\.color) as CFArray, locations: all.map(\.at))?.stops ?? []
+    }
     func paintGradient(into list: DisplayList) {
         let all = (colors ?? []).map { $0 as! CGColor }
         guard !all.isEmpty, !bounds.isEmpty else { return }
-        let stops: [Ink.Stop] = CGGradient(layer: all.enumerated().map { i, c in (c, locations.map { i < $0.count ? CGFloat($0[i].doubleValue) : 1 } ?? (all.count == 1 ? 0 : CGFloat(i) / CGFloat(all.count - 1))) }).stops
+        let given: [(color: CGColor, at: CGFloat)] = all.enumerated().map { i, c in (c, locations.map { i < $0.count ? CGFloat($0[i].doubleValue) : 1 } ?? (all.count == 1 ? 0 : CGFloat(i) / CGFloat(all.count - 1))) }
+        let stops: [Ink.Stop] = list.isOfContext ? Self.inContext(given) : CGGradient(layer: given).stops
         // It is made in a square of 1 by 1 and drawn out with it: from corner to corner, the other two corners have the same colour.
         let a = startPoint, b = endPoint, room = CGAffineTransform(a: bounds.width, b: 0, c: 0, d: bounds.height, tx: bounds.minX, ty: bounds.minY)
         switch type {

@@ -456,4 +456,14 @@ import XCTest
         check(p, 5, 5, [255, 255, 255])
         check(p, 70, 70, [255, 255, 255])
     }
+
+    func testAGradientInAContextIsOfTheOldScreens() {
+        let g = CAGradientLayer(), device = CGColorSpaceCreateDeviceRGB()
+        g.frame = CGRect(x: 0, y: 0, width: 200, height: 4)
+        (g.startPoint, g.endPoint) = (CGPoint(x: 0, y: 0.5), CGPoint(x: 1, y: 0.5))
+        g.colors = [CGColor(colorSpace: device, components: [0.8, 0, 1, 1])!, CGColor(colorSpace: device, components: [0, 0.118, 1, 1])!]
+        let f = Self.plain, p = Pixels(UIGraphicsImageRenderer(size: g.bounds.size, format: f).image { g.render(in: $0.cgContext) })
+        // Their green is more than either end has: what those screens can't show is cut off.
+        check(p, 100, 2, [101, 52, 255])
+    }
 }

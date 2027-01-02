@@ -296,6 +296,16 @@ pub fn (e: mut Easel)->answer(kind: u32, bytes: []u8, problem: mut String, io: s
                 return packed_photo(picture, bytes, cpu)
             }
         }
+        26 => {
+            let picture: ?gfx::Surface = e.kept(word_at(bytes, 0))
+            if picture == null {
+                problem.* = "no such picture: ${word_at(bytes, 0)}"
+            } else if picture.is_opaque() {
+                return List<u8>.from([1])
+            } else {
+                return List<u8>.from([0])
+            }
+        }
         _ => problem.* = "no such request: ${kind}"
     }
     return List<u8>.new()

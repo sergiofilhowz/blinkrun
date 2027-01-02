@@ -307,4 +307,37 @@ import UniformTypeIdentifiers
     // Made by hand, out of pictures of one colour that x265 wrote.
     private let turned = "AAAAGGZ0eXBoZWljAAAAAG1pZjFoZWljAAAB7m1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAHBpY3QAAAAAAAAAAAAAAAAAAAAADnBpdG0AAAAAAAEAAABAaWxvYwEAAABEAAADAAEAAQAAAAEAAAAAAAAACAACAAAAAAABAAACDgAAAGAAAwAAAAAAAQAAAm4AAABrAAAATWlpbmYAAAAAAAMAAAAVaW5mZQIAAAAAAQAAZ3JpZAAAAAAVaW5mZQIAAAEAAgAAaHZjMQAAAAAVaW5mZQIAAAEAAwAAaHZjMQAAAAD6aXBycAAAAM1pcGNvAAAAFGlzcGUAAAAAAAAAeAAAADwAAAATY29scm5jbHgAAQANAAaAAAAAEHBpeGkAAAAAAwgICAAAAAlpcm90AwAAABRpc3BlAAAAAAAAAEAAAABAAAAAcWh2Y0MBBAgAAACfqAAAAAD/8AD8/fj4AAAPA6AAAQAXQAEMAf//BAgAAAMAn6gAAAMAAP+6AkChAAEAJkIBAQQIAAADAJ+oAAADAAD/oCCBBZbqSTK5sCAAAAMAIAAAAwMhogABAAZEAcFxiRIAAAAlaXBtYQAAAAAAAAADAAEEAQIDhAACBAUCA4YAAwQFAgOGAAAAEGlkYXQAAAABAHgAPAAAABxpcmVmAAAAAAAAABBkaW1nAAEAAgACAAMAAADTbWRhdAAAAFwoAa8FuBAMADO//+jpRC7hThw4cO4sWLFixYw94r//5E7X//3FtbJmNVT2W10W10Wzon/7HugB/zP+Y/lPxnue57nue77vu+77vu+77rtyNqKqpeUVX2iltmAJgAAAAGcoAa8FuBAMADO///D+BNeHv2RkZGRqkpKSkpKSkwXiv//kTVwBe0rmktIbp4OR5H8Pw/D8RQE/8RQFACJ/+yDn//zfl+HjTTTTVVVVVVVU7cjaiqqXlFV9opTwtNR2WLJX0gz5lHOg"
     private let clear = "AAAAGGZ0eXBoZWljAAAAAG1pZjFoZWljAAACOG1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAHBpY3QAAAAAAAAAAAAAAAAAAAAADnBpdG0AAAAAAAEAAAAwaWxvYwEAAABEAAACAAEAAAAAAAEAAAJYAAAAYAACAAAAAAABAAACuAAAAgwAAAA4aWluZgAAAAAAAgAAABVpbmZlAgAAAAABAABodmMxAAAAABVpbmZlAgAAAAACAABodmMxAAAAAXtpcHJwAAABVWlwY28AAAAUaXNwZQAAAAAAAABAAAAAQAAAABNjb2xybmNseAABAA0ABoAAAAAQcGl4aQAAAAADCAgIAAAAcWh2Y0MBBAgAAACfqAAAAAD/8AD8/fj4AAAPA6AAAQAXQAEMAf//BAgAAAMAn6gAAAMAAP+6AkChAAEAJkIBAQQIAAADAJ+oAAADAAD/oCCBBZbqSTK5sCAAAAMAIAAAAwMhogABAAZEAcFxiRIAAAAOcGl4aQAAAAABCAAAACdhdXhDAAAAAHVybjptcGVnOmhldmM6MjAxNTphdXhpZDoxAAAAAHBodmNDAQQIAAAAn+gAAAAA//AA/Pz4+AAADwOgAAEAF0ABDAH//wQIAAADAJ/oAAADAAD/ugJAoQABACVCAQEECAAAAwCf6AAAAwAA/8CCBBZbqSTK5sCAAAADAIAAAAyEogABAAZEAcFxiRIAAAAeaXBtYQAAAAAAAAACAAEEAQIDhAACBAEFBocAAAAaaXJlZgAAAAAAAAAOYXV4bAACAAEAAQAAAnRtZGF0AAAAXCgBrwW4EAwAM7//6OlELuFOHDhw7ixYsWLFjD3iv//kTtf//cW1smY1VPZbXRbXRbOif/se6AH/M/5j+U/Ge57nue57vu+77vu+77vuu3I2oqql5RVfaKW2YAmAAAACCCgBrgtwE8wBMP//3f+6/tv13z3z3z3z3z/z/z/z/z/z/z/z//iEQZm6DmABrgGfyffkx+P3xK74u+Lvi74u+lvpb6W+lvpb6W+lvoKAAByYSMlpi6ohLClrMhzuuwmmVUm+1nri6sjuEAAAG5iNyjONfi1tsXlWXv78DKqVYf+3guPu4FwABjZS4xfEoVPIeegOhSrrtT2RaSyIljmuiPn5gAAA779PfL3U7MaQaQYBpBpQwwhClDDCEMMKTFAAIFdGBnQEzvM2azYqJTHHPlZk7suKnN8bbYzAAAQ23OWxVj4pfYnYmwdidmttpSua22lLba5TgAEUtVYlbAWOvRfIssSEaae8ZqXBzIJW5pG3fIZZsf//yDeOyU7fYc4AkGc4KtlsqtKqrMYbgAACNWdwQV/1LOcdMLvV8BBDVJpKYI54TcDyIoADtv9lEMkzcmxOC2kqU448yDGlzrsqPDjFnIAABFrTMI9gB5qSUuJZ8AEkltl4lkUrARuSJckACZ1n2GeuZwoJQnfjBCOOQvcXFo+KEvY4livgAAD5vJ13Rb3L+YEYEOxgRhQgffAFCB98IIANoAC2zqxvmLFrPSe95BTGYYbX9i6pnyNHRhKgYAACjU+4mlIXa50WUWORRZSCedzooJ53Onnib2ACw0Ep0VLxjhrDuOO5SwwzqD687JGl3TCs0QE="
+
+    @Test func aPngIsOpaqueIfAllOfItIs() throws {
+        for (text, clear) in [("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR42mM4IafxH4QZYAwASIgINS9wm6gAAAAASUVORK5CYII=", false), ("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEklEQVR42mM4IafxH4QZoIx/AEiHCDS9H7slAAAAAElFTkSuQmCC", true)] {
+            let s = try #require(CGImageSourceCreateWithData(try #require(Data(base64Encoded: text)) as CFData, nil)), i = try #require(CGImageSourceCreateImageAtIndex(s, 0, nil))
+            #expect(i.alphaInfo == (clear ? .premultipliedLast : .noneSkipLast) && (said(s)["HasAlpha" as CFString] as? Bool ?? false) == clear)
+        }
+    }
+
+    @Test func aSmallPictureWithoutASizeIsAsLarge() throws {
+        let s = try #require(CGImageSourceCreateWithData(try #require(file(.jpeg, [(picture(160, 120), [:])])) as CFData, nil))
+        let absent = try #require(CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageIfAbsent: true] as CFDictionary))
+        #expect(absent.width == 160 && absent.alphaInfo == .noneSkipFirst)
+        let always = try #require(CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true] as CFDictionary))
+        #expect(always.width == 160 && always.alphaInfo == .noneSkipLast)
+    }
+
+    @Test func aPaperIsAPictureToo() throws {
+        let d = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 200, height: 100)).pdfData { c in c.beginPage(); UIColor.red.setFill(); c.fill(CGRect(x: 0, y: 0, width: 100, height: 100)) }
+        let s = try #require(CGImageSourceCreateWithData(d as CFData, nil)), all = CGImageSourceCopyProperties(s, nil) as? [CFString: Any] ?? [:], pdf = try #require(all["{PDF}" as CFString] as? [String: Any])
+        #expect(pdf["IsEncrypted"] as? Bool == false && pdf["AllowsContentCopying"] as? Bool == true && (pdf["CreationDate"] as? String)?.count == 19)
+        let small = try #require(CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 50] as CFDictionary))
+        #expect(small.width == 50 && small.height == 25 && small.bytesPerRow == 208 && small.alphaInfo == .noneSkipFirst)
+        // White where nothing is drawn.
+        #expect(px(small, 5, 5)[1] < 60 && px(small, 45, 5) == [255, 255, 255, 255])
+    }
+
+    @Test func aFileHoldsWhatItsKindCan() throws {
+        func count(_ t: UTType, _ all: [CGImage], _ p: [CFString: Any] = [:]) throws -> Int { CGImageSourceGetCount(try #require(CGImageSourceCreateWithData(try #require(file(t, all.map { ($0, p) })) as CFData, nil))) }
+        #expect(try count(.ico, [picture(17, 17), picture(48, 48)]) == 1)
+        // Several are only one that moves if something is said of when.
+        #expect(try count(.png, [picture(), picture()]) == 1)
+        #expect(try count(.png, [picture(), picture()], [kCGImagePropertyPNGDictionary: [kCGImagePropertyAPNGDelayTime: 0.1]]) == 2)
+    }
 }
