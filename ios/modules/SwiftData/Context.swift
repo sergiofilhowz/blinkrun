@@ -48,8 +48,8 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
     private weak var home: ModelContainer?
     private var hasEnded = false
     public var container: ModelContainer { if let home { return home }; isGone() }
-    public let _core: NSManagedObjectContext
-    var core: NSManagedObjectContext { if hasEnded { isGone() }; return _core }
+    public let _nsContext: NSManagedObjectContext
+    var core: NSManagedObjectContext { if hasEnded { isGone() }; return _nsContext }
     /// Apple's ends without a word, but for `save()`.
     private func isGone() -> Never { fatalError("The ModelContainer of this main context is gone, and the context with it. Keep the container for as long as the context is used: the context doesn't") }
     private var listeners: [any NSObjectProtocol] = [], isPlanned = false
@@ -59,23 +59,23 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
     public convenience required init(_ container: ModelContainer) { self.init(container, main: false) }
     init(_ c: ModelContainer, main: Bool) {
         (home, kept) = (c, main ? nil : c)
-        _core = NSManagedObjectContext(concurrencyType: main ? .mainQueueConcurrencyType : .confinementConcurrencyType)
-        _core.persistentStoreCoordinator = c.coordinator
-        _core.mergePolicy = NSMergePolicy.overwrite
+        _nsContext = NSManagedObjectContext(concurrencyType: main ? .mainQueueConcurrencyType : .confinementConcurrencyType)
+        _nsContext.persistentStoreCoordinator = c.coordinator
+        _nsContext.mergePolicy = NSMergePolicy.overwrite
         autosaveEnabled = isOfMain
-        _core._owner = self
-        _core._showsAll = true
+        _nsContext._owner = self
+        _nsContext._showsAll = true
         listen()
         for b in c.bridges { b.store.initializeState(for: editingState) }
     }
     deinit {
         for l in listeners { NotificationCenter.default.removeObserver(l) }
-        if NSPersistentStore._isOwn { for b in _core.persistentStoreCoordinator?.persistentStores ?? [] { (b as? Bridge)?.store.invalidateState(for: EditingState(id: who, author: nil)) } }
+        if NSPersistentStore._isOwn { for b in _nsContext.persistentStoreCoordinator?.persistentStores ?? [] { (b as? Bridge)?.store.invalidateState(for: EditingState(id: who, author: nil)) } }
     }
     /// The container goes, and the models lose what they had.
     func end() {
         autosaveEnabled = false
-        _core.reset()
+        _nsContext.reset()
         hasEnded = true
     }
 
@@ -89,7 +89,7 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
 
     /// Models that were in the store already when they were inserted: they count as new ones until something is saved.
     private var again: [NSManagedObject] = []
-    public var hasChanges: Bool { _core.hasChanges || !again.isEmpty }
+    public var hasChanges: Bool { _nsContext.hasChanges || !again.isEmpty }
     func isNew(_ o: NSManagedObject) -> Bool { again.contains(o) }
     public var autosaveEnabled: Bool { didSet { if autosaveEnabled { listen(); plan() } } }
     public var undoManager: UndoManager? { get { core.undoManager } set { core.undoManager = newValue } }
@@ -144,7 +144,7 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
     }
     private func listen() {
         if !listeners.isEmpty || !isOfMain { return }
-        listeners = [NotificationCenter.default.addObserver(forName: .NSManagedObjectContextObjectsDidChange, object: _core, queue: nil) { [weak self] _ in self?.plan() }]
+        listeners = [NotificationCenter.default.addObserver(forName: .NSManagedObjectContextObjectsDidChange, object: _nsContext, queue: nil) { [weak self] _ in self?.plan() }]
             + ["UIApplicationDidEnterBackgroundNotification", "UIApplicationWillTerminateNotification", "UIApplicationWillResignActiveNotification", "UISceneWillDeactivateNotification", "UISceneDidEnterBackgroundNotification"].map { NotificationCenter.default.addObserver(forName: Notification.Name($0), object: nil, queue: nil) { [weak self] _ in self?.autosave() } }
     }
     /// What was changed is saved 15 seconds later, or when the app or a window of it is left: an app that wants it sooner says `save()`.

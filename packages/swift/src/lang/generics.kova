@@ -2077,6 +2077,11 @@ fn (w: mut Program)->find_witness_type(decl: u32, name: u32, asker: u32) u32 {
     if around != 0 {
         return w.types->make(Kd.Param, around, [])
     }
+    if asker != 0 {
+        // Nothing that it asks for says so: then it is what the type has by that name for the
+        // others.
+        return w->witness_type(decl, name, 0)
+    }
     return 0
 }
 

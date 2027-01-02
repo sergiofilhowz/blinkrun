@@ -1183,12 +1183,9 @@ fn (w: mut Program)->pass_call(node: u32, n: Node, f: mut Walk) {
         return
     }
     let main: Pick = w.picked_at(n.a)
-    if c.kind == Nk.Name && c.a == W_TYPE && w.p.tree.count(n.b) == 1 {
-        let first: Node = w.node(w.p.tree.item(n.b, 0))
-        if first.a == W_OF {
-            // `type(of: x)` asks nothing of `x`.
-            return
-        }
+    if w.is_type_of(n) {
+        // It asks nothing of `x`.
+        return
     }
     w->pass(n.a, mut f)
     if f.now.dead {

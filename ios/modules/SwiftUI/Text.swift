@@ -126,7 +126,7 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @
             }
         }
         guard b.hasWords, let found = b.wording(key, table, l), !found.isEmpty else { return apart(pieces) }
-        if isPlain, let all = found.plain { return [.own(all)] }
+        if isPlain { return [.own(found.plain)] }
         let values = pieces.filter { if case .own = $0 { false } else { true } }
         return apart(found.parts(values.map { if case .value(_, let v) = words($0) { v } else { .words("") } }, l).compactMap {
             switch $0 {

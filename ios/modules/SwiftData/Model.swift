@@ -58,8 +58,10 @@ public protocol BackingData<Model> {
     mutating func setValue<V: PersistentModel>(forKey: KeyPath<Model, V?>, to: V?)
     mutating func setValue<V: RelationshipCollection, O: PersistentModel>(forKey: KeyPath<Model, V>, to: V) where V.PersistentElement == O
 }
-final class _KKMDBackingData<Model: PersistentModel>: BackingData {
-    let object: _Object
+final class _KKMDBackingData<Model: PersistentModel>: BackingData, CustomReflectable {
+    private(set) var object: _Object
+    /// Apple's has parts of these names, by which apps get to what is below.
+    var customMirror: Mirror { Mirror(self, children: ["_managedObject": object, "_nsContext": object.managedObjectContext as Any], displayStyle: .class) }
     init(_ o: _Object) { object = o }
     init(for t: Model.Type) { object = _Object(Model._$model, nil); Model._$start(object) }
     var persistentModelID: PersistentIdentifier? { PersistentIdentifier(object.objectID) }

@@ -50,6 +50,19 @@ final class SwiftDataNamesTests: XCTestCase {
     private func container() throws -> ModelContainer { try ModelContainer(for: Track.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true)) }
     @MainActor private func fill(_ c: ModelContext) { for (n, a, i) in [("Blue", "Sea", 2), ("Green", "Wood", 1), ("Deep", "Sea", 1), ("Moss", "Wood", 2)] { c.insert(Track(n, a, i)) } }
 
+    /// The way that articles and packages (SwiftDataKit) show to what is below, which no name leads to
+    @MainActor func testCoreDataBelow() throws {
+        func part(_ n: String, of x: Any) -> Any? { Mirror(reflecting: x).children.first { $0.label == n }?.value }
+        let c = try container(), view = ModelContext(c)
+        fill(view)
+        try view.save()
+        let core = try XCTUnwrap(part("_nsContext", of: view) as? NSManagedObjectContext), t = try XCTUnwrap(try view.fetch(FetchDescriptor<Track>(predicate: #Predicate { $0.name == "Blue" })).first)
+        XCTAssertEqual(try core.count(for: NSFetchRequest<NSFetchRequestResult>(entityName: "Track")), 4)
+        let id = try XCTUnwrap(part("managedObjectID", of: try XCTUnwrap(part("implementation", of: t.persistentModelID))) as? NSManagedObjectID)
+        XCTAssertEqual(try core.existingObject(with: id).value(forKey: "name") as? String, "Blue")
+        XCTAssertEqual((part("_managedObject", of: t.persistentBackingData) as? NSManagedObject)?.objectID, id)
+    }
+
     @MainActor func testAStoreOfItsOwn() throws {
         (Drawer.kept, Drawer.log, Drawer.next) = ([:], [], 1)
         let c = try ModelContainer(for: Track.self, configurations: Drawer.Configuration(name: "my drawer/1", schema: nil)), view = ModelContext(c)

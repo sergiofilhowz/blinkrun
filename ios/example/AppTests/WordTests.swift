@@ -26,6 +26,7 @@ import XCTest
         XCTAssertEqual(String(format: String(localized: "%d%% read"), 30), "30% of it read")
         XCTAssertEqual(said("%d%% read"), "%d%% of it read")
         XCTAssertEqual(String(localized: "100% sure"), "100% sure")
+        XCTAssertEqual([String(localized: "%lld files"), said("%lld files")], ["%#@value@", "%#@value@"])
     }
     func testAWordGoesWithItsNumber() {
         func said(_ v: String.LocalizationValue) -> String { String(AttributedString(localized: v).characters) }

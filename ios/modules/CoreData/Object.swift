@@ -98,7 +98,6 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
     }
 
     private final class var _entity: NSEntityDescription? { NSPersistentStoreCoordinator._models.reversed().lazy.compactMap { $0()?._entity(of: self) }.first }
-    public final subscript(key: String) -> Any? { get { value(forKey: key) } set { setValue(newValue, forKey: key) } }
     open class func entity() -> NSEntityDescription {
         // Apple's gives nothing here, which Swift can't see: what it is asked for is nothing as well.
         guard let e = _entity else { NSLog("CoreData: error: +[%@ entity] Failed to find a unique match for an NSEntityDescription to a managed object subclass", NSStringFromClass(self)); return NSEntityDescription() }
@@ -531,4 +530,9 @@ private final class LiveOrderedSet: NSMutableOrderedSet, @unchecked Sendable {
         let name = of.entity._all[at].name, (kind, places) = _step(of._many(at), array)
         if kind == .setting { set() } else { _tellsPart(of, name, true, kind, at: places); set(); _tellsPart(of, name, false, kind, at: places) }
     }
+}
+
+extension NSManagedObject {
+    /// As Apple's, which came with iOS 18: beside the class, not in it.
+    public subscript(key: String) -> Any? { get { value(forKey: key) } set { setValue(newValue, forKey: key) } }
 }
