@@ -197,4 +197,23 @@ import XCTest
         let w = try show(ScrollView(.horizontal) { HStack(spacing: 0) { ForEach(0..<20) { _ in Color.gray.frame(width: 100, height: 50) } } }.scrollPosition(.constant(ScrollPosition(edge: .trailing))))
         XCTAssertEqual(w.contentOffset.x, 1700)
     }
+    /// A place that is said in one way only leaves the other as it is; and who hears of the phases is told first that nothing moves.
+    func testAPlaceInOneWayOnly() {
+        var p = ScrollPosition(y: 40)
+        XCTAssertNil(p.x)
+        XCTAssertEqual(p.y, 40)
+        XCTAssertNil(p.point)
+        p.scrollTo(point: CGPoint(x: 1, y: 2))
+        XCTAssertEqual(p.point, CGPoint(x: 1, y: 2))
+        p.scrollTo(x: 7)
+        XCTAssertEqual(p.x, 7)
+        XCTAssertNil(p.y)
+        final class Said { var all: [String] = [] }
+        let said = Said()
+        window = .ofThePhone()
+        window.rootViewController = UIHostingController(rootView: ScrollView { Color.red.frame(height: 2000) }.onScrollPhaseChange { said.all.append("\($0) \($1)") }.onAppear { said.all.append("appears") })
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        XCTAssertEqual(said.all, ["idle idle", "appears"])
+    }
 }

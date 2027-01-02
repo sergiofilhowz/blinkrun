@@ -6,6 +6,7 @@ import CoreGraphics
 @_foreign public nonisolated enum UIBarStyle: Int, Sendable { case `default`, black }
 /// What a button of a bar and a tab have in common.
 @MainActor @preconcurrency open class UIBarItem: NSObject, UIAccessibilityIdentification {
+    public required init?(coder: NSCoder) { unready("something of a bar out of an archive") }
     public override init() { super.init() }
     open var title: String? { didSet { changed() } }
     open var image: UIImage? { didSet { changed() } }
@@ -62,6 +63,7 @@ import CoreGraphics
     open var titleTextAttributes: [NSAttributedString.Key: Any] = [:], titlePositionAdjustment = UIOffset.zero, iconColor: UIColor?, badgePositionAdjustment = UIOffset.zero, badgeBackgroundColor: UIColor?, badgeTextAttributes: [NSAttributedString.Key: Any] = [:], badgeTitlePositionAdjustment = UIOffset.zero
 }
 @MainActor @preconcurrency open class UITabBarItemAppearance: NSObject {
+    public required init(coder: NSCoder) { unready("how the tabs of a bar look out of an archive") }
     func says(as o: UITabBarItemAppearance) -> Bool { normal.says(as: o.normal) && selected.says(as: o.selected) && disabled.says(as: o.disabled) && focused.says(as: o.focused) }
     @_foreign public nonisolated enum Style: Int, Sendable { case stacked, inline, compactInline }
     public init(style: Style = .stacked) { super.init() }

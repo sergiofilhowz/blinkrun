@@ -74,11 +74,13 @@ extension ListNode {
             let from = n == 0 ? -2 * high : r.minY + all.free.top, to = n == sections.count - 1 ? s.contentSize.height + 2 * high : r.maxY - all.free.bottom
             return CGRect(x: -side.leading, y: from, width: width + side.leading + side.trailing, height: to - from)
         }
+        // A test is told whole px of what is there only for the looks: of where it is and of how large it is.
+        func px(_ r: CGRect) -> CGRect { let k = max(1, env.displayScale); func to(_ v: CGFloat) -> CGFloat { (v * k + 0.01).rounded() / k }; return CGRect(x: to(r.minX), y: to(r.minY), width: to(r.width), height: to(r.height)) }
         var out: [NSObject] = [], lines: [NSObject] = [], now = -1
         func add(_ o: NSObject) { out.append(o); out += lines; lines = [] }
         func begin(_ n: Int) {
             now = n
-            add(top.shell(top.seen(grounds[n])))
+            add(top.shell(px(top.seen(grounds[n]))))
         }
         for one in cells {
             guard let v = one as? Voiced, let box = v.box, box is RowBox || box is HeadBox, var more = v.more, more.kind == .cell, let r = more.frame else { add(one); continue }
@@ -102,7 +104,7 @@ extension ListNode {
             add(v)
             // A line under it comes after what is next, and the one over a plain list after the first row.
             if let row = box as? RowBox {
-                func made(_ l: CGRect) -> NSObject { onGlass ? row.shells(2, row.seen(l), []) : row.shell(row.seen(l)) }
+                func made(_ l: CGRect) -> NSObject { onGlass ? row.shells(2, px(row.seen(l)), []) : row.shell(px(row.seen(l))) }
                 let all = row.lines(row.frame, first: row.first, last: row.last, told: true).filter { $0.intersects(seen) }, over = all.filter { row.kind == .plain && $0.minY == row.frame.minY }
                 out += over.map(made)
                 lines += all.filter { !over.contains($0) }.map(made)

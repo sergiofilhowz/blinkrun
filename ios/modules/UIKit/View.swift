@@ -963,6 +963,8 @@ extension UIFont {
 }
 @_foreign public nonisolated enum UIBlurEffectStyle: Int, Sendable { case extraLight, light, dark, regular = 4, prominent, systemUltraThinMaterial, systemThinMaterial, systemMaterial, systemThickMaterial, systemChromeMaterial, systemUltraThinMaterialLight, systemThinMaterialLight, systemMaterialLight, systemThickMaterialLight, systemChromeMaterialLight, systemUltraThinMaterialDark, systemThinMaterialDark, systemMaterialDark, systemThickMaterialDark, systemChromeMaterialDark }
 @MainActor @preconcurrency open class UIVisualEffect: NSObject, NSCopying {
+    public override init() { super.init() }
+    public init?(coder: NSCoder) { unready("an effect out of an archive") }
     public func copy(with zone: NSZone? = nil) -> Any { twin() }
     func twin() -> UIVisualEffect { self }
     /// What it makes of all that is under a shape.

@@ -483,10 +483,13 @@ final class HostView: UIView, AskedHost {
     override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { host.finger(t, self, host.shown) }
     override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { host.finger(t, self, host.shown) }
     override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { host.finger(t, self, host.shown) }
-    override var accessibilityElements: [Any]? { get { host.read() } set {} }
+    override var accessibilityElements: [Any]? { get { read() } set {} }
+    /// A ground of the app's own that is under it, and heard with it
+    weak var under: HostView?
+    private func read() -> [NSObject] { (under?.host.read() ?? []) + host.read() }
     override var part: AskedPart? {
         guard Asked.isDeep else { return AskedPart(byPlace: true) }
-        let b = host.shown, r = convert(bounds, to: nil), all = b.shell(r, host.read(), byPlace: true)
+        let b = host.shown, r = convert(bounds, to: nil), all = b.shell(r, read(), byPlace: true)
         guard let words = host.canvas.chosen?.told(by: b) else { return AskedPart(nil, [all], byPlace: true) }
         // Measured: two that are as large as a handle, and nowhere.
         var p = AskedPart(nil, [words, all])

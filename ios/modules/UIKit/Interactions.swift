@@ -222,6 +222,8 @@ public typealias UIContextMenuActionProvider = ([UIMenuElement]) -> UIMenu?
 @MainActor @preconcurrency public final class UIContextMenuConfiguration: NSObject {
     @_foreign("UIContextMenuConfigurationElementOrder") public nonisolated enum ElementOrder: Int, Sendable { case automatic, priority, fixed }
     public var preferredMenuElementOrder = ElementOrder.automatic
+    /// Whether keys choose by the first letters of what an element says: here as in every menu.
+    public var allowsTypeSelect = true
     public var badgeCount = 0 { didSet { if badgeCount != 0 { unready("the number beside what a menu is for") as Void } } }
     public var secondaryItemIdentifiers: Set<AnyHashable> = [] { didSet { if !secondaryItemIdentifiers.isEmpty { unready("a menu for several items at once") as Void } } }
     public let identifier: any NSCopying, previewProvider: (() -> UIViewController?)?, actionProvider: (([UIMenuElement]) -> UIMenu?)?
@@ -250,6 +252,9 @@ extension UIContextMenuInteractionDelegate {
 @MainActor @preconcurrency public final class UIContextMenuInteraction: Interaction {
     public weak var delegate: (any UIContextMenuInteractionDelegate)?
     public init(delegate: any UIContextMenuInteractionDelegate) { self.delegate = delegate; super.init() }
+    /// With what it is for lifted out of a blurred screen, as a phone always has it, or as a list beside a pointer
+    public private(set) var menuAppearance = appearance.unknown
+    public func location(in view: UIView?) -> CGPoint { hold.location(in: view) }
     /// A button's own menu, that a long press opens too.
     private var own: (() -> UIMenu?)?
     init(own: @escaping () -> UIMenu?, _ d: (any UIContextMenuInteractionDelegate)? = nil) { (self.own, delegate) = (own, d); super.init() }
@@ -270,23 +275,29 @@ extension UIContextMenuInteractionDelegate {
         // Apple's order: what is lifted, then that it comes.
         let lifted = delegate?.contextMenuInteraction(self, configuration: c, highlightPreviewForItemWithIdentifier: c.identifier) ?? .plain(view), moves = MenuMoves(shown)
         delegate?.contextMenuInteraction(self, willDisplayMenuFor: c, animator: moves)
-        moves.go()
+        var performs: MenuMoves?
         let taps = { [weak self] in
             guard let self else { return }
             let moves = MenuMoves(shown)
+            if shown != nil { moves.preferredCommitStyle = .pop }
+            performs = moves
             delegate?.contextMenuInteraction(self, willPerformPreviewActionForMenuWith: c, animator: moves)
             Menus.close()
-            moves.go()
         }
+        menuAppearance = .rich
         Menus.open(m, of: lifted, by: view, shown: shown.map { $0.onPlate(taps) }) { [weak self] in
-            DispatchQueue.main.async { MainActor.assumeIsolated {
+            self?.menuAppearance = .unknown
+            let ends = { @MainActor () -> Void in
                 guard let self else { return }
                 let moves = MenuMoves(shown)
                 self.delegate?.contextMenuInteraction(self, willEndFor: c, animator: moves)
+                performs?.go()
                 moves.go()
                 self.delegate?.contextMenuInteraction(self, configuration: c, dismissalPreviewForItemWithIdentifier: c.identifier)?.isBack(of: lifted)
-            } }
+            }
+            if performs != nil { ends() } else { DispatchQueue.main.async { MainActor.assumeIsolated(ends) } }
         }
+        moves.go()
         Menus.now?.taken = taps
     }
     public func dismissMenu() { if isOurs { Menus.close() } }

@@ -4,6 +4,7 @@
     ios/tools/public.py SwiftUI            what an iPhone has and we haven't, by the type it belongs to
     ios/tools/public.py SwiftUI --strict   also what we have only on another type that isn't above its own
     ios/tools/public.py SwiftUI --paths    the paths of their pages, one in a line (for ios/tools/stubs.py)
+    ios/tools/public.py Foundation --only='/(nsurl|http)'   only what has such a path, for a module that is shared out
 
 It reads the index and, for what seems to be missing, the page of each name: that says for which systems it is and how it is
 declared. Both are public, are asked for once, four at a time, and are kept in ~/.cache/blinkrun/docs (BLINKRUN_DOCS). Nothing of
@@ -174,6 +175,7 @@ def main():
     args = [a for a in sys.argv[1:] if not a.startswith("-")]
     if len(args) != 1: sys.exit(__doc__)
     strict, module = "--strict" in sys.argv, args[0].lower()
+    only = next((a[7:] for a in sys.argv[1:] if a.startswith("--only=")), "")
     index = os.path.join(KEPT, "index", module + ".json")
     if not fetch(f"/index/{module}", index): sys.exit(f"no index of {module}")
     ours()
@@ -201,7 +203,7 @@ def main():
             # An article names members of other types too: whose one is stands in its path.
             up = path.split("/")[3:-1]
             owner = re.sub(r"-(swift\.\w+|\w{4,5})$", "", up[-1]) if up else own or "?"
-            name = re.sub(r"^((static|class|nonisolated|mutating|convenience|required|override|final|optional|weak|dynamic)\s+)+", "", title)
+            name = re.sub(r"^((static|class|nonisolated|mutating|convenience|required|final|override|optional|weak|prefix|postfix|infix|dynamic|open|public)\s+)+", "", title)
             if kind in ("struct", "class", "enum", "protocol"):
                 ok = own in types
                 # `Status` of one type isn't that of another, and with a type goes all that is in it.
@@ -213,15 +215,17 @@ def main():
                 m = re.match(r"(?:(?:var|let|case) )?`?(\w+)", name)
                 ok = not m or there(owner, props.get(m.group(1), set()) | {w for w, _ in funcs.get(m.group(1), [])})
             else:
-                m = re.match(r"(?:(?:func|macro) )?(init|subscript|[^\s(<]+)", name)
+                m = re.match(r"(?:(?:func|macro) )?(init\b|subscript\b|[^\s(<]+)", name)
                 called = m.group(1).rstrip("?!").strip("`") if m else ""
                 labels = re.search(r"\(([^()]*)\)(-[\w.]+)?$", path)
                 labels = [a for a in (labels.group(1) if labels else "").split(":") if a]
-                mine = {w for w, ps in funcs.get(called, []) if fits(labels, [(l.lower(), has) for l, has in ps])} if m else {None}
+                # (An operator's have names that nobody says.)
+                mine = {w for w, ps in funcs.get(called or m.group(1), []) if not re.match(r"\w", called) or fits(labels, [(l.lower(), has) for l, has in ps])} if m else {None}
                 ok = made(owner, labels, mine) if called == "init" else there(owner, mine)
             if not ok: out.append(path)
         for k in n.get("children", []): look(k, own)
     for n in json.load(open(index))["interfaceLanguages"]["swift"]: look(n, None)
+    out = [p for p in out if re.search(only, p.lower())]
     with concurrent.futures.ThreadPoolExecutor(4) as x: list(x.map(lambda p: fetch(p + ".json", page(p)), out))
     by, count, blind = collections.defaultdict(list), 0, 0
     for p in out:
@@ -231,8 +235,10 @@ def main():
         phone = next((s for s in systems or [] if s["name"] == "iOS"), None)
         if systems and (phone is None or phone.get("deprecatedAt") or phone.get("deprecated") or phone.get("unavailable")): continue
         if phone and [int(n) for n in re.findall(r"\d+", phone.get("introducedAt", "0"))] > SDK: continue
+        said = next(("".join(t["text"] for t in q["tokens"]) for s in d.get("primaryContentSections", []) if s.get("kind") == "declarations" for q in s["declarations"] if "iOS" in (q.get("platforms") or ["iOS"])), None)
+        # Without a declaration it isn't in Swift, or is a word of a property list.
+        if said is None: continue
         if "--paths" in sys.argv: print(p); continue
-        said = next(("".join(t["text"] for t in q["tokens"]) for s in d.get("primaryContentSections", []) if s.get("kind") == "declarations" for q in s["declarations"] if "iOS" in (q.get("platforms") or ["iOS"])), d["metadata"].get("title", ""))
         since = (phone or {}).get("introducedAt", "?")
         by["/".join(p.split("/")[3:-1]) or "(types)"].append(f"{since:>6}  {' '.join(said.split())}")
         count += 1

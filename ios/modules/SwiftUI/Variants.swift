@@ -6,12 +6,11 @@
 
 // MARK: A picker
 
-/// It is for all of them: what they agree on is chosen, and choosing gives it to each. What they don't agree on, none of the
-/// options is.
-private nonisolated func shared<C: RandomAccessCollection, V: Hashable>(_ all: C, _ path: KeyPath<C.Element, Binding<V>>) -> (Binding<V>, Bool) {
+/// It is for all of them: what the first has is shown, what the others have is picked too, and picking gives it to each.
+private nonisolated func shared<C: RandomAccessCollection, V: Hashable>(_ all: C, _ path: KeyPath<C.Element, Binding<V>>) -> (Binding<V>, [V]) {
     let every = all.map { $0[keyPath: path] }
     guard let first = every.first else { fatalError("a Picker has no sources") }
-    return (Binding(get: { first.wrappedValue }, set: { new in every.forEach { $0.wrappedValue = new } }), !every.dropFirst().allSatisfy { $0.wrappedValue == first.wrappedValue })
+    return (Binding(get: { first.wrappedValue }, set: { new in every.forEach { $0.wrappedValue = new } }), every.dropFirst().map(\.wrappedValue).filter { $0 != first.wrappedValue })
 }
 extension Picker {
     /// What it says is chosen, in the app's own words.
@@ -20,7 +19,7 @@ extension Picker {
     }
     public nonisolated init<C: RandomAccessCollection>(sources: C, selection: KeyPath<C.Element, Binding<SelectionValue>>, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) {
         let (one, apart) = shared(sources, selection)
-        self.init(selection: one, content: content, label: label); isMixed = apart
+        self.init(selection: one, content: content, label: label); also = apart
     }
     public nonisolated init<C: RandomAccessCollection>(sources: C, selection: KeyPath<C.Element, Binding<SelectionValue>>, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label, @ViewBuilder currentValueLabel: () -> some View) {
         self.init(sources: sources, selection: selection, content: content, label: label); now = AnyView(currentValueLabel())

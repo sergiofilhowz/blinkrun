@@ -31,6 +31,7 @@ import CoreGraphics
 }
 
 @MainActor @preconcurrency open class UIKey: NSObject {
+    public init?(coder: NSCoder) { unready("a key out of an archive") }
     private let own: (code: UIKeyboardHIDUsage, letters: String, plain: String, held: UIKeyModifierFlags)
     public init(keyCode: UIKeyboardHIDUsage, characters: String, charactersIgnoringModifiers: String, modifierFlags: UIKeyModifierFlags) { own = (keyCode, characters, charactersIgnoringModifiers, modifierFlags) }
     @MainActor public override convenience init() { self.init(keyCode: UIKeyboardHIDUsage(rawValue: 0), characters: "", charactersIgnoringModifiers: "", modifierFlags: []) }
@@ -153,6 +154,8 @@ import CoreGraphics
     open var inputAccessoryViewController: UIInputViewController? { nil }
     open var textInputMode: UITextInputMode? { .now }
     open var textInputContextIdentifier: String? { nil }
+    /// There is one keyboard here, so nothing is kept for it.
+    open class func clearTextInputContextIdentifier(_ i: String) {}
     open func reloadInputViews() { if isFirstResponder { Keyboard.update(again: true) } }
 
     @objc(touchesBegan:withEvent:) open func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { next?.touchesBegan(touches, with: event) }
@@ -164,8 +167,6 @@ import CoreGraphics
     open func pressesChanged(_ presses: Set<UIPress>, with event: UIPressesEvent?) { next?.pressesChanged(presses, with: event) }
     open func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) { next?.pressesEnded(presses, with: event) }
     open func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) { next?.pressesCancelled(presses, with: event) }
-    /// Which keyboard was used last for that name is forgotten; none is remembered here.
-    public class func clearTextInputContextIdentifier(_ identifier: String) {}
     open func motionBegan(_ motion: UIEvent.EventSubtype, with event: UIEvent?) { next?.motionBegan(motion, with: event) }
     @objc(motionEnded:withEvent:) open func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) { next?.motionEnded(motion, with: event) }
     open func motionCancelled(_ motion: UIEvent.EventSubtype, with event: UIEvent?) { next?.motionCancelled(motion, with: event) }
@@ -360,8 +361,10 @@ extension UIResponder: UIResponderStandardEditActions {}
     open var highlightStateUpdateHandler: ((UIMenuElement, Bool) -> Void)?
     /// What the menu belongs to, while the element does what it does
     weak var of: AnyObject?
+    /// In a palette nothing is behind it while it is on.
+    @_spi(Modules) public var isBare = false
     init(_ title: String, _ image: UIImage?) { (self.title, self.image) = (title, image) }
-    public func copy(with zone: NSZone? = nil) -> Any { let m = twin(); (m.title, m.image, m.subtitle, m.preferredImageVisibility) = (title, image, subtitle, preferredImageVisibility); return m }
+    public func copy(with zone: NSZone? = nil) -> Any { let m = twin(); (m.title, m.image, m.subtitle, m.preferredImageVisibility, m.isBare) = (title, image, subtitle, preferredImageVisibility, isBare); return m }
     /// Another one that does the same, whose looks can be changed by themselves
     func twin() -> UIMenuElement { self }
     public required init?(coder: NSCoder) { unready("an element of a menu out of an archive") }

@@ -1,3 +1,5 @@
+import std::mem
+
 // Declarations, their modifiers and attributes.
 
 // A word that can begin a declaration, or stand before it. The rest is decided by `declares`.
@@ -843,15 +845,81 @@ fn (p: mut Parser)->type_rest(
     if kind == Nk.Enum || kind == Nk.Extension {
         place = "at end of"
     }
+    let open: u32 = p.tok.at
     if kind == Nk.Protocol {
         p->want_last(Tk.LeftBrace, "expected '{' in protocol type")
     } else {
         p->want_last(Tk.LeftBrace, "expected '{' in ${what}")
     }
-    let members: u32 = p->member_items()
+    var members: [2]u32 = [0, 0]
+    if p.leaves && p.failure == null && !p.is(Tk.RightBrace) {
+        members = p->types_alone(open)
+    } else {
+        members[0] = p->member_items()
+    }
     p->close(Tk.RightBrace, "expected '}' ${place} ${what}")
-    let record: u32 = p.tree->list([generics, inherits, requirements, members, subject])
+    let record: u32 = p.tree->list([
+        generics,
+        inherits,
+        requirements,
+        members[0],
+        subject,
+        members[1],
+    ])
     return p->node(kind, at, name, mods, record)
+}
+
+// Of a library's type what says that its members wait for who asks for them, and the types among
+// them. Those can't wait: a name is looked for there without anybody asking for the type.
+fn (p: mut Parser)->types_alone(open: u32) [2]u32 {
+    var seen = Seen.new()
+    seen.of_type = true
+    let past: usize = p.past_group_noting(usize(open), mut seen)
+    p.overrides->append(own seen.overrides)
+    if p.byte(past - 1) != '}' || open + 1 >= OPERATED {
+        return [p->member_items(), 0]
+    }
+    // Where the blocks in it end is known by now.
+    let around: List<[2]u32> = mem::replace(mut p.blocks, own seen.blocks)
+    if seen.unsure && seen.types.len() > 0 {
+        let members: u32 = p->member_items()
+        p.blocks = own around
+        return [members, 0]
+    }
+    var types = List<u32>.new()
+    for at in seen.types {
+        p->go_to(usize(at))
+        types->push(p->declaration(true))
+    }
+    p.blocks = own around
+    if seen.overriding.len() > 0 {
+        p.overriding->put(open + 1, own seen.overriding)
+    }
+    // The brace is the token that comes next.
+    p->go_to(past - 1)
+    var left: u32 = UNREAD | (open + 1)
+    if seen.operators {
+        left |= OPERATED
+    }
+    return [left, p.tree->list(types)]
+}
+
+// Goes on at another place of the same block.
+fn (p: mut Parser)->go_to(at: usize) {
+    p.at = at
+    p.tok = NO_TOKEN
+    p.tok.end = u32(at)
+    p->next()
+}
+
+// Of the types that were read before, the one that begins at a place, or 0
+fn (p: Parser).known_type(at: u32) u32 {
+    for one in p.tree.items(p.known) {
+        if p.tree.at(one).at == at {
+            return one
+        }
+    }
+    return 0
 }
 
 fn (p: mut Parser)->member_items() u32 {
@@ -863,6 +931,14 @@ fn (p: mut Parser)->member_items() u32 {
             break
         }
         let from: u32 = p.tok.at
+        if p.known != 0 {
+            let type: u32 = p.known_type(from)
+            if type != 0 {
+                out->push(type)
+                p->go_to(usize(p.tree.at(type).end))
+                continue
+            }
+        }
         let one: u32 = p->declaration(true)
         if p.failure == null {
             out->push(one)

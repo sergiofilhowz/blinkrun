@@ -26,6 +26,8 @@ public typealias CFTimeInterval = Double
 public typealias CFAbsoluteTime = Double
 public final class CFAllocator: @unchecked Sendable {}
 public let kCFAllocatorDefault: CFAllocator? = nil
+/// Who allocates is one and the same; the last frees nothing.
+public let kCFAllocatorSystemDefault: CFAllocator! = CFAllocator(), kCFAllocatorMalloc: CFAllocator! = CFAllocator(), kCFAllocatorNull: CFAllocator! = CFAllocator()
 public typealias CFNull = NSNull
 nonisolated(unsafe) public let kCFNull: CFNull! = NSNull()
 public let kCFBooleanTrue: CFBoolean! = NSNumber(value: true)
@@ -75,8 +77,13 @@ public func CFStringGetCStringPtr(_ s: CFString!, _ encoding: CFStringEncoding) 
     return s.utf8String
 }
 public func CFStringGetCharactersPtr(_ s: CFString!) -> UnsafePointer<UniChar>? { nil }
-public func CFEqual(_ a: CFTypeRef!, _ b: CFTypeRef!) -> Bool { a === b || (a as? NSObject)?.isEqual(b) ?? false }
-public func CFHash(_ of: CFTypeRef!) -> CFHashCode { CFHashCode(bitPattern: (of as? NSObject)?.hash ?? ObjectIdentifier(of).hashValue) }
+public func CFEqual(_ a: CFTypeRef!, _ b: CFTypeRef!) -> Bool {
+    if a === b { return true }
+    if let a = a as? NSObject { return a.isEqual(b) }
+    if let a = a as? AnyHashable, let b = b as? AnyHashable { return a == b }
+    return false
+}
+public func CFHash(_ of: CFTypeRef!) -> CFHashCode { CFHashCode(bitPattern: (of as? NSObject)?.hash ?? (of as? AnyHashable)?.hashValue ?? ObjectIdentifier(of).hashValue) }
 /// One that isn't bridged to `UUID`
 public final class CFUUID: Hashable, @unchecked Sendable {
     fileprivate let id: UUID
@@ -128,6 +135,8 @@ public func CFGetTypeID(_ of: CFTypeRef) -> CFTypeID {
     case is NSError: CFErrorGetTypeID()
     case is NSURL: CFURLGetTypeID()
     case is NSDate: CFDateGetTypeID()
+    case is InputStream: CFReadStreamGetTypeID()
+    case is OutputStream: CFWriteStreamGetTypeID()
     case is SecTrust: SecTrustGetTypeID()
     case is SecCertificate: SecCertificateGetTypeID()
     case is SecIdentity: SecIdentityGetTypeID()
@@ -158,7 +167,7 @@ public func CFBundleGetValueForInfoDictionaryKey(_ b: CFBundle!, _ key: CFString
 public func CFBundleCopyBundleURL(_ b: CFBundle!) -> CFURL! { b.own.bundleURL as CFURL }
 public func CFCopyTypeIDDescription(_ id: CFTypeID) -> CFString! {
     let names: [CFTypeID: String] = [260: "CTFont", 261: "CTFontDescriptor", 262: "CTGlyphInfo", 263: "CTFontCollection", 264: "CTFrame", 265: "CTFramesetter", 266: "CTLine", 267: "CTRun", 268: "CTRunDelegate", 269: "CTTextTab",
-        301: "CTParagraphStyle", 302: "CTTypesetter", 303: "CTRubyAnnotation", 304: "CFBundle", 7: "CFString", 16: "CFNull", 17: "CFSet", 18: "CFDictionary", 19: "CFArray", 20: "CFData", 21: "CFBoolean", 22: "CFNumber", 27: "CFError", 29: "CFURL", 42: "CFDate", 72: "SecTrust", 73: "SecCertificate", 74: "SecPolicy", 75: "SecKey", 76: "SecAccessControl", 78: "SCNetworkReachability"]
+        301: "CTParagraphStyle", 302: "CTTypesetter", 303: "CTRubyAnnotation", 304: "CFBundle", 7: "CFString", 16: "CFNull", 17: "CFSet", 18: "CFDictionary", 19: "CFArray", 20: "CFData", 21: "CFBoolean", 22: "CFNumber", 27: "CFError", 29: "CFURL", 42: "CFDate", 72: "SecTrust", 73: "SecCertificate", 74: "SecPolicy", 75: "SecKey", 76: "SecAccessControl", 78: "SCNetworkReachability", 31: "CFReadStream", 32: "CFWriteStream", 80: "CFHost", 81: "CFSocket", 84: "CFNetService", 85: "CFNetServiceBrowser", 86: "CFNetServiceMonitor"]
     guard let n = names[id] else { unready("CFCopyTypeIDDescription of \(id)") }
     return n as CFString
 }

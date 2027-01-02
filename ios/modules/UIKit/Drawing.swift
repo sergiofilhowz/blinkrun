@@ -8,8 +8,10 @@ import QuartzCore
 /// What letters are filled with when that isn't one colour: a gradient, a picture.
 @_spi(Modules) public final class HeldInk: @unchecked Sendable {
     let make: (CGRect) -> Ink
-    /// It spans all the lines, whichever letters it is for.
-    @MainActor static var room = CGRect.zero
+    /// It spans all the lines, whichever letters it is for: what they cover, and not all the room that they have.
+    @MainActor static var room: CGRect { if let found { return found }; let r = find(); found = r; return r }
+    @MainActor private static var found: CGRect?, find: () -> CGRect = { .zero }
+    @MainActor static func spans(_ f: @escaping () -> CGRect) { (found, find) = (nil, f) }
     /// How the letters are laid down when they have been written with it, if not plainly: shadows, and a share of them.
     let filters: [ListFilter], share: CGFloat, blend: CGBlendMode
     public init(filters: [ListFilter] = [], share: CGFloat = 1, blend: CGBlendMode = .normal, _ make: @escaping (CGRect) -> Ink) { (self.filters, self.share, self.blend, self.make) = (filters, share, blend, make) }
@@ -24,7 +26,7 @@ extension NSAttributedString {
     @_spi(Modules) @MainActor public func write(_ t: TextLines, at p: CGPoint, font usual: UIFont, ink color: Ink, tint: CGColor? = nil, apart: Bool = false, scale: CGFloat? = nil, into list: DisplayList) {
         guard length > 0 else { return }
         let units = Array(string.utf16)
-        HeldInk.room = CGRect(origin: p, size: t.size)
+        if list.inked == nil { HeldInk.spans { self.inked(t, at: p, font: usual, apart: apart, scale: scale) } }
         if let c = t.column { list.save(); list.clip(.rect(CGRect(x: p.x, y: p.y - t.size.height, width: c, height: 3 * t.size.height))) }
         for (n, line) in t.lines.enumerated() where !line.range.isEmpty {
             let k = scale ?? max(1, UITraitCollection.current.displayScale), x = p.x + line.x, top = apart ? (line.top * k - 0.01).rounded(.up) / k : line.top, y = ((p.y + line.baseline - line.top + top) * k).rounded() / k
@@ -33,6 +35,15 @@ extension NSAttributedString {
             write(units, line.range, t, end: line.width, x, y, usual, color, tint, line, into: list)
         }
         if t.column != nil { list.restore() }
+    }
+    /// What of a room laid out lines cover: as far as their letters have ink and a point around that, to whole px. All of it if they have none.
+    @_spi(Modules) @MainActor public func inked(_ t: TextLines, at p: CGPoint, font usual: UIFont, apart: Bool = false, scale: CGFloat? = nil) -> CGRect {
+        let list = DisplayList(), k = scale ?? max(1, UITraitCollection.current.displayScale)
+        list.inked = .null
+        write(t, at: p, font: usual, ink: .color(.black), apart: apart, scale: scale, into: list)
+        guard let r = list.inked, !r.isNull else { return CGRect(origin: p, size: t.size) }
+        let x = ((r.minX - 1) * k).rounded(.down) / k, y = ((r.minY - 1) * k).rounded(.down) / k
+        return CGRect(x: x, y: y, width: ((r.maxX + 1) * k).rounded(.up) / k - x, height: ((r.maxY + 1) * k).rounded(.up) / k - y)
     }
     /// What stands before an item of a list, which looks as its first letter does.
     @MainActor func mark(_ t: TextLines, _ line: TextLines.Line, _ p: CGPoint, _ usual: UIFont, _ color: Ink, into list: DisplayList) {
@@ -74,7 +85,7 @@ extension NSAttributedString {
     }
     /// Some letters of a line, as they are: `p` is where the line starts on its baseline.
     @_spi(Modules) @MainActor public func write(_ range: Range<Int>, of line: TextLines.Line, in t: TextLines, stop: CGFloat, at p: CGPoint, font usual: UIFont, ink: Ink, tint: CGColor?, room: CGRect, into list: DisplayList) {
-        HeldInk.room = room
+        HeldInk.spans { room }
         write(Array(string.utf16), range, t, end: stop, p.x, p.y, usual, ink, tint, line, into: list)
     }
     /// A part of one line of a text view, on its baseline. A background has been drawn before.
@@ -126,6 +137,10 @@ extension NSAttributedString {
         func ink(_ v: Any?) -> CGColor? { (v as? UIColor)?.cgColor ?? v.flatMap { type(of: $0) == CGColor.self ? ($0 as! CGColor) : nil } }
         func number(_ k: NSAttributedString.Key) -> CGFloat { CGFloat(CoreGraphics.number(a[k]) ?? (a[k] as? NSUnderlineStyle).map { Double($0.rawValue) } ?? 0) }
         let font = NSAttributedString.Key.shaped(a[.font] as? UIFont ?? usual, a), y = y - NSAttributedString.Key.lift(a, font), px = 1 / max(1, UITraitCollection.current.displayScale)
+        if let all = list.inked {
+            if let one = a[.attachment] as? NSTextAttachment { let b = one.room(a, range.lowerBound, 1e7); list.inked = all.union(CGRect(x: x + from + b.minX, y: y - b.maxY, width: b.width, height: b.height)) }
+            return font.write(letters, pens: pens, x: x, y: y, ink: .color(.black), spaced: number(.kern) != 0 || number(.tracking) != 0, into: list)
+        }
         if let back = ink(a[.backgroundColor]) { list.fill(.rect(CGRect(x: x + from, y: y - line.ascent, width: stop - from, height: line.ascent + line.descent)), .color(back)) }
         let shadow = a[.shadow] as? NSShadow, shade = shadow.flatMap { ink($0.shadowColor ?? UIColor(white: 0, alpha: 1 / 3)) }
         if let shadow, let shade { list.layer(filters: [.shadow(shadow.shadowOffset, shadow.shadowBlurRadius / 2, shade)]) }

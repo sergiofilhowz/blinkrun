@@ -18,7 +18,7 @@ fn (w: mut Program)->generable_text(decl: u32) String {
         about = "description: nil"
     }
     if d.kind == Dk.Enum {
-        return w.generable_cases(decl, about)
+        return w->generable_cases(decl, about)
     }
     var reads = ""
     var gives = ""
@@ -77,11 +77,11 @@ fn (w: mut Program)->generable_text(decl: u32) String {
 }
 
 // Of an enum the model says the name of a case.
-fn (w: Program).generable_cases(decl: u32, about: String) String {
+fn (w: mut Program)->generable_cases(decl: u32, about: String) String {
     var names = ""
     var reads = ""
     var gives = ""
-    let members: u32 = w.field(w.node(w.decl(decl).node).c, TY_MEMBERS)
+    let members: u32 = w->members_in(w.decl(decl).node)
     for x in w.p.tree.items(members).clone() {
         if w.node(x).kind != Nk.EnumCase {
             continue

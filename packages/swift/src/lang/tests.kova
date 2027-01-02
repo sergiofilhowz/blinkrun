@@ -99,6 +99,36 @@ pub fn (w: mut Program)->add_opening(module: u32) bool {
         w->add_to_file(d.file, "@MainActor func _open_${own_name}() { ${body} }\n", false)
         return true
     }
+    return w->open_by_statements(module)
+}
+
+// An app that has a `main.swift` begins with what stands there. It isn't the program here: its
+// statements are those of a function, and its variables are the module's, that begin when they are
+// asked for.
+fn (w: mut Program)->open_by_statements(module: u32) bool {
+    for i in 0..<w.files.len() {
+        if !w.files[i].main || w.files[i].module != module {
+            continue
+        }
+        var all = List<u32>.new()
+        for item in w.p.tree.items(w.node(w.files[i].block).a) {
+            if w.said_loose(item) != "" {
+                all->push(item)
+            }
+        }
+        if all.len() == 0 {
+            continue
+        }
+        w.files[i].main = false
+        let own_name: String = w.name_of(w.modules[usize(module)].name).clone()
+        let first: u32 = u32(w.decls.len())
+        w->add_to_file(u32(i), "@MainActor func _open_${own_name}() {}\n", false)
+        let body: u32 = w.field(w.node(w.decl(first).node).c, FN_BODY)
+        let n: Node = w.node(body)
+        let list: u32 = w.p.tree->list(all)
+        w.p.tree->put(body, Node{ kind: Nk.Block, at: n.at, end: n.end, a: list, b: 0, c: 0 })
+        return true
+    }
     return false
 }
 
@@ -211,7 +241,7 @@ fn (w: mut Program)->written_functions(decl: u32) List<u32> {
     parts->append(w.nominal(decl).extensions)
     var out = List<u32>.new()
     for part in parts {
-        let members: u32 = w.field(w.node(w.decl(part).node).c, TY_MEMBERS)
+        let members: u32 = w->members_in(w.decl(part).node)
         for i in 0..<w.p.tree.count(members) {
             let item: u32 = w.p.tree.item(members, i)
             let n: Node = w.node(item)
@@ -320,7 +350,7 @@ fn (w: Program).case_at(d: Decl, name: String, group: String, new: bool) TestCas
 // The tests that a type or an extension has, in a static function of its own.
 fn (w: mut Program)->write_suite(place: u32, t: mut Testing) {
     let d: Decl = w.decl(place)
-    let members: u32 = w.field(w.node(d.node).c, TY_MEMBERS)
+    let members: u32 = w->members_in(d.node)
     var some = false
     for i in 0..<w.p.tree.count(members) {
         let n: Node = w.node(w.p.tree.item(members, i))

@@ -2,7 +2,7 @@
 import CoreGraphics
 
 @_foreign public nonisolated enum UIKeyboardType: Int, Sendable { case `default`, asciiCapable, numbersAndPunctuation, URL, numberPad, phonePad, namePhonePad, emailAddress, decimalPad, twitter, webSearch, asciiCapableNumberPad }
-@_foreign public nonisolated enum UIKeyboardAppearance: Int, Sendable { case `default`, dark, light }
+@_foreign public nonisolated enum UIKeyboardAppearance: Int, Sendable { case `default`, dark, light; public static let alert = Self.dark }
 @_foreign public nonisolated enum UIReturnKeyType: Int, Sendable { case `default`, go, google, join, next, route, search, send, yahoo, done, emergencyCall, `continue` }
 @_foreign public nonisolated enum UITextAutocapitalizationType: Int, Sendable { case none, words, sentences, allCharacters }
 @_foreign public nonisolated enum UITextAutocorrectionType: Int, Sendable { case `default`, no, yes }

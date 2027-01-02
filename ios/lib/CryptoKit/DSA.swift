@@ -18,7 +18,7 @@ struct _DsaKey: Sendable {
         if s.count != 32 { throw CryptoKitError.incorrectParameterSize }
         let both = k.keys(s)
         (kind, seed, secret, open) = (k, SecureBytes(s), SecureBytes(both.secret), both.open)
-        if let known, known != open { throw KEM.Errors.publicKeyMismatchDuringInitialization }
+        if let known, known != open { throw CryptoKitError.unwrapFailure }
     }
     /// The seed, and what proves that it is whole
     init(_ k: _Dsa, checked b: [UInt8]) throws {
@@ -33,7 +33,7 @@ struct _DsaKey: Sendable {
         return Data(kind.signature(secret.bytes, hash(open, context, data), _chance(32)))
     }
 }
-private func opened(_ k: _Dsa, _ b: [UInt8]) throws -> [UInt8] { if b.count != k.openSize { throw CryptoKitError.incorrectKeySize }; return b }
+private func opened(_ k: _Dsa, _ b: [UInt8]) throws -> [UInt8] { if b.count != k.openSize { throw CryptoKitError.underlyingCoreCryptoError(error: -7) }; return b }
 
 public enum MLDSA65: Sendable {
     public struct PublicKey: Sendable {

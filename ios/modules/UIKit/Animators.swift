@@ -39,6 +39,7 @@ public protocol UITimingCurveProvider: NSCopying {
     var springTimingParameters: UISpringTimingParameters? { get }
 }
 public final class UICubicTimingParameters: NSObject, UITimingCurveProvider, @unchecked Sendable {
+    public init?(coder: NSCoder) { unready("a curve of a motion out of an archive") }
     public let animationCurve: UIView.AnimationCurve, controlPoint1: CGPoint, controlPoint2: CGPoint
     public let timingCurveType: UITimingCurveType
     public var cubicTimingParameters: UICubicTimingParameters? { self }
@@ -52,6 +53,7 @@ public final class UICubicTimingParameters: NSObject, UITimingCurveProvider, @un
     public func copy(with zone: NSZone?) -> Any { self }
 }
 public final class UISpringTimingParameters: NSObject, UITimingCurveProvider, @unchecked Sendable {
+    public init?(coder: NSCoder) { unready("a curve of a motion out of an archive") }
     public let initialVelocity: CGVector
     let ratio: Double?, body: (mass: Double, stiffness: Double, damping: Double)
     public var timingCurveType: UITimingCurveType { .spring }

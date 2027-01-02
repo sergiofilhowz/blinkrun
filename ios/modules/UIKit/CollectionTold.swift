@@ -53,6 +53,8 @@ extension UICollectionViewDataSourcePrefetching { public func collectionView(_ c
     func collectionView(_ c: UICollectionView, shouldBeginMultipleSelectionInteractionAt: IndexPath) -> Bool
     func collectionView(_ c: UICollectionView, didBeginMultipleSelectionInteractionAt: IndexPath)
     func collectionView(_ c: UICollectionView, contextMenuConfigurationForItemsAt: [IndexPath], point: CGPoint) -> UIContextMenuConfiguration?
+    /// Two fingers that open a cell into a window of its own; a phone has one window, and asks for none.
+    func collectionView(_ c: UICollectionView, sceneActivationConfigurationForItemAt: IndexPath, point: CGPoint) -> UIWindowScene.ActivationConfiguration?
     func collectionView(_ c: UICollectionView, contextMenuConfigurationForItemAt: IndexPath, point: CGPoint) -> UIContextMenuConfiguration?
     func collectionView(_ c: UICollectionView, contextMenuConfiguration: UIContextMenuConfiguration, highlightPreviewForItemAt: IndexPath) -> UITargetedPreview?
     func collectionView(_ c: UICollectionView, contextMenuConfiguration: UIContextMenuConfiguration, dismissalPreviewForItemAt: IndexPath) -> UITargetedPreview?
@@ -88,6 +90,7 @@ extension UICollectionViewDelegate {
     public func collectionView(_ c: UICollectionView, shouldBeginMultipleSelectionInteractionAt: IndexPath) -> Bool { false }
     public func collectionView(_ c: UICollectionView, didBeginMultipleSelectionInteractionAt: IndexPath) {}
     public func collectionView(_ c: UICollectionView, contextMenuConfigurationForItemsAt: [IndexPath], point: CGPoint) -> UIContextMenuConfiguration? { nil }
+    public func collectionView(_ c: UICollectionView, sceneActivationConfigurationForItemAt: IndexPath, point: CGPoint) -> UIWindowScene.ActivationConfiguration? { nil }
     public func collectionView(_ c: UICollectionView, contextMenuConfigurationForItemAt: IndexPath, point: CGPoint) -> UIContextMenuConfiguration? { nil }
     public func collectionView(_ c: UICollectionView, contextMenuConfiguration: UIContextMenuConfiguration, highlightPreviewForItemAt: IndexPath) -> UITargetedPreview? { nil }
     public func collectionView(_ c: UICollectionView, contextMenuConfiguration: UIContextMenuConfiguration, dismissalPreviewForItemAt: IndexPath) -> UITargetedPreview? { nil }

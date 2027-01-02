@@ -18,7 +18,7 @@ private final class News: @unchecked Sendable {
     deinit { out?.finish() }
 }
 
-public class NetworkChannel<ApplicationProtocol: NetworkProtocolOptions>: Equatable, Identifiable, CustomDebugStringConvertible, @unchecked Sendable {
+public class NetworkChannel<ApplicationProtocol: NetworkProtocolOptions>: Hashable, Identifiable, CustomDebugStringConvertible, @unchecked Sendable {
     public enum State: Equatable, Sendable {
         case setup, waiting(NWError), preparing, ready, failed(NWError), cancelled
         init(_ s: NWConnection.State) { self = switch s { case .setup: .setup; case .waiting(let e): .waiting(e); case .preparing: .preparing; case .ready: .ready; case .failed(let e): .failed(e); case .cancelled: .cancelled } }
@@ -53,6 +53,7 @@ public class NetworkChannel<ApplicationProtocol: NetworkProtocolOptions>: Equata
     }
     deinit { inner.cancel() }
     public static func == (a: NetworkChannel, b: NetworkChannel) -> Bool { a === b }
+    public func hash(into h: inout Hasher) { h.combine(ObjectIdentifier(self)) }
     /// The number that it goes by in what is written of it
     public var id: String { inner.debugDescription.split(separator: " ").first.map { String($0.dropFirst(2)) } ?? "" }
     public var debugDescription: String { inner.debugDescription }
@@ -225,6 +226,15 @@ extension NetworkConnection where ApplicationProtocol: OneToOneProtocol {
     public convenience init(to endpoint: NWEndpoint, using builder: NWParametersBuilder<ApplicationProtocol>) { self.init(NWConnection(to: endpoint, using: builder.whole)) }
     public convenience init(to provider: any Connectable, @ProtocolStackBuilder<ApplicationProtocol> using builder: () -> ApplicationProtocol) { self.init(provider._endpoint, builder()._stack) }
     public convenience init(to provider: any Connectable, using builder: NWParametersBuilder<ApplicationProtocol>) { self.init(NWConnection(to: provider._endpoint, using: builder.whole)) }
+}
+/// The same for one that has many streams
+extension NetworkConnection where ApplicationProtocol: MultiplexProtocol {
+    public convenience init(to endpoint: NWEndpoint, @ProtocolStackBuilder<ApplicationProtocol> using builder: () -> ApplicationProtocol) { self.init(endpoint, builder()._stack) }
+    public convenience init(to endpoint: NWEndpoint, using builder: NWParametersBuilder<ApplicationProtocol>) { self.init(NWConnection(to: endpoint, using: builder.whole)) }
+    public convenience init(to provider: any Connectable, @ProtocolStackBuilder<ApplicationProtocol> using builder: () -> ApplicationProtocol) { self.init(provider._endpoint, builder()._stack) }
+    public convenience init(to provider: any Connectable, using builder: NWParametersBuilder<ApplicationProtocol>) { self.init(NWConnection(to: provider._endpoint, using: builder.whole)) }
+}
+extension NetworkConnection {
     @discardableResult public func onPathUpdate(_ handler: @escaping @isolated(any) @Sendable (NetworkConnection<ApplicationProtocol>, NWPath) -> Void) -> Self {
         inner.pathUpdateHandler = { [weak self] p in guard let self else { return }; news.tell { await handler(self, p) } }
         return self

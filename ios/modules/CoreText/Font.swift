@@ -609,6 +609,7 @@ public final class CTFontDescriptor: NSObject, NSCopying, NSSecureCoding, @unche
     public func copy(with zone: NSZone? = nil) -> Any { self }
     public let attributes: [NSString: Any]
     public init(_ attributes: [NSString: Any]) { self.attributes = attributes }
+    public override convenience init() { self.init([:]) }
     public static var supportsSecureCoding: Bool { true }
     public func encode(with coder: NSCoder) {
         func plain(_ v: Any) -> Any {

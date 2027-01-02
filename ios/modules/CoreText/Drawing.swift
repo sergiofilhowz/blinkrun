@@ -98,11 +98,22 @@ extension CTFont: SizedFont {
     /// The line through words: how far its middle is above the one they stand on.
     public var strike: CGFloat { isSystem ? size * 0.264 + 0.3 : xHeightOfFile / 2 }
 
+    /// Where there is ink of glyphs and letters that are written, y down. An accent is no wider than its letter.
+    private func inks(_ glyphs: [(CGGlyph, CGPoint)], _ letters: [ListLetter]) -> [CGRect] {
+        var names = glyphs.map(\.0), at = glyphs.map(\.1), out: [CGRect] = []
+        for one in letters {
+            if let b = listPicture(one.text) { out.append(CGRect(x: one.x + b.minX, y: one.y - b.maxY, width: b.width, height: b.height)); continue }
+            for c in one.text.unicodeScalars where !Self.isUnseen(c.value) { if let g = file == nil ? c.utf16.count == 1 ? c.utf16.first : nil : glyph(c.value) { names.append(g); at.append(CGPoint(x: one.x, y: one.y)) } }
+        }
+        for (i, p) in (names.isEmpty ? [] : outlines(names)).enumerated() where !p.isEmpty { let b = p.boundingBoxOfPath; out.append(CGRect(x: at[i].x + b.minX, y: at[i].y - b.maxY, width: b.width, height: b.height)) }
+        return out
+    }
     /// Writes letters into a list. `pens`: where each UTF-16 unit starts, from `x` on; `y` is the line that they stand on, and goes down.
     public func write(_ units: ArraySlice<UInt16>, pens: (Int) -> CGFloat, x: CGFloat, y: CGFloat, ink: Ink, line: CGFloat? = nil, opacity: CGFloat = 1, spaced: Bool = false, into list: DisplayList) {
         let joined = line == nil ? joined(units, spaced: spaced) : []
         var next = 0, done = 0, i = units.startIndex, glyphs: [(CGGlyph, CGPoint)] = [], letters: [ListLetter] = [], font = self
         func flush() {
+            if let all = list.inked { list.inked = font.inks(glyphs, letters).reduce(all) { $0.union($1) }; (glyphs, letters) = ([], []); return }
             if !glyphs.isEmpty { list.glyphs(font, size: font.size, glyphs, ink, opacity: opacity) }
             if !letters.isEmpty { list.letters(font, size: font.size, letters, ink, line: line, opacity: opacity) }
             (glyphs, letters) = ([], [])
