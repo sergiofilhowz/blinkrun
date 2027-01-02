@@ -98,6 +98,13 @@ enum Reading {
     }
     /// It changes by itself, whatever is around it.
     var begins: Bool { false }
+    /// Which tab it is in, counted as they were made; 0 outside of any, and -1 until somebody asks. Each is a tree of its own.
+    private final var tree_: Int32 = -1
+    final var tree: Int32 {
+        if tree_ < 0 { tree_ = outer?.tree ?? up.map { $0.no > 0 ? $0.no : $0.tree } ?? 0 }
+        return tree_
+    }
+    var no: Int32 { 0 }
     /// Where this was written, if that isn't where it is: what a modifier is given is as early as the modifier.
     var outer: Node? { nil }
     /// It has screens of their own in it, which go before what is around them.
@@ -135,9 +142,12 @@ enum Reading {
     /// Its shape is no longer what the boxes above it were told.
     final func reshaped() {
         var at: Node? = self
-        while let n = at, !n.closed, n === self || n.shown != nil || n.forgot != Self.asked { n.resized(); if let s = n.shown { n.last = s; n.shown = nil }; at = n.up }
+        while let n = at, !n.closed, n === self || n.shown != nil || n.forgot != Self.asked { n.resized(); if n.isLent { n.lent() }; if let s = n.shown { n.last = s; n.shown = nil }; at = n.up }
         host?.unplaced()
     }
+    /// Something under it shows what is beside it, which isn't on the way up from there: the field of a search around a stack or a row of tabs.
+    final var isLent = false
+    func lent() {}
     /// The same boxes, of other sizes.
     final func resize() {
         var at: Node? = self

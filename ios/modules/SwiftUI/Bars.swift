@@ -65,6 +65,8 @@ final class Leads: Doing {
 @MainActor struct Notes {
     struct Item { let at: ToolbarItemPlacement.Own, node: Node; var isBare = false; var isSeek: Bool { (node as? any Told)?.toldValues.last is ToolbarDefaultItemKind } }
     var seek: (ask: Seek, node: Node)?
+    /// It is in the tab to search in, which stands apart from the others: the field is beside the row then, or over the keys.
+    var isApart = false
     /// What the bar at the top lies on, whether that is there before anything scrolled under it, and whether the bar is light or dark.
     var ground: (any ShapeStyle)?, grounds: Visibility?, scheme: ColorScheme?
     /// The title goes by another name, or has a menu: who said so.
@@ -161,6 +163,7 @@ extension Notes {
     /// Where the field to search in is, of the screens of this stack. Who doesn't say has it at the bottom, if nothing else is there.
     func seeks(in n: Node) -> Seek.At? {
         guard let seek else { return nil }
+        if isApart, seek.ask.on { return .bottom }
         switch seek.ask.place {
         case .drawer(let always): return always || !isScrolled || keeps == true && seek.ask.on ? .under : .pulled
         case .middle: return .under
@@ -586,13 +589,18 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
     private func notes(_ i: Int, _ n: Node?) -> Notes {
         var all = Notes(under: n)
         if controller?.isNavigationBarHidden == true { all.hidden = true }
-        guard i == 0, all.seek == nil else { return all }
+        guard i == 0 else { return all }
+        if all.seek != nil { all.isApart = row?.hasApart(self) == true; return all }
         for n in ups() where n !== self {
+            // Around a row of tabs it is for the one that shows.
+            if let t = n as? any Tabbed, t.hasRow, t.hasShown(self) { continue }
             if n is any Tabbed || n is any Navigates { break }
-            if let t = n as? any Told, t.toldName == "searchable", let ask = t.toldValues[1] as? Seek, let field = (n as? any Sided)?.sides.first { all.seek = (ask, field); break }
+            if let t = n as? any Told, t.toldName == "searchable", let ask = t.toldValues[1] as? Seek, let of = n as? any Sided, let field = of.sides.first { of.lends(to: self); all.seek = (ask, field); all.isApart = row?.hasApart(self) == true; break }
         }
         return all
     }
+    /// The row of tabs that it is in one of
+    private var row: (any Tabbed)? { ups().first { $0 !== self && ($0 is any Tabbed || $0 is any Navigates) } as? any Tabbed }
     private func head(_ i: Int, _ n: Notes) -> Head {
         let at = n.seeks(in: self), under = at == .under
         let large = !n.isSought && isLarge(i, n)
@@ -746,6 +754,8 @@ final class ScreenBox: Box, Drawn {
     private var lead: [Piece] = [], trail: [Piece] = [], low: [Piece?] = [], centre: Piece?
     /// The field to search in, and the button that ends the search while there is one.
     private let seek: (at: Seek.At, on: Bool, field: Piece, end: Piece?, scopes: Piece?)?
+    /// The field is beside the row of tabs that the screen is in, and told as of that.
+    private let isApart: Bool
     /// The button that the field is until somebody touches it
     private var tiny: Piece?
     /// What is searched in has a row of its own under the field.
@@ -762,7 +772,7 @@ final class ScreenBox: Box, Drawn {
     private var isFlat: Bool { isPulled || seek.map { $0.at == .under && !$0.on } == true && (large || climbs) && gone < (climbs ? Self.high + (large ? tall : 0) : 36) }
     init(_ own: [Box], back: Box?, _ notes: Notes, called: Box? = nil, large: Bool, keys: Bool = false, _ n: Node) {
         (self.own, isKeys, ground, stays, scheme) = (own, keys, notes.ground, notes.grounds == .visible, notes.scheme)
-        (leads, climbs, slides) = (notes.leads == true || notes.climbs, notes.climbs, notes.slides)
+        (leads, climbs, slides, isApart) = (notes.leads == true || notes.climbs, notes.climbs, notes.slides, notes.isApart && notes.seek?.ask.on == true)
         let items = notes.items.map { (bare: $0.isBare, at: $0.at, boxes: $0.isSeek ? [] : $0.node.boxes, parts: !$0.isSeek && ($0.node as? any Told)?.toldValues.count == 2) }
         if !keys, let at = notes.seeks(in: n), var b = notes.seek?.node.boxes, let first = b.first {
             if let i = b.firstIndex(where: { ($0 as? Marked)?.name == "smallSeek" }) { let one = b.remove(at: i); tiny = at == .bottom ? Piece([one]) : nil }
@@ -855,7 +865,9 @@ final class ScreenBox: Box, Drawn {
             }) }
         }
         let isGone = up > Self.high - 0.5, lead = isGone ? [] : lead, trail = isGone ? [] : trail
-        let low = low.compactMap { $0 }, extra = lone.filter { l in !low.contains { $0 === l } }, under = extra.filter { $0.frame.minY > frame.midY }, over = extra.filter { $0.frame.minY <= frame.midY }, up = lead + trail + over, has = shows || !up.isEmpty || seek?.scopes != nil, isBig = big != nil && gone < tall - 10
+        // A drawer that isn't all open isn't told of, and what is beside a row of tabs is told of there.
+        let isShut = isPulled && -gone < Self.high - 0.5
+        let low = low.compactMap { $0 }, extra = isShut || isApart && Asked.isDeep ? [] : lone.filter { l in !low.contains { $0 === l } }, under = extra.filter { $0.frame.minY > frame.midY }, over = extra.filter { $0.frame.minY <= frame.midY }, up = lead + trail + over, has = shows || !up.isEmpty || seek?.scopes != nil, isBig = big != nil && gone < tall - 10
         let r = CGRect(x: span.minX, y: frame.minY + over_, width: span.width, height: (seek?.on == true ? 0 : Self.high) + (isBig ? tall : 0) + (over.isEmpty ? 0 : Self.high) + scoped)
         // What stands in the middle is one thing among the buttons. A large title that says nothing is there all the same, and its bar has the name of its class.
         let mid = isGone ? [] : middle.flatMap { $0.spoken() }, center = mid.count < 2 ? mid : [piece(name?.isEmpty == false ? .staticText : .other, name?.isEmpty == false ? name : nil, at: mid.reduce(.null) { $0.union(($1 as? Voiced)?.more?.frame ?? $1.accessibilityFrame) }, in: inOne(mid))], bare = big == nil && title == nil && large && shows && gone < tall - 10
@@ -876,6 +888,17 @@ final class ScreenBox: Box, Drawn {
         if let scopes = seek?.scopes { inBar += scopes.cells.flatMap { $0.spoken() } }
         inBar += blank
         return (all, (says, bare ? CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height + tall) : r, inBar), said(low + under, low: true))
+    }
+    /// What a row of tabs tells of the search beside it: the field and its button, each as large as its glass, and all of them.
+    var beside: (all: [NSObject], frame: CGRect)? {
+        guard isApart, let f = lone.first?.frame else { return nil }
+        let all: [NSObject] = lone.map { p in
+            let r = seen(p.frame), own = p.cells.flatMap { $0.spoken() }
+            for case let v as Voiced in own { v.more = v.more ?? AskedPart(); v.more!.frame = r }
+            return shell(r, [shell(r), shell(r)] + own)
+        }
+        let r = seen(lone.dropFirst().reduce(f) { $0.union($1.frame) })
+        return ([shell(r, all)], r)
     }
     override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
     /// How far down the bar begins: a sheet leaves some room over it.
@@ -953,6 +976,7 @@ final class ScreenBox: Box, Drawn {
         if let first = lone.first {
             // On its side the phone has more room than the field wants, and that is in the middle.
             let low = seeksLow, wide: CGFloat = lone.count > 1 ? 594 : 440, side: CGFloat = low ? lies ? max(38, frame.width / 2 - wide / 2) : keys ? 8 : 28 : 16, high: CGFloat = low ? lower.high : 44
+            let from = isApart && low && !keys ? side + lower.high + 8 : side
             let y = low ? keys ? frame.maxY - lower.over : end - lower.up : y + (shows ? Self.high : 0) + (large && !low ? tall - (isPulled ? 0 : max(0, min(tall, gone))) : 0) - (low ? 0 : up), far = frame.maxX - side
             if lone.count > 1 { lay(lone[1], far - high, y, high) }
             if let scopes = seek?.scopes {
@@ -960,7 +984,7 @@ final class ScreenBox: Box, Drawn {
                 let side: CGFloat = !low ? side : env(of: scopes).told("searchScopes", 1).map { (a: SearchScopeActivation) in a.own == 2 } == true ? 16 : 23
                 lay(field: scopes, CGRect(x: frame.minX + side, y: low ? frame.minY + over_ : y + Self.high, width: frame.width - 2 * side, height: 36))
             }
-            lay(field: first, CGRect(x: frame.minX + side, y: y, width: max(0, far - (lone.count > 1 ? high + (low ? 12 : 11) : 0) - frame.minX - side), height: high))
+            lay(field: first, CGRect(x: frame.minX + from, y: y, width: max(0, far - (lone.count > 1 ? high + (isApart ? 8 : low ? 12 : 11) : 0) - frame.minX - from), height: high))
         }
         if let first = low.firstIndex(where: { $0?.isField == true }), let field = low[first] {
             // The field has all the room that the others leave.
