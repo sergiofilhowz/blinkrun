@@ -510,7 +510,7 @@ import CoreGraphics
     open var searchController: UISearchController? { didSet { guard searchController !== oldValue else { return }; oldValue?.item = nil; oldValue?.searchBar.place = .own; searchController?.item = self; changed() } }
     open var hidesSearchBarWhenScrolling = true { didSet { changed() } }
     /// Once the screen was seen it stays where it is.
-    open var preferredSearchBarPlacement = SearchBarPlacement.automatic
+    open var preferredSearchBarPlacement = SearchBarPlacement.automatic { didSet { if preferredSearchBarPlacement == .integratedButton { unready("a search that is only a button until somebody searches: preferredSearchBarPlacement = .integratedButton") as Void } } }
     private var placed: SearchBarPlacement?
     func places(_ on: Bool) { placed = on ? placed ?? preferredSearchBarPlacement : nil }
     open var searchBarPlacement: SearchBarPlacement { searchController == nil || isStacked && !isSqueezed ? .stacked : .integrated }

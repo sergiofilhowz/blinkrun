@@ -61,7 +61,7 @@ import CoreGraphics
         (told, toldSays) = (newValue, Says(newValue))
         super.delegate = newValue
         // It has to listen before the first finger comes.
-        if toldSays.has("tableView:contextMenuConfigurationForRowAt:point:") { _ = menus }
+        if toldSays.has("tableView:contextMenuConfigurationForRowAt:point:") || toldSays.has("tableView:shouldShowMenuForRowAt:") { _ = menus }
         if parts != nil { forget() }
     } }
     open weak var prefetchDataSource: (any UITableViewDataSourcePrefetching)?
@@ -704,7 +704,7 @@ import CoreGraphics
         (down, downAt) = (i, contentOffset)
         waits?.invalidate()
         // A finger that scrolls doesn't light the row that it started on.
-        let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self, let i = self.down else { return }; if self.toldSays.has("tableView:contextMenuConfigurationForRowAt:point:") { self.menus.touched(i, at: p) }; self.light() } }
+        let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self, let i = self.down else { return }; if self.toldSays.has("tableView:contextMenuConfigurationForRowAt:point:") { self.menus.touched(i, at: p) } else if self.toldSays.has("tableView:shouldShowMenuForRowAt:") { self.menus.old = i }; self.light() } }
         waits = w
         RunLoop.main.add(w, forMode: .common)
     }
@@ -725,7 +725,7 @@ import CoreGraphics
         waits?.invalidate(); waits = nil
         menus.left()
         guard let i = down else { return }
-        down = nil
+        (down, menus.old) = (nil, nil)
         guard isLit else { return }
         isLit = false
         cells[i]?.setHighlighted(false, animated: animated)
@@ -851,6 +851,15 @@ extension UITableView: Menued {
     }
     func rowMenu(_ i: IndexPath, at p: CGPoint) -> UIContextMenuConfiguration? { edits ? nil : delegate?.tableView(self, contextMenuConfigurationForRowAt: i, point: p) }
     func rowsLetGo() { dim(animated: false) }
+    /// The app is asked for the three that the system knows, and for those that it has put into every menu.
+    func rowWords(_ i: IndexPath) -> [UIMenuElement] {
+        guard !edits, let d = delegate, d.tableView(self, shouldShowMenuForRowAt: i) else { return [] }
+        let own = (UIMenuController.shared.menuItems ?? []).map { ($0.title, $0.action) }
+        return ([("Cut", "cut:"), ("Copy", "copy:"), ("Paste", "paste:")].map { (String(system: $0), Selector($1)) } + own).filter { d.tableView(self, canPerformAction: $0.1, forRowAt: i, withSender: nil) }.map { t, a in
+            UIAction(title: t) { [weak self] _ in guard let self else { return }; delegate?.tableView(self, performAction: a, forRowAt: i, withSender: nil) }
+        }
+    }
+    func rowStays(_ i: IndexPath, _ lit: Bool) { cells[i]?.setHighlighted(lit, animated: !lit) }
     func rowPreview(_ i: IndexPath, _ c: UIContextMenuConfiguration) -> UITargetedPreview? { delegate?.tableView(self, previewForHighlightingContextMenuWithConfiguration: c) }
     func rowLeaves(_ i: IndexPath, _ c: UIContextMenuConfiguration) -> UITargetedPreview? { delegate?.tableView(self, previewForDismissingContextMenuWithConfiguration: c) }
     func rowMenu(_ c: UIContextMenuConfiguration, tapped a: MenuMoves) { delegate?.tableView(self, willPerformPreviewActionForMenuWith: c, animator: a) }
