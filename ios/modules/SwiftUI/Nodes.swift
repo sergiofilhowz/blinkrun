@@ -579,8 +579,21 @@ final class LeafNode<V: Leaf>: Node {
         if let view, !same || old != env.looks, isStirred || !same && v is Image { view.begins(self, self.env, to: v, env) }
         if old != env.looks || view == nil, let me = self as? LeafNode<Image> { me.move(view.map { _ in self.env }, env, (v as! Image).symbolName) }
         (view, self.env) = (v, env)
+        if let t = v as? Text { goOn(t) }
         if !same { if old != env.looks || made.map({ $0.count != 1 || !v.takes($0[0]) }) ?? true { reshaped() } } else if old != env.looks { resize() }
     }
+    /// Rings when the words of a text that goes with the clock are others.
+    private var clock: Timer?
+    private func goOn(_ t: Text) {
+        clock?.invalidate(); clock = nil
+        let now = Date()
+        guard let next = t.changes(after: now, env.whereabouts) else { return }
+        // No oftener than the screen shows anything
+        let c = Timer(fire: max(next, now + 1 / 60), interval: 0, repeats: false) { [weak self] _ in MainActor.assumeIsolated { if let self, let t = self.view as? Text { self.goOn(t); self.reshaped() } } }
+        clock = c
+        RunLoop.main.add(c, forMode: .common)
+    }
+    override func ended() { super.ended(); clock?.invalidate(); clock = nil }
     override func makeBoxes() -> [Box] { [view.box(self)] }
     override func preference<K: PreferenceKey>(_ key: K.Type) -> K.Value? {
         guard K.self == Text.LayoutKey.self, let b = boxes.first as? TextBox, b.canvas != nil || b.over != nil else { return super.preference(key) }

@@ -397,7 +397,7 @@ final class LocaleData: @unchecked Sendable {
     static func likely(_ language: String, _ script: String?, _ region: String?) -> [String] {
         func find(_ k: String) -> [String]? { LocaleText.world("likely", k).map { $0.split(separator: "_").map(String.init) } }
         let whole = (region.flatMap { find(language + "_" + $0) } ?? script.flatMap { find(language + "_" + $0) }) ?? find(language) ?? [language, "", ""]
-        return [language, script ?? whole[1], region ?? (whole.count > 2 ? whole[2] : "")]
+        return [language == "und" ? whole[0] : language, script ?? whole[1], region ?? (whole.count > 2 ? whole[2] : "")]
     }
     /// The place whose way of a language is nearest to that of another: `001` for most of English, `419` for Spanish in the Americas.
     static func kin(_ language: String, _ region: String) -> String? {
@@ -489,14 +489,28 @@ final class LocaleData: @unchecked Sendable {
         }
         return first("")
     }()
+    /// The main language of the country it is in, where its own has no form for that country: numbers are parted as that one's are, its signs of money stand there, and dates in digits alone are in its order.
+    private(set) lazy var host: LocaleData? = {
+        guard variant == nil, almanac == nil, let language, let region else { return nil }
+        let full = LocaleData.likely(language, script, region), usual = full[1] == LocaleData.likely(language, nil, region)[1]
+        if LocaleData.known.contains("\(language)_\(full[1])_\(region)") || usual && LocaleData.known.contains("\(language)_\(region)") { return nil }
+        // Where that language is one that an iPhone has nothing of, it is the next one.
+        let next = ["BQ": "nl_BQ", "CW": "nl_CW", "VU": "fr_VU", "AS": "en_WS", "PG": "en_PG", "PW": "en_PW", "TK": "en_TK", "TV": "en_TV", "WS": "en_WS"], main = LocaleData.likely("und", nil, region)
+        let id = next[region] ?? (main[1] == LocaleData.likely(main[0], nil, nil)[1] ? "\(main[0])_\(region)" : main.joined(separator: "_"))
+        guard !id.hasPrefix("und") else { return nil }
+        let there = LocaleData.of(id)
+        return there.language == language && there.script == script ? nil : there
+    }()
+    private static let known = LocaleText.names.union(LocaleText.world("available"))
     /// Decimal, thousands, percent, plus, minus, exponent, infinity, not a number, how few digits are still grouped, and the patterns: plain, percent, money, money in books.
     lazy var symbols: [String] = {
         if variant == "POSIX" { return [".", ",", "%", "+", "-", "E", "INF", "NaN", "1", "0.######", "0%", "¤\u{a0}0.00", "¤#,##0.00;(¤#,##0.00)"] }
         var all = (numbering == "latn" ? nil : find("n:" + numbering)) ?? list("n")
-        // English has no form of its own for every country: where it has none, its numbers are parted as those of the country's own language are.
-        if language == "en", let region, !LocaleText.names.contains("en_" + region), let there = LocaleText.world("likely", "und_" + region) {
-            let parts = there.split(separator: "_"), own = LocaleData.of("\(parts[0])_\(region)@numbers=latn")
-            if LocaleText.names.contains(String(parts[0])) { all.replaceSubrange(0..<2, with: own.symbols[0..<2]) }
+        if numbering == "latn", let host {
+            let there = host.numbering == "latn" ? host.symbols : LocaleData.of("\(host.language!)_\(region!)@numbers=latn").symbols
+            all = Array((region == "HT" ? [".", "\u{a0}"] : region == "LB" ? [".", ","] : there[0..<2]) + all[2..<13] + (region == "CV" ? [] : there.dropFirst(13)))
+            let few = host.symbols[9].contains("#,##,##0")
+            if few != all[9].contains("#,##,##0") { all[9] = few ? all[9].replacingOccurrences(of: "#,##0", with: "#,##,##0") : all[9].replacingOccurrences(of: "#,##,##0", with: "#,##0") }
         }
         return all
     }()
@@ -528,6 +542,20 @@ final class LocaleData: @unchecked Sendable {
         return one
     }
     private func readCurrency(_ code: String) -> (symbol: String, narrow: String, name: String, plural: String) {
+        var one = ownCurrency(code)
+        guard let host else { return one }
+        // What an iPhone has where the main language says nothing, or a name that no other takes.
+        if code == money, let known = ["ERN": "Nfk", "GYD": "$", "PYG": "₲"][code] { one.symbol = known; return one }
+        let there = host.currency(code).symbol
+        if there != code, code != "WST", isRead(there) { one.symbol = there }
+        return one
+    }
+    /// Whether its letters are Latin, or those that the language is written in.
+    private func isRead(_ s: String) -> Bool {
+        let own = language.map { LocaleData.likely($0, script, region)[1] }, all: [(String, Range<UInt32>)] = [("Cyrl", 0x400..<0x530), ("Arab", 0x600..<0x700), ("Deva", 0x900..<0x980), ("Ethi", 0x1200..<0x1380)]
+        return s.unicodeScalars.allSatisfy { c in !c.properties.isAlphabetic || c.value < 0x370 || all.contains { $0.0 == own && $0.1.contains(c.value) } }
+    }
+    private func ownCurrency(_ code: String) -> (symbol: String, narrow: String, name: String, plural: String) {
         let usual = LocaleText.world("narrow", code)
         guard let c = find("c" + code) else { return (code, usual ?? code, code, code) }
         return (c[0], c.count > 1 && !c[1].isEmpty ? c[1] : usual ?? c[0], c.count > 2 ? c[2] : code, c.count > 3 && !c[3].isEmpty ? c[3] : c.count > 2 ? c[2] : code)

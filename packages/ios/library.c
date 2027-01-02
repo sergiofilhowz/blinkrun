@@ -675,6 +675,9 @@ IN_A_ROW modules_SwiftUI_Tables_swift[] = {
 IN_A_ROW modules_SwiftUI_TabContents_swift[] = {
 #embed "../../ios/modules/SwiftUI/TabContents.swift" suffix(,)
 10};
+IN_A_ROW modules_SwiftUI_SystemFormats_swift[] = {
+#embed "../../ios/modules/SwiftUI/SystemFormats.swift" suffix(,)
+10};
 IN_A_ROW modules_SwiftUI_Symbols_swift[] = {
 #embed "../../ios/modules/SwiftUI/Symbols.swift" suffix(,)
 10};
@@ -770,6 +773,9 @@ IN_A_ROW modules_SwiftUI_Menus_swift[] = {
 10};
 IN_A_ROW modules_SwiftUI_Looks_swift[] = {
 #embed "../../ios/modules/SwiftUI/Looks.swift" suffix(,)
+10};
+IN_A_ROW modules_SwiftUI_LiveText_swift[] = {
+#embed "../../ios/modules/SwiftUI/LiveText.swift" suffix(,)
 10};
 IN_A_ROW modules_SwiftUI_Letters_swift[] = {
 #embed "../../ios/modules/SwiftUI/Letters.swift" suffix(,)
@@ -2325,6 +2331,9 @@ IN_A_ROW lib_Foundation_ErrorCodes_swift[] = {
 IN_A_ROW lib_Foundation_DispatchData_swift[] = {
 #embed "../../ios/lib/Foundation/DispatchData.swift" suffix(,)
 10};
+IN_A_ROW lib_Foundation_DiscreteFormatStyle_swift[] = {
+#embed "../../ios/lib/Foundation/DiscreteFormatStyle.swift" suffix(,)
+10};
 IN_A_ROW lib_Foundation_Decimal_swift[] = {
 #embed "../../ios/lib/Foundation/Decimal.swift" suffix(,)
 10};
@@ -3615,6 +3624,7 @@ static const struct {
     {"lib/Foundation/DatePattern.swift", lib_Foundation_DatePattern_swift, sizeof lib_Foundation_DatePattern_swift - 1},
     {"lib/Foundation/DateStyle.swift", lib_Foundation_DateStyle_swift, sizeof lib_Foundation_DateStyle_swift - 1},
     {"lib/Foundation/Decimal.swift", lib_Foundation_Decimal_swift, sizeof lib_Foundation_Decimal_swift - 1},
+    {"lib/Foundation/DiscreteFormatStyle.swift", lib_Foundation_DiscreteFormatStyle_swift, sizeof lib_Foundation_DiscreteFormatStyle_swift - 1},
     {"lib/Foundation/DispatchData.swift", lib_Foundation_DispatchData_swift, sizeof lib_Foundation_DispatchData_swift - 1},
     {"lib/Foundation/ErrorCodes.swift", lib_Foundation_ErrorCodes_swift, sizeof lib_Foundation_ErrorCodes_swift - 1},
     {"lib/Foundation/Errors.swift", lib_Foundation_Errors_swift, sizeof lib_Foundation_Errors_swift - 1},
@@ -4133,6 +4143,7 @@ static const struct {
     {"modules/SwiftUI/Lazy.swift", modules_SwiftUI_Lazy_swift, sizeof modules_SwiftUI_Lazy_swift - 1},
     {"modules/SwiftUI/Lent.swift", modules_SwiftUI_Lent_swift, sizeof modules_SwiftUI_Lent_swift - 1},
     {"modules/SwiftUI/Letters.swift", modules_SwiftUI_Letters_swift, sizeof modules_SwiftUI_Letters_swift - 1},
+    {"modules/SwiftUI/LiveText.swift", modules_SwiftUI_LiveText_swift, sizeof modules_SwiftUI_LiveText_swift - 1},
     {"modules/SwiftUI/Looks.swift", modules_SwiftUI_Looks_swift, sizeof modules_SwiftUI_Looks_swift - 1},
     {"modules/SwiftUI/Menus.swift", modules_SwiftUI_Menus_swift, sizeof modules_SwiftUI_Menus_swift - 1},
     {"modules/SwiftUI/Meshes.swift", modules_SwiftUI_Meshes_swift, sizeof modules_SwiftUI_Meshes_swift - 1},
@@ -4165,6 +4176,7 @@ static const struct {
     {"modules/SwiftUI/State.swift", modules_SwiftUI_State_swift, sizeof modules_SwiftUI_State_swift - 1},
     {"modules/SwiftUI/Styles.swift", modules_SwiftUI_Styles_swift, sizeof modules_SwiftUI_Styles_swift - 1},
     {"modules/SwiftUI/Symbols.swift", modules_SwiftUI_Symbols_swift, sizeof modules_SwiftUI_Symbols_swift - 1},
+    {"modules/SwiftUI/SystemFormats.swift", modules_SwiftUI_SystemFormats_swift, sizeof modules_SwiftUI_SystemFormats_swift - 1},
     {"modules/SwiftUI/TabContents.swift", modules_SwiftUI_TabContents_swift, sizeof modules_SwiftUI_TabContents_swift - 1},
     {"modules/SwiftUI/Tables.swift", modules_SwiftUI_Tables_swift, sizeof modules_SwiftUI_Tables_swift - 1},
     {"modules/SwiftUI/Tabs.swift", modules_SwiftUI_Tabs_swift, sizeof modules_SwiftUI_Tabs_swift - 1},
