@@ -58,6 +58,7 @@ struct ExampleApp: App {
             case "items": ItemsView().ignoresSafeArea()
             case "asking": AskingView()
             case "tree": TreeView()
+            case "made", "maderows": MadeView(rows: screen == "maderows")
             case "rows": RowsView()
             case "over": OverView()
             case "barred": BarredView()

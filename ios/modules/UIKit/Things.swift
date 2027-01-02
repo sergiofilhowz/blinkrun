@@ -41,8 +41,12 @@ import Foundation
 }
 /// An element that only a test finds: there is no view for it.
 final class AskedPiece: UIAccessibilityElement {
-    private let own: AskedPart
+    private var own: AskedPart
     override var part: AskedPart? { own }
+    /// The same, with something else in it
+    func holds(_ inside: [NSObject]) -> AskedPiece { own.inside = inside; return self }
+    /// The same, without a place
+    func nowhere() -> AskedPiece { own.frame = .zero; return self }
     convenience init(_ of: UIView, _ k: Kind, _ frame: CGRect, in inside: [NSObject]) { self.init(of, k, nil, frame, in: inside) }
     init(_ of: UIView, _ k: Kind, _ label: String?, value: String? = nil, name: String? = nil, _ frame: CGRect? = nil, in inside: [NSObject] = [], byPlace: Bool = false, enabled: Bool = true, selected: Bool = false, point: CGPoint? = nil, isOn: Bool = false) {
         var p = AskedPart(k, inside, byPlace: byPlace, frame: of.convert(frame ?? of.bounds, to: nil))
@@ -180,7 +184,7 @@ final class AskedPiece: UIAccessibilityElement {
         if part?.byPlace == true { sort(&t.kids, line: t.kind == .navigationBar ? 21 : 8); if t.kids.contains(where: { $0.kind == .pageIndicator }) { t.kids = t.kids.filter { $0.kind != .pageIndicator } + t.kids.filter { $0.kind == .pageIndicator } } }
         if let by = part?.aside, by != 0 { t.kids.forEach { $0.move(by) } }
         if let s = view as? UIScrollView {
-            if Asked.isDeep, !(s is UITableView || s is UITextView) { t.fades(s) }
+            if Asked.isDeep, !(s is UITableView || s is UITextView || s.delegate is UIPageViewController) { t.fades(s) }
             t.bars(s)
         }
         if let after = part?.after { t.kids += after.flatMap { of($0, t.isEnabled) } }

@@ -611,7 +611,7 @@ final class QuestionView: UIView {
         var all = c.actions.filter { !isBalloon || $0.style != .cancel }
         let cancel = all.filter { $0.style == .cancel }, half = (wide - 40) / 2, font = Answer.font
         all.removeAll { $0.style == .cancel }
-        let two = !isSheet && all.count + cancel.count == 2 && (all + cancel).allSatisfy { NSAttributedString(string: $0.title ?? "", attributes: [.font: font]).lines(font: font).size.width <= half - 24 }
+        let two = !isBalloon && all.count + cancel.count == 2 && (all + cancel).allSatisfy { NSAttributedString(string: $0.title ?? "", attributes: [.font: font]).lines(font: font).size.width <= half - 24 }
         all = two ? cancel + all : all + cancel
         if buttons.map(\.own) != all { buttons.forEach { $0.removeFromSuperview() }; buttons = all.map { a in Answer(a, first: a === c.preferredAction) { [weak c] in c?.answer(a) } }; buttons.forEach(addSubview) }
         for (i, b) in buttons.enumerated() {

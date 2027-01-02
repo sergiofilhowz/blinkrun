@@ -131,7 +131,7 @@ extension UICalendarSelectionWeekOfYearDelegate { public func week(ofYearSelecti
     }
     open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: page.high(bounds.width > 0 ? bounds.width : 320)) }
     open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: page.high(s.width)) }
-    override open var part: AskedPart? { layoutIfNeeded(); return AskedPart(.other, page.asked) }
+    override open var part: AskedPart? { layoutIfNeeded(); return AskedPart(.other, page.shells) }
 }
 extension UICalendarView: Days {
     var own: Calendar { var c = calendar; if let timeZone { c.timeZone = timeZone }; c.locale = locale; return c }

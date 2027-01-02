@@ -190,7 +190,8 @@ final class RowBox: Around {
     /// What `listRowBackground` gave.
     private(set) var under: [Box]?
     /// The edges without a line, and lines of a colour of their own.
-    private var bare: VerticalEdge.Set = [], dyed: (top: Color?, bottom: Color?) = (nil, nil)
+    /// Lines that it is without, and those that it has whatever the next row says
+    private var bare: VerticalEdge.Set = [], lit: VerticalEdge.Set = [], dyed: (top: Color?, bottom: Color?) = (nil, nil)
     /// What a finger can do to it, and which of the rows it is, however often its box is made.
     private(set) var deeds = Deeds()
     let key: ObjectIdentifier
@@ -212,11 +213,13 @@ final class RowBox: Around {
         let inner = Array(sequence(first: b, next: { ($0 as? Around)?.own }))
         // Who is nearer to the row has the last word.
         for one in said + inner {
-            if let l = one as? Layered, (l.node as? any Told)?.toldName == "listRowBackground" { under = l.ofRows[ObjectIdentifier(b)] ?? l.other }
+            // None at all is the list's own ground, whatever is said farther from the row.
+            if let l = one as? Layered, let t = l.node as? any Told, t.toldName == "listRowBackground" { let all = l.ofRows[ObjectIdentifier(b)] ?? l.other; under = all.isEmpty && !(t.toldValues.first is EmptyView) ? nil : all }
             guard let m = one as? Marked else { continue }
             switch m.name {
+            case "listRowBackground": under = nil
             case "listRowInsets": if let i = m.values[0] as? EdgeInsets { own = i } else if m.values.count == 2, let e = m.values[0] as? Edge.Set, let by = m.values[1] as? CGFloat { own.set(e, by) }
-            case "listRowSeparator": if let v = m.values[0] as? Visibility, let e = m.values[1] as? VerticalEdge.Set { if v == .hidden { bare.formUnion(e) } else { bare.subtract(e) } }
+            case "listRowSeparator": if let v = m.values[0] as? Visibility, let e = m.values[1] as? VerticalEdge.Set { if v == .hidden { bare.formUnion(e); lit.subtract(e) } else { bare.subtract(e); if v == .visible { lit.formUnion(e) } } }
             case "listSectionSeparator": if let v = m.values[0] as? Visibility, let e = m.values[1] as? VerticalEdge.Set, v == .hidden { if first, e.contains(.top) { bare.insert(.top) }; if last, e.contains(.bottom) { bare.insert(.bottom) } }
             case "listRowSeparatorTint": if let e = m.values[1] as? VerticalEdge.Set { let c = m.values[0] as? Color; if e.contains(.top) { dyed.top = c }; if e.contains(.bottom) { dyed.bottom = c } }
             case "listSectionSeparatorTint": if let e = m.values[1] as? VerticalEdge.Set { let c = m.values[0] as? Color; if first, e.contains(.top) { dyed.top = c }; if last, e.contains(.bottom) { dyed.bottom = c } }
@@ -340,7 +343,7 @@ final class RowBox: Around {
         if kind == .plain, isVeryFirst, !isLit, !bare.contains(.top) { line(turned ? r.minX + gap : text, turned ? text : r.maxX - gap, r.minY) }
         // The line goes with what is next to it too.
         let open = next.map { n in n.isLit || self.list?.sides.side(of: n) != nil } ?? false
-        if !isLit, !open, !bare.contains(.bottom), !(next?.bare.contains(.top) ?? false && !last) {
+        if !isLit, !open, !bare.contains(.bottom), lit.contains(.bottom) || last || next?.bare.contains(.top) != true {
             if !last || kind == .plain { line(turned ? r.minX + gap : text, turned ? text : r.maxX - gap, r.maxY - 1) }
             else if kind == .whole { line(foot && !turned ? text : r.minX, foot && turned ? text : r.maxX, r.maxY - 1) }
         }
