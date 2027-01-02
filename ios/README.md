@@ -51,7 +51,9 @@ not ready: the gesture RotateGesture3D
   kinds says so once, and one that names them is not ready.
 - Swift Testing's tests run one after the other, where Apple's run side by side.
 
-Not ready are the icons of the home screen, apps other than the one that is tested, and Siri.
+While the app is not in front, `com.apple.springboard` has the home screen of a new phone, and a tap on the app's icon opens it. A notification's banner is shown over the app; a tap on it tells the app, a push upwards sends it away.
+
+Not ready are the menu of an icon and what deletes an app there, a picture of the home screen, what springboard says of a banner, apps other than the one that is tested, and Siri.
 
 ## How near it is
 
