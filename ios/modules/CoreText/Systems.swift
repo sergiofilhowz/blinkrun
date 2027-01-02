@@ -142,7 +142,7 @@ extension CTFont {
         let over = k == 0 && by > 0 ? 0.6963 : k < 3 ? Self.between(weight, [(0, n.over), (0.3, n.over - 0.00131), (0.4, n.over - 0.00261)]) : n.over
         return (high * over - up, high * (1 - over) - down)
     }
-    private var spread: CGFloat { number(descriptor.attributes[Self.spreadKey]).map { CGFloat($0) * size } ?? { let s = Int(number(descriptor.traits[kCTFontSymbolicTrait]) ?? 0); return s & 1 << 15 != 0 ? -2 : s & 1 << 16 != 0 ? 2 : 0 }() }
+    var spread: CGFloat { number(descriptor.attributes[Self.spreadKey]).map { CGFloat($0) * size } ?? { let s = Int(number(descriptor.traits[kCTFontSymbolicTrait]) ?? 0); return s & 1 << 15 != 0 ? -2 : s & 1 << 16 != 0 ? 2 : 0 }() }
     var ownLeading: CGFloat {
         guard system == .usual, let style = descriptor.style, Self.styles[style] != nil else { return 0 }
         let s = Int(number(descriptor.traits[kCTFontSymbolicTrait]) ?? 0), usual = style == "Title1" && s & 64 != 0 ? -7.734375 : style == "Title2" && s & 64 != 0 ? -4.4140625 : style == "Title3" && s & 64 != 0 ? -2.59375 : Self.room(ofStyle: descriptor.use!) * size

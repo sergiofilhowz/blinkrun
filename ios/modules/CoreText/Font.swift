@@ -264,7 +264,7 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
     @_spi(Modules) public func heights(of letters: some Sequence<UInt32>, up: CGFloat, for asked: CTFont? = nil) -> (up: CGFloat, down: CGFloat, lead: CGFloat, low: CGFloat) {
         var out: (up: CGFloat, down: CGFloat, lead: CGFloat, low: CGFloat)?
         for c in letters where !Self.isUnseen(c) && c & 0xFC00 != 0xDC00 {
-            let one = c < 0x590 ? nil : (asked ?? self).lent(c).map { ($0.up * size, $0.down * size, $0.lead * size) }, (u, d, l) = one ?? (up, descentOfFile, leadingOfFile)
+            let of = asked ?? self, one = c < 0x590 ? nil : of.face?.writes(c) == true ? (of.ascentOfFile, of.descentOfFile, of.leadingOfFile) : of.lent(c).map { ($0.up * size, $0.down * size, $0.lead * size) }, (u, d, l) = one ?? (up, descentOfFile, leadingOfFile)
             out = out.map { (max($0.up, u), max($0.down, d), max($0.lead, l), max($0.low, d + l)) } ?? (u, d, l, d + l)
         }
         return out ?? (up, descentOfFile, leadingOfFile, descentOfFile + leadingOfFile)

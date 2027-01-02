@@ -35,11 +35,14 @@ public struct Product: Identifiable, Hashable, @unchecked Sendable {
 
     public struct PurchaseOption: Hashable, CustomDebugStringConvertible, @unchecked Sendable {
         let name: String, value: AnyHashable
-        public var debugDescription: String { "PurchaseOption(\(name): \(value))" }
-        public static func appAccountToken(_ t: UUID) -> Self { Self(name: "token", value: t) }
+        public var debugDescription: String {
+            let said: String? = switch value.base { case let d as Data: d.base64EncodedString(); case let u as UUID: "\"\(u)\""; default: name == "onStorefrontChange" ? nil : "\(value)" }
+            return "\"\(name)\"" + (said.map { ": \($0)" } ?? "")
+        }
+        public static func appAccountToken(_ t: UUID) -> Self { Self(name: "appAccountToken", value: t) }
         public static func quantity(_ n: Int) -> Self { Self(name: "quantity", value: n) }
-        public static func simulatesAskToBuyInSandbox(_ b: Bool) -> Self { Self(name: "asks", value: b) }
-        public static func onStorefrontChange(shouldContinuePurchase: @escaping (Storefront) -> Bool) -> Self { Self(name: "storefront", value: 0) }
+        public static func simulatesAskToBuyInSandbox(_ b: Bool) -> Self { Self(name: "simulatesAskToBuyInSandbox", value: b) }
+        public static func onStorefrontChange(shouldContinuePurchase: @escaping (Storefront) -> Bool) -> Self { Self(name: "onStorefrontChange", value: 0) }
         public static func custom(key: String, value: String) -> Self { Self(name: key, value: value) }
         public static func custom(key: String, value: Double) -> Self { Self(name: key, value: value) }
         public static func custom(key: String, value: Bool) -> Self { Self(name: key, value: value) }
@@ -104,8 +107,8 @@ public struct Product: Identifiable, Hashable, @unchecked Sendable {
         if let w = said("offer", String.self) { offer = subscription.flatMap { s in (s.promotionalOffers + s.winBackOffers).first { $0.id == w } }; if offer == nil { throw PurchaseError.invalidOfferIdentifier } }
         else if let w = said("code", String.self) { offer = subscription?.codes.first { $0.id == w }; if offer == nil { throw PurchaseError.invalidOfferIdentifier } }
         else if let s = subscription, await s.isEligibleForIntroOffer { offer = s.introductoryOffer }
-        let token = said("token", UUID.self), date = said("date", [AnyHashable].self)
-        if Shop.here.asks || said("asks", Bool.self) == true { Shop.here.wish(self, many: many, token: token); return .pending }
+        let token = said("appAccountToken", UUID.self), date = said("date", [AnyHashable].self)
+        if Shop.here.asks || said("simulatesAskToBuyInSandbox", Bool.self) == true { Shop.here.wish(self, many: many, token: token); return .pending }
         return .success(.verified(Transaction(Shop.here.sells(self, many: many, token: token, offer: offer, at: date?.first?.base as? Date, renews: date?.last?.base as? PurchaseOption.SubscriptionRenewalBehavior != .cancelImmediately))))
     }
     @MainActor @discardableResult public func purchase(confirmIn: some UIScene, options: Set<PurchaseOption> = []) async throws -> PurchaseResult { try await purchase(options: options) }
@@ -280,14 +283,12 @@ enum Paper {
     /// What an app compares with what it makes of the same two itself, to see that the paper is for this phone
     static func device(_ nonce: UUID) -> Data { Data(SHA384.hash(data: Data((nonce.uuidString.lowercased() + (AppStore.deviceVerificationID?.uuidString.lowercased() ?? "")).utf8))) }
 }
-extension VerificationResult: CustomDebugStringConvertible {
-    public var debugDescription: String { switch self { case .verified(let v): "verified(\(String(reflecting: v)))"; case .unverified(let v, let e): "unverified(\(String(reflecting: v)), \(e))" } }
-}
+extension VerificationResult: CustomDebugStringConvertible where SignedType: CustomDebugStringConvertible { public var debugDescription: String { unsafePayloadValue.debugDescription } }
 // What they say is the paper that was signed.
 extension Product: CustomDebugStringConvertible { public var debugDescription: String { String(decoding: jsonRepresentation, as: UTF8.self) } }
 extension Transaction: CustomDebugStringConvertible { public var debugDescription: String { String(decoding: jsonRepresentation, as: UTF8.self) } }
 extension Product.SubscriptionInfo.RenewalInfo: CustomDebugStringConvertible { public var debugDescription: String { String(decoding: jsonRepresentation, as: UTF8.self) } }
-extension Product.SubscriptionPeriod: CustomDebugStringConvertible { public var debugDescription: String { formatted() } }
+extension Product.SubscriptionPeriod: CustomDebugStringConvertible { public var debugDescription: String { "\(value) \(unit.name.capitalized)\(value == 1 ? "" : "s")" } }
 extension Product.SubscriptionPeriod.Unit: CustomDebugStringConvertible { public var debugDescription: String { localizedDescription } }
 extension VerificationResult: Equatable where SignedType: Equatable {}
 extension VerificationResult: Hashable where SignedType: Hashable {}
@@ -308,6 +309,8 @@ public struct Transaction: Identifiable, Hashable, @unchecked Sendable {
     public enum RefundRequestError: LocalizedError, Hashable, Sendable {
         case duplicateRequest, failed, ineligible
         public var errorDescription: String? { "Unable to Request Refund" }
+        public var failureReason: String? { switch self { case .duplicateRequest: "A refund for this purchase has already been requested."; case .failed: "Something went wrong."; case .ineligible: "This purchase can’t be refunded." } }
+        public var recoverySuggestion: String? { self == .failed ? "Try again." : nil }
     }
     private let own: Sale
     init(_ s: Sale) { own = s }

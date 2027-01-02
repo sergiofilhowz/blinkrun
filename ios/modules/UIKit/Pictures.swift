@@ -74,7 +74,8 @@ extension UIImage {
     public func stretchableImage(withLeftCapWidth l: Int, topCapHeight t: Int) -> UIImage { resizableImage(withCapInsets: UIEdgeInsets(top: CGFloat(t), left: CGFloat(l), bottom: t > 0 ? size.height - CGFloat(t) - 1 : 0, right: l > 0 ? size.width - CGFloat(l) - 1 : 0), resizingMode: .stretch) }
     public var leftCapWidth: Int { Int(capInsets.left) }
     public var topCapHeight: Int { Int(capInsets.top) }
-    @MainActor public func drawAsPattern(in r: CGRect) { guard size.width > 0, size.height > 0 else { return }; for y in stride(from: r.minY, to: r.maxY, by: size.height) { for x in stride(from: r.minX, to: r.maxX, by: size.width) { draw(at: CGPoint(x: x, y: y)) } } }
+    /// Its tiles begin where the context does, not where the room does.
+    @MainActor public func drawAsPattern(in r: CGRect) { guard let c = UIGraphicsGetCurrentContext() else { return }; c.saveGState(); UIColor(patternImage: self).setFill(); c.fill(r); c.restoreGState() }
 
     // MARK: Those of the system
     /// White on a colour, whatever is behind it

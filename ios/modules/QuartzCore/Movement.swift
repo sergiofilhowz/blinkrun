@@ -10,7 +10,10 @@ extension Frame {
     nonisolated(unsafe) public static var moves = false
     /// Whether what goes round for ever stands still: a test that waits until nothing moves doesn't wait for that, as Apple's doesn't.
     nonisolated(unsafe) public static var spinsNot = false
-    public static var time: CFTimeInterval { stands ?? CACurrentMediaTime() }
+    public static var time: CFTimeInterval { stands ?? held ?? CACurrentMediaTime() }
+    /// All that is laid out together is laid out for one moment.
+    nonisolated(unsafe) private static var held: CFTimeInterval?
+    public static func atOnce(_ body: () -> Void) { let was = held; held = time; body(); held = was }
     /// Who has something that says at every picture how it is on its way, and the moment that they said it of.
     nonisolated(unsafe) private static var beating: [() -> Bool] = [], beaten = 0.0
     /// `beat` says whether there is still something.

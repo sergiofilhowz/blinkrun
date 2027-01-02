@@ -54,6 +54,9 @@ public struct SliderTickContentForEach<Data: RandomAccessCollection, ID: Hashabl
     public nonisolated init<V>(_ data: Data, id: KeyPath<Data.Element, ID>, @SliderTickBuilder<V> content: @escaping (Data.Element) -> Content) where V == Data.Element, Data.Element == Content.Value { (self.data, self.content) = (data, content) }
     public var body: [SliderTick<Value>] { data.flatMap { Array(content($0).body) } }
 }
+extension SliderTickContentForEach where Data == Range<Int>, ID == Int {
+    public nonisolated init<V>(_ data: Range<Int>, @SliderTickBuilder<V> content: @escaping (Int) -> Content) where V == Content.Value { (self.data, self.content) = (data, content) }
+}
 
 /// What a slider has beyond its value and its ends, each as a part of its length.
 struct SliderMarks: Sendable {

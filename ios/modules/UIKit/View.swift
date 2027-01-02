@@ -258,6 +258,7 @@ import CoreGraphics
     open func display(_ layer: CALayer) {}
     /// What a view of UIKit's own shows by itself. One of an app's has `draw`.
     open func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {}
+    open func paintOver(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {}
     /// False where there is nothing to be seen, as in a view of no size.
     @discardableResult open func drawHierarchy(in rect: CGRect, afterScreenUpdates: Bool) -> Bool {
         guard let ctx = UIGraphicsGetCurrentContext(), !bounds.isEmpty, !rect.isEmpty else { return false }
@@ -960,6 +961,9 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         let shade = rich == nil ? shadowColor?.resolvedColor(with: traitCollection).cgColor : nil
         if let shade { list.layer(filters: [.shadow(shadowOffset, 0, shade)]) }
         defer { if shade != nil { list.restore() } }
+        // Small words over the first line are not in a label's room.
+        if !t.rubies.isEmpty { list.save(); list.clip(.rect(r)) }
+        defer { if !t.rubies.isEmpty { list.restore() } }
         if let dye, !list.isApart { return m.write(t, at: CGPoint(x: r.minX, y: y), font: font, ink: .below(dye, r), into: list) }
         if let vibrance {
             return Looks.lit(vibrance, dark: traitCollection.userInterfaceStyle == .dark, into: list) { c in
@@ -1036,10 +1040,10 @@ extension UIFont {
 /// What is in it has one ink, whatever its own colours are.
 @MainActor @preconcurrency open class UIVibrancyEffect: UIVisualEffect {
     let blur: UIBlurEffect, style: UIVibrancyEffectStyle
-    /// The old one, which has no style: what is below much brighter or darker in its own colour.
+    /// Without a style it is that of words of the second level; on the old blurs what is below, much brighter or darker in its own colour.
     private let isOld: Bool
-    public required init?(coder: NSCoder) { (blur, style, isOld) = (UIBlurEffect(style: .regular), .label, false); super.init(coder: coder) }
-    public init(blurEffect: UIBlurEffect) { (blur, style, isOld) = (blurEffect, .label, blurEffect.style.rawValue < UIBlurEffectStyle.systemUltraThinMaterial.rawValue); super.init() }
+    public required init?(coder: NSCoder) { (blur, style, isOld) = (UIBlurEffect(style: .regular), .secondaryLabel, false); super.init(coder: coder) }
+    public init(blurEffect: UIBlurEffect) { (blur, style, isOld) = (blurEffect, .secondaryLabel, blurEffect.style.rawValue < UIBlurEffectStyle.systemUltraThinMaterial.rawValue); super.init() }
     public init(blurEffect: UIBlurEffect, style: UIVibrancyEffectStyle) { (blur, self.style, isOld) = (blurEffect, style, false); super.init() }
     /// Made of what lies below.
     func ink(_ t: UITraitCollection, _ r: CGRect) -> Ink {

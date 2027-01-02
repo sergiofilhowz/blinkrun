@@ -21,7 +21,7 @@ public struct LayoutSubview: Equatable {
     public func place(at p: CGPoint, anchor: UnitPoint = .topLeading, proposal: ProposedViewSize) { ask { $0.put(p, anchor, proposal) } }
 }
 struct UnsafeGiven<T>: @unchecked Sendable { let v: T }
-public struct LayoutSubviews: Equatable, RandomAccessCollection { let all: [LayoutSubview]; public var layoutDirection: LayoutDirection; public var startIndex: Int { 0 }; public var endIndex: Int { all.count }; public subscript(i: Int) -> LayoutSubview { all[i] }; public subscript(r: Range<Int>) -> LayoutSubviews { LayoutSubviews(all: Array(all[r]), layoutDirection: layoutDirection) } }
+public struct LayoutSubviews: Equatable, RandomAccessCollection { let all: [LayoutSubview]; public var layoutDirection: LayoutDirection; public var startIndex: Int { 0 }; public var endIndex: Int { all.count }; public subscript(i: Int) -> LayoutSubview { all[i] }; public subscript(r: Range<Int>) -> LayoutSubviews { LayoutSubviews(all: Array(all[r]), layoutDirection: layoutDirection) }; public subscript<S: Sequence>(indices: S) -> LayoutSubviews where S.Element == Int { LayoutSubviews(all: indices.map { all[$0] }, layoutDirection: layoutDirection) } }
 public struct LayoutProperties: Sendable { public var stackOrientation: Axis?; public init() {} }
 public protocol Layout: Animatable {
     typealias Subviews = LayoutSubviews
@@ -106,8 +106,9 @@ public struct GeometryProxy: Sendable {
     }
     public func frame(in s: some CoordinateSpaceProtocol) -> CGRect { frame(in: s.coordinateSpace) }
     @_disfavoredOverload public func frame(in s: CoordinateSpace) -> CGRect { let own = own, size = size; if s != .local { own.asked = true }; return MainActor.assumeIsolated { own.box?.frame(in: s) ?? CGRect(origin: .zero, size: size) } }
-    public func bounds(of s: NamedCoordinateSpace) -> CGRect? { let own = own; own.asked = true; return MainActor.assumeIsolated { own.box.flatMap { me in s == .scrollView ? me.scrolledRoom : sequence(first: me, next: \.over).compactMap { $0 as? Marked }.first { $0.name == "coordinateSpace" && ($0.values[0] as? NamedCoordinateSpace) == s }.map { $0.converted(to: me) } } } }
+    public func bounds(of s: NamedCoordinateSpace) -> CGRect? { let own = own; own.asked = true; return MainActor.assumeIsolated { own.box.flatMap { me in s == .scrollView ? me.scrolledRoom : me.named(s.own).flatMap { me.isBent(below: $0) ? nil : $0.converted(to: me) } } } }
     public subscript<T>(a: Anchor<T>) -> T {
+        if a.source.name == "each" { return (a.source.values[0] as! (GeometryProxy, Spot, CGRect) -> T)(self, a.spot, a.at) }
         let own = own
         return MainActor.assumeIsolated {
             // Of a view that was made anew meanwhile: where it last was. Who asks is asked again once the new one is in its place.
@@ -221,7 +222,7 @@ public struct ScrollTargetBehaviorPropertiesContext { public let environment: En
 extension ScrollTargetBehavior { public func properties(context: PropertiesContext) -> Properties { Properties() } }
 /// Any of them, for an app that now wants one and now another.
 public struct AnyScrollTargetBehavior: ScrollTargetBehavior {
-    public let base: any ScrollTargetBehavior
+    public var base: any ScrollTargetBehavior
     public init(_ base: some ScrollTargetBehavior) { self.base = (base as? Self)?.base ?? base }
     public func updateTarget(_ t: inout ScrollTarget, context: TargetContext) { base.updateTarget(&t, context: context) }
     public func properties(context: PropertiesContext) -> Properties { base.properties(context: context) }

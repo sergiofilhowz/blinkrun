@@ -288,6 +288,13 @@ fn (p: mut Plan)->walk() !ListError {
                 op.sight = box.outset(more, more)
             }
             15 => op.sight = p.r->rect().mapped(m).outset(1.0, 1.0)
+            17 => {
+                let v: Veil = p.r->veil()
+                let box: raster::Rect = v.box.mapped(m).outset(1.0, 1.0)
+                op.box = common(box, clip)
+                op.reach = v.widest() * gfx::mean_scale(m) * SIGMAS + 4.0
+                op.sight = box
+            }
             16, 20, 21 => {}
             8, 9, 10, 11, 12, 13 => {
                 p.r.sees = null

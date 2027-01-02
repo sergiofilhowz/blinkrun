@@ -36,8 +36,8 @@ extension UIScrollViewDelegate {
 }
 
 @MainActor @preconcurrency open class UIScrollView: UIView, UIGestureRecognizerDelegate {
-    public override init(frame: CGRect) { super.init(frame: frame); clipsToBounds = true }
-    public required init?(coder: NSCoder) { super.init(coder: coder); clipsToBounds = true; coder.nib?.read(self) }
+    public override init(frame: CGRect) { super.init(frame: frame); clipsToBounds = true; layer.paintsOver = true }
+    public required init?(coder: NSCoder) { super.init(coder: coder); clipsToBounds = true; layer.paintsOver = true; coder.nib?.read(self) }
     @_foreign public nonisolated enum KeyboardDismissMode: Int, Sendable { case none, onDrag, interactive, onDragWithAccessory, interactiveWithAccessory }
     @_foreign public nonisolated enum ContentInsetAdjustmentBehavior: Int, Sendable { case automatic, scrollableAxes, never, always }
     @_foreign public nonisolated enum IndicatorStyle: Int, Sendable { case `default`, black, white }
@@ -103,6 +103,8 @@ extension UIScrollViewDelegate {
     private var wasHanded = UIEdgeInsets.zero
     /// What of it the keys are over, where it makes room for them by itself
     @_spi(Modules) public var covered: CGFloat = 0
+    /// Who scrolls it sees to it that what has the focus is in sight.
+    @_spi(Modules) open var revealsByItself: Bool { false }
     private var underBars: Bool { for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.navigationController != nil && c.automaticallyAdjustsScrollViewInsets } }; return false }
     /// What of the room around it goes with the content, as a large title does.
     @_spi(Modules) public var loose = UIEdgeInsets.zero

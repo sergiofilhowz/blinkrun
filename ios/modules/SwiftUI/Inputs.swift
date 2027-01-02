@@ -97,7 +97,11 @@ extension CustomHoverEffect where Self == EmptyHoverEffect { public nonisolated 
 extension CustomHoverEffect where Self == HighlightHoverEffect { public nonisolated static var highlight: Self { Self() } }
 extension CustomHoverEffect where Self == LiftHoverEffect { public nonisolated static var lift: Self { Self() } }
 extension CustomHoverEffect { public func hoverEffectDisabled(_ d: Bool = true) -> some CustomHoverEffect { d ? HoverEffect(EmptyHoverEffect()) : HoverEffect(self) } }
-extension View { public nonisolated func defaultHoverEffect(_ e: HoverEffect?) -> some View { kept("defaultHoverEffect", e as Any) } }
+extension View {
+    public nonisolated func defaultHoverEffect(_ e: HoverEffect?) -> some View { kept("defaultHoverEffect", e as Any) }
+    @_disfavoredOverload public nonisolated func defaultHoverEffect(_ e: some CustomHoverEffect) -> some View { defaultHoverEffect(HoverEffect(e)) }
+    @_disfavoredOverload public nonisolated func hoverEffect(_ e: some CustomHoverEffect = .automatic, isEnabled: Bool = true) -> some View { hoverEffect(HoverEffect(e), isEnabled: isEnabled) }
+}
 extension EnvironmentValues { public var isHoverEffectEnabled: Bool { get { told("hoverEffectDisabled") != true } set { self[told: "hoverEffectDisabled"] = newValue ? nil : [true] } } }
 
 // MARK: A hand in the air, a crown, a look

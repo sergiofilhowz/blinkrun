@@ -118,15 +118,7 @@ fn floored(x: i32, step: i32) i32 {
     return x - over
 }
 
-// A blur of what is under `area`. So many times halved its px are at most a quarter of a sigma:
-// what is straight between them is then less than half a level off.
-fn (g: mut Ground)->blurred(area: raster::Region, sigma: f32) Soft {
-    var times: usize = 0
-    var step: i32 = 1
-    for f32(step * 2) * 4.0 <= sigma {
-        step *= 2
-        times += 1
-    }
+fn (g: mut Ground)->halve(times: usize) {
     for g.small.len() < times {
         let n: usize = g.small.len()
         let next: Small
@@ -137,6 +129,18 @@ fn (g: mut Ground)->blurred(area: raster::Region, sigma: f32) Soft {
         }
         g.small->push(own next)
     }
+}
+
+// A blur of what is under `area`. So many times halved its px are at most a quarter of a sigma:
+// what is straight between them is then less than half a level off.
+fn (g: mut Ground)->blurred(area: raster::Region, sigma: f32) Soft {
+    var times: usize = 0
+    var step: i32 = 1
+    for f32(step * 2) * 4.0 <= sigma {
+        step *= 2
+        times += 1
+    }
+    g->halve(times)
     let more: i32 = i32(math::ceil(sigma * SIGMAS)) + step
     if times == 0 {
         return softened(g.seen, g.left, g.top, area, more, step, sigma)

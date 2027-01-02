@@ -1,6 +1,6 @@
 // What a request finds, in sections, and what becomes of it while objects change
 
-public enum NSFetchedResultsChangeType: UInt, Sendable { case insert = 1, delete, move, update }
+@_foreign public enum NSFetchedResultsChangeType: UInt, Sendable { case insert = 1, delete, move, update }
 public protocol NSFetchedResultsSectionInfo: AnyObject { var name: String { get }; var indexTitle: String? { get }; var numberOfObjects: Int { get }; var objects: [Any]? { get } }
 /// Who hears of the whole, as a snapshot or as what is different, hears nothing of each object.
 @objc public protocol NSFetchedResultsControllerDelegate: NSObjectProtocol {

@@ -26,6 +26,8 @@ pub struct Glass {
     // the bottom of the whole.
     pub line: f32,
     pub glow: f32,
+    // How much more of that light there is where the glass is white than where it is black.
+    pub more: f32,
     // How dark the hair around it is, at the sides and above and below: over black, and how much
     // that changes up to white.
     pub side: [2]f32,
@@ -41,11 +43,14 @@ pub struct Glass {
 
 // How far the light glows, how wide the bright line and the dark hair are, in points.
 const GLOW: f32 = 2.0
-const LINE: f32 = 1.15
+const LINE: f32 = 1.2
 const HAIR: f32 = 0.667
 
 // How many rows of the glass are made at once.
 const BAND: usize = 128
+// How far around a px of the edge one looks for which way is in: less, and the picture in the lens
+// has teeth.
+const AROUND: i32 = 5
 // Of a px that no edge is near to
 const FAR: i16 = 32767
 
@@ -108,16 +113,20 @@ fn Edge.of(mask: gfx::Surface) Edge {
             }
             var gx: f32 = 0.0
             var gy: f32 = 0.0
-            for v in 0..<5 {
-                for u in 0..<5 {
-                    let at_x: i32 = i32(x) + i32(u) - 2
-                    let at_y: i32 = i32(y) + i32(v) - 2
-                    if at_x < 0 || at_y < 0 || at_x >= i32(width) || at_y >= i32(height) {
+            for v in -AROUND..=AROUND {
+                let at_y: i32 = i32(y) + v
+                if at_y < 0 || at_y >= i32(height) {
+                    continue
+                }
+                for u in -AROUND..=AROUND {
+                    let at_x: i32 = i32(x) + u
+                    let share: i32 = (AROUND + 1) * (AROUND + 1) - u * u - v * v
+                    if at_x < 0 || at_x >= i32(width) || share <= 0 {
                         continue
                     }
                     let there: u32 = mask.pixels[usize(at_y) * width + usize(at_x)] >> 24
-                    gx += f32(there) * f32(i32(u) - 2)
-                    gy += f32(there) * f32(i32(v) - 2)
+                    gx += f32(i32(there) * share * u)
+                    gy += f32(i32(there) * share * v)
                 }
             }
             let long: f32 = math::sqrt(gx * gx + gy * gy)
@@ -170,6 +179,17 @@ fn (e: Edge).side(x: usize, y: usize, inside: bool) ?Side {
     let dx: f32 = f32(over)
     let dy: f32 = f32(down)
     let long: f32 = math::sqrt(dx * dx + dy * dy)
+    // The nearest point of the edge itself is between this px and one a little farther along.
+    let off: f32 = dx * rim.y - dy * rim.x
+    if long > 1.5 && off != 0.0 {
+        let to: f32 = math::copysign(3.0, off)
+        let on_x: i32 = i32(x) - over + i32(math::round(rim.y * to))
+        let on_y: i32 = i32(y) - down - i32(math::round(rim.x * to))
+        let next: ?Side = e.between(rim, dx, dy, on_x, on_y, i32(x), i32(y))
+        if next != null {
+            return next
+        }
+    }
     // Near it the edge is as good as straight.
     let along: f32 = math::abs(dx * rim.x + dy * rim.y)
     let near: f32 = math::clamp((12.0 - long) / 8.0, 0.0, 1.0)
@@ -183,6 +203,51 @@ fn (e: Edge).side(x: usize, y: usize, inside: bool) ?Side {
         out.y = dy / long
     }
     return out
+}
+
+// The same for the px (x, y), which is `here_x` and `here_y` from `rim`, if the edge goes on round
+// from there to what is near (on_x, on_y). Null at a corner.
+fn (e: Edge).between(
+    rim: Rim,
+    here_x: f32,
+    here_y: f32,
+    on_x: i32,
+    on_y: i32,
+    x: i32,
+    y: i32,
+) ?Side {
+    if on_x < 0 || on_y < 0 || on_x >= i32(e.width) {
+        return null
+    }
+    let i: usize = usize(on_y) * e.width + usize(on_x)
+    if i >= e.dx.len() || e.dx[i] == FAR {
+        return null
+    }
+    let at_x: i32 = on_x - i32(e.dx[i])
+    let at_y: i32 = on_y - i32(e.dy[i])
+    let other: Rim = e.rim(usize(at_x), usize(at_y))
+    if other.x * rim.x + other.y * rim.y < 0.9 {
+        return null
+    }
+    let dx: f32 = f32(x - at_x)
+    let dy: f32 = f32(y - at_y)
+    let off: f32 = here_x * rim.y - here_y * rim.x
+    let left: f32 = dx * other.y - dy * other.x
+    if math::abs(off - left) < 0.5 {
+        return null
+    }
+    let part: f32 = math::clamp(off / (off - left), 0.0, 1.5)
+    let nx: f32 = rim.x + (other.x - rim.x) * part
+    let ny: f32 = rim.y + (other.y - rim.y) * part
+    let long: f32 = math::sqrt(nx * nx + ny * ny)
+    // From the edge itself, which is beside the middle of its px
+    let from_x: f32 = (
+        (here_x + rim.x * rim.lift) * (1.0 - part) + (dx + other.x * other.lift) * part
+    )
+    let from_y: f32 = (
+        (here_y + rim.y * rim.lift) * (1.0 - part) + (dy + other.y * other.lift) * part
+    )
+    return Side{ away: (from_x * nx + from_y * ny) / long, x: nx / long, y: ny / long }
 }
 
 fn (e: mut Edge)->hand_on(height: usize) {
@@ -750,12 +815,12 @@ fn (l: Lens).lay(g: Glass, alone: []u32, out: mut []u32) {
     }
 }
 
-// The light on an edge: less the brighter it is there already, and it makes what has a colour more
+// The light on an edge: it goes by how bright it is there already, and makes what has a colour more
 // colourful. Glass with a colour of its own gets no more of that.
 fn (g: Glass).lit(p: u32, shine: f32) u32 {
     let c: Light3 = light_of(p)
     let y: f32 = c.grey()
-    let more: f32 = shine * (1.0 - 0.66 * y)
+    let more: f32 = shine * (1.0 + g.more * y)
     var most: f32 = 1.0
     if g.tint != null {
         most = 0.0

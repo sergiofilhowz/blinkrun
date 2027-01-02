@@ -175,6 +175,11 @@ extension View {
     public nonisolated func buttonBorderShape(_ s: ButtonBorderShape) -> some View { kept("buttonBorderShape", s) }
     public nonisolated func buttonRepeatBehavior(_ b: ButtonRepeatBehavior) -> some View { kept("buttonRepeatBehavior", b) }
     public nonisolated func controlSize(_ s: ControlSize) -> some View { kept("controlSize", s) }
+    /// The one around, or the nearest to it that is among these.
+    public nonisolated func controlSize<T: RangeExpression>(_ range: T) -> some View where T.Bound == ControlSize { transformEnvironment(\.controlSize) { s in
+        let all = ControlSize.allCases.filter { range.contains($0) }
+        if let first = all.first, let last = all.last { s = min(max(s, first), last) }
+    } }
     public nonisolated func labelStyle<S: LabelStyle>(_ s: S) -> some View { kept("labelStyle", s) }
     public nonisolated func toggleStyle<S: ToggleStyle>(_ s: S) -> some View { kept("toggleStyle", s) }
     public nonisolated func pickerStyle<S: PickerStyle>(_ s: S) -> some View { kept("pickerStyle", s) }
@@ -216,7 +221,9 @@ extension View {
     public nonisolated func swipeActions(edge: HorizontalEdge = .trailing, allowsFullSwipe: Bool = true, @ViewBuilder content: () -> some View, onPresentationChanged: @escaping (Bool) -> Void) -> some View { kept("swipeActions", edge, allowsFullSwipe, content(), onPresentationChanged) }
     public nonisolated func badge(_ n: Int) -> some View { Badged(own: kept("badge", n), badge: n == 0 ? nil : Text("\(n)"), told: "\(n)") }
     public nonisolated func badge(_ t: Text?) -> some View { Badged(own: kept("badge", t as Any), badge: t) }
-    public nonisolated func badge(_ k: LocalizedStringKey) -> some View { Badged(own: kept("badge", k), badge: Text(k)) }
+    public nonisolated func badge(_ k: LocalizedStringKey?) -> some View { badge(k.map { Text($0) }) }
+    @_disfavoredOverload public nonisolated func badge(_ r: LocalizedStringResource?) -> some View { badge(r.map { Text($0) }) }
+    @_disfavoredOverload public nonisolated func badge<S: StringProtocol>(_ s: S?) -> some View { badge(s.map { Text($0) }) }
     public nonisolated func tag<V: Hashable>(_ v: V, includeOptional: Bool = true) -> some View { includeOptional ? kept("tag", v) : kept("tag", v, true) }
     public nonisolated func tabItem<V: View>(@ViewBuilder _ v: () -> V) -> some View { kept("tabItem", v()) }
     public nonisolated func help(_ k: LocalizedStringKey) -> some View { kept("help", k) }
@@ -232,6 +239,7 @@ extension View {
     public nonisolated func sensoryFeedback<T: Equatable>(_ f: SensoryFeedback, trigger: T) -> some View { kept("sensoryFeedback", f, trigger) }
     public nonisolated func sensoryFeedback<T: Equatable>(_ f: SensoryFeedback, trigger: T, condition: @escaping (T, T) -> Bool) -> some View { kept("sensoryFeedback", f, trigger, condition) }
     public nonisolated func sensoryFeedback<T: Equatable>(trigger: T, _ f: @escaping (T, T) -> SensoryFeedback?) -> some View { kept("sensoryFeedback", trigger, f) }
+    public nonisolated func sensoryFeedback<T: Equatable>(trigger: T, _ f: @escaping () -> SensoryFeedback?) -> some View { sensoryFeedback(trigger: trigger) { _, _ in f() } }
 
     // MARK: Scrolling
     public nonisolated func scrollIndicators(_ v: ScrollIndicatorVisibility, axes: Axis.Set = [.vertical, .horizontal]) -> some View { kept("scrollIndicators", v, axes) }
@@ -314,7 +322,7 @@ extension View {
     public nonisolated func navigationBarTitleDisplayMode(_ m: NavigationBarItem.TitleDisplayMode) -> some View { kept("navigationBarTitleDisplayMode", m) }
     public nonisolated func navigationBarHidden(_ h: Bool) -> some View { kept("navigationBarHidden", h) }
     public nonisolated func navigationBarBackButtonHidden(_ h: Bool = true) -> some View { kept("navigationBarBackButtonHidden", h) }
-    public nonisolated func navigationDestination<D: Hashable, C: View>(for: D.Type, @ViewBuilder destination: @escaping (D) -> C) -> some View { kept("navigationDestination", { (v: AnyHashable) -> (any View)? in (v.base as? D).map { destination($0) } }) }
+    public nonisolated func navigationDestination<D: Hashable, C: View>(for: D.Type, @ViewBuilder destination: @escaping (D) -> C) -> some View { kept("navigationDestination", Knows { v in (v.base as? D).map { destination($0) } }) }
     public nonisolated func navigationDestination<C: View>(isPresented: Binding<Bool>, @ViewBuilder destination: () -> C) -> some View { let there = destination(); return kept("navigationDestination", Leads({ isPresented.wrappedValue ? there : nil }, off: { isPresented.wrappedValue = false })) }
     public nonisolated func navigationDestination<D: Hashable, C: View>(item: Binding<D?>, @ViewBuilder destination: @escaping (D) -> C) -> some View { kept("navigationDestination", Leads({ item.wrappedValue.map { destination($0) } }, off: { item.wrappedValue = nil })) }
     public nonisolated func toolbar<V: View>(@ViewBuilder content: () -> V) -> some View { kept("toolbar", content()) }

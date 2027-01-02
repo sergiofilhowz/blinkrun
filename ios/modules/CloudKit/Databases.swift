@@ -267,10 +267,10 @@ open class CKFetchRecordZoneChangesOperation: CKDatabaseOperation, @unchecked Se
         public static var supportsSecureCoding: Bool { true }
         public required init?(coder c: NSCoder) {
             super.init()
-            (previousServerChangeToken, resultsLimit) = (c.decodeObject(of: CKServerChangeToken.self, forKey: "PreviousServerChangeToken"), c.decodeInteger(forKey: "ResultsLimit"))
-            desiredKeys = c.decodeObject(of: [NSArray.self, NSString.self], forKey: "DesiredKeys") as? [CKRecord.FieldKey]
+            (previousServerChangeToken, resultsLimit) = (c.decodeObject(of: CKServerChangeToken.self, forKey: "previousServerChangeToken"), c.decodeInteger(forKey: "resultsLimit"))
+            desiredKeys = c.decodeObject(of: [NSArray.self, NSString.self], forKey: "desiredKeys") as? [CKRecord.FieldKey]
         }
-        open func encode(with c: NSCoder) { c.encode(previousServerChangeToken, forKey: "PreviousServerChangeToken"); c.encode(resultsLimit, forKey: "ResultsLimit"); c.encode(desiredKeys, forKey: "DesiredKeys") }
+        open func encode(with c: NSCoder) { c.encode(previousServerChangeToken, forKey: "previousServerChangeToken"); c.encode(resultsLimit, forKey: "resultsLimit"); c.encode(desiredKeys, forKey: "desiredKeys") }
         open func copy(with zone: NSZone? = nil) -> Any { ZoneConfiguration(previousServerChangeToken: previousServerChangeToken, resultsLimit: resultsLimit, desiredKeys: desiredKeys) }
     }
     open var recordZoneIDs: [CKRecordZone.ID]?, configurationsByRecordZoneID: [CKRecordZone.ID: ZoneConfiguration]?, fetchAllChanges = true, recordWasChangedBlock: ((CKRecord.ID, Result<CKRecord, any Error>) -> Void)?, recordChangedBlock: ((CKRecord) -> Void)?, recordWithIDWasDeletedBlock: ((CKRecord.ID, CKRecord.RecordType) -> Void)?

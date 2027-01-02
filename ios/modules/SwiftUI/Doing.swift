@@ -221,7 +221,7 @@ private let forNext: Set<String> = ["itemMenu", "defaultScrollAnchor", "onScroll
 @MainActor private func tell(_ name: String, _ v: [Any], _ e: inout EnvironmentValues, content: some View) {
     if name == "foregroundColor" || name == "foregroundStyle" {
         // A level is one below what was said around it, in an `AnyShapeStyle` too, and paler than the first also if a second was said.
-        e[told: "foregroundStyle"] = v[0] is ForegroundStyle || e.told["foregroundStyle"] == nil && (v[0] as? any ShapeStyle).flatMap(Deeper.named) == 0 ? e.told["foregroundStyle"] : v.map { one in (one as? any ShapeStyle).flatMap(Deeper.named).map(e.named) ?? one }
+        e[told: "foregroundStyle"] = v[0] is ForegroundStyle ? e.told["foregroundStyle"] : v.map { one in (one as? any ShapeStyle).flatMap(Deeper.named).map(e.named) ?? one }
         return
     }
     // No weight leaves the one that was said, and not bold only takes bold away.
@@ -286,6 +286,7 @@ final class Marked: Around {
     override var turns: Bool { isTurning }
     private let isTurning: Bool
     override var turning3: CATransform3D? { asTurned }
+    override var isBending: Bool { isTurning && node?.ways?.values.contains { $0.isMoving } == true }
     /// How far a background that goes on under the edges of the screen reaches.
     private(set) var wide: CGRect?
     init(_ name: String, _ values: [Any], _ own: Box, _ n: Node) { (self.name, self.values, isTurning) = (name, values, turners.contains(name)); super.init(own, n) }
@@ -298,7 +299,7 @@ final class Marked: Around {
             if let beyond { beyond.put(d) } else if d != .zero { beyond = Reach(d) }
         }
         if name == "onDrag" { node?.host?.givesSome() }
-        own.put(frame.origin, proposal, g, by: self)
+        own.put(isTurning && (name != "visualEffect" || asTurned != nil) ? onPixels.origin : frame.origin, proposal, g, by: self)
     }
 }
 private let marks: Set<String> = [
@@ -499,6 +500,8 @@ final class Measures<T: Equatable>: Doing {
         if was == nil, let node, node.ups().contains(where: { ($0 as? any Lazy)?.hides(node) ?? false }) { return }
         // Nor does one on a page that was never in sight.
         if was == nil, let page = sequence(first: box as Box, next: \.over).lazy.compactMap({ $0 as? PageBox }).first, !page.isSeen { return }
+        // Where something in what turns or grows is, is told with each picture of that; what only moves is told where it goes.
+        if box.isOnItsWay { h.measures(node!) }
         let now = of(GeometryProxy(box, safe))
         if let was, was == now { return }
         let old = was ?? now

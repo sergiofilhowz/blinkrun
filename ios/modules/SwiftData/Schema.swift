@@ -170,12 +170,13 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         public enum CodingKeys: CodingKey { case constraints }
         public let constraints: [[PartialKeyPath<T>]]
         public init(_ constraints: [PartialKeyPath<T>]...) { self.constraints = constraints }
+        init(all: [[PartialKeyPath<T>]]) { constraints = all }
         public init(from d: any Decoder) throws { constraints = try Self.paths(d.container(keyedBy: CodingKeys.self).decode([[String]].self, forKey: .constraints)) }
         public func encode(to e: any Encoder) throws { var c = e.container(keyedBy: CodingKeys.self); try c.encode(names, forKey: .constraints) }
         private var names: [[String]] { constraints.map { $0.map { _named($0) } } }
-        public var name = "", originalName = "", valueType: any Any.Type = [[PartialKeyPath<T>]].self
+        public var name = "Schema.Unique", originalName = "Schema.Unique", valueType: any Any.Type = [[PartialKeyPath<T>]].self
         public var isUnique: Bool { true }
-        public var debugDescription: String { "Unique - constraints: \(names)" }
+        public var debugDescription: String { "Unique - constraints: \(constraints)" }
         public static func == (a: Unique, b: Unique) -> Bool { a.constraints == b.constraints }
         public func hash(into h: inout Hasher) { h.combine(constraints) }
         fileprivate static func paths(_ all: [[String]]) throws -> [[PartialKeyPath<T>]] {
@@ -190,19 +191,20 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         public init(from d: any Decoder) throws {
             indices = try d.container(keyedBy: CodingKeys.self).decode([[String]].self, forKey: .indices).map { all in
                 let p = try Unique<T>.paths([Array(all.dropFirst())])[0]
-                return all.first == "rtree" ? .rtree(p) : .binary(p)
+                return all.first == "r-tree" ? .rtree(p) : .binary(p)
             }
         }
         public func encode(to e: any Encoder) throws { var c = e.container(keyedBy: CodingKeys.self); try c.encode(names, forKey: .indices) }
-        private var names: [[String]] { indices.map { [$0.parts.kind] + $0.parts.paths.map { _named($0) } } }
-        public var name = "", originalName = "", valueType: any Any.Type = [Types<T>].self
+        private var names: [[String]] { indices.map { [$0.parts.kind == "rtree" ? "r-tree" : $0.parts.kind] + $0.parts.paths.map { _named($0) } } }
+        public var name = "Schema.Index", originalName = "Schema.Index", valueType: any Any.Type = [Types<T>].self
         public var isUnique: Bool { false }
-        public var debugDescription: String { "Index - indices: \(names)" }
+        public var debugDescription: String { "Index - indices: \(indices)" }
         public static func == (a: Index, b: Index) -> Bool { a.names == b.names }
         public func hash(into h: inout Hasher) { h.combine(names) }
         public let indices: [Types<T>]
         public init(_ indices: [PartialKeyPath<T>]...) { self.indices = indices.map { .binary($0) } }
         public init(_ indices: Types<T>...) { self.indices = indices }
+        init(all: [Types<T>]) { indices = all }
         public enum Types<Model: PersistentModel>: ExpressibleByArrayLiteral, @unchecked Sendable {
             case binary([PartialKeyPath<Model>]), rtree([PartialKeyPath<Model>])
             public init(arrayLiteral all: PartialKeyPath<Model>...) { self = .binary(all) }

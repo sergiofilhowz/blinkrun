@@ -97,6 +97,14 @@ final class Leads: Doing {
     override func ended() { if let node { stack?.lead(node, nil, off: nil) } }
 }
 
+/// Which screen there is for a value of some kind.
+final class Knows: Doing {
+    let of: (AnyHashable) -> (any View)?
+    nonisolated init(_ of: @escaping (AnyHashable) -> (any View)?) { self.of = of }
+    /// What is said now may make another screen of a value that is there already.
+    override func began(after old: Doing?) { if old != nil { node?.ups().lazy.compactMap { $0 as? any Navigates }.first(where: { _ in true })?.looksAgain(nil) } }
+}
+
 /// What the views of a screen say for its bars, the outermost first.
 @MainActor struct Notes {
     /// `isFlush`: it has no room at its sides. `rank`: the less, the sooner it goes where there is no room for all.
@@ -236,9 +244,11 @@ extension Notes {
 /// Has screens one over the other, and shows the last.
 @MainActor protocol Navigates: Node {
     func go(from n: Node, _ v: Any?, _ to: (() -> any View)?)
-    /// Whether what a link leads to lies over it: its row is marked for so long, until a finger lets that go away.
-    func leads(_ n: Node, _ v: Any?) -> Bool
+    /// How much the row of a link is marked: all of it while what it leads to lies over it, or comes, and less and less once that has begun to go.
+    func leads(_ n: Node, _ v: Any?) -> CGFloat
     func back()
+    /// This link may lead to something else now, or whoever knows what there is for a value.
+    func looksAgain(_ link: Node?)
     /// While something says so, a screen of its own over the others.
     func lead(_ by: AnyObject, _ to: (() -> any View)?, off: (() -> Void)?)
 }
@@ -407,7 +417,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
         let p = PagePull(width: screen.frame.width, grip: grip) { [weak self] in
             guard let self else { return }
             // The path is shorter from here on, and the row that led there goes back to how it was.
-            if pull?.goes == true { back() }
+            if pull?.goes == true { if let last = over.last { marked = (over.count - 1, last.id, Frame.time - 0.06) }; back() }
             if pull?.goes != nil { self.host?.redrawn() }
             self.screen?.canvas?.view.setNeedsDisplay()
         } over: { [weak self] _ in self?.drawn() }
@@ -444,6 +454,8 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
     private var spare: Node?, isSpareSeen = true, hadLinks = false, /* what is made now is one */ isColumn = false
     /// All that changed is what a link leads to.
     private var relinked = false
+    /// A link was made anew since it was asked where the links lead to.
+    private var looked = false
     private struct Link_ { let id: AnyHashable, to: () -> any View, off: (() -> Void)? }
     /// What is over a screen: a large title, or something else that a list begins right after.
     private struct Head: Equatable { let large: Bool, tall: CGFloat, tight: Bool, drawer: Seek.At?, closes: Bool, scheme: ColorScheme?, isSolid: Bool, named: Called.Same?, slides: Slides?, climbs: Bool }
@@ -502,7 +514,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
 
     override func again() {
         guard let view else { return }
-        busy = true
+        (busy, looked) = (true, false)
         defer { busy = false }
         if let out = merges {
             root = grow(root, view.content, { var e = env; e[told: "inStack"] = [true]; return e }(), self)
@@ -521,7 +533,10 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
         /// What shows now is kept once, as something else comes.
         func turns(_ back: Bool) { if !turned { turned = true; self.turns(back: back) } }
         let mine = columns == nil ? steps : []
-        if columns == nil, mine.map(\.id) != over.map(\.id) { turns(mine.count < over.count) }
+        if columns == nil, mine.map(\.id) != over.map(\.id) {
+            if mine.count > over.count { marked = (over.count, mine[over.count].id, .infinity) } else if mine.count < over.count, pull == nil { marked = (mine.count, over[mine.count].id, Frame.time) }
+            turns(mine.count < over.count)
+        }
         var inner = env
         inner[told: "inStack"] = [true]
         if columns != nil { inner[told: "column"] = [WeakNode(node: self)] }
@@ -560,7 +575,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
             if old == nil { host?.begins(n, .pushed) }
             i += 1
         }
-        func put(_ all: [Step], by: Node?) { for s in all { put(by.map { [AnyHashable(ObjectIdentifier($0)), s.id] as AnyHashable } ?? s.id, s.to ?? s.value.flatMap { destination($0) } ?? Text(""), s.env, by) } }
+        func put(_ all: [Step], by: Node?) { for s in all { put(by.map { [AnyHashable(ObjectIdentifier($0)), s.id] as AnyHashable } ?? s.id, (looked ? links.first { $0.id == s.id }?.to() : nil) ?? s.to ?? s.value.flatMap { destination($0) } ?? Text(""), s.env, by) } }
         if let c = columns {
             for k in 0...c.rest.count {
                 if k > 0 {
@@ -708,19 +723,26 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
     /// The view for a value, by what the screens so far say of its kind.
     private func destination(_ v: AnyHashable) -> (any View)? {
         var found: (any View)?
-        func look(_ n: Node) { guard found == nil else { return }; if let t = n as? any Told, t.toldName == "navigationDestination", let f = t.toldValues[0] as? (AnyHashable) -> (any View)? { found = f(v) }; n.kids.forEach { look($0) } }
-        for n in kids where n !== spare { look(n) }
+        func look(_ n: Node) { guard found == nil else { return }; if let t = n as? any Told, t.toldName == "navigationDestination", let k = t.toldValues[0] as? Knows { found = k.of(v) }; n.kids.forEach { look($0) } }
+        // What is said of it may hang on what the app keeps, which nobody else may have asked for.
+        reading { for n in kids where n !== spare { look(n) } }
         return found
     }
     private struct Led: Hashable { let by: ObjectIdentifier, no: Int }
     private var ledCount = 0
-    func leads(_ n: Node, _ v: Any?) -> Bool {
-        guard pull?.goes != true, let from = screen(of: n) else { return false }
+    func leads(_ n: Node, _ v: Any?) -> CGFloat {
+        guard let from = screen(of: n) else { return 0 }
         let at = from === root ? 0 : (over.firstIndex { $0.node === from } ?? over.count) + 1
-        guard at < over.count else { return false }
-        if let l = over[at].id.base as? Led { return l.by == ObjectIdentifier(n) }
-        return (v as? AnyHashable).map { over[at].id == [AnyHashable(at), $0] as AnyHashable } ?? false
+        func isIt(_ id: AnyHashable) -> Bool { if let l = id.base as? Led { return l.by == ObjectIdentifier(n) }; return (v as? AnyHashable).map { id == [AnyHashable(at), $0] as AnyHashable } ?? false }
+        if at < over.count, pull?.goes != true { return isIt(over[at].id) ? 1 : 0 }
+        guard let marked, marked.at == at, isIt(marked.id) else { return 0 }
+        // As the screen goes its row is marked a moment longer, and pale soon.
+        let left = min(1, 1 - (Frame.time - marked.since - 0.06) / 0.11)
+        if left > 0, left < 1 || marked.since < .infinity { Frame.moves = true }
+        return max(0, left)
     }
+    /// What lay, or will lie, over a screen, and since when it goes.
+    private var marked: (at: Int, id: AnyHashable, since: Double)?
     /// The stack that put the last screen here, if that is one in a column.
     private var flowing: (any Navigates)? { over.last?.of?.node as? any Navigates }
     func go(from n: Node, _ v: Any?, _ to: (() -> any View)?) {
@@ -743,6 +765,14 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
             return changed()
         }
         if let l = links.popLast() { l.off?() } else if let way = view?.way { way.set(Array(way.get().dropLast())) } else if !own.isEmpty { own.removeLast() }
+        changed()
+    }
+    func looksAgain(_ link: Node?) {
+        if let flowing { flowing.looksAgain(link) }
+        guard link.map({ n in links.contains { ($0.id.base as? Led)?.by == ObjectIdentifier(n) } }) ?? (deep > links.count) else { return }
+        // One screen says it while it is made anew: those over it come after it.
+        if busy { looked = true; return }
+        if !waiting { relinked = true }
         changed()
     }
     func lead(_ by: AnyObject, _ to: (() -> any View)?, off: (() -> Void)?) {
@@ -1029,7 +1059,9 @@ final class ScreenBox: Box, Drawn {
     }
     override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
     /// How far down the bar begins: a sheet leaves some room over it.
-    private var over_: CGFloat { lies ? 24 : env.told("barTop") ?? canvas?.view.roomOverBar ?? 0 }
+    private var over_: CGFloat { lies ? 24 : env.told("barTop") ?? (apart ? 10 : canvas?.view.roomOverBar ?? 0) }
+    /// The stack begins somewhere down the screen, with nothing over it that isn't clear: its bar is a little lower then.
+    private(set) var apart = false
     /// The phone lies on its side: the bars go from edge to edge, and what is in the lower one is as high as in the upper.
     private var lies: Bool { env.verticalSizeClass == .compact && !isKeys }
     /// From where to where the bars go, and how far from there their buttons are.
@@ -1041,6 +1073,9 @@ final class ScreenBox: Box, Drawn {
     static let high: CGFloat = 54
 
     override func place(_ g: Ground) {
+        apart = !lies && frame.minY > g.safe.minY + 0.5 && frame.minY > g.whole.minY + 0.5
+        // It is a view of UIKit's, which lies on whole px.
+        let frame = apart ? CGRect(x: self.frame.minX, y: onPixels.minY, width: self.frame.width, height: self.frame.maxY - onPixels.minY) : self.frame
         span = lies ? CGRect(x: g.whole.minX, y: frame.minY, width: g.whole.width, height: frame.height) : frame
         if fits > 0, span.width > 0, fits != span.width, !spilled.isEmpty || trail.count + lead.count > 1, let host = node?.host, span.width == host.view.bounds.width { host.settled { [weak node] in (node as? any Overflows)?.refits() } }
         let lower: (high: CGFloat, up: CGFloat, side: CGFloat, over: CGFloat) = lies ? (44, 68, 38, 52) : (48, 76, 28, 56)
@@ -1213,8 +1248,8 @@ final class ScreenBox: Box, Drawn {
             if share > 0, let scheme { node?.host?.hour = scheme == .dark ? .lightContent : .darkContent }
             let said = ground == nil ? UINavigationBar.ground(scrolled: share > 0, env.lit(scheme).traits) : nil
             if said == nil, share > 0 || isHard, ground == nil, !Box.goesOn(own, edge) {
-                let dark = scheme.map { $0 == .dark } ?? dark, over = e.colorScheme != .dark, r = CGRect(x: span.minX - 2, y: -2000, width: span.width + 4, height: edge + 2000)
-                switch edges { case .hidden: break; case .soft: list.softened(under: CGRect(x: span.minX, y: 0, width: span.width, height: edge), far: 2000, dark: dark); default: list.scrolled(under: r, isHard ? 1 : share, dark: dark, over: over, scale: pen.scale) }
+                let dark = scheme.map { $0 == .dark } ?? dark, top = canvas?.view.bounds.minY ?? 0, r = CGRect(x: span.minX, y: top, width: span.width, height: edge - top), safe = canvas?.view.window?.safeAreaInsets.top ?? 0, color = own.first?.node?.firstScroll?.veilGround ?? CGColor(gray: dark ? 0 : 1, alpha: 1)
+                switch edges { case .hidden: break; case .soft: list.softened(under: r, dark: dark, by: .bar, ground: color, safe: safe); default: list.scrolled(under: r, isHard ? 1 : share, dark: dark, ground: color, safe: safe, scale: pen.scale) }
             }
             if let big, hand.large > 0 {
                 if hand.large < 1 { list.layer(opacity: hand.large) } else { list.save() }
@@ -1329,12 +1364,14 @@ extension Box {
     var isButton: Bool { self is PressBox || (self as? Around)?.own.isButton == true }
 }
 extension ScrollNode.ScrollBox {
-    /// Without a bar, what goes under the hour and the battery fades and loses its edges little by little.
-    func fades(_ pen: Pen) {
-        guard let w = view.window, view.contentOffset.y + view.contentInset.top > 0.5, view.showsUnderHour, view.contentInset.top <= w.safeAreaInsets.top + 0.5 else { return }
+    /// Without a bar, what goes under the hour and the battery loses its edges little by little.
+    /// `isAlone`: what keeps its beginning from the hour is never seen.
+    func fades(_ pen: Pen, isAlone: Bool = false) {
+        guard let w = view.window, view.contentOffset.y + view.contentInset.top > 0.5, view.showsUnderHour, isAlone || view.contentInset.top <= w.safeAreaInsets.top + 0.5 else { return }
         let r = view.convert(view.bounds, to: canvas?.view), dark = env.colorScheme == .dark, top = w.safeAreaInsets.top
         guard view.convert(view.bounds, to: w).minY < 0.5, top > 0 else { return }
-        switch env.edges[.top] { case .hidden: break; case .hard: pen.list.scrolled(under: CGRect(x: r.minX - 2, y: r.minY - 40, width: r.width + 4, height: top + 40), 1, dark: dark, scale: pen.scale); default: pen.list.softened(under: CGRect(x: r.minX, y: r.minY, width: r.width, height: top), far: 40, dark: dark) }
+        let under = CGRect(x: r.minX, y: r.minY, width: r.width, height: top), ground = (node as? ScrollNode)?.veilGround ?? view.veilGround
+        switch env.edges[.top] { case .hidden: break; case .hard: pen.list.scrolled(under: under, 1, dark: dark, ground: ground, safe: top, scale: pen.scale); case .soft: pen.list.softened(under: under, dark: dark, by: .bar, ground: ground, safe: top); case .usual: pen.list.blurred(under: under, dark: dark, ground: ground) }
     }
 }
 extension UIScrollView {

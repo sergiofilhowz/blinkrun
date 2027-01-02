@@ -63,7 +63,7 @@ public struct ResolvedContact: Sendable {
     public init(displayName: String) { self.displayName = displayName }
 }
 public protocol ContactResolver: Sendable { func userIdentity() -> ResolvedContact }
-public enum SearchPipelineDataType: String, CaseIterable, Codable, Sendable { case items, scoredItems, groupedItems, text, count, statistic, table }
+public enum SearchPipelineDataType: String, CaseIterable, Codable, Sendable { case items, scoredItems, groupedItems, count, table, statistic, text }
 public struct SearchPipelineData: Sendable {
     public enum Payload: Sendable { case items([SearchableItem]), scoredItems([ScoredSearchableItem]), groupedItems([SearchableItemAttribute: [SearchableItem]]), text(String), count(Int), statistic(name: String, value: Double), table(SearchResultsTable) }
     public var payload: Payload

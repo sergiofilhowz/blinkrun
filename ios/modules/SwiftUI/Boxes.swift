@@ -172,6 +172,19 @@ struct Ground {
     /// Whether it draws what is in it larger, turned or moved, and how.
     var turns: Bool { false }
     var turning3: CATransform3D? { nil }
+    /// The same, or as its transition does that while it comes.
+    final var bend: CATransform3D? { let own = turns ? turning3 : nil; guard let coming, coming.bends else { return own }; let t = CATransform3DMakeAffineTransform(coming.way(self)); return own.map { $0.then(t) } ?? t }
+    final var bends: Bool { turns || coming?.bends == true }
+    /// Whether that goes on.
+    var isBending: Bool { false }
+    /// Its frame with each edge at a whole px. That is where what is turned or made larger lies, and what it turns around is a place of it.
+    final var onPixels: CGRect {
+        let k = env.displayScale, r = frame
+        guard k > 0, r.minX.isFinite, r.minY.isFinite, r.width.isFinite, r.height.isFinite else { return r }
+        func at(_ v: CGFloat) -> CGFloat { (v * k + (v < 0 ? 0 : 1e-4)).rounded() / k }
+        let x = at(r.minX), y = at(r.minY)
+        return CGRect(x: x, y: y, width: at(r.maxX) - x, height: at(r.maxY) - y)
+    }
     /// What is at its edges, for the distance to others.
     var rims: ViewSpacing { ViewSpacing() }
     /// The way of the stack it is in: a spacer and a divider ask for it.
@@ -333,11 +346,8 @@ final class Pile: Arranged {
             return (l, r, t, b)
         }
         let (l, r, t, b) = union(p) { first[$0] }, size = CGSize(width: l + r, height: t + b)
-        // Who isn't told how large it may be gets, like those others, what there is in the end.
-        let spots = all.indices.map { i in
-            let q = first[i] ? ProposedViewSize(width: p.width ?? size.width, height: p.height ?? size.height) : ProposedViewSize(size), d = all[i].dimensions(q)
-            return Spot(at: CGPoint(x: l - d[alignment.horizontal.id], y: t - d[alignment.vertical.id]), p: q)
-        }
+        // All get what there is in the end: what fills its room fills that of a picture beyond the screen as well.
+        let q = ProposedViewSize(size), spots = all.map { let d = $0.dimensions(q); return Spot(at: CGPoint(x: l - d[alignment.horizontal.id], y: t - d[alignment.vertical.id]), p: q) }
         return (size, spots)
     }
 }
@@ -665,6 +675,9 @@ final class GridBox: Arranged {
         }
         var whole = wide.reduce(0, +) + gapX * CGFloat(count - 1)
         for c in cells where c.whole && !c.unsized.contains(.horizontal) { let w = c.box.size(ProposedViewSize(width: p.width ?? whole, height: nil)).width; if w.isFinite { whole = max(whole, w) } }
+        // What a row of one view wants beyond the columns, as a line does, is for all of them alike.
+        let more = (whole - wide.reduce(0, +) - gapX * CGFloat(count - 1)) / CGFloat(count)
+        if more > 0 { for i in 0..<count { wide[i] += more } }
         var spots: [Spot] = [], y: CGFloat = 0, left = [CGFloat](), x: CGFloat = 0
         for w in wide { left.append(x); x += w + gapX }
         let across = (0..<count).map { i in inner.first { $0.column == i && $0.across != nil }?.across ?? layout.alignment.horizontal }
@@ -779,6 +792,8 @@ final class Bleeding: Around {
         let room = bled(frame, g, edges, of), q = ProposedViewSize(width: proposal.width.map { $0 + room.width - frame.width }, height: proposal.height.map { $0 + room.height - frame.height })
         var g = g
         if g.bare == nil, of.contains(.container) { g.bare = g.safe }
+        // Who doesn't mind the keyboard isn't told of it either.
+        if edges.contains(.bottom), of.contains(.keyboard), let end = g.own, let b = g.bare { g.bare!.size.height = max(b.height, end - b.minY) }
         g.safe = bled(g.safe, g, edges, of)
         if edges.contains(.bottom), of.contains(.keyboard) { g.own = nil }
         // It begins where its room does, or ends there if only the far edge is one that it goes under. Nobody puts it in the middle.
@@ -908,6 +923,8 @@ final class Fitting: Box {
         all.first { b in let s = b.size(.unspecified); return (!axes.contains(.horizontal) || s.width <= (p.width ?? .infinity) + 0.01) && (!axes.contains(.vertical) || s.height <= (p.height ?? .infinity) + 0.01) } ?? all.last
     }
     private(set) weak var shown: Box?
+    /// Words in there keep their distance to other words, whichever of them is shown.
+    override var rims: ViewSpacing { .over(all.map(\.rims)) }
     override var inside: [Box] { shown.map { [$0] } ?? [] }
     override func measure(_ p: ProposedViewSize) -> CGSize { pick(p)?.size(p) ?? .zero }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { pick(p)?.line(id, p) }

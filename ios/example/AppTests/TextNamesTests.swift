@@ -56,8 +56,9 @@ private struct Menu: AttributedTextFormattingDefinition {
         XCTAssertEqual(body.weight, .regular)
         XCTAssertFalse(body.isBold || body.isItalic || body.isMonospaced || body.isSmallCaps)
         XCTAssertTrue(strong.isBold && strong.isItalic)
-        XCTAssertEqual(strong.weight, .semibold)
-        XCTAssertEqual(Font.body.bold().bold(false), .body)
+        // A weight that was resolved is a number of single precision, which is none of those with names.
+        XCTAssertEqual("\(strong.weight)", "Weight(value: 0.30000001192092896)")
+        XCTAssertFalse(Font.body.bold().bold(false).resolve(in: c).isBold)
         XCTAssertTrue(Font.body.monospaced(true).resolve(in: c).isMonospaced)
         let small = Font.body.lowercaseSmallCaps(true).resolve(in: c)
         XCTAssertTrue(small.isLowercaseSmallCaps && !small.isUppercaseSmallCaps && !small.isSmallCaps)

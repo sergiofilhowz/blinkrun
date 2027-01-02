@@ -4,7 +4,7 @@
 public let NSMigrationManagerKey = "manager", NSMigrationSourceObjectKey = "source", NSMigrationDestinationObjectKey = "destination"
 public let NSMigrationEntityMappingKey = "entityMapping", NSMigrationPropertyMappingKey = "propertyMapping", NSMigrationEntityPolicyKey = "entityPolicy"
 
-public enum NSEntityMappingType: UInt, Sendable { case undefinedEntityMappingType = 0, customEntityMappingType, addEntityMappingType, removeEntityMappingType, copyEntityMappingType, transformEntityMappingType }
+@_foreign public enum NSEntityMappingType: UInt, Sendable { case undefinedEntityMappingType = 0, customEntityMappingType, addEntityMappingType, removeEntityMappingType, copyEntityMappingType, transformEntityMappingType }
 open class NSPropertyMapping: NSObject, @unchecked Sendable { open var name: String?, valueExpression: NSExpression?, userInfo: [AnyHashable: Any]?
     open override var description: String { "(NSPropertyMapping), name \(name ?? "(null)"), valueExpression \(_or(valueExpression)), userInfo \(_or(userInfo.map { $0 as NSDictionary }))" }
 }
@@ -265,6 +265,7 @@ public let NSFetchRequestExpressionType = NSExpression.ExpressionType._fetch
 /// A fetch as an expression: `FETCH(request, context, countOnly)`
 open class NSFetchRequestExpression: NSExpression, @unchecked Sendable {
     open override var expressionType: ExpressionType { ._fetch }
+    open override func copy(with zone: NSZone? = nil) -> Any { NSFetchRequestExpression(_own) }
     open class func expression(forFetch r: NSExpression, context c: NSExpression, countOnly: Bool) -> NSExpression { NSFetchRequestExpression(.called("FETCH", [r, c, NSExpression(forConstantValue: countOnly)])) }
     private var with: [NSExpression] { if case .called(_, let all) = _own { return all }; return [] }
     open var requestExpression: NSExpression { with[0] }

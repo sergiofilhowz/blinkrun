@@ -60,12 +60,15 @@ extension NSNull: CAAction { public func run(forKey event: String, object: Any, 
     func action(for layer: CALayer, forKey event: String) -> (any CAAction)?
     /// What a view of UIKit's own shows, straight into the list.
     func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat)
+    /// The same over all that the layer holds, for one that `paintsOver`.
+    func paintOver(_ layer: CALayer, into list: DisplayList, scale: CGFloat)
     /// It is this layer's turn, which has nothing to lay out, but asked for it.
     func turns(_ layer: CALayer)
 }
 extension CALayerDelegate {
     public func turns(_ layer: CALayer) {}
     public func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {}
+    public func paintOver(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {}
     public func display(_ layer: CALayer) {}
     public func draw(_ layer: CALayer, in ctx: CGContext) {}
     public func layoutSublayers(of layer: CALayer) {}
@@ -115,7 +118,7 @@ extension CALayerDelegate {
         for f in begins { f() }
         for f in each.values { f() }
         laysOut = true
-        MainActor.assumeIsolated { pass() }
+        atOnce { MainActor.assumeIsolated { pass() } }
         laysOut = false
         // All is laid out before the first is drawn. Who draws may set others going, or ask for a layout, as Lottie's does.
         let all = due
@@ -330,6 +333,8 @@ extension CALayerDelegate {
     open var shadowPath: CGPath?
     /// Draws what is in it, with something before and after that.
     @_spi(Modules) public var around: ((CALayer, DisplayList, (DisplayList) -> Void) -> Void)?
+    /// Its delegate has something to draw over all that it holds.
+    @_spi(Modules) public final var paintsOver = false
     /// It is laid out as those that lie in the layer are, and knows what it covers as they do.
     open var mask: CALayer? {
         didSet {
