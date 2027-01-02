@@ -290,7 +290,7 @@ final class Marked: Around {
 private let marks: Set<String> = [
     "matchedTransitionSource", "navigationTransition", "tabRole", "labelled", "toggled", "badged", "glassed", "glassID", "geometryGroup", "glassPool", "glassUnion", "opens", "kind", "one", "gauge", "stepper", "choice", "pick", "along", "segment", "menu", "sign", "worth", "well", "sought", "token", "named", "menuPart", "menuTitle", "menuInside",
     "speaks", "opacity", "hidden", "border", "cornerRadius", "clipShape", "clipped", "mask", "shadow", "blur", "brightness", "contrast", "saturation", "grayscale", "colorInvert", "luminanceToAlpha", "colorMultiply", "hueRotation", "blendMode", "compositingGroup", "drawingGroup",
-    "scaleEffect", "rotationEffect", "rotation3DEffect", "transformEffect", "projectionEffect", "visualEffect", "scrollTransition", "contentShape", "allowsHitTesting", "contextMenu", "onDrag", "reorders", "onDrop", "dragContainer", "dragContainerSelection", "dragConfiguration", "dropConfiguration", "onDragSessionUpdated", "onDropSessionUpdated", "tag", "id", "coordinateSpace", "containerShape",
+    "scaleEffect", "rotationEffect", "rotation3DEffect", "transformEffect", "projectionEffect", "visualEffect", "scrollTransition", "contentShape", "allowsHitTesting", "contextMenu", "onDrag", "reorders", "copyable", "cuttable", "pasteDestination", "onDrop", "dragContainer", "dragContainerSelection", "dragConfiguration", "dropConfiguration", "onDragSessionUpdated", "onDropSessionUpdated", "tag", "id", "coordinateSpace", "containerShape",
     "gesture", "highPriorityGesture", "simultaneousGesture", "onTapGesture", "menuHeld", "onLongPressGesture", "onHover", "onContinuousHover", "hoverEffect", "onPencilDoubleTap", "onPencilSqueeze", "handGestureShortcut", "onKeyPress", "keyboardShortcut", "focusable", "focused", "focusedValue", "focusedSceneValue", "defaultFocus", "focusSection", "focusScope",
     "accessibilityElement", "accessibilityChildren", "accessibilityRepresentation", "accessibilityLabel", "accessibilityHint", "accessibilityValue", "accessibilityIdentifier", "accessibilityInputLabels", "accessibilityHidden", "accessibilityAddTraits", "accessibilityRemoveTraits", "accessibilitySortPriority",
     "accessibilityHeading", "accessibilityAction", "accessibilityActions", "accessibilityAdjustableAction", "accessibilityScrollAction", "accessibilityZoomAction", "accessibilityActivationPoint", "accessibilityFocused", "accessibilityRespondsToUserInteraction", "accessibilityShowsLargeContentViewer",
@@ -312,6 +312,7 @@ private let quiet: Set<String> = ["animation", "transaction", "holding", "previe
     switch name {
     case "frame": return v.count == 3 ? Fixed(number(0), number(1), v[2] as! Alignment, b, n) : Flexible(.init(least: number(0), ideal: number(1), most: number(2)), .init(least: number(3), ideal: number(4), most: number(5)), v[6] as! Alignment, b, n)
     case "padding": return Padded(insets(), b, n)
+    case "marginGuide": return Guided(v[0] as! Edge.Set, b, n)
     case "safeAreaPadding": return SafePadded(insets(), b, n)
     case "safeAreaInset", "safeAreaBar":
         if let e = v[0] as? VerticalEdge { return Inset(side, e == .top ? .top : .bottom, Alignment(horizontal: v[1] as! HorizontalAlignment, vertical: .center), number(2), b, n, isBar: name == "safeAreaBar") }
