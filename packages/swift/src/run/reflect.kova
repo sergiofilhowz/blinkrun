@@ -109,7 +109,103 @@ fn (r: mut Runner)->type_part(info: u64, i: u64) u64 {
     return r.m->info(all[usize(i)].type)
 }
 
-// 0: which kind of type it is, 1: how many bytes it has, 2: whether those are all there is to it
+// What a type says of itself to who reads it as Apple's runtime keeps it: 0 the variables of a
+// struct or a class, without those of the class above, with twice where they are and 1 for a `var`;
+// 1 its arguments, or what a function gives and then takes, with the flags of each; 2 the cases of
+// an enum, with 1 where what they hold is a box
+fn (r: mut Runner)->own_of(type: u32, what: u64) List<Part> {
+    if what == 2 {
+        return r->cases_of(type)
+    }
+    var out = List<Part>.new()
+    let t: lang::Ty = r.m.w.types.at(type)
+    if what == 1 {
+        match t.kind {
+            lang::Kd.Nominal => {
+                for one in r.m.w.types.list_of(type) {
+                    out->push(Part{ name: 0, type: one, at: 0, decl: 0 })
+                }
+            }
+            lang::Kd.Meta => out->push(Part{ name: 0, type: t.a, at: 0, decl: 0 })
+            lang::Kd.Function => {
+                let given: u32 = r.m.w.types.result(type)
+                out->push(Part{ name: 0, type: given, at: 0, decl: 0 })
+                for i in 0..<r.m.w.types.arity(type) {
+                    let flags: u32 = r.m.w.types.param_flags(type, i)
+                    let one: u32 = r.m.w.types.param(type, i)
+                    out->push(Part{ name: 0, type: one, at: u64(flags), decl: 0 })
+                }
+            }
+            _ => {}
+        }
+        return out
+    }
+    if t.kind != lang::Kd.Nominal || r.m.w.decl(t.a).kind == lang::Dk.Enum {
+        return out
+    }
+    r->need(N_PARTS, type)
+    var l: make::Layout = r.m->layout(type)
+    var above: usize = 0
+    if r.m.is_class(type) {
+        l = r.m->class_fields(type)
+        let over: u32 = r.m->plain_above(type)
+        if over != 0 {
+            above = usize(r.m->class_fields(over).fields)
+        }
+    }
+    for i in above..<usize(l.fields) {
+        let f: make::FieldAt = r.m.field_at(l, i)
+        let d: lang::Decl = r.m.w.decl(f.decl)
+        let changes: bool = (d.flags & lang::D_LET) == 0
+        let at: u64 = 2 * u64(f.at) + u64(changes)
+        out->push(Part{ name: d.name, type: f.type, at: at, decl: f.decl })
+    }
+    return out
+}
+
+// Which case a value is of, counted as `cases_of` does
+fn (r: mut Runner)->case_tag(type: u32, at: u64) u64 {
+    let i: usize = r->case_of(type, at)
+    let l: make::Layout = r.m->layout(type)
+    let decl: u32 = r.m.case_at(l, i).decl
+    for k, one in r->cases_of(type) {
+        if one.decl == decl {
+            return u64(k)
+        }
+    }
+    return 0
+}
+
+// Says that a value is of that case, whose value is there already.
+fn (r: mut Runner)->case_put(type: u32, which: u64, at: u64) {
+    let all: List<Part> = r->cases_of(type)
+    let l: make::Layout = r.m->layout(type)
+    for i in 0..<usize(l.fields) {
+        let one: make::CaseAt = r.m.case_at(l, i)
+        if one.decl != all[usize(which)].decl || l.how == make::Ek.None {
+            continue
+        }
+        var tag: u64 = u64.wrap(one.number)
+        if l.how == make::Ek.Niche {
+            if i == usize(l.full) {
+                return
+            }
+            tag = u64(one.order)
+        }
+        let to: u64 = at + u64(l.tag.at)
+        match code::size_of(l.tag.w) {
+            1 => raw::set8(to, u8.wrap(tag))
+            2 => raw::set16(to, u16.wrap(tag))
+            4 => raw::set32(to, u32.wrap(tag))
+            _ => raw::set64(to, tag)
+        }
+        return
+    }
+}
+
+// 0: which kind of type it is, 1: how many bytes it has, 2: whether those are all there is to it,
+// 3: what its address is a multiple of, 4: how far one is from the next, 5: how many protocols an
+// `any` names, twice, and 1 if only objects are it; or the flags of a function
 fn (r: mut Runner)->type_what(info: u64, which: u64) u64 {
     let type: u32 = r.known_type(info)
     r->need(N_LAYOUT, type)
@@ -126,8 +222,26 @@ fn (r: mut Runner)->type_what(info: u64, which: u64) u64 {
             }
         }
         1 => return u64(l.size)
-        _ => return u64(l.plain)
+        2 => return u64(l.plain)
+        3 => return u64(l.align)
+        4 => return u64(l.stride())
+        _ => {}
     }
+    let t: lang::Ty = r.m.w.types.at(type)
+    if t.kind != lang::Kd.Any {
+        return u64(t.a)
+    }
+    var count: u64 = 0
+    var objects: bool = r.m.w.is_object_type(type) || t.a != 0
+    for i in 0..<(usize(t.count) / 2) {
+        let one: u32 = r.m.w.types.part(type, 2 * i)
+        if one == r.m.w.core_type(lang::W_BIG_ANY_OBJECT) {
+            continue
+        }
+        count += 2
+        objects = objects || r.m.w->implies(one, r.m.w.core_type(lang::W_BIG_ANY_OBJECT))
+    }
+    return count + u64(objects)
 }
 
 // What a value is made of, as its mirror shows it. Not `there`: there is no value at `at`, only
@@ -213,14 +327,17 @@ fn (r: mut Runner)->cases_of(type: u32) List<Part> {
                 continue
             }
             var held: u32 = one.type
+            var boxed: u64 = 0
             if held != 0 && r.m.kind_of(held) == lang::Kd.Stored {
                 held = r.m.w.types.at(held).a
+                boxed = 1
             }
             let label: u32 = r.case_label(one.decl)
             if held != 0 && label != 0 {
                 held = r.m.w.types->make(lang::Kd.Tuple, 0, [label, held])
             }
-            out->push(Part{ name: r.m.w.decl(one.decl).name, type: held, at: 0, decl: one.decl })
+            let name: u32 = r.m.w.decl(one.decl).name
+            out->push(Part{ name: name, type: held, at: boxed, decl: one.decl })
         }
     }
     return out

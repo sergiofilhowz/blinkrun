@@ -2,6 +2,9 @@
 import Foundation
 import Network
 let lock = NSRecursiveLock()
+nonisolated(unsafe) var over = 0
+/// As long as it takes whoever listens to hear of the end
+func heard(_ n: Int) async throws { for _ in 0..<250 where lock.withLock({ over < n }) { try await Task.sleep(for: .milliseconds(20)) } }
 @Sendable func tell(_ all: Any..., separator: String = " ") { lock.withLock { print(all.map { "\($0)" }.joined(separator: separator)) } }
 // NetworkConnection, NetworkListener and what goes over them: states, what is thrown, what the metadata are, which bytes go over the wire; all within this program over 127.0.0.1
 @Sendable func shape(_ x: Any) -> String { "\(type(of: x)) {" + Mirror(reflecting: x).children.map { "\($0.label ?? "-"): \(type(of: $0.value))" }.joined(separator: ", ") + "}" }
@@ -28,8 +31,8 @@ func asks() async throws {
         let t = await serve(try NetworkListener { Coder(Int.self, using: .json) { TCP() } }) { c in do { for try await m in c.messages { tell("coder got", m.content) }; tell("coder no more") } catch { tell("coder threw", type(of: error)) } }
         do { let c = NetworkConnection(to: t.at) { Coder(Int.self, using: .json) { TCP() } }; try await c.send(7) }; try await Task.sleep(for: .milliseconds(200))
         do { let c = NetworkConnection(to: t.at) { TCP() }; try await c.send(Data([0, 0, 0, 0, 0, 0, 0, 2, 65, 65])); try await Task.sleep(for: .milliseconds(200)) }; t.task.cancel()
-        let u = await serve(try NetworkListener { WebSocket { TCP() } }) { c in do { for try await m in c.messages { tell("words got", hex(m.content)) }; tell("words no more") } catch { tell("words threw", type(of: error), "\(error)") } }
-        for w in ["gone", "closed"] { do { let c = NetworkConnection(to: .url(URL(string: "ws://127.0.0.1:\(u.port)/x")!)) { WebSocket { TCP() } }; try await c.send(w); if w == "closed" { try await c.close(); try await Task.sleep(for: .milliseconds(100)); await tries("client after") { hex(try await c.receive().content) } } }; try await Task.sleep(for: .milliseconds(200)) }; u.task.cancel() }
+        let u = await serve(try NetworkListener { WebSocket { TCP() } }) { c in do { for try await m in c.messages { tell("words got", hex(m.content)) }; tell("words no more") } catch { tell("words threw", type(of: error), "\(error)") }; lock.withLock { over += 1 } }
+        for w in ["gone", "closed"] { do { let c = NetworkConnection(to: .url(URL(string: "ws://127.0.0.1:\(u.port)/x")!)) { WebSocket { TCP() } }; try await c.send(w); if w == "closed" { try await c.close(); try await Task.sleep(for: .milliseconds(100)); await tries("client after") { hex(try await c.receive().content) } } }; try await heard(w == "gone" ? 1 : 2) }; u.task.cancel() }
     await part("nobody") {
         let at = NWEndpoint.hostPort(host: "127.0.0.1", port: 9)
         let a = NetworkConnection(to: at) { TCP() }; a.onStateUpdate { _, s in tell("a", s) }; await tries("receive") { hex(try await a.receive(exactly: 1).content) }; await tries("again") { hex(try await a.receive(exactly: 1).content) }; await tries("then send") { try await a.send(Data([1])); return "sent" }

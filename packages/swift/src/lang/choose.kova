@@ -2634,6 +2634,12 @@ fn (w: mut Program)->give_all(c: Con, f: u32) bool {
             a = w->as_c_takes(a, b)
             mark = TO_C
         }
+        if decl != 0 && w->takes_one_type(decl, p) {
+            mark = TO_ONE_TYPE
+            if w->is_other_type(a, b) {
+                return w->fail_between(arg.node, a, b)
+            }
+        }
         if w->must_wait(a, b, Ck.Argument) {
             w->add(
                 Con{
@@ -2669,6 +2675,33 @@ fn (w: mut Program)->give_all(c: Con, f: u32) bool {
         result = w->erase(result)
     }
     return w->relate(w->head(result), w->head(c.b), Ck.Equal, c.node)
+}
+
+// Whether what goes there is the type of something known, `F.Type`, and not of whatever conforms to
+// a protocol, `any P.Type`: that is the same type where `F` is said to be `any P`.
+fn (w: mut Program)->takes_one_type(decl: u32, p: usize) bool {
+    let d: Decl = w.decl(decl)
+    let info: ParamInfo = w.params[usize(d.info) + p]
+    if w.types.kind(info.type) != Kd.Meta {
+        return false
+    }
+    let of: u32 = w.types.at(info.type).a
+    if w.types.kind(of) == Kd.Param {
+        return true
+    }
+    if w.types.kind(of) != Kd.Any || of == T_ANY || info.node == 0 {
+        return false
+    }
+    let written: Node = w.node(w.field(w.node(info.node).c, PA_TYPE))
+    if written.kind != Nk.TypeMeta {
+        return false
+    }
+    let name: Node = w.node(written.a)
+    if name.kind != Nk.TypeName || name.b != 0 || name.c != 0 {
+        return false
+    }
+    let found: u32 = w->type_named(name.a, decl, d.file)
+    return w.decl(found).kind == Dk.Generic
 }
 
 // `merged(texts, values)`, a `[String: String]` and a `[String: Any]` where a function takes two

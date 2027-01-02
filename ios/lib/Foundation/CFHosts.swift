@@ -10,7 +10,7 @@ import Native
 }
 @_foreign public enum CFStreamErrorDomain: CFIndex, Sendable { case custom = -1, POSIX = 1, macOSStatus = 2 }
 public let kCFStreamErrorDomainSSL: Int32 = 3
-public let kCFStreamErrorDomainHTTP = 4, kCFStreamErrorDomainSOCKS: Int32 = 5, kCFStreamErrorDomainFTP: Int32 = 6, kCFStreamErrorDomainNetServices: Int32 = 10, kCFStreamErrorDomainMach: Int32 = 11, kCFStreamErrorDomainNetDB: Int32 = 12, kCFStreamErrorDomainSystemConfiguration: Int32 = 13
+public let kCFStreamErrorDomainHTTP: Int32 = 4, kCFStreamErrorDomainSOCKS: Int32 = 5, kCFStreamErrorDomainFTP: Int32 = 6, kCFStreamErrorDomainNetServices: Int32 = 10, kCFStreamErrorDomainMach: Int32 = 11, kCFStreamErrorDomainNetDB: Int32 = 12, kCFStreamErrorDomainSystemConfiguration: Int32 = 13
 private func error(of s: Stream) -> CFStreamError {
     guard let e = s.streamError as NSError? else { return CFStreamError() }
     if let c = e.userInfo["_kCFStreamErrorCodeKey"] as? NSNumber, let d = e.userInfo["_kCFStreamErrorDomainKey"] as? NSNumber { return CFStreamError(domain: d.intValue, error: c.int32Value) }
@@ -30,7 +30,7 @@ public struct CFHostClientContext {
 }
 public typealias CFHostClientCallBack = @convention(c) (CFHost, CFHostInfoType, UnsafePointer<CFStreamError>?, UnsafeMutableRawPointer?) -> Void
 
-public final class CFHost: _CFKind, @unchecked Sendable {
+public final class CFHost: _CFKind, _CFAlone, @unchecked Sendable {
     public var _cfType: CFTypeID { CFHostGetTypeID() }
     fileprivate var names: [String]?, addresses: [Data]?, reach: Data?
     fileprivate var client: CFHostClientCallBack?, context = CFHostClientContext(), loops: [(RunLoop, RunLoop.Mode)] = [], going: [CFHostInfoType: Int] = [:], count = 0

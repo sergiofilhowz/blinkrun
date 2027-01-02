@@ -12,6 +12,8 @@ final class Log: @unchecked Sendable {
     func add(_ s: String) { l.withLock { all.append(s) } }
     /// What the server says comes after the rest: which of two is first is anybody's.
     func forget() { l.withLock { for s in all.filter({ $0.hasPrefix("hears") }) + all.filter({ !$0.hasPrefix("server") && !$0.hasPrefix("hears") }) + all.filter({ $0.hasPrefix("server") && $0 != "server's connection ends" }) { print("  " + s) }; all = [] } }
+    /// What each of two streams says: when the server's bytes come, the other one may have room again or not yet.
+    func byStream() { l.withLock { for s in all.filter({ $0.hasPrefix("in ") }) + all.filter({ !$0.hasPrefix("in ") }) { print("  " + s) }; all = [] } }
     func has(_ s: String) -> Bool { l.withLock { all.contains { $0.hasPrefix(s) } } }
     func wait(_ s: String, _ ms: Int = 3000) async { for _ in 0..<(ms / 5) where !has(s) { try? await Task.sleep(for: .milliseconds(5)) } }
 }
@@ -103,7 +105,7 @@ func captures(_ what: String, _ then: @escaping @Sendable (InputStream, OutputSt
     let log = Log(), s = try await Server(log) { _, _, _, _ in }
     s.l.newConnectionHandler = { c in s.all.append(c); c.start(queue: s.q); s.listen(c); s.say(c, "welcome"); s.q.asyncAfter(deadline: .now() + 0.4) { s.say(c, "later", true) } }
     let ears = Streams(log, then), session = URLSession(configuration: .ephemeral, delegate: ears, delegateQueue: nil), t = session.streamTask(withHostName: "127.0.0.1", port: s.port)
-    t.resume(); t.captureStreams(); try? await Task.sleep(for: .milliseconds(1000)); log.add("task \(t.state.rawValue)"); log.forget()
+    t.resume(); t.captureStreams(); try? await Task.sleep(for: .milliseconds(1000)); log.add("task \(t.state.rawValue)"); log.byStream()
 }
 func asks() async throws {
     await part("lost") {
@@ -115,7 +117,7 @@ func asks() async throws {
     await part("others") {
         try await run("PUT, a path", Way(place: "/only/path", method: "PUT"), cancels: true)
         try await run("the head has a length and 200", Way(head: "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nUpload-Complete: ?0\r\nUpload-Offset: OFFSET\r\n\r\n"), cancels: true)
-        try await run("out of a file", cancels: true, starts: { s, r, d in let u = URL(fileURLWithPath: NSTemporaryDirectory() + "up.txt"); try! d.write(to: u); return s.uploadTask(with: r, fromFile: u) })
+        try await run("out of a file", cancels: true, starts: { s, r, d in let u = URL(fileURLWithPath: NSTemporaryDirectory() + "up \(ProcessInfo.processInfo.processIdentifier).txt"); try! d.write(to: u); return s.uploadTask(with: r, fromFile: u) })
         try await run("with a limit", Way(limit: "Upload-Limit: max-size=5000000, max-append-size=1000000\r\n"), cancels: true)
     }
     await part("kinds") {

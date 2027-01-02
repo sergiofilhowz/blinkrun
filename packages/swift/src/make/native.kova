@@ -798,6 +798,32 @@ fn (m: mut Maker)->same_text(a: Val, b: Val, type: u32) Val {
 
 // ---- memory and objects ----
 
+// `A.Type`, `Any.Type`, and an optional of one
+fn (m: Maker).is_type_of_type(type: u32) bool {
+    let inner: u32 = m.w.unwrapped(type)
+    return m.kind_of(type) == lang::Kd.Meta || (inner != 0 && m.kind_of(inner) == lang::Kd.Meta)
+}
+
+// A pointer, and an optional of one
+fn (m: Maker).is_bare_pointer(type: u32) bool {
+    let inner: u32 = m.w.unwrapped(type)
+    if inner != 0 {
+        return m.is_bare_pointer(inner)
+    }
+    for one in [
+        lang::W_BIG_UNSAFE_RAW_POINTER,
+        lang::W_BIG_UNSAFE_POINTER,
+        lang::W_BIG_UNSAFE_MUTABLE_RAW_POINTER,
+        lang::W_BIG_UNSAFE_MUTABLE_POINTER,
+        lang::W_BIG_OPAQUE_POINTER,
+    ] {
+        if m.w.is_core(type, one) {
+            return true
+        }
+    }
+    return false
+}
+
 // Where the bytes after an object's fields begin
 pub fn (m: mut Maker)->tail_of(type: u32) i64 {
     let l: Layout = m->class_fields(type)
@@ -830,6 +856,13 @@ fn (m: mut Maker)->native_memory(name: String, r: Request, x: []Val, args: []Val
             return m->int(i64(l.size)).as_type(result)
         }
         "sole" => return Val.words(result, [m.c->number(i64(l.sole))])
+        "reads_types" => {
+            let from: u32 = t
+            let to: u32 = m.w.types.part(r.pack, 1)
+            var yes: bool = m.is_type_of_type(from) && m.is_bare_pointer(to)
+            yes = yes || (m.is_type_of_type(to) && m.is_bare_pointer(from))
+            return Val.words(result, [m.c->number(i64(yes))])
+        }
         "stride" => return m->int(i64(l.stride())).as_type(result)
         "align" => return m->int(i64(l.align)).as_type(result)
         "plain" => return Val.words(result, [m.c->number(i64(l.plain))])

@@ -32,7 +32,7 @@ pub fn (m: mut Maker)->convert(v: Val, to: u32) Val {
         if m->same_form(held, inner) {
             return v.as_type(to)
         }
-        if m.w.unwrapped(held) == 0 && m.w.unwrapped(inner) != 0 {
+        if !m.passing && m.w.unwrapped(held) == 0 && m.w.unwrapped(inner) != 0 {
             // `T?` to `T??`
             return m->some(m->convert(v, inner))
         }
@@ -389,6 +389,9 @@ fn (m: mut Maker)->converter(a: u32, b: u32) Val {
 fn (m: mut Maker)->make_by_one(v: Val, to: u32) Val {
     let decl: u32 = m.decl_of(to)
     for one in m.w->members_of(decl, lang::W_INIT) {
+        if m.w.module_of(one) != m.w.module_of(decl) {
+            continue
+        }
         let type: u32 = m.w->type_of(one)
         let d: lang::Decl = m.w.decl(one)
         if d.count == 1 && m.w.params[usize(d.info)].label == 0 {

@@ -1644,79 +1644,88 @@ pub const W_FORWARDING_TARGET: u32 = 547
 // `responds`
 pub const W_RESPONDS: u32 = 548
 
+// `_silgen_name`
+pub const W_X_SILGEN_NAME: u32 = 549
+
+// `_across`
+pub const W_X_ACROSS: u32 = 550
+
+// `OpaquePointer`
+pub const W_BIG_OPAQUE_POINTER: u32 = 551
+
 // `=`
-pub const W_OP_ASSIGN: u32 = 549
+pub const W_OP_ASSIGN: u32 = 552
 
 // `->`
-pub const W_OP_ARROW: u32 = 550
+pub const W_OP_ARROW: u32 = 553
 
 // `<`
-pub const W_OP_LESS: u32 = 551
+pub const W_OP_LESS: u32 = 554
 
 // `>`
-pub const W_OP_GREATER: u32 = 552
+pub const W_OP_GREATER: u32 = 555
 
 // `&`
-pub const W_OP_AMP: u32 = 553
+pub const W_OP_AMP: u32 = 556
 
 // `?`
-pub const W_OP_QUESTION: u32 = 554
+pub const W_OP_QUESTION: u32 = 557
 
 // `!`
-pub const W_OP_BANG: u32 = 555
+pub const W_OP_BANG: u32 = 558
 
 // `.`
-pub const W_OP_DOT: u32 = 556
+pub const W_OP_DOT: u32 = 559
 
 // `*`
-pub const W_OP_STAR: u32 = 557
+pub const W_OP_STAR: u32 = 560
 
 // `-`
-pub const W_OP_MINUS: u32 = 558
+pub const W_OP_MINUS: u32 = 561
 
 // `+`
-pub const W_OP_PLUS: u32 = 559
+pub const W_OP_PLUS: u32 = 562
 
 // `~`
-pub const W_OP_TILDE: u32 = 560
+pub const W_OP_TILDE: u32 = 563
 
 // `...`
-pub const W_OP_ELLIPSIS: u32 = 561
+pub const W_OP_ELLIPSIS: u32 = 564
 
 // `..<`
-pub const W_OP_HALF_OPEN: u32 = 562
+pub const W_OP_HALF_OPEN: u32 = 565
 
 // `&&`
-pub const W_OP_AND: u32 = 563
+pub const W_OP_AND: u32 = 566
 
 // `||`
-pub const W_OP_OR: u32 = 564
+pub const W_OP_OR: u32 = 567
 
 // `??`
-pub const W_OP_COALESCE: u32 = 565
+pub const W_OP_COALESCE: u32 = 568
 
 // `==`
-pub const W_OP_EQUAL: u32 = 566
+pub const W_OP_EQUAL: u32 = 569
 
 // `~=`
-pub const W_OP_MATCH: u32 = 567
+pub const W_OP_MATCH: u32 = 570
 
 // `/`
-pub const W_OP_SLASH: u32 = 568
+pub const W_OP_SLASH: u32 = 571
 
 // `<<`
-pub const W_OP_SHIFT_LEFT: u32 = 569
+pub const W_OP_SHIFT_LEFT: u32 = 572
 
 // `>>`
-pub const W_OP_SHIFT_RIGHT: u32 = 570
+pub const W_OP_SHIFT_RIGHT: u32 = 573
 
 // `&<<`
-pub const W_OP_MASK_LEFT: u32 = 571
+pub const W_OP_MASK_LEFT: u32 = 574
 
 // `&>>`
-pub const W_OP_MASK_RIGHT: u32 = 572
+pub const W_OP_MASK_RIGHT: u32 = 575
 
-pub const WORD_COUNT: usize = 572
+pub const WORD_COUNT: usize = 575
 
 // Up to this one a word is reserved: it is a name only between backticks.
 pub const LAST_RESERVED: u32 = 55
@@ -2270,6 +2279,9 @@ const WORDS: [WORD_COUNT]String = [
     "_respondsTo",
     "forwardingTarget",
     "responds",
+    "_silgen_name",
+    "_across",
+    "OpaquePointer",
     "=",
     "->",
     "<",

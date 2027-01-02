@@ -1,0 +1,44 @@
+none | none | none
+some some 3 | some some 4
+none | some some 3 | some some 4 | none | some some some 4
+none | some some 1 | some some 1
+none Optional(1)
+some none
+none
+none
+none
+some none
+some none
+some some 5
+none
+none
+some some none
+some none
+some none
+some none
+some none
+none
+1
+1
+2
+1
+free CancellationError
+fixed
+free CancellationError
+fixed
+free CancellationError
+free CancellationError
+free Error
+fixed
+in the body waits
+in defer doesn't wait
+in a function that doesn't doesn't wait
+in a closure doesn't wait
+3
+end
+x
+y
+1
+case .success():
+case .success(()):
+exit 0

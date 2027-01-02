@@ -46,7 +46,7 @@ public func CFSocketStreamSOCKSGetError(_ e: UnsafePointer<CFStreamError>) -> In
 
 public typealias CFNetDiagnosticStatus = CFIndex
 @_foreign public enum CFNetDiagnosticStatusValues: Int32, Sendable { case noErr = 0, err = -66560, connectionUp = -66559, connectionIndeterminate = -66558, connectionDown = -66557 }
-public final class CFNetDiagnostic: @unchecked Sendable { fileprivate init() {} }
+public final class CFNetDiagnostic: _CFAlone, @unchecked Sendable { fileprivate init() {} }
 public func CFNetDiagnosticCreateWithStreams(_ a: CFAllocator?, _ read: CFReadStream?, _ write: CFWriteStream?) -> Unmanaged<CFNetDiagnostic> { .passRetained(CFNetDiagnostic()) }
 public func CFNetDiagnosticCreateWithURL(_ a: CFAllocator, _ url: CFURL) -> Unmanaged<CFNetDiagnostic> { .passRetained(CFNetDiagnostic()) }
 public func CFNetDiagnosticSetName(_ d: CFNetDiagnostic, _ name: CFString) {}

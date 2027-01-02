@@ -388,6 +388,49 @@ fn (m: mut Maker)->hand_to_class(key: Key, args: []Val, new: Val, self: Val, typ
     m.c->put(mine)
 }
 
+// A function that only says what it is called in Swift's own runtime, `@_silgen_name("swift_…")`:
+// the standard library has those that are known with a `_` before the name. Types and pointers go
+// there and come back as they do with `unsafeBitCast`, whatever they are said to be here.
+fn (m: mut Maker)->body_elsewhere(decl: u32) Val {
+    let d: lang::Decl = m.w.decl(decl)
+    let f: Frame = m.frames[m.at]
+    let a: u32 = m.w.attribute_of(d.mods, lang::W_X_SILGEN_NAME)
+    var there: u32 = 0
+    if a != 0 {
+        let name = "_${m.attribute_text(a)}"
+        let word: u32 = m.w.p.atoms->intern(name.bytes())
+        let core: u32 = m.w.core_module()
+        there = m.w->global_named(core, word)
+    }
+    var type: u32 = 0
+    if there != 0 {
+        type = m.w->type_of(there)
+    }
+    if there == 0 || m.w.decl(there).count != d.count {
+        m->unready("`${m.shown_name(decl)}`, which has no body")
+        return Val.nothing(f.result)
+    }
+    let pack: u32 = m->empty_pack()
+    let r: Request = Request.of(there, pack, 0, m.mark())
+    var args = List<Val>.new()
+    for i in 0..<usize(d.count) {
+        let v: Val = m->local_value(m.local_at(m.w.params[usize(d.info) + i].node))
+        let to: u32 = m.w.types.param(type, i)
+        args->push(m->by_function(lang::W_X_ACROSS, [v.type, to], v, Val.nothing(to), to))
+    }
+    let out: Val = m->call(r, own args, Val.nothing(lang::T_VOID))
+    var v: Val = Val.nothing(f.result)
+    if f.result == lang::T_VOID {
+        m->forget(out)
+    } else {
+        let given: u32 = m.w.types.result(type)
+        v = m->by_function(lang::W_X_ACROSS, [given, f.result], out, v, f.result)
+    }
+    let kept: Val = m->take(v)
+    m->close(f.base)
+    return kept
+}
+
 // The body of a function or an accessor in the frame that is now, its names being there. What it
 // gives is the caller's.
 fn (m: mut Maker)->body_of(decl: u32, kind: Ik) Val {
@@ -401,8 +444,7 @@ fn (m: mut Maker)->body_of(decl: u32, kind: Ik) Val {
         let body: u32 = m.w.field(n.c, lang::FN_BODY)
         if body == 0 {
             m.node = d.node
-            m->unready("`${m.shown_name(decl)}`, which has no body")
-            return Val.nothing(f.result)
+            return m->body_elsewhere(decl)
         }
         return m->run_block(body)
     }
@@ -1870,6 +1912,7 @@ fn (m: mut Maker)->make_convert(id: u32, key: Key) {
     m->entry(list)
     m->pass_on((m.w.types.at(key.b).a & lang::FUN_ASYNC) != 0)
     let f: Val = m->loaded(Val.memory(key.type, context, i64(m->box_at(key.type))))
+    m.passing = true
     var args = List<Val>.new()
     let arity: usize = m.w.types.arity(key.type)
     if arity == given.len() {
@@ -1888,6 +1931,7 @@ fn (m: mut Maker)->make_convert(id: u32, key: Key) {
         }
     }
     let v: Val = m->take(m->convert(m->call_value(f, args, m.mark()), result))
+    m.passing = false
     m->close(0)
     m->give(v, out)
 }

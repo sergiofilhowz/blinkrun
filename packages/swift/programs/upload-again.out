@@ -153,27 +153,27 @@
   over
   not begun: false
 == by a queue
-  became streams
   in opened 2 nil
+  in has bytes 7 welcome
+  in has bytes 5 later
+  in end 5 nil
+  became streams
   out opened 2 nil
   out has room 2 nil
   wrote 2
   out has room 2 nil
-  in has bytes 7 welcome
-  in has bytes 5 later
-  in end 5 nil
-  task 3
   server got "hi"
+  task 3
 == by the main run loop
-  became streams
   in opened 2 nil
+  in has bytes 7 welcome
+  in has bytes 5 later
+  in end 5 nil
+  became streams
   out opened 2 nil
   out has room 2 nil
   wrote 2
   out has room 2 nil
-  in has bytes 7 welcome
-  in has bytes 5 later
-  in end 5 nil
-  task 3
   server got "hi"
+  task 3
 exit 0

@@ -1876,7 +1876,14 @@ fn (w: mut Program)->statement_here(node: u32, scope: u32, f: mut Frame) u32 {
                 w->block(c.b, inside, mut f)
             }
         }
-        Nk.Defer => w->block(n.a, scope, mut f)
+        Nk.Defer => {
+            // What is done last waits for nothing unless it says so: of two functions of one name
+            // the one that doesn't wait is meant there.
+            let waits: bool = w.may_wait
+            w.may_wait = waits && w.waits(w.node(n.a).a)
+            w->block(n.a, scope, mut f)
+            w.may_wait = waits
+        }
         Nk.Yield => {
             var value: u32 = n.a
             if w.node(value).kind == Nk.AddressOf {
@@ -2166,7 +2173,7 @@ fn (w: mut Program)->conditions(list: u32, scope: u32) u32 {
                 if w.node(of).kind == Nk.Try {
                     w.deep_try = [of, w.optionals_in(n.a)]
                 }
-                let type: u32 = w->solve(n.b, 0, at)
+                let type: u32 = w->solve_for_pattern(n.b, n.a, at)
                 w.deep_try = [0, 0]
                 at = w->pattern(n.a, type, at, false, 0)
             }
@@ -2721,6 +2728,65 @@ fn (w: mut Program)->case_parts(
     return at
 }
 
+// Solves the value of `if case Part.head(let h) = try read()`: where it leaves open what it is,
+// that is what the pattern names.
+fn (w: mut Program)->solve_for_pattern(node: u32, pattern: u32, scope: u32) u32 {
+    let logged: usize = w.log.len()
+    let told: usize = w.problems.len()
+    let type: u32 = w->solve(node, 0, scope)
+    if type != T_ERROR || w.sunk != 0 || w.problems.len() == told {
+        return type
+    }
+    if !w.problems[told].text.ends_with("not enough is said to know the type") {
+        return type
+    }
+    let named: u32 = w->named_by_pattern(pattern, scope)
+    if named == 0 {
+        return type
+    }
+    for to in [named, w->optional(named)] {
+        w.log->keep_first(logged)
+        w->forget(told, node)
+        let found: u32 = w->solve(node, to, scope)
+        if found != T_ERROR {
+            return found
+        }
+    }
+    return T_ERROR
+}
+
+// The type of what a pattern says to be a case of a type that it names, or 0.
+fn (w: mut Program)->named_by_pattern(pattern: u32, scope: u32) u32 {
+    let n: Node = w.node(pattern)
+    match n.kind {
+        Nk.Binding, Nk.Paren, Nk.Call => return w->named_by_pattern(n.a, scope)
+        Nk.Chain => {
+            let inner: u32 = w->named_by_pattern(n.a, scope)
+            if inner == 0 {
+                return 0
+            }
+            return w->optional(inner)
+        }
+        Nk.Member => {
+            if n.a == 0 {
+                return 0
+            }
+            let from: Solver = Solver.new(u32(w.vars.len()))
+            let saved: Solver = mem::replace(mut w.s, own from)
+            w.s.scope = scope
+            w.s.ctx = saved.ctx
+            w.s.place = saved.place
+            let of: u32 = w->as_written_type(n.a)
+            w->leave(own saved)
+            if of == 0 || w.types.has(of, HAS_VAR) || w.types.has(of, HAS_ERROR) {
+                return 0
+            }
+            return of
+        }
+        _ => return 0
+    }
+}
+
 // The case that `.x` or `T.x` names for a value of that type, and the enum's type; the value may be
 // an optional of it.
 fn (w: mut Program)->case_named(n: Node, type: u32) [2]u32 {
@@ -3036,6 +3102,9 @@ fn (w: mut Program)->check_one(decl: u32) {
                 w->check_body(body, w->entry_scope(decl), result, builder)
                 w.may_wait = waits
                 w.throwing = 0
+            } else if w.attribute_of(d.mods, W_X_SILGEN_NAME) != 0 {
+                // What is called in its place gets what it gets.
+                w->entry_scope(decl)
             }
             w->end_body()
         }
@@ -3274,6 +3343,7 @@ fn (w: mut Program)->entry_scope(decl: u32) u32 {
     if w.holder(decl) != 0 {
         at = w->self_scope(decl)
     }
+    let elsewhere: bool = w.attribute_of(d.mods, W_X_SILGEN_NAME) != 0
     for i in 0..<usize(d.count) {
         let p: ParamInfo = w.params[usize(d.info) + i]
         var type: u32 = p.type
@@ -3286,7 +3356,7 @@ fn (w: mut Program)->entry_scope(decl: u32) u32 {
         } else if (p.flags & ARG_CONSUMED) != 0 {
             flags |= D_SETTABLE
         }
-        if p.name == W_WILD {
+        if p.name == W_WILD && !elsewhere {
             continue
         }
         if w.node(p.node).kind == Nk.Parameter {

@@ -119,6 +119,12 @@ public func CFURLGetTypeID() -> CFTypeID { 29 }
 public func CFDateGetTypeID() -> CFTypeID { 42 }
 /// One of a module that stands on this one
 public protocol _CFKind: AnyObject { var _cfType: CFTypeID { get } }
+/// One that is only equal to itself
+public protocol _CFAlone: AnyObject, Hashable {}
+extension _CFAlone {
+    public static func == (a: Self, b: Self) -> Bool { a === b }
+    public func hash(into h: inout Hasher) { h.combine(ObjectIdentifier(self)) }
+}
 public func CFGetTypeID(_ of: CFTypeRef) -> CFTypeID {
     switch of {
     case let n as NSNumber: n.isBool ? CFBooleanGetTypeID() : CFNumberGetTypeID()

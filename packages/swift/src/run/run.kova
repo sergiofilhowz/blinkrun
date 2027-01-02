@@ -466,7 +466,7 @@ fn begin_streams(at: u64) {
 const NO_CODE: String = "not ready: a pointer in the place of a method that isn't the implementation of one"
 
 // What the compiler answers, each by its place here
-const ASKS: [71]String = [
+const ASKS: [77]String = [
     "trap",
     "unready",
     "try_failed",
@@ -488,6 +488,12 @@ const ASKS: [71]String = [
     "rt.case_count",
     "rt.case_part",
     "rt.case_label",
+    "rt.own_count",
+    "rt.own_type",
+    "rt.own_label",
+    "rt.own_number",
+    "rt.case_tag",
+    "rt.case_put",
     "rt.any_from",
     "rt.co_spawn",
     "rt.co_park",
@@ -1003,6 +1009,28 @@ fn (r: mut Runner)->answer_function(name: String, io: std::Io) u64!std::IoError 
             let called: u32 = r->cases_of(r.known_type(asked(1)))[usize(asked(2))].name
             put_kova_text(asked(0), r.m.w.name_of(called).clone())
         }
+        "rt.own_count" => return u64(r->own_of(r.known_type(asked(0)), asked(1)).len())
+        "rt.own_type" => {
+            let all: List<Part> = r->own_of(r.known_type(asked(0)), asked(1))
+            let type: u32 = all[usize(asked(2))].type
+            if type == 0 {
+                return 0
+            }
+            r->need(N_INFO, type)
+            return r.m->info(type)
+        }
+        "rt.own_label" => {
+            let all: List<Part> = r->own_of(r.known_type(asked(1)), asked(2))
+            let label: u32 = all[usize(asked(3))].name
+            var text = ""
+            if label != 0 {
+                text = r.m.w.name_of(label).clone()
+            }
+            put_kova_text(asked(0), text)
+        }
+        "rt.own_number" => return r->own_of(r.known_type(asked(0)), asked(1))[usize(asked(2))].at
+        "rt.case_tag" => return r->case_tag(r.known_type(asked(0)), asked(1))
+        "rt.case_put" => r->case_put(r.known_type(asked(0)), asked(1), asked(2))
         "rt.any_from" => r->put_any(asked(0), r.known_type(asked(1)), asked(2))
         "rt.reflect_case" => {
             let case: String = r->reflect_case(asked(1), asked(2))
