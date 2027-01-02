@@ -220,7 +220,10 @@ final class AroundTests: XCTestCase {
         barred("suggested")
         app.buttons["Open"].tap()
         XCTAssertTrue(app.menuItems["Copy"].waitForExistence(timeout: 2))
-        XCTAssertEqual(app.menuItems.allElementsBoundByIndex.map(\.label), ["Copy", "Delete", "Format"])
+        XCTAssertEqual(app.menuItems.allElementsBoundByIndex.map(\.label), ["Copy", "Paste", "Delete", "Format"])
+        // The one that pastes is the system's own button, whose picture is there without a width.
+        XCTAssertEqual(app.menuItems["Paste"].images["document.on.clipboard"].frame.width, 0)
+        XCTAssertEqual(app.menuItems["Copy"].images.count, 0)
         // To ask what is next to it does nothing to it; a finger there sends it away.
         XCTAssertTrue(app.buttons["Increment"].isHittable)
         XCTAssertTrue(app.menuItems["Copy"].exists)
