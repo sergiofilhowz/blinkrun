@@ -393,7 +393,10 @@ extension UIApplication {
     deinit { DispatchQueue.main.async { MainActor.assumeIsolated { Keyboard.update() } } }
     weak var first: UIResponder? { didSet { if oldValue !== first { if first != nil { Keyboard.at = self }; Keyboard.update() } } }
     @_spi(Modules) public var holder: UIResponder? { first }
-    open weak var windowScene: UIWindowScene? { didSet { if oldValue !== windowScene { oldValue?.has(self, false); clearChanged() }; windowScene?.has(self, true) } }
+    open weak var windowScene: UIWindowScene? { didSet { if oldValue !== windowScene { oldValue?.has(self, false); clearChanged() }; windowScene?.has(self, true); screens() } }
+    /// One of the system's own, which shows without a scene
+    var isSystems: Bool { false }
+    private func screens() { let on = !isHidden && (windowScene != nil || isSystems); if layer.isScreen != on { layer.isScreen = on; setNeedsLayout() } }
     open var windowLevel = Level.normal
     open var screen: UIScreen { .main }
     open private(set) var isKeyWindow = false
@@ -444,6 +447,7 @@ extension UIApplication {
             if !isHidden, let there = stands() { tells(there) }
             Self.shown = Self.shown.filter { $0.window != nil && $0.window !== self } + (isHidden ? [] : [Shown(window: self)])
             Frame.pass = { for one in Self.shown { one.window?.passes() } }
+            screens()
             setNeedsLayout()
             if first != nil { Keyboard.update(again: true) }
         }
@@ -451,8 +455,8 @@ extension UIApplication {
     private struct Shown { weak var window: UIWindow? }
     /// The windows that show, each laid out in the frame's turn. None is kept by being here.
     private static var shown: [Shown] = []
-    /// Those that can be seen, the lowest first.
-    static var seen: [UIWindow] { shown.compactMap(\.window).enumerated().sorted { ($0.element.windowLevel.rawValue, $0.offset) < ($1.element.windowLevel.rawValue, $1.offset) }.map(\.element) }
+    /// Those that can be seen, the lowest first. One without a scene is laid out as the others are, and nobody sees it: measured.
+    static var seen: [UIWindow] { shown.compactMap(\.window).filter(\.layer.isScreen).enumerated().sorted { ($0.element.windowLevel.rawValue, $0.offset) < ($1.element.windowLevel.rawValue, $1.offset) }.map(\.element) }
     /// The highest one that takes a finger at a place of the screen, and where that is in a window: it may begin anywhere.
     @_spi(Fingers) public static func under(_ p: CGPoint) -> UIWindow? { seen.last { $0.hitTest($0.inside(p), with: nil) != nil } }
     func inside(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - frame.minX, y: p.y - frame.minY) }

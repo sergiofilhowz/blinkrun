@@ -524,9 +524,9 @@ import CoreGraphics
     @objc(pointInside:withEvent:) open func point(inside p: CGPoint, with event: UIEvent?) -> Bool { bounds.contains(p) }
     @objc(hitTest:withEvent:) open func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
         let reach = layer.reach
-        guard isUserInteractionEnabled, !isHidden, alpha >= 0.01 || reach != .going && layer.presentation()!.opacity >= 0.01, point(inside: p, with: event) else { return nil }
+        guard isUserInteractionEnabled, !isHidden, alpha >= 0.01 || reach != .going && layer.asShown().opacity >= 0.01, point(inside: p, with: event) else { return nil }
         if reach == .alone { return self }
-        for one in subviews.reversed() { if let hit = one.hitTest(one.layer.reach == .going ? one.convert(p, from: self) : p.applying(one.layer.presentation()!.toSuper.inverted()), with: event) { return hit } }
+        for one in subviews.reversed() { if let hit = one.hitTest(one.layer.reach == .going ? one.convert(p, from: self) : p.applying(one.layer.asShown().toSuper.inverted()), with: event) { return hit } }
         return self
     }
     open private(set) var gestureRecognizers: [UIGestureRecognizer]?
@@ -602,7 +602,7 @@ import CoreGraphics
 
     /// What moves only when its layer is told so by `Motion`.
     open func action(for layer: CALayer, forKey event: String) -> (any CAAction)? {
-        guard let m = Motion.now, Self.areAnimationsEnabled, showsSomewhere, let a = m.action(event, on: layer) else { return NSNull() }
+        guard let m = Motion.now, Self.areAnimationsEnabled, let a = m.action(event, on: layer) else { return NSNull() }
         return a
     }
     public class func performWithoutAnimation(_ actions: () -> Void) {

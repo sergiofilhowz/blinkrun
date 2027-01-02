@@ -917,7 +917,7 @@ extension UINavigationControllerDelegate {
                 pass?.ends()
             }
             // Who let the stack go as a finger had it hears nothing more; otherwise it is there until the end.
-            if turn?.pull != nil { pull?.over = { [weak own] away in guard let own else { return }; ends(away); if away { own.columns?.turned(back: true) } } } else if let turn { turn.after { [own] in _ = own; ends(true) } } else { ends(true) }
+            if turn?.pull != nil { pull?.over = { [weak own] away in guard let own else { return }; ends(away); if away { own.columns?.turned(back: true) } } } else if let turn { turn.after(in: self) { [own] in _ = own; ends(true) } } else { ends(true) }
         }
         /// How the app itself wants the next one to come, and who was there before it
         private var ownPass: (passing: Passing, to: UIViewController, before: [UIViewController])?

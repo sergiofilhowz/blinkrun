@@ -262,7 +262,7 @@ import CoreGraphics
             c?.passed()
         }
         c.passes?.goesAlong(with: swing)
-        if let swing { swing.after(done) } else { Frame.over(later: true, done) }
+        if let swing { swing.after(in: window, done) } else { Frame.over(later: true, done) }
     }
     /// What a whole screen hides is out of the window until that goes: measured.
     private var ground: (view: UIView, size: CGSize)?
@@ -336,7 +336,7 @@ import CoreGraphics
         passes?.goesAlong(with: moves ? all.last!.stageWay == .question ? .question : .sheet : nil)
         for c in all.reversed() {
             let out = { c.isAway(); c.viewIfLoaded?.layer.away = false; c.ownHow?.room?.removeFromSuperview(); c.ownHow = nil; c.viewIfLoaded?.removeFromSuperview(); gone() }
-            if let stage = c.stage, moves { stage.leaves(now: false, out) } else if moves, c.isViewLoaded { let s = c.coverSwing; c.cover(s, goes: true); s.after(out) } else { Frame.over(later: true) { if let stage = c.stage { stage.leaves(now: true, out) } else { out() } } }
+            if let stage = c.stage, moves { stage.leaves(now: false, out) } else if moves, c.isViewLoaded { let s = c.coverSwing; c.cover(s, goes: true); s.after(in: window, out) } else { Frame.over(later: true) { if let stage = c.stage { stage.leaves(now: true, out) } else { out() } } }
         }
     }
     /// Who had the focus before it was presented, or had it in its view when that went from a stack: it gets it again after this.

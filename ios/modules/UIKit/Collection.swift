@@ -637,13 +637,13 @@ import CoreGraphics
             self.leaving = { k in k.kind == nil ? l.layoutAttributesForItem(at: k.path) : before[k].map { let b = $0.copy() as! UICollectionViewLayoutAttributes; b.alpha = 0; return b } }
             self.tile()
             (self.entering, self.leaving) = (nil, nil)
-        }) { _ in
+        }) { all in
             self.parting -= 1
             self.isMoving = false
             ends()
             self.setNeedsLayout()
             self.layoutIfNeeded()
-            done?(true)
+            done?(all)
         }
     }
     /// The layout that a finger is turning into another
@@ -786,12 +786,12 @@ import CoreGraphics
                 if let a { self.put(v, a) } else { v.alpha = 0 }
             }
             over()
-        }) { _ in
+        }) { all in
             self.parting -= 1
             for g in gone { self.gone(g.1, g.0) }
             self.setNeedsLayout()
             self.layoutIfNeeded()
-            done?(true)
+            done?(all)
         }
     }
     /// Where something begins that is seen after a change

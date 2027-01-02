@@ -280,7 +280,7 @@ final class Stage: UIView {
             setNeedsDisplay()
             s.move(plate.layer, "transform", CATransform3DIdentity, small)
             s.move(plate.layer, "opacity", 1, 0)
-            return s.after { [self] in done(); removeFromSuperview() }
+            return s.after(in: self) { [self] in done(); removeFromSuperview() }
         }
         let s = way == .sheet ? Swing.sheet(push: push) : .question
         moving?.invalidate()
@@ -288,7 +288,7 @@ final class Stage: UIView {
         (swing, goes) = (s, true)
         if way == .sheet { s.move(plate.layer, "position", CGPoint.zero, CGPoint(x: 0, y: bounds.maxY - plate.frame.minY), adds: true) } else { s.move(plate.layer, "opacity", 1, 0) }
         setNeedsDisplay()
-        s.after { [self] in done(); removeFromSuperview() }
+        s.after(in: self) { [self] in done(); removeFromSuperview() }
     }
     /// As small as nothing, at the end of the arrow.
     private var atTip: CATransform3D? {

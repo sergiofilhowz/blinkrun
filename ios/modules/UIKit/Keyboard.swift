@@ -113,6 +113,7 @@ import CoreGraphics
 }
 /// Over all the others, and only there for a finger where the keys are.
 private final class Glass: UIWindow {
+    override var isSystems: Bool { true }
     /// Nor have the keys one once they are on their way out.
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { guard Keyboard.isThere else { return nil }; let v = super.hitTest(p, with: event); return v === self ? nil : v }
 }
