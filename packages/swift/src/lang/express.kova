@@ -1418,7 +1418,15 @@ fn (w: mut Program)->call_of(node: u32, n: Node) u32 {
     if f == 0 {
         f = w->link_of(n.a, call + 1)
     }
-    return w->result_of(Ck.Apply, f, call, 0, node)
+    let out: u32 = w->result_of(Ck.Apply, f, call, 0, node)
+    if called.kind == Nk.Closure && w.field(called.a, CL_RESULT) != 0 {
+        // `let any: Any = { () -> Int in 1 }()`: it gives what it says, whatever that becomes.
+        let type: u32 = w->written(w.field(called.a, CL_RESULT))
+        if !w.types.has(type, HAS_VAR) {
+            w->add(Program.plain(Ck.Equal, type, out, 0, 0, node))
+        }
+    }
+    return out
 }
 
 fn (w: mut Program)->index_of(node: u32, n: Node) u32 {

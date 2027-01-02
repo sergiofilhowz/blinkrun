@@ -27,11 +27,66 @@ fn (round: Round).guess(at: usize, which: usize, now: std::Instant) f64 {
     return long
 }
 
-// For one who has nothing to do: the last half of what that one has left who has the most, or null.
-// What a class takes isn't known the first time, and may be another thing the next time.
+// Those of one that go together, in their order: a class whole, as its tests may use the same files
+// and never run beside each other in Xcode; of Swift Testing's each alone. What has begun isn't
+// among them.
+fn (round: Round).units(one: Running) List<List<usize>> {
+    var order: List<usize> = one.left.clone()
+    order->sort()
+    var out = List<List<usize>>.new()
+    for which in order {
+        let last: usize = out.len()
+        if last > 0 && !round.cases[which].new && round.same_class(out[last - 1][0], which) {
+            out[last - 1]->push(which)
+        } else {
+            out->push(List<usize>.from([which]))
+        }
+    }
+    var whole = List<List<usize>>.new()
+    for unit in out {
+        if round.cases[unit[0]].new {
+            // One that it has more than once stays where it is.
+            if one.turn_of(unit[0]) != null {
+                whole->push(unit.clone())
+            }
+            continue
+        }
+        var count: usize = 0
+        for k in one.tests {
+            if round.same_class(k, unit[0]) {
+                count += 1
+            }
+        }
+        if count == unit.len() {
+            whole->push(unit.clone())
+        }
+    }
+    return whole
+}
+
+fn (round: Round).same_class(a: usize, c: usize) bool {
+    return (
+        !round.cases[a].new && !round.cases[c].new && round.cases[a].group == round.cases[c].group
+    )
+}
+
+// Whether all of them are ours now: the one that it was given first decides for its class, here and
+// where it runs.
+fn (round: Round).gives(one: Running, unit: List<usize>) bool {
+    for turn, k in one.tests {
+        if k == unit[0] || round.same_class(k, unit[0]) {
+            return workers::take(one.turns + u64(turn) * 4)
+        }
+    }
+    return false
+}
+
+// For one who has nothing to do: the last half of what that one has left who has the most, as far
+// as it can give it, or null. What a class takes isn't known the first time, and may be another
+// thing the next time.
 fn (round: mut Round)->share(now: std::Instant) ?Job {
     var from: ?usize = null
-    var most: f64 = WORTH
+    var most: f64 = 0
     for at, one in round.running {
         // Those that open the app stay together, and so do those who can't be asked any more.
         if !one.begun || one.whose.drives || one.turns == 0 || one.late {
@@ -40,11 +95,17 @@ fn (round: mut Round)->share(now: std::Instant) ?Job {
         if one.left.len() == 0 || round.cases[one.left[0]].apart {
             continue
         }
+        var gives: f64 = 0
+        for unit in round.units(one) {
+            for which in unit {
+                gives += round.guess(at, which, now)
+            }
+        }
         var long: f64 = 0
         for which in one.left {
             long += round.guess(at, which, now)
         }
-        if long >= most {
+        if gives >= WORTH && long >= most {
             from = at
             most = long
         }
@@ -53,25 +114,25 @@ fn (round: mut Round)->share(now: std::Instant) ?Job {
         return null
     }
     var job = Job{ tests: List<usize>.new(), seconds: 0, again: true }
-    // From the last one of its class on: it comes to that last.
-    var order: List<usize> = round.running[from].left.clone()
-    order->sort()
-    for k in 0..<order.len() {
-        let which: usize = order[order.len() - 1 - k]
+    // From the last one on: it comes to that last.
+    let units: List<List<usize>> = round.units(round.running[from])
+    for k in 0..<units.len() {
         if job.seconds >= most / 2 {
             break
         }
-        // One that a class has more than once stays where it is.
-        let turn: ?usize = round.running[from].turn_of(which)
-        if turn == null || !workers::take(round.running[from].turns + u64(turn) * 4) {
+        let unit: List<usize> = units[units.len() - 1 - k].clone()
+        if !round.gives(round.running[from], unit) {
             continue
         }
-        let place: ?usize = round.running[from].left.index_of(which)
-        if place != null {
-            round.running[from].left->remove_at(place)
+        for i in 0..<unit.len() {
+            let which: usize = unit[unit.len() - 1 - i]
+            let place: ?usize = round.running[from].left.index_of(which)
+            if place != null {
+                round.running[from].left->remove_at(place)
+            }
+            job.seconds += round.guess(from, which, now)
+            job.tests->insert_at(0, which)
         }
-        job.seconds += round.guess(from, which, now)
-        job.tests->insert_at(0, which)
     }
     if job.tests.len() == 0 {
         return null

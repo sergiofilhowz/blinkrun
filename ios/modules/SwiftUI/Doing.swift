@@ -271,7 +271,7 @@ private let forNext: Set<String> = ["itemMenu", "defaultScrollAnchor", "onScroll
     case "scrollDisabled": if v[0] as! Bool { e.isScrollEnabled = false }
     case "disabled": if v[0] as! Bool { e.isEnabled = false }
     case "focusEffectDisabled": if v[0] as! Bool { e.isFocusEffectEnabled = false }
-    case "toolbarItem": e[told: "inBar"] = [(v[0] as! ToolbarItemPlacement).own]
+    case "toolbarItem": let own = (v[0] as! ToolbarItemPlacement).own; e[told: "inBar"] = [own]; if own == .confirm { e.font = .system(size: e.barWords, weight: .semibold) }
     case "onSubmit": e[told: name] = (e[told: name] ?? []) + v
     case "submitScope": if v[0] as! Bool { e[told: "onSubmit"] = nil }
     case "holding": e[told: "placeholder"] = [v[0]] + (e[told: "placeholder"] ?? [])

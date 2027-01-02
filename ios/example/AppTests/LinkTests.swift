@@ -50,7 +50,7 @@ import XCTest
         d.heard = []
         tap(try middle(t, terms), w)
         XCTAssertEqual(UIApplication.shared.opened.count, before + 1)
-        XCTAssertEqual(d.heard, ["https://terms.example/a {9, 12}", #"menu https://terms.example/a "https://terms.example/a" UITextItemDefaultMenuIdentifier ["Open Link", "Add to Reading List", "Copy Link", "Share…"]"#, "comes {9, 12} false"])
+        XCTAssertEqual(d.heard, ["https://terms.example/a {9, 12}", #"menu https://terms.example/a "https://terms.example/a" UITextItemDefaultMenuIdentifier ["Open", "Add to Reading List", "Copy", "Share…"]"#, "comes {9, 12} false"])
         Menus.close()
         XCTAssertEqual(d.heard.last, "goes {9, 12}")
         // Marked words have none.
@@ -135,7 +135,19 @@ import XCTest
     func testAFingerThatStaysAsksForAMenu() throws {
         let d = Newer(), (t, w) = text(d), all = NSRange(location: t.textStorage.length, length: 0)
         tap(try middle(t, terms), w, holds: 0.7)
-        XCTAssertEqual(d.heard, ["https://terms.example/a {9, 12}", #"menu https://terms.example/a "https://terms.example/a" UITextItemDefaultMenuIdentifier ["Open Link", "Add to Reading List", "Copy Link", "Share…"]"#, "comes {9, 12} true"])
+        XCTAssertEqual(d.heard.first, "https://terms.example/a {9, 12}")
+        XCTAssertTrue(d.heard[1].hasPrefix(#"menu https://terms.example/a "" com.apple.menu.dynamic."#))
+        XCTAssertTrue(d.heard[1].hasSuffix(#" ["Open Link", "Add to Reading List", "Copy Link", "Share…"]"#))
+        XCTAssertEqual(d.heard.last, "comes {9, 12} false")
+        Menus.close()
+        // What was chosen is so again only where one writes or has chosen something.
+        XCTAssertEqual(d.heard.last, "goes {9, 12}")
+        t.becomeFirstResponder()
+        t.selectedRange = all
+        t.textStorage.addAttribute(.link, value: URL(string: "mailto:a@b.example")!, range: NSRange(location: 9, length: 12))
+        d.heard = []
+        tap(try middle(t, terms), w, holds: 0.7)
+        XCTAssertEqual(d.heard, ["mailto:a@b.example {9, 12}", #"menu mailto:a@b.example "mailto:a@b.example" UITextItemDefaultMenuIdentifier ["Open", "Copy", "Share…"]"#, "comes {9, 12} true"])
         Menus.close()
         XCTAssertEqual(d.heard.last, "goes \(all)")
         XCTAssertEqual(t.selectedRange, all)
@@ -153,6 +165,7 @@ import XCTest
         w.rootViewController = old.rootViewController
         w.makeKeyAndVisible()
         w.layoutIfNeeded()
+        t.textStorage.addAttribute(.link, value: URL(string: "terms://a")!, range: NSRange(location: 9, length: 12))
         t.isEditable = true
         t.becomeFirstResponder()
         t.selectedRange = NSRange(location: 4, length: 0)

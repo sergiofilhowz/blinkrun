@@ -180,7 +180,7 @@ extension UITimingCurveProvider {
     }
     open var fractionComplete: CGFloat {
         get { state == .stopped || paces.isEmpty && way == nil && said.isEmpty ? 0 : max(0, min(1, isReversed ? 1 - time : time)) }
-        set { wakes(); guard state == .active else { return }; halts(); let f = Double(max(0, min(1, newValue))); stands = isReversed ? 1 - f : f; isEven = scrubsLinearly; Frame.ask() }
+        set { if state == .inactive, said.isEmpty { return }; wakes(); guard state == .active else { return }; halts(); let f = Double(max(0, min(1, newValue))); stands = isReversed ? 1 - f : f; isEven = scrubsLinearly; Frame.ask() }
     }
     open var isReversed = false { didSet { if isReversed != oldValue, let w = way { let t = time, p = part(0); way = nil; if w.out != nil || w.by.springTimingParameters != nil { springs(w.by, p, w.lasts) } else { goes(w.by, from: t, lasts: w.lasts) } } } }
     private func halts() {
@@ -206,7 +206,8 @@ extension UITimingCurveProvider {
         (stands, isEven) = (isReversed ? 0 : 1, true)
         if !pausesOnCompletion { ends(at: isReversed ? .start : .end, goes: true) }
     }
-    private func loses() { if isRunning, paces.allSatisfy(\.isAway) { arrives() } }
+    /// Nor is one held any longer whose views are gone: measured.
+    private func loses() { if state == .active, paces.allSatisfy(\.isAway) { arrives() } }
     private func ends(at p: UIViewAnimatingPosition, goes: Bool) {
         let all = ends, paces = paces
         if p == .current { for one in paces { one.stops() } }

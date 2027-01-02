@@ -24,3 +24,7 @@ print(bytes.reduce(0) { max($0, $1) } + 1, 1 + bytes.reduce(0) { $0 + Double($1)
 enum M { struct P<R> { var n: Int; init(name: Int) { n = name } }; struct A {}; struct B {} }
 extension M.P where R == M.A { func other() -> M.P<M.B> { let k = n + 1; return M.P(name: k) }; func same() -> M.P<M.A> { .init(name: 3) } }
 print(M.P<M.A>(name: 2).other(), M.P<M.A>(name: 2).same()); struct Q<R> { var r: R; func own() -> Any.Type { type(of: Q(r: r)) } }; print(Q(r: 1).own())
+// What a closure writes that it gives is what it gives, whatever that becomes
+let any: Any = { () -> Int in let x = 1; return x }(); let shown: CustomStringConvertible = { (x: Int) -> Int in x }(2); print(any, shown)
+let held: [String: Any] = ["a": 1, "b": { () -> [Int] in var s = [1]; s.append(2); return s }()]; print(held["a"]!, held["b"]!, [2, { () -> String in "s" }()] as [Any])
+let maybe: Double? = { () -> Double in 1 }(); print(maybe!)

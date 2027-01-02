@@ -208,8 +208,11 @@ extension UIImage {
     nonisolated var exif: Int { switch imageOrientation { case .up: 1; case .upMirrored: 2; case .down: 3; case .downMirrored: 4; case .leftMirrored: 5; case .right: 6; case .rightMirrored: 7; case .left: 8 } }
     /// Writes it into a room, stretched to fill it. `tint` colours what is only a shape. `per` is for how many px to a point edges are cut, where that isn't the picture's own scale.
     @_spi(Modules) @MainActor public func write(into list: DisplayList, in r: CGRect, tint: CGColor? = nil, blend: CGBlendMode = .normal, opacity: CGFloat = 1, by way: ListSampling = .linear, larger: ListSampling? = nil, moving: SymbolMoving? = nil, smooth: Bool = true, beyond: Bool = false, per: CGFloat? = nil) {
+        (looks == nil && more?.asset == nil ? self : seen(.current)).put(into: list, in: r, tint: tint, blend: blend, opacity: opacity, by: way, larger: larger, moving: moving, smooth: smooth, beyond: beyond, per: per)
+    }
+    /// The same, of just this one: what an app draws itself isn't looked up again.
+    @MainActor func put(into list: DisplayList, in r: CGRect, tint: CGColor? = nil, blend: CGBlendMode = .normal, opacity: CGFloat = 1, by way: ListSampling = .linear, larger: ListSampling? = nil, moving: SymbolMoving? = nil, smooth: Bool = true, beyond: Bool = false, per: CGFloat? = nil) {
         guard !r.isEmpty else { return }
-        if looks != nil { return seen(.current).write(into: list, in: r, tint: tint, blend: blend, opacity: opacity, by: way, larger: larger, moving: moving, smooth: smooth, beyond: beyond, per: per) }
         let ink = self.tint?.cgColor ?? tint
         switch own {
         case .none: return
@@ -258,7 +261,7 @@ extension UIImage {
         if size == nil, imageOrientation == .up, edges == nil, tint == nil, case .pixels(let c) = own { return c }
         let list = DisplayList()
         list.transform(CGAffineTransform(scaleX: k, y: k))
-        write(into: list, in: CGRect(origin: .zero, size: s), by: .weighed)
+        put(into: list, in: CGRect(origin: .zero, size: s), by: .weighed)
         return list.image(width: max(1, Int((s.width * k).rounded())), height: max(1, Int((s.height * k).rounded())), scale: 1, opaque: opaque)
     }
 }

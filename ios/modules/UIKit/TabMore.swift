@@ -119,14 +119,18 @@ extension UITabBarController {
     /// What neither the bar nor the sidebar covers
     public var contentLayoutGuide: UILayoutGuide {
         view.guide("UITabBarControllerContentLayoutGuide") { [weak self] v in
-            guard let self, hasBar else { return .zero }
-            return UIEdgeInsets(top: 0, left: 0, bottom: max(0, v.bounds.maxY - v.convert(tabBar.bounds, from: tabBar).minY), right: 0)
+            var clear = v.safeAreaInsets
+            if let self, hasBar { clear.bottom = max(0, v.bounds.maxY - v.convert(tabBar.bounds, from: tabBar).minY) }
+            return clear
         }
     }
     public func performBatchUpdates(_ f: () -> Void) { f() }
     /// The one that stands out of the others. Who names none has the tab for searching stand by itself.
-    public var prominentTabIdentifier: String? { get { nil } set { if let newValue, tab(forIdentifier: newValue) is UISearchTab == false { unready("a tab that stands out of the others: prominentTabIdentifier") } } }
-    public func setProminentTabIdentifier(_ identifier: String?, animated: Bool) { prominentTabIdentifier = identifier }
+    public var prominentTabIdentifier: String? { get { standsOut } set { standsOut = newValue } }
+    public func setProminentTabIdentifier(_ identifier: String?, animated: Bool) {
+        standsOut = identifier
+        if animated, viewIfLoaded?.window != nil { UIView.animate(springDuration: 0.35) { self.tabBar.layoutIfNeeded() } }
+    }
 
     @MainActor @preconcurrency public final class Sidebar: NSObject {
         @_foreign("UITabBarControllerLayout") public nonisolated enum Layout: Int, Sendable { case automatic, overlap, tile }

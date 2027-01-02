@@ -309,7 +309,8 @@ struct Side {
     /// Tells each view where it is to go, and the one it is in to lay it out.
     func tell() {
         let k = max(1, root.traitCollection.displayScale)
-        func snap(_ v: CGFloat) -> CGFloat { (v * k).rounded() / k }
+        /// A half goes up, also one that a sum has left a hair too small: two edges 30 apart stay so.
+        func snap(_ v: CGFloat) -> CGFloat { (v * k + 1e-6).rounded() / k }
         /// Its edges are on pixels, and not where it is in another, or its size.
         func edges(_ i: Int, _ a: Int, _ before: CGFloat = 0, _ after: CGFloat = 0) -> (CGFloat, CGFloat) { let at = solvers[a].value(items[i].at[a]); return (snap(at - before), snap(at + solvers[a].value(items[i].long[a]) + after)) }
         func size(_ i: Int) -> CGSize { CGSize(width: snap(solvers[0].value(items[i].long[0])), height: snap(solvers[1].value(items[i].long[1]))) }
@@ -329,7 +330,8 @@ struct Side {
                     up.setNeedsLayout()
                 }
             } else if let g = one.guide, let v = g.owningView { g.place = rect(i, in: v, .zero) }
-            if one.content >= 0, let s = one.view as? UIScrollView { let n = size(one.content); if s.contentSize != n { s.contentSize = n; s.setNeedsLayout() } }
+            // How large a text is its view knows by itself.
+            if one.content >= 0, let s = one.view as? UIScrollView, !(s is UITextView) { let n = size(one.content); if s.contentSize != n { s.contentSize = n; s.setNeedsLayout() } }
         }
     }
     /// What was true when it was worked out isn't any more.

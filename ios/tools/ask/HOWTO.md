@@ -90,7 +90,7 @@ A question of the system (a permission, say) that is still open when a launch is
 Where something goes on moving without end (a spinner, a menu held open, a tab bar with an accessory after a slow swipe), XCTest waits 60 seconds at a tap and then goes on by itself. We let it do so once in each launch; after that it waits 3 seconds.
 One that crashes or hangs costs the others nothing either way. What an app wrote or was allowed stays from case to case, and is gone with the next round. A round
 is some 15 minutes for everybody; who has waited longest comes first, and a quarter of it is for what takes no more than 15 seconds. Lines are better written as they are found (`Ask.say`) than all at the end: then a part is an
-answer too. Please keep to 15 cases in a question, and mark ready what you need next.
+answer too. Please keep to 15 cases in a question, and mark ready what you need next. All cases of one launch together get some eight minutes: what takes more is ended with the round and answered with what it has until then, so write lines and pictures as you go, or split it.
 
 **Two phones, and time.** Two simulators, the second a copy of the first, share the questions; a question stays on one. Pictures, trees and measures are the same on both, to the pixel.
 So is what goes by the clock. Measured with the other phone at work and standing still, four to six launches each: every frame after 16.667 ms, animations by code and by scrolling the same,

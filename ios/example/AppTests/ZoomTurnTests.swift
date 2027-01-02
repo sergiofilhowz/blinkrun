@@ -207,4 +207,34 @@ import XCTest
             XCTAssertEqual(said.sorted(), ["gone", cover ? "on false" : "path []"], "\(cover)")
         }
     }
+    private struct Shop: View {
+        @Namespace private var space
+        @State var path = [1]
+        var body: some View {
+            NavigationStack(path: $path) {
+                ScrollView { Color(red: 0, green: 0, blue: 1).frame(width: 402, height: 200).matchedTransitionSource(id: 1, in: space) }.toolbar(.hidden)
+                    .navigationDestination(for: Int.self) { _ in
+                        VStack { Spacer(); Button { } label: { Color(red: 1, green: 0, blue: 0).frame(width: 300, height: 200) }.buttonStyle(.plain); Spacer() }.toolbar(.hidden).navigationTransition(.zoom(sourceID: 1, in: space))
+                    }
+            }
+        }
+    }
+    /// While a finger has it, what it grew out of isn't on the screen behind, that is darker, and it has a shadow; and a button that the finger landed on isn't pressed any more.
+    func testAScreenThatAFingerHas() {
+        show(UIHostingController(rootView: Shop()))
+        turn(1.2)
+        let f = Finger(CGPoint(x: 201, y: 437), in: window)
+        f.down()
+        turn(0.1)
+        for i in 1...20 { f.move(to: CGPoint(x: 201, y: 437 + 10 * CGFloat(i))); turn(0.017) }
+        turn(0.2)
+        let p = Pixels(window.screen.picture())
+        XCTAssertEqual(p.at(201, 70), [217, 217, 217, 255], "what it grew out of")
+        XCTAssertEqual(p.at(201, 400), [255, 255, 255, 255])
+        XCTAssertEqual(p.at(201, 620), [255, 0, 0, 255], "the button")
+        XCTAssertLessThan(p.at(201, 232)[0], 205, "the shadow")
+        f.up()
+        turn(0.8)
+        XCTAssertEqual(Pixels(window.screen.picture()).at(201, 70), [0, 0, 255, 255])
+    }
 }

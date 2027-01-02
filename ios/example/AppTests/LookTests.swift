@@ -122,6 +122,21 @@ import XCTest
         XCTAssertGreaterThan(levels[2], levels[3] + 20, "\(levels)")
         XCTAssertLessThan(abs(levels[3] - levels[4]), 6, "\(levels)")
     }
+    /// A tint lies over the glass: in the light it is as the app said over white and darker over black, in the dark as it was said over black and paler over white.
+    func testATintGoesByWhatIsBelow() {
+        func seen(_ ground: Color, dark: Bool, _ tint: Color = Color(.sRGB, red: 1, green: 0.4, blue: 0.4)) -> [Int] {
+            show(ZStack { ground; Color.clear.frame(width: 60, height: 60).glassEffect(.regular.tint(tint)).position(x: 201, y: 400) }.ignoresSafeArea(), dark: dark)
+            return screen().at(201, 400).prefix(3).map { Int($0) }
+        }
+        func near(_ a: [Int], _ b: [Int], _ line: UInt = #line) { XCTAssertTrue(zip(a, b).allSatisfy { abs($0 - $1) <= 4 }, "\(a) for \(b)", line: line) }
+        near(seen(.white, dark: false), [254, 97, 97])
+        near(seen(.black, dark: false), [244, 45, 45])
+        near(seen(.black, dark: true), [255, 102, 102])
+        near(seen(.white, dark: true), [252, 138, 138])
+        near(seen(.black, dark: false, Color(white: 0.6)), [159, 158, 158])
+        near(seen(.white, dark: false, Color(white: 0.6)), [193, 193, 193])
+        near(seen(.white, dark: false, Color(white: 0).opacity(1.0 / 3)), [174, 173, 173])
+    }
     /// Glasses of a container grow together where they are nearer than its spacing, and those of a union wherever they are.
     func testGlassesThatAreNearAreOne() {
         struct Pair: View {
