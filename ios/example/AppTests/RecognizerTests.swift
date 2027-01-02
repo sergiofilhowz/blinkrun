@@ -61,6 +61,21 @@ import XCTest
         tap(100, 100); tap(60, 130); tap(200, 100); tap(300, 100)
         XCTAssertEqual(log.all, ["tap 50 50 true", "tap 10 80 true"])
     }
+    final class Ear: NSObject { var taps = 0; @objc func hears() { taps += 1 } }
+    /// One that waits for a pencil doesn't hear a finger.
+    func testKindsOfTouch() {
+        let c = UIViewController(), ears = (0..<4).map { _ in Ear() }
+        for (i, kinds) in ([[0], [2], [0, 1, 2, 3], []] as [[NSNumber]]).enumerated() {
+            let v = UIView(frame: CGRect(x: 0, y: 100 * i, width: 200, height: 100)), g = UITapGestureRecognizer(target: ears[i], action: #selector(Ear.hears))
+            g.allowedTouchTypes = kinds
+            v.addGestureRecognizer(g)
+            c.view.addSubview(v)
+        }
+        window.rootViewController = c
+        window.layoutIfNeeded()
+        for i in 0..<4 { tap(100, CGFloat(100 * i + 50)) }
+        XCTAssertEqual(ears.map(\.taps), [1, 0, 1, 0])
+    }
     /// It is made once, told when its view is another, and gone with it.
     func testItsLife() {
         let log = Log()
