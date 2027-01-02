@@ -643,7 +643,7 @@ final class MenuRow: UIControl {
     /// The picture of the menu that it is the head of
     private var picture: UIImage?
     private var image: UIImage? { own?.seen ?? picture }
-    static func words(_ title: String, _ under: String?) -> String { [title, under ?? ""].filter { !$0.isEmpty }.joined(separator: ", ") }
+    static func words(_ title: String, _ under: String?) -> String { [title, under ?? ""].filter { !$0.isEmpty }.joined(separator: String(system: ", ")) }
     init(_ e: UIMenuElement, _ s: MenuStage, marked: Bool) {
         (own, title, stage, self.marked) = (e, e.title, s, marked)
         super.init(frame: .zero)

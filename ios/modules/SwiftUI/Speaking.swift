@@ -126,9 +126,9 @@ extension Box {
     static func merge(_ all: [NSObject], into v: Voiced, under: Bool = false) {
         let all = all.flatMap(flat)
         let words = all.filter { ($0 as? Voiced)?.isMore != true }.compactMap(\.accessibilityLabel).filter { !$0.isEmpty }
-        if !words.isEmpty { v.accessibilityLabel = words.joined(separator: ", ") }
+        if !words.isEmpty { v.accessibilityLabel = words.joined(separator: String(system: ", ")) }
         let values = all.compactMap(\.accessibilityValue).filter { !$0.isEmpty }
-        if !values.isEmpty { v.accessibilityValue = values.joined(separator: ", ") }
+        if !values.isEmpty { v.accessibilityValue = values.joined(separator: String(system: ", ")) }
         v.accessibilityHint = all.lazy.compactMap(\.accessibilityHint).first
         v.accessibilityIdentifier = all.lazy.filter { ($0 as? Voiced)?.isMore != true }.compactMap(\.accessibilityIdentifier).first
         for one in all { v.accessibilityTraits.formUnion(one.accessibilityTraits) }

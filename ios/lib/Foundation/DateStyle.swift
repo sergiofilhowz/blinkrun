@@ -56,7 +56,8 @@ extension Date {
             (c.firstWeekday, c.minimumDaysInFirstWeek) = (first, least)
             return c
         }
-        public func format(_ d: Date) -> String { let s = pattern.text(d, used, locale); return capitalizationContext == .beginningOfSentence ? capitalizationContext.apply(s) : s }
+        public func format(_ d: Date) -> String { pattern.text(d, used, locale, context: capitalizationContext.meant) }
+        func attributed(_ d: Date) -> AttributedString { AttributedString(fields: { pattern.text(d, used, locale, context: capitalizationContext.meant, told: $0) }, locale.held) }
         public var parseStrategy: Self { self }
         public func parse(_ s: String) throws -> Date { guard let (_, d) = start(s, lenient: true) else { throw unformatted(s, format(.now)) }; return d }
         /// The date that a text starts with, and how many bytes it is.
@@ -233,7 +234,9 @@ extension Date {
         public var locale: Locale?, timeZone: TimeZone, calendar: Calendar
         public init(format: FormatString, locale: Locale? = nil, timeZone: TimeZone, calendar: Calendar) { (said, self.locale, self.timeZone, self.calendar) = (format.said, locale, timeZone, calendar) }
         public func locale(_ l: Locale) -> Self { var s = self; s.locale = l; return s }
-        public func format(_ d: Date) -> String { var c = calendar; c.timeZone = timeZone; return DatePattern.held(said).text(d, c, locale ?? Locale(identifier: "")) }
+        public func format(_ d: Date) -> String { text(d) }
+        func text(_ d: Date, told: ((UInt8, Int, Int) -> Void)? = nil) -> String { var c = calendar; c.timeZone = timeZone; return DatePattern.held(said).text(d, c, locale ?? Locale(identifier: ""), told: told) }
+        func attributed(_ d: Date) -> AttributedString { AttributedString(fields: { text(d, told: $0) }, (locale ?? Locale(identifier: "")).held) }
     }
     public struct ParseStrategy: Foundation.ParseStrategy, Sendable {
         public let format: String
