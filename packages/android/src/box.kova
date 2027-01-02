@@ -117,8 +117,9 @@ fn (d: Device).command(before: own List<String>, inside: []String, log: ?String)
     add_bind(mut out, "--ro-bind", "${d.home}/linkerconfig", "/linkerconfig")
     add_words(mut out, FOLDERS)
     add_bind(mut out, "--ro-bind-try", "${d.home}/root/product", "/product")
-    // Where Android looks for the driver of the GPU.
+    // Where Android looks for the driver of the GPU, and for the sound of native code.
     add_bind(mut out, "--ro-bind", "${d.parts}/libkovanatives.so", "/vendor/lib64/egl/libGLES.so")
+    add_bind(mut out, "--ro-bind", "${d.parts}/libkovanatives.so", "/system/lib64/libaaudio.so")
     add_bind(mut out, "--ro-bind", "${d.home}/properties", "/dev/__properties__")
     if log != null {
         add_bind(mut out, "--bind", log, "/dev/socket")

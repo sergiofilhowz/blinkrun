@@ -13,7 +13,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-/** A page in the app's window: it is laid out, its script runs, it is seen and it hears a finger. */
+/** A page in the app's window: it is laid out, its script runs, it is seen, it hears a finger and it makes a sound. */
 public class PageTest extends InstrumentationTestCase {
     private interface Is { boolean so(); }
     private static void until(String what, Is is) { for (long end = SystemClock.uptimeMillis() + 20_000; !is.so(); SystemClock.sleep(50)) if (SystemClock.uptimeMillis() > end) fail("waited for " + what); }
@@ -26,7 +26,7 @@ public class PageTest extends InstrumentationTestCase {
         Instrumentation n = getInstrumentation(); HelloActivity a = (HelloActivity) n.startActivitySync(new Intent(Intent.ACTION_MAIN).setClassName("kova.hello", "kova.hello.HelloActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         List<String> said = Collections.synchronizedList(new ArrayList<>()); WebView[] w = {null};
         n.runOnMainSync(() -> {
-            w[0] = new WebView(a); a.setContentView(w[0], new ViewGroup.LayoutParams(-1, -1)); w[0].getSettings().setJavaScriptEnabled(true);
+            w[0] = new WebView(a); a.setContentView(w[0], new ViewGroup.LayoutParams(-1, -1)); w[0].getSettings().setJavaScriptEnabled(true); w[0].getSettings().setMediaPlaybackRequiresUserGesture(false);
             w[0].addJavascriptInterface(new Object() { @JavascriptInterface public void say(String what) { said.add(what); } }, "told");
             w[0].setWebViewClient(new WebViewClient() { @Override public void onPageFinished(WebView v, String url) { said.add("finished"); } });
             w[0].loadDataWithBaseURL("https://example.com/", PAGE, "text/html", "utf-8", null);
@@ -41,6 +41,11 @@ public class PageTest extends InstrumentationTestCase {
         until("the click: " + said, () -> said.toString().contains("clicked 1"));
         assertEquals("a call without end", "\"RangeError\"", ask(w[0], "(() => { const f = () => f() + 1; try { f() } catch (e) { return e.name } })()"));
         t = SystemClock.uptimeMillis(); for (int i = 0; i <= 13; i++) finger(t, i == 0 ? 0 : i == 13 ? 1 : 2, x, y + (int) (100 * d) - (int) (12 * d * Math.min(i, 12)));
-        until("the page to follow the finger", () -> Double.parseDouble(ask(w[0], "scrollY")) > 40); n.runOnMainSync(w[0]::destroy); a.finish();
+        until("the page to follow the finger", () -> Double.parseDouble(ask(w[0], "scrollY")) > 40);
+        // What it plays is played by native code: the system knows of it, and it goes on in time
+        android.media.AudioManager m = a.getSystemService(android.media.AudioManager.class); assertEquals("players before", 0, m.getActivePlaybackConfigurations().size());
+        ask(w[0], "window.c = new AudioContext(), o = c.createOscillator(), o.connect(c.destination), o.start(), 1"); until("the page to play", () -> Double.parseDouble(ask(w[0], "c.currentTime")) > 0.5);
+        assertEquals("players", 1, m.getActivePlaybackConfigurations().size()); ask(w[0], "c.suspend(), 1"); until("the page to be silent", () -> m.getActivePlaybackConfigurations().isEmpty());
+        n.runOnMainSync(w[0]::destroy); a.finish();
     }
 }

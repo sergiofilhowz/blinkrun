@@ -32,6 +32,7 @@ final class Natives {
                 "android.view.Surface", "android.graphics.HardwareRenderer", "android.view.DisplayEventReceiver",
                 "android.window.ScreenCapture", "android.hardware.HardwareBuffer", "android.media.MediaCodecList", "android.media.AudioSystem", "android.media.AudioPortEventHandler", "android.media.AudioRecord", "android.media.AudioTrack", "android.media.audiofx.AudioEffect", "android.media.audiofx.Visualizer", "android.hardware.SystemSensorManager", "android.hardware.SystemSensorManager$BaseEventQueue"}) all(Class.forName(c, false, Natives.class.getClassLoader()));
         ours(android.media.AudioRecord.class, Sound.Record.class); ours(android.media.AudioTrack.class, Sound.Track.class); ours(android.media.AudioSystem.class, Sound.System_.class); ours(android.media.audiofx.AudioEffect.class, Sound.Effect.class); ours(android.media.audiofx.Visualizer.class, Sound.Look.class);
+        streams(Sound.class);
         ours(android.media.MediaCodecList.class, Codecs.All.class); ours(android.media.MediaCodec.class, Codecs.One.class);
         ours(android.graphics.animation.RenderNodeAnimator.class, Render.Animator.class);
         bind(android.graphics.Bitmap.class, "nativeWrapHardwareBufferBitmap", "(Landroid/hardware/HardwareBuffer;J)Landroid/graphics/Bitmap;", PICTURE);
@@ -63,6 +64,8 @@ final class Natives {
         });
     }
     static native boolean stopped();
+    /** [to] hears of the sound of native code. */
+    static native void streams(Class<?> to);
     /** The pages of web views that are in the frame, [w] by [h]. */
     private static native void drawPages(int w, int h);
 

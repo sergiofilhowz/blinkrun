@@ -70,3 +70,6 @@ ONE void kova_pages(int w, int h) {
     if (any) { wide = w > 0 ? w : 1; high = h > 0 ? h : 1; wake(); while (work) pthread_cond_wait(&changed, &lock); }
     pthread_mutex_unlock(&lock);
 }
+
+/** How native code says that it plays (aaudio.c): natives.c knows the way to Java. */
+ONE int (*kova_sound)(int, int, int, int);

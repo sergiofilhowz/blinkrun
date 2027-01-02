@@ -37,6 +37,17 @@ extern void kova_page(int) __attribute__((weak)), kova_pages(int, int) __attribu
 static void page(JNIEnv *env, jclass c, jlong canvas, jint functor) { if (kova_page) kova_page(functor); }
 JNIEXPORT void JNICALL Java_kova_Natives_drawPages(JNIEnv *env, jclass c, jint w, jint h) { if (kova_pages) kova_pages(w, h); }
 
+// A stream of native code starts, stops or goes (aaudio.c), on any thread
+extern int (*kova_sound)(int, int, int, int) __attribute__((weak));
+static JavaVM *vm; static jclass sound; static jmethodID stream;
+static int sounds(int player, int event, int usage, int content) {
+    JNIEnv *env; int ours = (*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK; if (ours && (*vm)->AttachCurrentThread(vm, &env, 0) != JNI_OK) return 0;
+    int is = (*env)->CallStaticIntMethod(env, sound, stream, player, event, usage, content); if (ours) (*vm)->DetachCurrentThread(vm); return is;
+}
+JNIEXPORT void JNICALL Java_kova_Natives_streams(JNIEnv *env, jclass c, jclass to) {
+    (*env)->GetJavaVM(env, &vm); sound = (*env)->NewGlobalRef(env, to); stream = (*env)->GetStaticMethodID(env, to, "stream", "(IIII)I"); if (&kova_sound) kova_sound = sounds;
+}
+
 JNIEXPORT void JNICALL Java_kova_Natives_bind(JNIEnv *env, jclass c, jclass target, jstring name, jstring signature, jint kind) {
     static void *const kinds[] = {(void *)zero, (void *)one, (void *)handle, (void *)finalizer, (void *)display, (void *)vsync, (void *)latest, (void *)root, (void *)surface, (void *)listener, (void *)picture, (void *)usage, (void *)work, (void *)draw, (void *)copy, (void *)transaction, (void *)page};
     if (!natives) {
