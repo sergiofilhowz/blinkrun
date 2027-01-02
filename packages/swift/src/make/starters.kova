@@ -1,0 +1,161 @@
+// Variables that give others their first value: `@storageRestrictions(initializes: _x) init(new)`
+// among the accessors. What is made is all zeros before, so that what it sets can be put there like
+// what an `init` sets that may have been there already.
+
+import swiftc::lang
+
+// Whether what is given to a variable here is its first value: in an `init`, as long as not all of
+// its type's fields have one. Apple's compiler goes through all ways to there; here a field counts
+// that got its value on the way every `init` goes.
+fn (m: Maker).is_begun(frame: usize, decl: u32) bool {
+    for one in m.w.nominals[usize(m.w.decl(m.w.holder(decl)).info)].fields {
+        let sure: bool = m.sure.contains((u64(m.frames[frame].id) << 32) | u64(one))
+        let first: bool = m.has_first(one) || m.w.is_started(one)
+        if !first && !m.is_set(frame, one) && !sure {
+            return false
+        }
+    }
+    return true
+}
+
+// The `init` that a frame is of, where `name` is its `self` and it gives a variable its first value
+// by what that one has among its accessors; or null
+fn (m: Maker).starting(decl: u32, name: u32) ?usize {
+    let own_self: ?usize = m.making(name)
+    if own_self == null || own_self != m.at || m.deferring > 0 || m.w.init_accessor(decl) == 0 {
+        return null
+    }
+    if !m.is_own_field(own_self, decl) || m.is_begun(own_self, decl) {
+        return null
+    }
+    return own_self
+}
+
+// Runs the `init` among the accessors of a variable, in the function that gives it the value.
+fn (m: mut Maker)->start_by(decl: u32, type: u32, self: Val, v: Val) {
+    m->check(decl)
+    m->prepare(decl)
+    let accessor: u32 = m.w.init_accessor(decl)
+    let at: usize = m.at
+    let node: u32 = m.node
+    let mark: u32 = m.mark()
+    let value: Val = m->steady(m->solid(v))
+    m->nest()
+    let frame: usize = m->push_frame(decl, m.w->generics_of(decl), m->pack_of(type), type)
+    m.frames[frame].inst = m.frames[at].inst
+    m.frames[frame].spot = m.frames[at].spot
+    m.frames[frame].base = m.mark()
+    m.frames[frame].exit = m.c->label()
+    m.frames[frame].result = lang::T_VOID
+    let name: u32 = m.w->self_decl(decl)
+    m.frames[frame].self_decl = name
+    m.frames[frame].how = Sh.Value
+    if m.is_class(type) {
+        m.frames[frame].how = Sh.Object
+    }
+    var here: Val = self
+    here.end = 0
+    m->bind(name, here, m.is_class(type))
+    let new: u32 = m.local_at(accessor)
+    if new != 0 {
+        var one: Val = value
+        one.end = 0
+        m->bind(new, one, true)
+    }
+    m->run_block(m.w.field(m.w.node(accessor).c, lang::AC_BODY))
+    m.at = at
+    m.node = node
+    m->close(mark)
+}
+
+// A variable of these gets its value in an `init`: so do the fields that it gives theirs.
+fn (m: mut Maker)->mind_started(statement: u32) {
+    let n: lang::Node = m.w.node(statement)
+    if n.kind != lang::Nk.Assign || m.c.ended() {
+        return
+    }
+    let set: u32 = m.names_of(n.a).main.decl
+    if set == 0 {
+        return
+    }
+    let id: u64 = u64(m.frames[m.at].id) << 32
+    m.sure->add(id | u64(set))
+    for one in m.w.started_by(set) {
+        m.sure->add(id | u64(one))
+    }
+}
+
+// The values that a type says for such variables itself, once the fields have theirs.
+fn (m: mut Maker)->start_all(type: u32, self: Val, given: List<Val>, which: List<i32>) {
+    let info: usize = usize(m.w.decl(m.decl_of(type)).info)
+    let all: List<u32> = m.w.nominals[info].starters.clone()
+    for i, one in all {
+        let mark: u32 = m.mark()
+        let to: u32 = m->type_of_decl(one, m->pack_of(type), type)
+        if i < which.len() && which[i] >= 0 {
+            m->start_by(one, type, self, m->convert(given[usize(which[i])], to))
+        } else if m.w.has_value(one) {
+            m->start_by(one, type, self, m->first_value(one, to, type))
+        }
+        m->close(mark)
+    }
+}
+
+// The `init` that nobody wrote, of a struct that has such variables
+fn (m: mut Maker)->join_started(r: Request, args: []Val) Val {
+    let type: u32 = r.self_type
+    let d: lang::Decl = m.w.decl(r.decl)
+    let l: Layout = m->layout(type)
+    let info: usize = usize(m.w.decl(m.decl_of(type)).info)
+    var given = List<Val>.new()
+    for a in args {
+        given->push(m->steady(m->loaded(a)))
+    }
+    let place: Val = m->room(type)
+    m->nest()
+    m.c->clear(m->address_of(place), i64(l.size))
+    let end: u32 = m->push_end(Ew.DropSafe, place)
+    let at: usize = m.at
+    let whole: Val = m.whole
+    let whole_of: u32 = m.whole_of
+    m.whole_of = 0
+    for i in 0..<usize(l.fields) {
+        let f: FieldAt = m.field_at(l, i)
+        let k: i32 = m.given_at(d, f.decl)
+        let mark: u32 = m.mark()
+        var v: Val = Val.nothing(lang::T_ERROR)
+        if k >= 0 {
+            v = m->field_from(f, given[usize(k)], r)
+        } else if m.has_first(f.decl) {
+            v = m->first_value(f.decl, f.type, type)
+        }
+        if v.type != lang::T_ERROR {
+            let to: Val = m->field_of(place, f.decl, type)
+            m->put(v, to.base, to.at)
+        }
+        m->close(mark)
+    }
+    var which = List<i32>.new()
+    for one in m.w.nominals[info].starters {
+        which->push(m.given_at(d, one))
+    }
+    m->start_all(type, place, given, which)
+    m.at = at
+    m.whole = whole
+    m.whole_of = whole_of
+    m->cancel(end)
+    var out: Val = m->loaded(place)
+    out.shaky = false
+    return m->owed(out)
+}
+
+// Which of the parameters of the `init` that nobody wrote is for a variable, or -1
+fn (m: Maker).given_at(d: lang::Decl, decl: u32) i32 {
+    for k in 0..<usize(d.count) {
+        let p: lang::ParamInfo = m.w.params[usize(d.info) + k]
+        if p.node == m.w.decl(decl).node && p.name == m.w.decl(decl).name {
+            return i32(k)
+        }
+    }
+    return -1
+}

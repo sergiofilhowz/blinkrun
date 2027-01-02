@@ -24,6 +24,14 @@ import Speaking
         case "Floor":
             let name = after("var", in: decl)
             return role == "peer" ? ("private var _\(name) = 0", nil) : ("{\n    get { _\(name) }\n    set { _\(name) = Swift.max(0, newValue) }\n}", nil)
+        case "Seen":
+            let name = after("var", in: decl)
+            guard role == "peer" else { return ("{\n    @storageRestrictions(initializes: _\(name)) init(first) { _\(name) = first }\n    get { _\(name) }\n    set { _\(name) = newValue; sets += 1 }\n}", nil) }
+            let kept = decl[(decl.range(of: "var ")?.upperBound ?? decl.startIndex)...]
+            // In two pieces: by the whole word it is known who asks where the macro is, and this doesn't.
+            let moved = "#sourceLoc" + "ation"
+            return ("@Silent private var _\(kept)\nvar $\(name): (String, Int) {\n    \(moved)(file: \"Shown.swift\", line: 70)\n    let at = #line\n    \(moved)()\n    return (\"\\(_\(name))\", at)\n}", nil)
+        case "Silent": return ("", nil)
         case "AllFloor": return (decl.contains("var ") ? "@Floor" : "", nil)
         default: return (nil, "nobody makes that")
         }

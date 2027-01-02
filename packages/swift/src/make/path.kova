@@ -419,7 +419,15 @@ fn (m: mut Maker)->path_to(node: u32) u32 {
 // The code of a path, with what it holds.
 fn (m: mut Maker)->path_function(kind: Ik, node: u32, type: u32) Val {
     let f: Frame = m.frames[m.at]
-    let key = Key{ kind: kind, decl: f.decl, node: node, pack: f.pack, type: f.self_type, b: type }
+    let key = Key{
+        kind: kind,
+        decl: f.decl,
+        node: node,
+        pack: f.pack,
+        type: f.self_type,
+        b: type,
+        called: f.called,
+    }
     let id: u32 = m->instance(key)
     if m.w.node(node).kind != lang::Nk.KeyPath {
         return m->code_value(id, type)
@@ -448,6 +456,7 @@ fn (m: mut Maker)->make_path(id: u32, key: Key) {
     }
     let g: u32 = m.w->generics_of(key.decl)
     let frame: usize = m->push_frame(key.decl, g, key.pack, key.type)
+    m.frames[frame].called = key.called
     m.frames[frame].inst = id
     m.node = key.node
     let result: u32 = m.w.types.result(key.b)

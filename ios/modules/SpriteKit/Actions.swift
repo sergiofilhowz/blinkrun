@@ -16,14 +16,16 @@ enum Part { case x, y, turn, wide, high, width, height, alpha, speed, mix, red, 
         case turns(CGFloat), waits(Double, CGFloat), all([SKAction]), each([SKAction]), again(SKAction, Int?)
         case once((SKNode) -> Void), goesOn((SKNode, CGFloat) -> Void), pushes((SKNode, CGFloat) -> Void)
         case colours(UIColor, CGFloat?), pictures([SKTexture], resize: Bool, restore: Bool), path(CGPath, offset: Bool, orient: Bool, back: Bool)
-        case child(String, SKAction), sound(String, waits: Bool), nothing
+        case child(String, SKAction), sound(String, waits: Bool), hides(Bool), leaves, nothing
     }
     let kind: Kind, back: Kind?
     private var seconds: TimeInterval
     init(_ k: Kind, _ d: TimeInterval = 0, back: Kind? = nil) { (kind, seconds, self.back) = (k, d, back); super.init() }
     public convenience override init() { self.init(.nothing) }
-    public required init?(coder: NSCoder) { unready("an action out of an archive") }
-    open func encode(with coder: NSCoder) { unready("an action in an archive") }
+    public required init?(coder c: NSCoder) { (kind, seconds) = Self.read(Self.self, c); back = nil; super.init(); timingMode = SKActionTimingMode(rawValue: c.decodeInteger(forKey: "_timingMode")) ?? .linear }
+    open func encode(with c: NSCoder) { write(c) }
+    open override var classForKeyedArchiver: AnyClass? { called.1 ?? super.classForKeyedArchiver }
+    open override var description: String { "<\(called.0): 0x\(String(UInt(bitPattern: Unmanaged.passUnretained(self).toOpaque()), radix: 16))>" }
     nonisolated open class var supportsSecureCoding: Bool { true }
     public convenience init?(named: String) { unready("an action of Xcode's editor (\(named))") }
     public convenience init?(named: String, duration: TimeInterval) { unready("an action of Xcode's editor (\(named))") }
@@ -37,7 +39,7 @@ enum Part { case x, y, turn, wide, high, width, height, alpha, speed, mix, red, 
             switch kind {
             case .all(let a): a.map { $0.duration / Double(max($0.speed, 1e-9)) }.max() ?? 0
             case .each(let a): a.reduce(0) { $0 + $1.duration / Double(max($1.speed, 1e-9)) }
-            case .again(let a, let n): n.map { a.duration * Double($0) } ?? .infinity
+            case .again(let a, let n): a.duration * Double(n ?? 0)
             default: seconds
             }
         }
@@ -53,20 +55,14 @@ enum Part { case x, y, turn, wide, high, width, height, alpha, speed, mix, red, 
     /// How far it is after a part of its time
     func eased(_ t: CGFloat) -> CGFloat {
         if isOwn { return CGFloat(timingFunction(Float(t))) }
-        switch timingMode { case .linear: return t; case .easeIn: return Self.bend(0.42, 1, t); case .easeOut: return Self.bend(0, 0.58, t); case .easeInEaseOut: return Self.bend(0.42, 0.58, t) }
+        switch timingMode { case .linear: return t; case .easeIn: return t * t * (2 - t); case .easeOut: return t * (1 + t - t * t); case .easeInEaseOut: return t * t * (3 - 2 * t) }
     }
-    /// The curve of an animation from corner to corner, whose two points lie at the bottom and at the top
-    private static func bend(_ a: CGFloat, _ b: CGFloat, _ x: CGFloat) -> CGFloat {
-        if x <= 0 || x >= 1 { return max(0, min(1, x)) }
-        var low: CGFloat = 0, high: CGFloat = 1, t = x
-        for _ in 0..<24 { let s = 1 - t, at = 3 * s * s * t * a + 3 * s * t * t * b + t * t * t; if at < x { low = t } else { high = t }; t = (low + high) / 2 }
-        return t * t * (3 - 2 * t)
-    }
-    /// What can't be taken back does nothing, for as long.
+    /// What can't be taken back does nothing, for as long, except that to fade takes no time then either.
     open func reversed() -> SKAction {
         switch kind {
         case .adds(let all): same(.adds(all.map { ($0.0, -$0.1) }), nil)
         case .times(let all): same(.times(all.map { ($0.0, $0.1 == 0 ? 0 : 1 / $0.1) }), nil)
+        case .sets(let all) where all.first?.0 == .alpha: SKAction(.nothing)
         case .sets, .turns, .colours: same(back ?? .waits(seconds, 0), back == nil ? nil : kind)
         case .all(let all): same(.all(all.map { $0.reversed() }), nil)
         case .each(let all): same(.each(all.reversed().map { $0.reversed() }), nil)
@@ -74,7 +70,7 @@ enum Part { case x, y, turn, wide, high, width, height, alpha, speed, mix, red, 
         case .child(let n, let a): same(.child(n, a.reversed()), nil)
         case .pictures(let all, let resize, let restore): same(.pictures(all.reversed(), resize: resize, restore: restore), nil)
         case .path(let p, let offset, let orient, let back): same(.path(p, offset: offset, orient: orient, back: !back), nil)
-        case .once: same(back ?? kind, back == nil ? nil : kind)
+        case .hides(let on): same(.hides(!on), nil)
         default: same(kind, nil)
         }
     }
@@ -114,12 +110,12 @@ enum Part { case x, y, turn, wide, high, width, height, alpha, speed, mix, red, 
     open class func follow(_ p: CGPath, asOffset o: Bool, orientToPath t: Bool, speed: CGFloat) -> SKAction { follow(p, asOffset: o, orientToPath: t, duration: speed > 0 ? TimeInterval(Trail(p).long / speed) : 0) }
 
     // MARK: How it looks
-    open class func fadeIn(withDuration d: TimeInterval) -> SKAction { SKAction(.sets([(.alpha, 1)]), d, back: .sets([(.alpha, 0)])) }
-    open class func fadeOut(withDuration d: TimeInterval) -> SKAction { SKAction(.sets([(.alpha, 0)]), d, back: .sets([(.alpha, 1)])) }
+    open class func fadeIn(withDuration d: TimeInterval) -> SKAction { SKAction(.sets([(.alpha, 1)]), d) }
+    open class func fadeOut(withDuration d: TimeInterval) -> SKAction { SKAction(.sets([(.alpha, 0)]), d) }
     open class func fadeAlpha(by a: CGFloat, duration d: TimeInterval) -> SKAction { SKAction(.adds([(.alpha, a)]), d) }
     open class func fadeAlpha(to a: CGFloat, duration d: TimeInterval) -> SKAction { SKAction(.sets([(.alpha, a)]), d) }
-    open class func hide() -> SKAction { SKAction(.once { $0.isHidden = true }, back: .once { $0.isHidden = false }) }
-    open class func unhide() -> SKAction { SKAction(.once { $0.isHidden = false }, back: .once { $0.isHidden = true }) }
+    open class func hide() -> SKAction { SKAction(.hides(true)) }
+    open class func unhide() -> SKAction { SKAction(.hides(false)) }
     open class func colorize(with c: UIColor, colorBlendFactor f: CGFloat, duration d: TimeInterval) -> SKAction { SKAction(.colours(c, f), d) }
     open class func colorize(withColorBlendFactor f: CGFloat, duration d: TimeInterval) -> SKAction { SKAction(.sets([(.mix, f)]), d) }
     open class func setTexture(_ t: SKTexture) -> SKAction { setTexture(t, resize: false) }
@@ -144,7 +140,7 @@ enum Part { case x, y, turn, wide, high, width, height, alpha, speed, mix, red, 
     open class func run(_ a: SKAction, onChildWithName n: String) -> SKAction { SKAction(.child(n, a.copy() as! SKAction)) }
     open class func speed(by s: CGFloat, duration d: TimeInterval) -> SKAction { SKAction(.adds([(.speed, s)]), d) }
     open class func speed(to s: CGFloat, duration d: TimeInterval) -> SKAction { SKAction(.sets([(.speed, s)]), d) }
-    open class func removeFromParent() -> SKAction { SKAction(.once { $0.removeFromParent() }) }
+    open class func removeFromParent() -> SKAction { SKAction(.leaves) }
     open class func run(_ f: @escaping () -> Void) -> SKAction { SKAction(.once { _ in f() }) }
     open class func run(_ f: @escaping () -> Void, queue q: DispatchQueue) -> SKAction { SKAction(.once { _ in q.async { f() } }) }
     open class func perform(_ s: Selector, onTarget o: Any) -> SKAction { SKAction(.once { _ in _ = (o as? NSObject)?.perform(s) }) }
@@ -222,7 +218,7 @@ extension SKNode {
             case .wide: xScale = newValue
             case .high: yScale = newValue
             case .alpha: alpha = newValue
-            case .speed: speed = newValue
+            case .speed: paces(newValue)
             case .mass: body?.mass = newValue
             case .charge: body?.charge = newValue
             case .strength: (self as? SKFieldNode)?.strength = Float(newValue)
@@ -251,7 +247,7 @@ extension CGColor {
 struct Trail {
     private(set) var points: [CGPoint] = [], at: [CGFloat] = []
     var long: CGFloat { at.last ?? 0 }
-    init(_ p: CGPath) { points = p.stops; for i in points.indices { at.append(i == 0 ? 0 : at[i - 1] + hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)) } }
+    init(_ p: CGPath) { points = p.stops(71); for i in points.indices { at.append(i == 0 ? 0 : at[i - 1] + hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)) } }
     /// Where it is after a part of it, and which way it goes there
     func place(_ k: CGFloat) -> (CGPoint, CGFloat) {
         guard points.count > 1 else { return (points.first ?? .zero, 0) }
@@ -260,12 +256,12 @@ struct Trail {
     }
 }
 extension CGPath {
-    /// The points that it goes through, with each curve as many short lines
-    var stops: [CGPoint] {
+    /// The points that it goes through, with each curve as so many short lines
+    func stops(_ n: Int = 24) -> [CGPoint] {
         var all: [CGPoint] = [], first = CGPoint.zero
         applyWithBlock { e in
             let p = e.pointee.points, a = all.last ?? .zero
-            func bend(_ f: (CGFloat, CGFloat) -> CGPoint) { for i in 1...24 { let t = CGFloat(i) / 24; all.append(f(t, 1 - t)) } }
+            func bend(_ f: (CGFloat, CGFloat) -> CGPoint) { for i in 1...n { let t = CGFloat(i) / CGFloat(n); all.append(f(t, 1 - t)) } }
             switch e.pointee.type {
             case .moveToPoint: first = p[0]; all.append(p[0])
             case .addLineToPoint: all.append(p[0])
@@ -309,6 +305,8 @@ extension CGPath {
                 guard let l = inner[0].step(n, left) else { return nil }
                 if isOver { return 0 }
                 (left, turn, inner) = (l, turn + 1, [])
+                // The next one begins with time that is left, or with the next picture.
+                if left <= 0, turn < all.count { return nil }
             }
             return left / quick
         case .again(let a, let count):
@@ -319,15 +317,18 @@ extension CGPath {
                 let still = l >= left
                 (left, turn, inner) = (l, turn + 1, [])
                 // What takes no time is done once with each picture, if it is done for ever.
-                if isOver || count == nil && still { return isOver ? 0 : nil }
+                if isOver { return 0 }
+                if count == nil && still || left <= 0 && turn != count { return nil }
             }
             return left / quick
         default: break
         }
-        at += s
+        // How fast a node is changes by the time of its scene, not by its own.
+        let own = parts.first?.0 == .speed && n.rate > 0 ? n.rate : 1
+        at += s / own
         let k: CGFloat = long > 0 ? CGFloat(min(1, at / long)) : 1
         change(n, action.eased(k), k)
-        return at >= long ? max(0, at - long) / quick : nil
+        return at >= long ? max(0, at - long) * own / quick : nil
     }
     private func begin(_ n: SKNode) {
         long = action.duration
@@ -336,7 +337,8 @@ extension CGPath {
         case .adds(let all): adds = true; from(all) { $1 }
         case .times(let all): adds = true; from(all) { $0 * $1 - $0 }
         case .sets(let all): from(all.compactMap { p, v in v.map { (p, $0) } }) { $1 - $0 }
-        case .turns(let a): from([(.turn, a)]) { v, a in var d = (a - v).truncatingRemainder(dividingBy: 2 * .pi); if d > .pi { d -= 2 * .pi } else if d < -.pi { d += 2 * .pi }; return d }
+        // The short way to an angle begins at the one that is as much as where it is now, and ends at just that angle.
+        case .turns(let a): n.zRotation = a - (a - n.zRotation).remainder(dividingBy: 2 * .pi); from([(.turn, a)]) { $1 - $0 }
         case .colours(let c, let f): let p = c.cgColor.parts; from([(.red, p.0), (.green, p.1), (.blue, p.2), (.clear, p.3)] + (f.map { [(.mix, $0)] } ?? [])) { $1 - $0 }
         case .waits(let d, let r): long = max(0, d + Double(r) * Double.random(in: -0.5...0.5))
         case .path(let p, _, _, _): (trail, start) = (Trail(p), n.position)
@@ -351,13 +353,16 @@ extension CGPath {
         case .adds, .times, .sets, .turns, .colours:
             for (p, from, by) in parts { if adds { let d = by * (k - was); if d != 0 { n[p] += d } } else { n[p] = from + by * k } }
         case .once(let f): f(n)
+        case .hides(let on): n.isHidden = on
+        case .leaves: n.removeFromParent()
         case .goesOn(let f): f(n, CGFloat(min(at, long)))
         case .pushes(let f): f(n, k - was)
+        // As with Apple's it stays where the last picture before its end had it.
         case .path(_, let offset, let orient, let back):
-            guard let (p, way) = trail?.place(back ? 1 - k : k) else { break }
+            guard t < 1 || long <= 0, let (p, way) = trail?.place(back ? 1 - k : k) else { break }
             let from = offset ? trail?.points.first.map { back ? trail!.points.last ?? $0 : $0 } ?? .zero : .zero
             n.position = offset ? CGPoint(x: start.x + p.x - (back ? from.x : 0), y: start.y + p.y - (back ? from.y : 0)) : p
-            if orient { n.zRotation = way - .pi / 2 }
+            if orient, at > 0 { n.zRotation = way - .pi / 2 }
         case .pictures(let all, let resize, let restore):
             guard let s = n as? SKSpriteNode, !all.isEmpty else { break }
             let i = min(all.count - 1, Int(k * CGFloat(all.count) + 1e-6))

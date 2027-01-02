@@ -42,7 +42,7 @@ func together(_ a: Blob, _ b: Blob, _ f: (Float, Float) -> Float) -> Blob {
     }
     return o
 }
-/// Numbers of a layer: as they are, as halves, or as a few bits that stand for them.
+/// Numbers of a layer: as they are, as halves, or as a few bits that stand for them, which are unpacked to halves.
 func weights(_ w: Wire?, channels: Int = 1) -> [Float] {
     guard let w else { return [] }
     if let h = w[2]?.wire, h.count > 0 { return (0..<h.count / 2).map { Float(h.at.loadUnaligned(fromByteOffset: $0 * 2, as: Float16.self)) } }
@@ -54,9 +54,9 @@ func weights(_ w: Wire?, channels: Int = 1) -> [Float] {
         for b in i * bits..<(i + 1) * bits { v = v << 1 | Int(raw.at.load(fromByteOffset: b >> 3, as: UInt8.self) >> UInt8(7 - b & 7)) & 1 }
         return v
     }
-    if let table = q[102]?.wire.floats(1) { return (0..<n).map { let c = code($0); return c < table.count ? table[c] : 0 } }
+    if let table = q[102]?.wire.floats(1) { return (0..<n).map { let c = code($0); return c < table.count ? Float(Float16(table[c])) : 0 } }
     let scale = q[101]?.wire.floats(1) ?? [1], bias = q[101]?.wire.floats(2) ?? [0], each = max(1, n / max(1, max(scale.count, bias.count)))
-    return (0..<n).map { let k = min($0 / each, max(scale.count, bias.count) - 1); return Float(code($0)) * scale[scale.count == 1 ? 0 : k] + (bias.isEmpty ? 0 : bias[bias.count == 1 ? 0 : k]) }
+    return (0..<n).map { let k = min($0 / each, max(scale.count, bias.count) - 1); return Float(Float16(Float(code($0)) * scale[scale.count == 1 ? 0 : k] + (bias.isEmpty ? 0 : bias[bias.count == 1 ? 0 : k]))) }
 }
 /// What bends a number, if it bends all in the same way.
 private func bend(_ w: Wire?) -> (Float) -> Float {
@@ -164,15 +164,16 @@ private func unfolded(_ b: Blob, _ o: Int, _ groups: Int, _ win: Window, _ size:
     }
     return out
 }
-private func pooled(_ b: Blob, _ win: Window, _ way: Int, _ leavesOut: Bool) -> Blob {
-    let s = b.seen, (h, top) = win.steps(s.h, 0), (w, left) = win.steps(s.w, 1), o = Blob(b.picture(s.c, h, w)), area = Float(win.kernel[0] * win.kernel[1])
+/// A mean is of what lies in the picture, whether the file asks for that (`avgPoolExcludePadding`) or not.
+private func pooled(_ b: Blob, _ win: Window, _ way: Int) -> Blob {
+    let s = b.seen, (h, top) = win.steps(s.h, 0), (w, left) = win.steps(s.w, 1), o = Blob(b.picture(s.c, h, w))
     for k in 0..<s.n * s.c {
         let from = b.p + k * s.h * s.w, to = o.p + k * h * w
         for y in 0..<h { let a = max(0, y * win.stride[0] - top), z = min(s.h, y * win.stride[0] - top + win.kernel[0]); for x in 0..<w {
             let c = max(0, x * win.stride[1] - left), d = min(s.w, x * win.stride[1] - left + win.kernel[1])
             var v: Float = way == 0 ? -.greatestFiniteMagnitude : 0
             for i in a..<max(a, z) { let row = from + i * s.w; for j in c..<max(c, d) { let e = row[j]; if way == 0 { if e > v { v = e } } else if way == 1 { v += e } else { v += e * e } } }
-            to[y * w + x] = way == 0 ? v : way == 2 ? v.squareRoot() : v / (leavesOut ? Float(max(1, (z - a) * (d - c))) : area)
+            to[y * w + x] = way == 0 ? v : way == 2 ? v.squareRoot() : v / Float(max(1, (z - a) * (d - c)))
         } }
     }
     return o
@@ -260,7 +261,7 @@ final class Network: Runner {
         for (i, l) in layers.enumerated() { for n in l.from { last[n] = i } }
         for o in d.outputs { last[o.name] = nil }
         if !sure.isEmpty { last[sure] = nil } else if let l = layers.last?.to.first { last[l] = nil }
-        if let labels { d.classLabels = labels.map(\.base) }
+        if let labels { d.classLabels = listed(labels) }
     }
 
     func run(_ g: [String: MLFeatureValue]) throws -> [String: MLFeatureValue] {
@@ -274,6 +275,8 @@ final class Network: Runner {
         }
         var out: [String: MLFeatureValue] = [:]
         if let labels, let b = all[sure.isEmpty ? layers.last?.to.first ?? "" : sure] { out = d.classes(labels, (0..<b.count).map { Double(b.p[$0]) }) }
+        // What the classes' shares were before they had names comes along.
+        if labels != nil, d.predictedProbabilitiesName != nil, let n = sure.isEmpty ? layers.last?.to.first : sure, out[n] == nil, let b = all[n] { out[n] = array((0..<b.count).map { Double(b.p[$0]) }, b.shape, .double) }
         for o in d.outputs where out[o.name] == nil { if let b = all[o.name] { out[o.name] = value(b, o) } }
         return out
     }
@@ -344,9 +347,9 @@ final class Network: Runner {
                 return [k.withUnsafeBufferPointer { back ? unfolded(a[0], o, groups, win, size, $0.baseAddress!, bias) : folded(a[0], o, groups, win, $0.baseAddress!, bias) }]
             }
         case 120:
-            let way = w.int(1), all = w.isTrue(60), out = w.isTrue(50), more = w[32]?.wire.ints(10) ?? []
+            let way = w.int(1), all = w.isTrue(60), more = w[32]?.wire.ints(10) ?? []
             let win = Window(kernel: pair(10, [3, 3]), stride: pair(20, [1, 1]), pads: w.has(32) ? more.count == 2 ? [(more[0], more[0]), (more[1], more[1])] : [(0, 0), (0, 0)] : edges(w[30]?.wire[1]?.wire), same: w.has(31), heavyAbove: w[31]?.wire.int(1) == 1, last: w.has(32))
-            return one { b in all ? pooled(b, Window(kernel: [b.seen.h, b.seen.w]), way, out) : pooled(b, win, way, out) }
+            return one { b in all ? pooled(b, Window(kernel: [b.seen.h, b.seen.w]), way) : pooled(b, win, way) }
         case 130:
             // Two kinds have numbers for each channel.
             if let p = w[25] ?? w[71] {

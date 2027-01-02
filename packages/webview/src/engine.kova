@@ -33,6 +33,8 @@ pub struct Engine {
     next_wire: u64,
     errands: List<Errand>,
     questions: Map<u32, Question>,
+    // Whom the app may speak to without HTTPS.
+    guards: Guards,
     next_question: u32,
     // The number of the last piece of any page's picture.
     next_picture: u32,
@@ -99,6 +101,7 @@ fn Engine.new(line: own Line) Engine {
         next_wire: 1,
         errands: List<Errand>.new(),
         questions: Map<u32, Question>.new(),
+        guards: Guards{ .. },
         next_question: 1,
         next_picture: FIRST_PICTURE,
         now: 0,
@@ -386,6 +389,7 @@ fn (e: mut Engine)->obey(word: own List<u8>) {
         APP_STORES => e->open_store(mut r)
         APP_LETTERS => e->take_letters(mut r)
         APP_RULES => e->take_rules(mut r)
+        APP_GUARDS => e.guards = r->guards()
         APP_SAVES => e->save(id, mut r)
         APP_DROPS_SAVED => e->drop_saved(r->word())
         APP_COOKIES,
@@ -415,8 +419,10 @@ fn (r: mut Reader)->tab_options() web::TabOptions {
     let screen = web::Size{ width: r->real(), height: r->real() }
     let scale: f64 = r->real()
     let agent: String = r->text()
+    let desktop: String = r->text()
     let locale: String = r->text()
     let zone: String = r->text()
+    let edges: [4]f32 = r->edges()
     return web::TabOptions{
         viewport: size,
         screen: screen,
@@ -428,9 +434,12 @@ fn (r: mut Reader)->tab_options() web::TabOptions {
         timezone: own zone,
         scripts: r->flag(),
         in_app: true,
+        desktop_agent: own desktop,
+        edges: edges,
         blocks_popups: r->flag(),
         least_font: r->real(),
         fills_window: r->flag(),
+        films: r->film_ways(),
         ..
     }
 }
@@ -488,6 +497,7 @@ fn (e: mut Engine)->open_view(id: u32, r: mut Reader) {
             at: web::Point{ x: 0, y: 0 },
             focus: [0, 0],
             is_by_finger: false,
+            is_by_keys: false,
             is_closed: false,
             parts: List<Part>.new(),
             next_part: 1,

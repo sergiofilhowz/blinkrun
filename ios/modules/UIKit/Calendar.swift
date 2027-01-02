@@ -12,7 +12,8 @@ import CoreGraphics
     var until: Date? { get }
     /// A day of the month that is seen at first
     var lookedAt: Date { get }
-    func say(_ d: Date, _ template: String, day: DateFormatter.Style, time: DateFormatter.Style) -> String
+    /// By a template; what stands alone may begin with a capital where it has none in a sentence.
+    func say(_ d: Date, _ template: String, alone: Bool) -> String
     func has(_ d: Date) -> Bool
     func isPicked(_ d: Date) -> Bool
     func picks(_ d: Date)
@@ -83,18 +84,19 @@ final class MonthView: UIView {
         let c = own, start = month, count = c.range(of: .day, in: .month, for: start)?.count ?? 30, skip = (c.component(.weekday, from: start) - c.firstWeekday + 7) % 7
         while cells.count > count { cells.removeLast().removeFromSuperview() }
         while cells.count < count { let v = Cell(); v.page = self; cells.append(v); addSubview(v) }
+        let today = c.locale?.nameOfToday ?? "Today"
         for (i, v) in cells.enumerated() {
             let d = c.date(byAdding: .day, value: i, to: start) ?? start
             v.day = d
             v.at = skip + i
-            (v.words, v.isNow, v.isSelected) = ("\(i + 1)", c.isDateInToday(d), picker.isPicked(d))
+            (v.words, v.isNow, v.isSelected) = ((i + 1).formatted(.number.locale(c.locale ?? .current)), c.isDateInToday(d), picker.isPicked(d))
             v.isEnabled = has(d) && picker.has(d)
-            v.accessibilityLabel = (v.isNow ? "Today, " : "") + picker.say(d, "EEEEMMMMd", day: .none, time: .none)
+            v.accessibilityLabel = (v.isNow ? today + ", " : "") + picker.say(d, "EEEEMMMMd", alone: false)
             v.mark = picker.hasMarks ? picker.mark(d) : nil
             v.setNeedsDisplay()
         }
         weeks = (skip + count + 6) / 7
-        title.words = picker.say(start, "yMMMM", day: .none, time: .none)
+        title.words = picker.say(start, "yMMMM", alone: true)
         back.isEnabled = picker.from.map { $0 < start } ?? true
         ahead.isEnabled = picker.until.map { m in c.date(byAdding: .month, value: 1, to: start).map { $0 <= m } ?? true } ?? true
         [title, back, ahead].forEach { $0.setNeedsDisplay() }
@@ -103,7 +105,7 @@ final class MonthView: UIView {
     /// The month with its arrows, and the days.
     var asked: [NSObject] {
         func piece(_ v: Part, _ label: String, _ name: String, _ value: String? = nil, in inside: [NSObject] = []) -> AskedPiece { AskedPiece(v, .button, label, value: value, name: "DatePicker." + name, in: inside, enabled: v.isEnabled) }
-        let parts = [piece(back, String(system: "Previous Month"), "PreviousMonth"), piece(ahead, String(system: "Next Month"), "NextMonth"), piece(title, wheels == nil ? String(system: "Show year picker") : String(system: "Hide year picker"), wheels == nil ? String(system: "Show") : String(system: "Hide"), title.words, in: [AskedPiece(title, .staticText, title.words, CGRect(x: 4, y: 4, width: title.fit - 67 / 3, height: title.bounds.height - 8), in: [])])]
+        let parts = [piece(back, String(system: "Previous Month"), "PreviousMonth"), piece(ahead, String(system: "Next Month"), "NextMonth"), piece(title, wheels == nil ? String(system: "Show year picker") : String(system: "Hide year picker"), wheels == nil ? "Show" : "Hide", title.words, in: [AskedPiece(title, .staticText, title.words, CGRect(x: 4, y: 4, width: title.fit - 67 / 3, height: title.bounds.height - 8), in: [])])]
         let x = isView ? grid(bounds.width).left : 5 / 3, w = isView ? min(391, bounds.width) : bounds.width - 3
         let head = AskedPiece(self, .button, String(system: "Month"), value: title.words, CGRect(x: x, y: 16, width: w, height: 113 / 3), in: parts)
         if let wheels { return [head, wheels] }
@@ -307,5 +309,44 @@ final class PickerPlate: UIView {
         Looks.glass(into: list, .rounded(plate.frame, 34, smooth: true), as: .balloon, dark: traitCollection.userInterfaceStyle == .dark)
         if share < 1 { list.restore() }
         list.restore()
+    }
+}
+
+extension UICalendarView.Decoration {
+    /// The picture of a mark, in the middle of the room that it has
+    func sign(in v: UIView, under y: CGFloat, _ high: CGFloat) -> [NSObject]? {
+        let name: String
+        switch kind {
+        case .dot: name = "circlebadge.fill"
+        case .image(let i?): guard let n = i.symbolName else { return nil }; name = n
+        default: return nil
+        }
+        let s = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .regular, scale: size == .small ? .small : size == .large ? .large : .medium))?.size ?? .zero
+        func px(_ x: CGFloat) -> CGFloat { (x * 3).rounded() / 3 }
+        return [AskedPiece(v, .image, SymbolWords.low(name), name: name, CGRect(x: px((v.bounds.width - s.width) / 2), y: px(y + (high - s.height) / 2), width: s.width, height: s.height))]
+    }
+}
+extension MonthView {
+    /// What is around the name of a month, the days of the week and each day: a circle behind its number, and room for what stands under it.
+    /// What picks a date has all that in one more view.
+    var shells: [NSObject] {
+        let all = asked
+        guard Asked.isDeep, all.count > 1, let head = (all[0] as? AskedPiece)?.part?.frame.map({ convert($0, from: nil) }) else { return all }
+        func box(_ v: UIView, _ r: CGRect, _ inside: [NSObject] = []) -> NSObject { AskedPiece(v, .other, r, in: inside) }
+        let names = CGRect(x: head.minX, y: 209 / 3, width: head.width, height: 47 / 3), own = CGRect(x: head.minX, y: 0, width: head.width, height: bounds.height)
+        func whole(_ inside: [NSObject], _ beside: [NSObject] = []) -> [NSObject] {
+            let one = box(self, own, inside)
+            return isView ? [one] + beside : [box(self, bounds, [box(self, own, [one] + beside)])]
+        }
+        guard wheels == nil else {
+            return whole([all[0]], [box(self, CGRect(x: head.minX, y: names.minY, width: head.width, height: bounds.height - names.minY - (isView ? 16 : 0)), Array(all.dropFirst()))])
+        }
+        for (c, day) in zip(cells, (all[1] as? AskedPiece)?.part?.inside ?? []) {
+            guard let day = day as? AskedPiece, let number = day.part?.inside else { continue }
+            let low: CGFloat = picker.hasMarks ? 52 / 3 : 0, r = c.bounds, top = CGRect(x: 0, y: 0, width: r.width, height: r.height - low)
+            let round = CGRect(x: ((r.width - 44) * 3 / 2).rounded() / 3, y: ((top.height - 44) * 3 / 2).rounded() / 3, width: 44, height: 44)
+            _ = day.holds([box(c, r, [box(c, top, [box(c, round)] + number)] + (low > 0 ? [box(c, CGRect(x: 2, y: top.maxY - 1 / 3, width: r.width - 4, height: low), c.mark?.sign(in: c, under: top.maxY - 1 / 3, low) ?? c.subviews)] : []))])
+        }
+        return whole([all[0], box(self, names), all[1]])
     }
 }

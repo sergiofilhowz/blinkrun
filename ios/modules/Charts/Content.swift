@@ -160,7 +160,8 @@ extension ChartContent {
     public nonisolated func accessibilityIdentifier(_ s: String) -> some ChartContent { changed { $0.name = s } }
     public nonisolated func accessibilityHidden(_ h: Bool) -> some ChartContent { changed { $0.hidden = h } }
 }
-extension CGSize { init(area: CGFloat) { let side = max(0, area).squareRoot(); self.init(width: side, height: side) } }
+extension CGSize { /// A circle of this area is so wide.
+    init(area: CGFloat) { let side = 2 * (max(0, area) / .pi).squareRoot(); self.init(width: side, height: side) } }
 
 // MARK: Dimensions and ways
 

@@ -555,3 +555,11 @@ open class NSMutableData: NSData, @unchecked Sendable {
         held.replaceSubrange(place(r), with: UnsafeRawBufferPointer(start: bytes, count: length))
     }
 }
+/// Bytes that may go once nobody uses them: whoever made them does, until they say that they have ended.
+open class NSPurgeableData: NSMutableData, NSDiscardableContent, @unchecked Sendable {
+    private var uses = 1, gone = false
+    open func beginContentAccess() -> Bool { if gone { return false }; uses += 1; return true }
+    open func endContentAccess() { uses -= 1 }
+    open func discardContentIfPossible() { if uses <= 0 { gone = true; setData(Data()) } }
+    open func isContentDiscarded() -> Bool { gone }
+}

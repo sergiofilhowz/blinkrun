@@ -96,10 +96,11 @@ fn run_late(place: String, more: []String, io: std::Io) Ran!Failure {
     match begun {
         workers::Begun.There => {
             let cpu = io.cpu()
-            let words: Words!Failure = read_words(args, cpu)
+            var words: Words!Failure = read_words(args, cpu)
             if words.error != null {
                 workers::leave(100)
             } else {
+                words->choose_waits(io)
                 let code: u8!Failure = words.order.run_tests(io)
                 if code.error != null {
                     if say("${code.error}\n", io).error != null {}
@@ -130,7 +131,7 @@ fn is_gone(file: String, io: std::Io) bool!Failure {
 test "a test that never ends is stopped, and its app with it" (io: std::Io) {
     let place: String = try fs::mkdtemp(io)
     try write_late(place, late_app(place), LATE_INSIDE, LATE_OUTSIDE, io)
-    let ran: Ran = try run_late(place, ["--timeout", "3"], io)
+    let ran: Ran = try run_late(place, ["--keep-waits", "--timeout", "3"], io)
     testing::expect(ran.code == 1)
     for name in ["app", "test", "waits"] {
         testing::expect(try is_gone("${place}/${name}", io))

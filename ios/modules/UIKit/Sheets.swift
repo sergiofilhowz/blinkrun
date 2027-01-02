@@ -445,11 +445,6 @@ private final class Pulls: UIGestureRecognizer {
 }
 /// What the presented view is in: with corners of its own, and room at the bottom for the line that leads home.
 final class Panel: UIView {
-    /// What it holds are the views of controllers, each of which has one more around it.
-    private let wraps: Bool
-    init(wraps: Bool = false) { self.wraps = wraps; super.init(frame: .zero) }
-    required init?(coder: NSCoder) { unready() }
-    override var part: AskedPart? { wraps ? AskedPart(.other, subviews.map { AskedPiece(self, .other, bounds, in: [$0]) }) : nil }
     var corners: [CGFloat] = [0, 0, 0, 0] { didSet { layer.corners = corners } }
     var safe = UIEdgeInsets.zero { didSet { if safe != oldValue { clearChanged() } } }
     /// The room that it leaves over a bar.
@@ -644,7 +639,7 @@ final class QuestionView: UIView {
         var all = c.actions.filter { !isBalloon || $0.style != .cancel }
         let cancel = all.filter { $0.style == .cancel }, half = (wide - 40) / 2, font = Answer.font
         all.removeAll { $0.style == .cancel }
-        let two = !isSheet && all.count + cancel.count == 2 && (all + cancel).allSatisfy { NSAttributedString(string: $0.title ?? "", attributes: [.font: font]).lines(font: font).size.width <= half - 24 }
+        let two = !isBalloon && all.count + cancel.count == 2 && (all + cancel).allSatisfy { NSAttributedString(string: $0.title ?? "", attributes: [.font: font]).lines(font: font).size.width <= half - 24 }
         all = two ? cancel + all : all + cancel
         if buttons.map(\.own) != all { buttons.forEach { $0.removeFromSuperview() }; buttons = all.map { a in Answer(a, first: a === c.preferredAction) { [weak c] in c?.answer(a) } }; buttons.forEach(addSubview) }
         for (i, b) in buttons.enumerated() {

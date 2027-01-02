@@ -203,9 +203,9 @@ import CoreGraphics
             if by != 0 { inside.append(ground()) }
             inside.append(ground(by != 0 || now.map { ($0.backgroundColor ?? .clear).cgColor.alpha > 0 || $0.customView != nil || $0.image != nil } == true ? [ground()] : []))
         }
-        // The system's own content is all that there is of it.
+        // The system's own content is all that there is of it, and where nobody put anything there is none.
         let content = shown as? UIListContentView ?? contentView
-        inside.append(content.part == nil ? AskedPiece(content, .other, nil, name: content.accessibilityIdentifier, content.bounds, in: content.subviews) : content)
+        if content !== contentView || !content.subviews.isEmpty || content.accessibilityIdentifier != nil { inside.append(content.part == nil ? AskedPiece(content, .other, nil, name: content.accessibilityIdentifier, content.bounds, in: content.subviews) : content) }
         inside += pieces
         var p = AskedPart(.cell, inside)
         p.aside = by
@@ -223,7 +223,7 @@ import CoreGraphics
     /// What is read of it: all its words.
     var name: String {
         func look(_ v: UIView) -> [String] { v.isHidden ? [] : v.isAccessibilityElement ? [v.accessibilityLabel].compactMap { $0 } : v.subviews.flatMap(look) }
-        return super.accessibilityLabel ?? look(contentView).filter { !$0.isEmpty }.joined(separator: ", ")
+        return super.accessibilityLabel ?? look(contentView).filter { !$0.isEmpty }.joined(separator: String(system: ", "))
     }
 }
 extension UICollectionViewCell: Face {}
@@ -378,10 +378,10 @@ final class CellSign: UIView {
         case .outlineDisclosure: return AskedPiece(self, .other, name, in: [sign("chevron.forward", cell?.isOpen == true ? CGRect(x: middle.midX - size.height / 2, y: middle.midY - size.width / 2, width: size.height, height: size.width) : middle)])
         case .popUpMenu: return AskedPiece(self, .button, name, in: [sign("chevron.up.chevron.down", middle)])
         case .label: return AskedPiece(self, .staticText, what.text)
-        case .delete: return ring("minus.circle.fill", "remove")
-        case .insert: return ring("plus.circle.fill", "add")
+        case .delete: return ring("minus.circle.fill", String(system: "remove"))
+        case .insert: return ring("plus.circle.fill", String(system: "add"))
         case .multiselect: let on = cell?.isSelected == true; return AskedPiece(self, .other, name, in: [sign(on ? "checkmark.circle.fill" : "circle", bounds, on ? String(system: "selected") : String(system: "Circle"))], enabled: false, selected: on)
-        case .reorder: return AskedPiece(self, .button, String(system: "Reorder {0}", cell?.first ?? ""), in: [AskedPiece(self, .image, "drag", name: "line.horizontal.3", CGRect(x: 0, y: bounds.midY - 7.5, width: 27, height: 15))])
+        case .reorder: return AskedPiece(self, .button, String(system: "Reorder {0}", cell?.first ?? ""), in: [AskedPiece(self, .image, String(system: "drag"), name: "line.horizontal.3", CGRect(x: 0, y: bounds.midY - 7.5, width: 27, height: 15))])
         case .customView: return self
         }
     }

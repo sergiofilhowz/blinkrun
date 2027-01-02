@@ -12,6 +12,8 @@ protocol CustomPlaygroundDisplayConvertible { var playgroundDescription: Any { g
 @_native("rt.write") func _write(_ text: String, _ stream: Int)
 @_native("rt.read_line") func _readLine(_ out: inout String) -> Bool
 
+// Who hears of what is printed besides, all of it at once
+nonisolated(unsafe) var _playgroundPrintHook: ((String) -> Void)?
 struct _Stdout: TextOutputStream { mutating func write(_ string: String) { _write(string, 1) } }
 
 func print(_ items: Any..., separator: String = " ", terminator: String = "\n") {
@@ -24,6 +26,7 @@ func print(_ items: Any..., separator: String = " ", terminator: String = "\n") 
     }
     out.append(terminator)
     _write(out, 1)
+    if let hook = _playgroundPrintHook { hook(out) }
 }
 func print<Target: TextOutputStream>(_ items: Any..., separator: String = " ", terminator: String = "\n", to output: inout Target) {
     // Whoever writes hears of each part, the first time of nothing.
@@ -56,6 +59,7 @@ func debugPrint(_ items: Any..., separator: String = " ", terminator: String = "
     }
     out.append(terminator)
     _write(out, 1)
+    if let hook = _playgroundPrintHook { hook(out) }
 }
 func readLine(strippingNewline: Bool = true) -> String? {
     var out = ""

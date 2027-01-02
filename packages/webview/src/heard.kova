@@ -181,6 +181,11 @@ fn (r: mut Reciting)->say_element(v: View, page: web::Page, node: u32, depth: u3
         }
         return
     }
+    let parts: List<web::FilmPart> = page.film_parts(node)
+    if parts.len() > 0 {
+        r->say_film(page, node, parts, depth)
+        return
+    }
     let kind: ?u8 = kind_of(page, node)
     if kind == null {
         // Nothing by itself: what is in it stands in its place.
@@ -217,6 +222,31 @@ fn (r: mut Reciting)->say_element(v: View, page: web::Page, node: u32, depth: u3
     r->add(v, page, node, depth, it)
     if kind == HEARD_LINK || kind == HEARD_OTHER {
         r->go_through(v, page, node, depth + 1)
+    }
+}
+
+// The controls of a film, which are no elements of the page.
+fn (r: mut Reciting)->say_film(page: web::Page, node: u32, parts: []web::FilmPart, depth: u32) {
+    let film: web::Rect = page.film_box(node)
+    for one in parts {
+        let words: [2]String = page.film_part_words(node, one.kind)
+        var it = Sound{ kind: HEARD_BUTTON, label: words[0].clone(), .. }
+        if one.kind == web::FilmPartKind.Track {
+            it = Sound{ kind: HEARD_SLIDER, label: words[0].clone(), value: words[1].clone(), .. }
+            it.marks &= ~IS_WITHOUT_VALUE
+        }
+        r.note->word(depth)
+        r.note->byte(it.kind)
+        r.note->byte(it.marks)
+        r.note->word(0)
+        r.note->real(film.x + one.box.x + r.at.x)
+        r.note->real(film.y + one.box.y + r.at.y)
+        r.note->real(one.box.width)
+        r.note->real(one.box.height)
+        r.note->text(it.label)
+        r.note->text(it.value)
+        r.note->text("")
+        r.note->text("")
     }
 }
 

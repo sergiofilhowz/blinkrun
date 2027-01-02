@@ -30,6 +30,19 @@ struct Frame {
     maybe: u32,
     // The one statement that there is in it, or 0
     only: u32,
+    // See `Checked.wraps`
+    wraps: bool = false,
+}
+
+// How many levels of `?` a type has
+fn (w: Program).levels_of(type: u32) usize {
+    var count: usize = 0
+    var at: u32 = w.unwrapped(type)
+    for at != 0 {
+        count += 1
+        at = w.unwrapped(at)
+    }
+    return count
 }
 
 // `[]` or `[:]`
@@ -302,15 +315,21 @@ fn (w: Program).is_implied(node: u32) bool {
     }
 }
 
-// Solves a value that is tested for nil: an optional of something, whatever it is.
-fn (w: mut Program)->solve_tested(node: u32, scope: u32) u32 {
+// Solves a value that is tested for nil: an optional of something, whatever it is. With `goes` it
+// only goes to one, as what isn't optional does too, for a price.
+fn (w: mut Program)->solve_tested(node: u32, scope: u32, goes: bool) u32 {
     let from: Solver = Solver.new(u32(w.vars.len()))
     let saved: Solver = mem::replace(mut w.s, own from)
     w.s.scope = scope
     w.s.ctx = saved.ctx
     w.s.place = saved.place
     let type: u32 = w->visit(node)
-    w->relate(w->head(type), w->optional(w->new_var(node)), Ck.Equal, node)
+    let tested: u32 = w->optional(w->new_var(node))
+    if goes {
+        w->convert(type, tested, node)
+    } else {
+        w->relate(w->head(type), tested, Ck.Equal, node)
+    }
     let out: u32 = w->finish(node, type)
     w->leave(own saved)
     return out
@@ -349,14 +368,42 @@ fn (w: mut Program)->solve_partly(node: u32, written: u32, scope: u32, tested: b
     return out
 }
 
+// Solves the value of an `if let`. Of an `f` that gives no optional, and another that does, it is
+// the other one that is meant.
+fn (w: mut Program)->solve_let(node: u32, scope: u32) u32 {
+    let logged: usize = w.log.len()
+    let told: usize = w.problems.len()
+    let given: u32 = w->solve(node, 0, scope)
+    if given == T_ERROR || w.unwrapped(given) != 0 {
+        return given
+    }
+    let noted: List<Note> = w.log[logged..].clone()
+    let from: usize = w->said_in(told, node)
+    let problems: List<Problem> = w.problems[from..].clone()
+    w.log->keep_first(logged)
+    w->forget(told, node)
+    let again: u32 = w->solve_tested(node, scope, true)
+    if w.unwrapped(again) != 0 && w->said_in(told, node) == w.problems.len() {
+        return again
+    }
+    w.log->keep_first(logged)
+    w->forget(told, node)
+    w.log->append(own noted)
+    w.problems->append(own problems)
+    return given
+}
+
 // Solves the value that a pattern takes apart. `let (a, b) = f()`: an `f` that doesn't give as many
 // parts is not the one that is meant, if there is another.
 fn (w: mut Program)->solve_for(pattern: u32, node: u32, to: u32, scope: u32) u32 {
     let logged: usize = w.log.len()
     let told: usize = w.problems.len()
     let given: u32 = w->solve(node, to, scope)
+    if w.node(pattern).kind != Nk.PatternTuple || to != 0 {
+        return given
+    }
     let count: usize = w.p.tree.count(w.node(pattern).a)
-    if w.node(pattern).kind != Nk.PatternTuple || to != 0 || w.has_parts(given, count) {
+    if w.has_parts(given, count) {
         return given
     }
     let from: usize = w->said_in(told, node)
@@ -464,10 +511,35 @@ fn (w: Program).takes_goal(node: u32) bool {
 // Whether an expression begins with what only its place says: `.b(1, 2)`, `old ? nil : .c`
 fn (w: Program).leaves_implied(node: u32) bool {
     let n: Node = w.node(node)
-    if n.kind == Nk.Ternary {
-        return w.leaves_implied(n.b) || w.leaves_implied(n.c)
+    match n.kind {
+        Nk.Ternary => return w.leaves_implied(n.b) || w.leaves_implied(n.c)
+        // `return [.b]` after one that gives a `[E]`
+        Nk.ArrayLiteral => {
+            for one in w.p.tree.items(n.a) {
+                if !w.leaves_implied(one) {
+                    return false
+                }
+            }
+            return w.p.tree.count(n.a) > 0
+        }
+        Nk.DictionaryLiteral => {
+            for i in 0..<(w.p.tree.count(n.a) / 2) {
+                if !w.leaves_implied(w.p.tree.item(n.a, 2 * i + 1)) {
+                    return false
+                }
+            }
+            return w.p.tree.count(n.a) > 0
+        }
+        Nk.Tuple => {
+            for one in w.p.tree.items(n.a) {
+                if w.leaves_implied(w.node(one).b) {
+                    return true
+                }
+            }
+            return false
+        }
+        _ => return w.is_implied(node)
     }
-    return w.is_implied(node)
 }
 
 // Solves what a loop goes through where the type of its elements is written,
@@ -1189,6 +1261,7 @@ fn (w: mut Program)->check_inside(
         apart: 0,
         maybe: maybe,
         only: w.only_one(node),
+        ..
     }
     var given: u32 = result
     let n: Node = w.node(node)
@@ -1271,6 +1344,7 @@ fn (w: mut Program)->check_inside(
             wrong_node: wrong_node,
             follows: follows,
             wrong_sure: wrong_sure,
+            wraps: f.wraps,
             next: w.checked_at.get(key) ?? 0,
         },
     )
@@ -1336,6 +1410,7 @@ fn (w: mut Program)->each_way(node: u32, scope: u32, to: u32, ways: mut Ways) {
                 apart: 0,
                 maybe: 0,
                 only: 0,
+                ..
             }
             let count: usize = w.p.tree.count(n.a)
             if count == 0 {
@@ -1497,6 +1572,7 @@ fn (w: mut Program)->main_statements(node: u32) {
         apart: 0,
         maybe: 0,
         only: 0,
+        ..
     }
     var at: u32 = 0
     for i in 0..<w.p.tree.count(list) {
@@ -1664,6 +1740,7 @@ fn (w: mut Program)->statement_here(node: u32, scope: u32, f: mut Frame) u32 {
                 return scope
             }
             let type: u32 = w->solve(n.a, f.result, scope)
+            f.wraps = f.wraps || w.levels_of(type) < w.levels_of(f.result)
             if f.result == 0 {
                 if f.found == 0 {
                     f.found = type
@@ -1758,9 +1835,18 @@ fn (w: mut Program)->statement_here(node: u32, scope: u32, f: mut Frame) u32 {
             if out == T_ERROR && f.only == node && f.result == T_VOID && w.nobody_said(told) {
                 // `{ _ in fatal("no") }` that gives nothing, of a `func fatal<T>() -> T`: that is
                 // what its `T` is.
+                let from: usize = w->said_in(told, node)
+                let problems: List<Problem> = w.problems[from..].clone()
+                let notes: List<Note> = w.log[logged..].clone()
                 w.log->keep_first(logged)
-                w->forget(told, node)
-                w->solve(node, T_VOID, scope)
+                w.problems->keep_first(from)
+                if w->solve(node, T_VOID, scope) == T_ERROR {
+                    // Something else is wrong, and was told rightly the first time.
+                    w.log->keep_first(logged)
+                    w.log->append(own notes)
+                    w->forget(from, node)
+                    w.problems->append(own problems)
+                }
             }
         }
     }
@@ -1989,11 +2075,11 @@ fn (w: mut Program)->conditions(list: u32, scope: u32) u32 {
                     type = w->solve_name(node, pattern.a, at)
                     w->keep_name(node)
                 } else if wanted == 0 && w.is_implied(n.b) {
-                    type = w->solve_tested(n.b, at)
+                    type = w->solve_tested(n.b, at, false)
+                } else if wanted == 0 {
+                    type = w->solve_let(n.b, at)
                 } else {
-                    type = w->solve(n.b, wanted, at)
-                }
-                if wanted != 0 {
+                    w->solve(n.b, wanted, at)
                     type = wanted
                 }
                 var inner: u32 = w.unwrapped(type)
@@ -2141,9 +2227,23 @@ fn (w: mut Program)->unwrap_locals(node: u32, scope: u32) {
     w.p.tree->set_b(node, 0)
 }
 
+// Whether these are what `unwrap_locals` made of a wrapped variable: a closure's body may be looked
+// at more than once.
+fn (w: Program).is_unfolded(node: u32) bool {
+    for bind in w.p.tree.items(w.node(node).a) {
+        let pattern: Node = w.node(w.node(bind).a)
+        if pattern.kind == Nk.PatternTyped && w.node(pattern.b).kind == Nk.TypeOf {
+            return true
+        }
+    }
+    return false
+}
+
 fn (w: mut Program)->local_vars(node: u32, scope: u32) u32 {
     w->say_local_plugins(node)
-    w->check_vars(node, false, false)
+    if !w.is_unfolded(node) {
+        w->check_vars(node, false, 0, true)
+    }
     if w.node(node).b != 0 && w.has_wrapper(w.node(node).b) {
         w->unwrap_locals(node, scope)
     }
@@ -2205,7 +2305,7 @@ fn (w: mut Program)->local_vars(node: u32, scope: u32) u32 {
         }
         if type == 0 && b.b == 0 {
             if pattern.kind != Nk.PatternTyped {
-                w->problem(bind, "this has neither a type nor a value")
+                w->problem(b.a, "type annotation missing in pattern")
             }
             type = T_ERROR
         }
@@ -3088,6 +3188,23 @@ fn (w: mut Program)->asked_builder(decl: u32) u32 {
     return 0
 }
 
+// Whether `self` is a `Self` there, and not only one of the class around it: so it is in a member
+// of a class that gives one.
+fn (w: mut Program)->gives_own(decl: u32) bool {
+    let d: Decl = w.decl(decl)
+    if d.kind != Dk.Function && d.kind != Dk.Var && d.kind != Dk.Subscript {
+        return false
+    }
+    if w.decl(w.type_around(decl)).kind != Dk.Class {
+        return false
+    }
+    var type: u32 = w->type_of(decl)
+    if w.types.kind(type) == Kd.Function && d.kind != Dk.Var {
+        type = w.types.result(type)
+    }
+    return w.types.has(type, HAS_DYNAMIC)
+}
+
 // `self` and the parameters
 fn (w: mut Program)->entry_scope(decl: u32) u32 {
     let d: Decl = w.decl(decl)
@@ -3130,6 +3247,9 @@ pub fn (w: mut Program)->self_scope(decl: u32) u32 {
     let d: Decl = w.decl(decl)
     let own_id: u32 = w->self_type(decl)
     var type: u32 = w->reduce(own_id, w->generics_of(decl))
+    if w->gives_own(decl) {
+        type = w.types->make(Kd.Dynamic, type, [])
+    }
     if (d.flags & D_STATIC) != 0 {
         type = w.types->make(Kd.Meta, type, [])
     }
@@ -3150,8 +3270,7 @@ fn (w: mut Program)->check_body(body: u32, scope: u32, result: u32, builder: u32
     if w.node(body).kind == Nk.Body {
         let from: usize = w.p.tree.len()
         block = w.p->body(body)
-        if w.p.failure != null {
-            w->say_failure()
+        if w->say_failure() {
             return
         }
         if !w.modules[usize(w.module_of(w.s.ctx))].library {
@@ -3171,6 +3290,7 @@ fn (w: mut Program)->check_body(body: u32, scope: u32, result: u32, builder: u32
         apart: 0,
         maybe: 0,
         only: w.only_in(block),
+        ..
     }
     let list: u32 = w.node(block).a
     if builder != 0 && !w.has_return(list) {
@@ -3288,7 +3408,7 @@ fn (w: mut Program)->check_accessors(decl: u32) {
         }
         // What an `@Entry` has at first is looked at in its key.
         let away: u32 = D_LOCAL | D_SYNTHETIC | D_WRAPPED | D_COMPUTED
-        let elsewhere: bool = (d.flags & away) != 0
+        let elsewhere: bool = (d.flags & away) != 0 && w.init_accessor(decl) == 0
         if n.b != 0 && !elsewhere && w.is_first(decl) {
             // Its value sees `self` only if it is made later.
             var inside: u32 = 0
@@ -3324,6 +3444,14 @@ fn (w: mut Program)->check_accessors(decl: u32) {
             return
         }
         list = n.c
+        var pattern: u32 = n.a
+        if w.node(pattern).kind == Nk.PatternTyped {
+            pattern = w.node(pattern).a
+        }
+        if w.node(pattern).kind == Nk.PatternTuple {
+            // That only one variable can have a getter is told.
+            list = 0
+        }
     }
     for i in 0..<w.p.tree.count(list) {
         let a: Node = w.node(w.p.tree.item(list, i))
@@ -3335,7 +3463,7 @@ fn (w: mut Program)->check_accessors(decl: u32) {
         var result: u32 = T_VOID
         var builder: u32 = 0
         match a.a {
-            W_SET, W_WILL_SET, W_DID_SET => {
+            W_SET, W_WILL_SET, W_DID_SET, W_INIT => {
                 var name: u32 = w.field(a.c, AC_NAME)
                 if name == 0 {
                     name = W_NEW_VALUE

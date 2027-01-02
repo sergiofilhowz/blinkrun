@@ -81,11 +81,13 @@ extension UIScrollViewDelegate {
         return UIEdgeInsets(top: contentInset.top + (down ? safe.top : 0), left: contentInset.left + (across ? safe.left : 0), bottom: contentInset.bottom + max(down ? safe.bottom : 0, covered), right: contentInset.right + (across ? safe.right : 0))
     }
     /// What of it the keys are over, where it makes room for them by itself
-    var covered: CGFloat = 0
+    @_spi(Modules) public var covered: CGFloat = 0
     private var underBars: Bool { for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.navigationController != nil } }; return false }
     /// What of the room around it goes with the content, as a large title does.
     @_spi(Modules) public var loose = UIEdgeInsets.zero
     /// What its own bars keep clear of: the bars of the screen, and not what the app has put around the content.
+    /// Its insets as the bars that say how far it has scrolled have them.
+    @_spi(Modules) open var insetsOfBars: UIEdgeInsets { adjustedContentInset }
     @_spi(Modules) open var roomOfBars: UIEdgeInsets { let i = adjustedContentInset, c = contentInset; return UIEdgeInsets(top: i.top - c.top - loose.top, left: i.left - c.left, bottom: i.bottom - c.bottom, right: i.right - c.right) }
     /// What fades out at its ends, with all that lies over it there; and how much of the room at its top a large title has.
     @_spi(Modules) open var roomUnderBars: UIEdgeInsets { roomOfBars }
@@ -151,7 +153,7 @@ extension UIScrollViewDelegate {
     /// Whether anybody has seen them yet.
     var hasShownBars: Bool { bars != nil || wasTouched }
     /// A finger was on it, or the keys took some of its room: its bars know then how long it is.
-    var wasTouched = false
+    @_spi(Modules) public var wasTouched = false
     /// Where the content would be if it gave way to the finger altogether.
     var pulled = CGPoint.zero
     /// Whether a finger has moved it since somebody last wanted to know.

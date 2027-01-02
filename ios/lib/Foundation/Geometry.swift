@@ -79,13 +79,14 @@ public func CGPointMake(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y
 public func CGSizeMake(_ width: CGFloat, _ height: CGFloat) -> CGSize { CGSize(width: width, height: height) }
 public func CGRectMake(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect { CGRect(x: x, y: y, width: width, height: height) }
 public func CGVectorMake(_ dx: CGFloat, _ dy: CGFloat) -> CGVector { CGVector(dx: dx, dy: dy) }
-@_foreign public struct CGVector: Hashable, Codable, Sendable {
+@_foreign public struct CGVector: Hashable, Codable, CustomDebugStringConvertible, Sendable {
     public var dx: CGFloat, dy: CGFloat
     public init() { (dx, dy) = (0, 0) }
     public init(dx: CGFloat, dy: CGFloat) { (self.dx, self.dy) = (dx, dy) }
     public init(dx: Double, dy: Double) { (self.dx, self.dy) = (CGFloat(dx), CGFloat(dy)) }
     public init(dx: Int, dy: Int) { (self.dx, self.dy) = (CGFloat(dx), CGFloat(dy)) }
     public static var zero: CGVector { CGVector() }
+    public var debugDescription: String { "(\(dx), \(dy))" }
     public init(from decoder: any Decoder) throws { var all = try decoder.unkeyedContainer(); (dx, dy) = (try all.decode(CGFloat.self), try all.decode(CGFloat.self)) }
     public func encode(to encoder: any Encoder) throws { var all = encoder.unkeyedContainer(); try all.encode(dx); try all.encode(dy) }
 }
@@ -210,15 +211,12 @@ public func CGVectorMake(_ dx: CGFloat, _ dy: CGFloat) -> CGVector { CGVector(dx
     }
 }
 extension CGPoint {
-    public func equalTo(_ other: CGPoint) -> Bool { self == other }
     public func applying(_ t: CGAffineTransform) -> CGPoint { CGPoint(x: t.a * x + t.c * y + t.tx, y: t.b * x + t.d * y + t.ty) }
 }
 extension CGSize {
-    public func equalTo(_ other: CGSize) -> Bool { self == other }
     public func applying(_ t: CGAffineTransform) -> CGSize { CGSize(width: t.a * width + t.c * height, height: t.b * width + t.d * height) }
 }
 extension CGRect {
-    public func equalTo(_ other: CGRect) -> Bool { self == other }
     public func applying(_ t: CGAffineTransform) -> CGRect {
         guard !isNull, !isInfinite else { return self }
         let a = CGPoint(x: minX, y: minY).applying(t), b = CGPoint(x: maxX, y: minY).applying(t), c = CGPoint(x: minX, y: maxY).applying(t), d = CGPoint(x: maxX, y: maxY).applying(t)

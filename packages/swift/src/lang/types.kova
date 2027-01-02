@@ -28,9 +28,32 @@ pub fn (p: mut Parser)->type_whole() u32 {
         inner = p->type_function(inner, at)
     }
     if mods != 0 {
-        return p->node(Nk.TypeMarked, at, inner, mods, 0)
+        let marked: u32 = p->node(Nk.TypeMarked, at, inner, mods, 0)
+        if (p.tree.at(mods).a & MOD_INOUT) != 0 {
+            p.strays->push([marked, STRAY])
+        }
+        return marked
     }
     return inner
+}
+
+// Of no parameter; and of one, but of a subscript or of a case
+const STRAY: u32 = 0
+const STRAY_GIVEN: u32 = 1
+
+// What this type is of is given to a function, so it may say `inout`. Not so a subscript's.
+fn (p: mut Parser)->is_given(type: u32, may: bool) bool {
+    for i in 0..<p.strays.len() {
+        if p.strays[i][0] == type {
+            if may {
+                p.strays->remove_at(i)
+            } else {
+                p.strays[i] = [type, STRAY_GIVEN]
+            }
+            return true
+        }
+    }
+    return false
 }
 
 // `any P`, `some P & Q`. What is left open is the `P` of `any P?`, and the optional is around it.
@@ -167,7 +190,7 @@ fn (p: mut Parser)->type_postfix() u32 {
 
 fn (p: mut Parser)->type_member() u32 {
     if !p.is(Tk.Name) {
-        p->fail(p.tok.at, "the name of a type")
+        p->expected_last("expected identifier in dotted type")
         return 0
     }
     let atom: u32 = p.tok.atom
@@ -184,7 +207,7 @@ fn (p: mut Parser)->type_simple() u32 {
                 return p->node(Nk.TypeHole, at, 0, 0, 0)
             }
             if !p.names() && !p.word(W_BIG_ANY) && !p.word(W_BIG_SELF) {
-                p->fail(at, "a type")
+                p->expected_last("expected type")
                 return 0
             }
             var of: u32 = 0
@@ -217,15 +240,15 @@ fn (p: mut Parser)->type_simple() u32 {
             if p->take_word(W_OF) {
                 // `[3 of Int]`
                 let of: u32 = p->type_whole()
-                p->want(Tk.RightBracket, "`]`")
+                p->want(Tk.RightBracket, "expected ']' in inline array type")
                 return p->node(Nk.TypeArray, at, of, first, 0)
             }
             if p->take(Tk.Colon) {
                 let value: u32 = p->type_whole()
-                p->want(Tk.RightBracket, "`]`")
+                p->want_last(Tk.RightBracket, "expected ']' in dictionary type")
                 return p->node(Nk.TypeDictionary, at, first, value, 0)
             }
-            p->want(Tk.RightBracket, "`]`")
+            p->want_last(Tk.RightBracket, "expected ']' in array type")
             return p->node(Nk.TypeArray, at, first, 0, 0)
         }
         Tk.LeftParen => {
@@ -233,7 +256,7 @@ fn (p: mut Parser)->type_simple() u32 {
             return p->node(Nk.TypeTuple, at, items, 0, 0)
         }
         _ => {
-            p->fail(at, "a type")
+            p->expected_last("expected type")
             return 0
         }
     }
@@ -241,7 +264,7 @@ fn (p: mut Parser)->type_simple() u32 {
 
 // `(Int, label: String, _ x: Int...)`
 fn (p: mut Parser)->type_items() u32 {
-    p->want(Tk.LeftParen, "`(`")
+    p->want(Tk.LeftParen, "expected type")
     var items = List<u32>.new()
     for !p.is(Tk.RightParen) && !p.is(Tk.End) {
         let at: u32 = p.tok.at
@@ -274,11 +297,11 @@ fn (p: mut Parser)->type_items() u32 {
         }
         // A default has no place in a type, but one that is read as an expression may have it.
         items->push(p->node(Nk.TypeItem, at, label, type, more))
-        if !p->take(Tk.Comma) {
+        if !p->has_more(Tk.RightParen) {
             break
         }
     }
-    p->want(Tk.RightParen, "`)`")
+    p->want(Tk.RightParen, "expected ')' at end of tuple list")
     return p.tree->list(items)
 }
 
@@ -303,7 +326,7 @@ fn (p: mut Parser)->effects() Effects {
             if p.is(Tk.LeftParen) {
                 p->next()
                 e.throws = p->type_whole()
-                p->want(Tk.RightParen, "`)`")
+                p->want(Tk.RightParen, "expected ')' after thrown error type")
             }
         } else if p.word(W_RETHROWS) {
             e.bits |= EFFECT_THROWS | EFFECT_RETHROWS
@@ -317,12 +340,15 @@ fn (p: mut Parser)->effects() Effects {
 // What follows the parameters of a function's type; `from` is what was read as their tuple.
 fn (p: mut Parser)->type_function(from: u32, at: u32) u32 {
     let e: Effects = p->effects()
-    p->want(Tk.Arrow, "`->`")
+    p->want(Tk.Arrow, "expected '->' after function parameter tuple")
     let result: u32 = p->type_whole()
     var items: u32 = p.tree.at(from).a
     if p.tree.at(from).kind != Nk.TypeTuple {
         let one: u32 = p->node(Nk.TypeItem, at, 0, from, 0)
         items = p.tree->list([one])
+    }
+    for i in 0..<p.tree.count(items) {
+        p->is_given(p.tree.at(p.tree.item(items, i)).b, true)
     }
     let record: u32 = p.tree->list([e.bits, e.throws])
     return p->node(Nk.TypeFunction, at, items, result, record)
@@ -347,7 +373,7 @@ fn (p: mut Parser)->type_arguments() u32 {
             break
         }
     }
-    p->close_angle()
+    p->close_angle("expected '>' to complete generic argument list")
     return p.tree->list(types)
 }
 
@@ -363,9 +389,9 @@ fn (p: mut Parser)->type_or_number() u32 {
     return p->type_whole()
 }
 
-fn (p: mut Parser)->close_angle() {
+fn (p: mut Parser)->close_angle(text: String) {
     if !p.begins('>') {
-        p->fail(p.tok.at, "`>`")
+        p->expected_last(text)
         return
     }
     p->split(1)
@@ -393,7 +419,7 @@ fn (p: mut Parser)->generics() u32 {
             p->next()
             kind = 2
         }
-        let name: u32 = p->name("the name of a type")
+        let name: u32 = p->name("expected an identifier to name generic parameter")
         var bound: u32 = 0
         if p->take(Tk.Colon) {
             p.repeats += 1
@@ -405,7 +431,7 @@ fn (p: mut Parser)->generics() u32 {
             break
         }
     }
-    p->close_angle()
+    p->close_angle("expected '>' to complete generic parameter list")
     return p.tree->list(out)
 }
 
@@ -425,7 +451,10 @@ fn (p: mut Parser)->requirements() u32 {
             same = 1
             p->next()
         } else {
-            p->want(Tk.Colon, "`:` or `==`")
+            p->want(
+                Tk.Colon,
+                "expected ':' or '==' to indicate a conformance or same-type requirement",
+            )
         }
         let right: u32 = p->type_or_number()
         p.repeats -= 1

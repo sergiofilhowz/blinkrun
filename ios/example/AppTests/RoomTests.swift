@@ -264,7 +264,8 @@ import XCTest
     /// Whether the front of a cell of 100 × 56 has a finger that is that far from its middle. As measured on Apple's.
     private func front<V: View>(_ x: CGFloat, _ y: CGFloat = 0, @ViewBuilder _ v: () -> V) -> Bool {
         let seen = Seen()
-        show(Color.yellow.frame(width: 100, height: 56).overlay { v().onTapGesture { seen.fired += 1 } }.frame(maxWidth: .infinity, maxHeight: .infinity).ignoresSafeArea())
+        // The ground has a tap of its own, as it had there: what a finger is on goes before what it is beside.
+        show(Color.yellow.frame(width: 100, height: 56).onTapGesture {}.overlay { v().onTapGesture { seen.fired += 1 } }.frame(maxWidth: .infinity, maxHeight: .infinity).ignoresSafeArea())
         let f = Finger(CGPoint(x: window.bounds.midX + x, y: window.bounds.midY + y), in: window)
         f.down(); f.up()
         return seen.fired == 1

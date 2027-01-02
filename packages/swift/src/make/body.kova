@@ -246,6 +246,7 @@ fn (m: mut Maker)->frame_for(id: u32, key: Key, self_type: u32) usize {
     let g: u32 = m.w->generics_of(key.decl)
     let at: usize = m->push_frame(key.decl, g, key.pack, self_type)
     m.frames[at].inst = id
+    m.frames[at].called = key.called
     return at
 }
 
@@ -268,7 +269,11 @@ fn (m: mut Maker)->make_member(id: u32, key: Key) {
         m->make_init(key, self_type)
         return
     }
-    let type: u32 = m->type_of_decl(key.decl, key.pack, self_type)
+    var whose: u32 = self_type
+    if key.called != 0 {
+        whose = key.called
+    }
+    let type: u32 = m->type_of_decl(key.decl, key.pack, whose)
     var result: u32 = type
     if m.kind_of(type) == lang::Kd.Function && d.kind != lang::Dk.Var {
         result = m.w.types.result(type)
@@ -304,13 +309,20 @@ fn (m: mut Maker)->make_member(id: u32, key: Key) {
     if key.kind == Ik.Body {
         m->may_turn()
     }
+    if key.called == 0 && key.kind != Ik.Address && m->is_by_class(key.decl) {
+        m->hand_to_class(key, args, new, self, type, out)
+    }
     if context != 0 {
         m.frames[frame].context = context
         m->open_context(d.node, context)
     }
     m->bind_params(key.decl, args)
     if self_type != 0 {
-        m->bind_self(key.decl, self)
+        var own_one: Val = self
+        if key.called != 0 {
+            own_one = self.as_type(m->here(m.w->type_of(m.w->self_decl(key.decl))))
+        }
+        m->bind_self(key.decl, own_one)
     }
     if (d.flags & lang::D_ASYNC) != 0 {
         m->begin_async()
@@ -325,6 +337,50 @@ fn (m: mut Maker)->make_member(id: u32, key: Key) {
     }
     let v: Val = m->body_of(key.decl, key.kind)
     m->give(v, out)
+}
+
+// What is called of another class than the one that this is made for is done by what is made for
+// that one. Nothing of what was given was touched yet.
+fn (m: mut Maker)->hand_to_class(key: Key, args: []Val, new: Val, self: Val, type: u32, out: Val) {
+    let d: lang::Decl = m.w.decl(key.decl)
+    var word: u32 = self.v[0]
+    if !is_static(d) {
+        word = m->class_word(word)
+    }
+    let mine: u32 = m.c->label()
+    let other: u32 = m.c->label()
+    let whose: u32 = m.frames[m.at].self_type
+    m.c->branch_number(code::EQUAL, word, i64(m->info(whose)), mine, other)
+    m.c->put(other)
+    let frame: Frame = m.frames[m.at]
+    let waits: bool = m.awaiting
+    m->pass_on((d.flags & lang::D_ASYNC) != 0)
+    var list = List<u32>.new()
+    for i, a in args {
+        var one: Val = a
+        one.place = (m.w.types.param_flags(type, i) & lang::ARG_INOUT) != 0
+        m->pass(mut list, one)
+    }
+    var what: u32 = 0
+    var how: u32 = 0
+    if key.kind == Ik.Getter {
+        what = 1
+        how = m->getter_how(key.decl)
+    } else if key.kind == Ik.Setter {
+        what = 2
+        m->pass(mut list, new)
+    } else {
+        how = m->how_of(key.decl, type)
+    }
+    list->push(self.v[0])
+    let q: u32 = m->question(
+        Question{ kind: Qk.Called, decl: key.decl, pack: key.pack, type: what },
+    )
+    let t = Target{ kind: Tk.Cell, at: 0, cell: m->cell(q), word: word }
+    m->give(m->emit_call(t, own list, out.type, how), out)
+    m.frames[m.at] = frame
+    m.awaiting = waits
+    m.c->put(mine)
 }
 
 // The body of a function or an accessor in the frame that is now, its names being there. What it
@@ -603,6 +659,7 @@ fn (m: mut Maker)->observe(accessor: u32, v: Val, of: u32) {
     let at: usize = m.at
     let f: Frame = m.frames[at]
     let frame: usize = m->push_frame(f.decl, f.g, f.pack, f.self_type)
+    m.frames[frame].called = f.called
     m.frames[frame].inst = f.inst
     m.frames[frame].outer = at
     m.frames[frame].context = f.context
@@ -889,6 +946,7 @@ fn (m: mut Maker)->init_statements(decl: u32) {
         }
         m->statement(m.w.p.tree.item(list, i))
         m->mind_made(decl, m.w.p.tree.item(list, i))
+        m->mind_started(m.w.p.tree.item(list, i))
     }
 }
 
@@ -986,6 +1044,9 @@ fn (m: mut Maker)->set_first_values(type: u32, self: Val) {
             m->now_set(m.at, field)
         }
         m->close(mark)
+    }
+    if m.w.nominals[info].starters.len() > 0 {
+        m->start_all(type, self, List<Val>.new(), List<i32>.new())
     }
     m->close(before)
     m.whole = whole
@@ -1370,7 +1431,15 @@ fn (m: mut Maker)->run_init(r: Request, args: []Val, object: Val, whole: u32) u3
     } else if (d.flags & lang::D_FAILABLE) != 0 {
         result = m.ids.truth
     }
-    let t = Target{ kind: Tk.Entry, at: m->instance(key), cell: 0, word: 0 }
+    var t = Target{ kind: Tk.Entry, at: 0, cell: 0, word: 0 }
+    if m->is_by_class(r.decl) {
+        let q: u32 = m->question(
+            Question{ kind: Qk.CalledInit, decl: r.decl, pack: r.pack, type: key.b },
+        )
+        t = Target{ kind: Tk.Cell, at: 0, cell: m->cell(q), word: m->class_word(object.v[0]) }
+    } else {
+        t.at = m->instance(key)
+    }
     let v: Val = m->emit_call(t, own list, result, how)
     return v.v[0]
 }
@@ -1636,6 +1705,10 @@ fn (m: mut Maker)->run_deinit(id: u32, decl: u32, type: u32, self: Val) {
     let at: usize = m.at
     let frame: usize = m->push_frame(decl, m.w->generics_of(decl), m->pack_of(type), type)
     m.frames[frame].inst = id
+    if m->is_by_class(decl) {
+        // Each class has an end of its own.
+        m.frames[frame].called = m.frames[0].self_type
+    }
     m.frames[frame].base = m.mark()
     m.frames[frame].exit = m.c->label()
     m->bind(m.w->self_decl(decl), self, true)
@@ -1697,6 +1770,7 @@ fn (m: mut Maker)->make_closure(id: u32, key: Key) {
     let g: u32 = m.w->generics_of(key.decl)
     let frame: usize = m->push_frame(key.decl, g, key.pack, key.type)
     m.frames[frame].inst = id
+    m.frames[frame].called = key.called
     let result: u32 = m.w.types.result(key.b)
     var list = List<u32>.new()
     let out: Val = m->take_result(mut list, result)
@@ -2132,7 +2206,7 @@ fn (m: mut Maker)->make_open(id: u32, key: Key) {
     m->push_frame(key.decl, m.w->generics_of(key.decl), pack, key.b)
     m.frames[0].inst = id
     m.node = d.node
-    let seen: u32 = m->type_of_decl(key.decl, key.pack, key.b)
+    let seen: u32 = m->type_by_open(key.decl, key.pack, which, key.b)
     let real: u32 = m->type_of_decl(key.decl, pack, key.b)
     let result: u32 = m.w.types.result(seen)
     var list = List<u32>.new()
@@ -2643,7 +2717,15 @@ pub fn (m: mut Maker)->answer(question: u32, info: u64) ?u32 {
                 kind = Ik.WitnessSetter
             }
             return m->instance(
-                Key{ kind: kind, decl: q.decl, node: 0, pack: q.pack, type: type, b: q.type },
+                Key{
+                    kind: kind,
+                    decl: q.decl,
+                    node: 0,
+                    pack: q.pack,
+                    type: type,
+                    b: q.type,
+                    called: 0,
+                },
             )
         }
         Qk.Method, Qk.Getter, Qk.Setter => {
@@ -2677,6 +2759,18 @@ pub fn (m: mut Maker)->answer(question: u32, info: u64) ?u32 {
             let found: Found = m->nearest(q.decl, q.pack, type)
             var key: Key = Key.of(Ik.New, found.decl, found.pack)
             key.type = type
+            return m->instance(key)
+        }
+        Qk.Called, Qk.CalledInit => {
+            var key: Key = Key.of(Ik.Body, q.decl, q.pack)
+            key.called = type
+            if q.kind == Qk.CalledInit {
+                key.b = q.type
+            } else if q.type == 1 {
+                key.kind = Ik.Getter
+            } else if q.type == 2 {
+                key.kind = Ik.Setter
+            }
             return m->instance(key)
         }
         Qk.Cast => return m->instance(Key.for_type(Ik.Cast, type, q.type))

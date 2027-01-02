@@ -19,7 +19,11 @@ for name in "${names[@]}"; do
     # The first looks at what a file declares, the second at what it does.
     libs=(--lib=../../ios/lib)
     if grep -qE '^import (SwiftUI|UIKit|CoreGraphics|Testing|CoreTransferable|UniformTypeIdentifiers)' "$file"; then libs+=(--lib=../../ios/modules); fi
-    if [ -d "programs/refused/$name.lib" ]; then libs+=("--lib=programs/refused/$name.lib"); fi
+    # These are its own modules, not a library's, of which less is asked.
+    for own in "programs/refused/$name.lib"/*/; do
+        if [ -d "$own" ]; then libs+=("--in=$(basename "$own")" "$own"*.swift); fi
+    done
+    if [ -d "programs/refused/$name.lib" ]; then libs+=(--in=main); fi
     read -ra ways < <(sed -n '1s,^// ways: ,,p' "$file")
     if [ ${#ways[@]} -gt 0 ]; then
         said=$(timeout -k 2 20 "$in/check" "${libs[@]}" "${ways[@]}" "$file" 2>&1 </dev/null)

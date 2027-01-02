@@ -36,8 +36,25 @@ open class SKRange: NSObject, NSCopying, NSSecureCoding {
     open class func orient(to n: SKNode, offset r: SKRange) -> Self { SKConstraint(.looks(r, .zero, n)) as! Self }
     open class func orient(to p: CGPoint, offset r: SKRange) -> Self { SKConstraint(.looks(r, p, nil)) as! Self }
     open class func orient(to p: CGPoint, in n: SKNode, offset r: SKRange) -> Self { SKConstraint(.looks(r, p, n)) as! Self }
-    public required init?(coder: NSCoder) { unready("a constraint of SpriteKit's out of an archive") }
-    open func encode(with coder: NSCoder) { unready("a constraint of SpriteKit's in an archive") }
+    public required init?(coder c: NSCoder) {
+        func range(_ k: String) -> SKRange? { c.decodeObject(forKey: k) as? SKRange }
+        switch Self.self {
+        case is SKPositionConstraint.Type: kind = .place(range("_xRange"), range("_yRange"))
+        case is SKDistanceConstraint.Type: kind = .distance(range("_distanceRange") ?? .withNoLimits(), c.decodeCGPoint(forKey: "_point"), c.decodeObject(forKey: "_node") as? SKNode)
+        default: unready("a constraint of SpriteKit's out of an archive (\(Self.self))")
+        }
+        super.init()
+        (enabled, referenceNode) = (!c.containsValue(forKey: "_enabled") || c.decodeBool(forKey: "_enabled"), c.decodeObject(forKey: "_referenceNode") as? SKNode)
+    }
+    open override var classForKeyedArchiver: AnyClass? { switch kind { case .place: SKPositionConstraint.self; case .distance: SKDistanceConstraint.self; default: super.classForKeyedArchiver } }
+    open func encode(with c: NSCoder) {
+        switch kind {
+        case .place(let x, let y): c.encode(x as Any?, forKey: "_xRange"); c.encode(y as Any?, forKey: "_yRange")
+        case .distance(let r, let p, let n): c.encode(r as Any?, forKey: "_distanceRange"); c.encode(p, forKey: "_point"); c.encode(n as Any?, forKey: "_node")
+        default: unready("a constraint of SpriteKit's in an archive that turns a node")
+        }
+        c.encode(enabled, forKey: "_enabled"); c.encode(referenceNode as Any?, forKey: "_referenceNode")
+    }
     nonisolated open class var supportsSecureCoding: Bool { true }
     open func copy(with zone: NSZone? = nil) -> Any { let c = SKConstraint(kind); (c.enabled, c.referenceNode) = (enabled, referenceNode); return c }
 

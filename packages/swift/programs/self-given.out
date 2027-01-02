@@ -1,0 +1,31 @@
+D Array<D> | B Array<B> | 1 A A A | 2 B B B | 3 B B B 1
+D D D A B
+["D", "D"] ["x": "D"]
+D D in Shelf<D> | A A in Shelf<A>
+D, box of D, Array<D> | B, box of B, Array<B> | A, box of A, Array<A>
+D A, D D, D D | A A, A A, A A
+  given D
+  given B
+D B
+D D D | B B B
+D D | B B | ["1 B", "2 B"]
+B false
+B true
+14 B | 0 D
+  did set D 0 3
+  did set B 0 4
+D B
+3 D 1 | 3 B
+  set D
+5
+3 DB
+D
+Wrong(word: "B")
+["D"] 1
+true true false false
+DD BB | A D A D D | A B A B B | A A A A A
+A B A | D D D | D D D
+over open D | over open B | Int D D D | String C<String> C<String> C<String>
+D A, D D, D D | B B B | ["D D D", "B B B"]
+  gone B
+exit 0

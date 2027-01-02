@@ -60,14 +60,17 @@ func nested() throws {
 }
 try nested()
 
-// A closure that keeps all that is thrown in it doesn't make a call throw.
+// What is thrown in a `defer` or before a `catch` of all stays there, so that the call doesn't throw.
+// A `try` elsewhere makes it one that may, also where somebody takes the value for later.
 func stop() throws { throw CancellationError() }
 func tried<T>(_ value: @autoclosure () throws -> T) { print((try? value()) == nil) }
 func later<T>(_ body: (Int) throws -> T) rethrows -> T { try body(1) }
 later { number in
     defer { tried(try stop()) }
-    tried(try stop())
     do { try stop() } catch { print("caught", number) }
+}
+try later { _ in
+    tried(try stop())
 }
 
 // Of two `init`s that take a text, the one that can't fail is the one that is meant.
@@ -87,5 +90,5 @@ var bytes = [UInt8(1), 2]
 bytes.withUnsafeMutableBytes { written in
     let read = UnsafeRawPointer(written.baseAddress!)
     func same<T: Equatable>(_ a: T, _ b: T) -> Bool { a == b }
-    print(same(read, written.baseAddress!), same(written.baseAddress, read))
+    print(same(read, written.baseAddress!), same(written.baseAddress!, read))
 }

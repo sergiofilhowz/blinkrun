@@ -87,6 +87,71 @@ struct TreeView: View {
         }
     }
 }
+/// Rows with buttons at their sides, each as wide as the widest of its side
+struct SwipedView: View {
+    @State private var told = "nothing"
+    var body: some View {
+        List(0..<3) { n in
+            Text("Row \(n)")
+                .swipeActions { Button("Own") { told = "own \(n)" }; Button("Go") { told = "go \(n)" } }
+                .swipeActions(edge: .leading) { Button("Go") { told = "first \(n)" } }
+        }
+        Text(told).accessibilityIdentifier("told")
+    }
+}
+
+/// Rows while a list is edited, which can be taken away, carried elsewhere, both or neither
+struct SignsView: View {
+    @State private var all = ["A", "B"]
+    @State private var text = ""
+    var body: some View {
+        TabView {
+            Tab("List", systemImage: "star") {
+                NavigationStack {
+                    List {
+                        ForEach(all, id: \.self) { Text($0) }.onDelete { all.remove(atOffsets: $0) }.onMove { all.move(fromOffsets: $0, toOffset: $1) }
+                        ForEach(["C"], id: \.self) { Text($0) }.onDelete { _ in }
+                        ForEach(["D"], id: \.self) { Text($0) }.onMove { _, _ in }
+                        Text("E")
+                    }.searchable(text: $text).environment(\.editMode, .constant(.active))
+                }
+            }
+            Tab("Other", systemImage: "heart") { Text("Nothing") }
+        }
+    }
+}
+
+/// The same, after something else
+struct LaterView: View {
+    @State private var on = false
+    var body: some View { if on { TreeView() } else { Button("Show") { on = true } } }
+}
+
+/// What is made of many things: a month to pick a day from, a wheel, a box, and rows that say what lies under and between them.
+struct MadeView: View {
+    let rows: Bool
+    @State private var day = Calendar.current.date(from: DateComponents(year: 2027, month: 2, day: 16))!
+    @State private var one = 1
+    var body: some View {
+        if rows {
+            List {
+                Group {
+                    Group { Text("A"); Text("B").listRowSeparator(.visible); Text("C") }.listRowSeparator(.hidden)
+                    Text("None").listRowBackground(nil as Color?)
+                    Text("Red").listRowBackground(Color.red)
+                }.listRowBackground(Color.yellow)
+                Color.blue
+            }.listStyle(.plain)
+        } else {
+            VStack {
+                DatePicker("Day", selection: $day, displayedComponents: .date).datePickerStyle(.graphical)
+                GroupBox("Box") { Text("Inside") }
+                Picker("Wheel", selection: $one) { ForEach(0..<7) { Text("No \($0)") } }.pickerStyle(.wheel)
+            }
+        }
+    }
+}
+
 /// Something to scroll, and somewhere to go from it.
 struct RowsView: View {
     var body: some View {
@@ -122,10 +187,32 @@ struct AuditedView: UIViewControllerRepresentable {
     }
     func updateUIViewController(_ c: UIViewController, context: Context) {}
 }
+/// A page whose words the phone's own bar finds
+struct FindingView: View {
+    @State private var page = WebPage()
+    @State private var finds = false
+    var body: some View {
+        NavigationStack {
+            WebView(page)
+                .findNavigator(isPresented: $finds)
+                .navigationTitle("Finding")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button(finds ? "Finding" : "Find") { finds.toggle() } }
+        }
+        .task { page.load(html: "<meta name=viewport content='width=device-width'><body style='font: 20px -apple-system'><p>A fox and another fox</p><p>Nobody else</p><p style='margin-top: 900px'>The last <b>fo</b>x</p>", baseURL: URL(string: "about:blank")!) }
+    }
+}
+
 /// A page with a form, and another behind a link.
 struct PageView: UIViewRepresentable {
     final class Pages: NSObject, WKURLSchemeHandler, WKUIDelegate {
         func webView(_ web: WKWebView, start task: any WKURLSchemeTask) {
+            if task.request.url!.pathExtension == "mp4" {
+                let film = SmallFilm.bytes(heard: true)
+                task.didReceive(HTTPURLResponse(url: task.request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "video/mp4", "Content-Length": "\(film.count)"])!)
+                task.didReceive(film)
+                return task.didFinish()
+            }
             task.didReceive(URLResponse(url: task.request.url!, mimeType: "text/html", expectedContentLength: -1, textEncodingName: "utf-8"))
             let isLast = task.request.url!.path == "/last"
             task.didReceive(Data((isLast ? "<title>Last</title><p>The last page</p>" : "<title>Other</title><p>Another page</p><p><a href=last>On</a></p><p><button onclick=\"navigator.clipboard.writeText('from a script').then(() => said.textContent = 'written')\">Write</button></p><p id=said></p><p><input aria-label=Field></p>").utf8))
@@ -138,6 +225,12 @@ struct PageView: UIViewRepresentable {
             guard e.linkURL?.path == "/last" else { return completionHandler(nil) }
             completionHandler(UIContextMenuConfiguration { usual in UIMenu(children: [UIAction(title: "Ours of \(usual.count > 0)") { [weak self] _ in self?.say("ours", web) }]) })
         }
+        /// What was copied, if it is a picture
+        func hears(_ web: WKWebView) {
+            NotificationCenter.default.addObserver(forName: UIPasteboard.changedNotification, object: nil, queue: .main) { [weak self, weak web] _ in
+                MainActor.assumeIsolated { if let web, let i = UIPasteboard.general.image { self?.say("\(Int(i.size.width * i.scale)) by \(Int(i.size.height * i.scale))", web) } }
+            }
+        }
         func webView(_ web: WKWebView, contextMenuWillPresentForElement e: WKContextMenuElementInfo) { say("comes", web) }
         func webView(_ web: WKWebView, contextMenuDidEndForElement e: WKContextMenuElementInfo) { say("ends", web) }
     }
@@ -145,10 +238,13 @@ struct PageView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let c = WKWebViewConfiguration()
         c.setURLSchemeHandler(context.coordinator, forURLScheme: "pages")
+        c.allowsInlineMediaPlayback = UserDefaults.standard.bool(forKey: "inline")
+        c.preferences.isElementFullscreenEnabled = true
         let web = WKWebView(frame: .zero, configuration: c)
         web.allowsBackForwardNavigationGestures = true
         web.uiDelegate = context.coordinator
-        web.loadHTMLString(["parts": Self.parts, "choices": Self.choices, "holds": Self.holds][UserDefaults.standard.string(forKey: "page") ?? ""] ?? Self.form, baseURL: nil)
+        context.coordinator.hears(web)
+        web.loadHTMLString(["parts": Self.parts, "choices": Self.choices, "holds": Self.holds, "films": Self.films, "keys": Self.keys][UserDefaults.standard.string(forKey: "page") ?? ""] ?? Self.form, baseURL: URL(string: "pages://app/"))
         return web
     }
     func updateUIView(_ web: WKWebView, context: Context) {}
@@ -179,6 +275,21 @@ struct PageView: UIViewRepresentable {
           e.addEventListener(k, () => said.textContent = (said.textContent == 'nothing' ? '' : said.textContent + ' ') + e.id + ' ' + k + (k == 'change' ? ' ' + [...(e.selectedOptions ?? [e])].map(o => o.value) : ''))
         </script>
         """
+    /// Fields where the phone's keys come, one of them with small letters, and what the page hears of the keys
+    private static let keys = """
+        <title>Keys</title><meta name=viewport content="width=device-width"><body style="font: 17px -apple-system">
+        <p style="position: fixed; top: 60px" id=said>whole</p>
+        <p style="margin-top: 650px"><input aria-label=Low style="font: 17px -apple-system"></p>
+        <p><input aria-label=Small style="font: 10px -apple-system"></p>
+        <p><iframe height=40 srcdoc="<input aria-label=Inner style='font: 17px -apple-system'>"></iframe></p>
+        <div contenteditable role=textbox aria-label=Grows style="font: 20px -apple-system">text</div>
+        <script>
+        // Its window stays as it is.
+        const tell = () => said.textContent = (visualViewport.height * visualViewport.scale < innerHeight - 200 ? 'less' : 'whole') + (visualViewport.scale > 1 ? ' and larger' : '')
+        visualViewport.onresize = tell
+        tell()
+        </script>
+        """
     /// What a finger that stays finds
     private static let holds = """
         <title>Holds</title><meta name=viewport content="width=device-width">
@@ -187,9 +298,22 @@ struct PageView: UIViewRepresentable {
         <p style="-webkit-touch-callout: none; -webkit-user-select: none"><a href="pages://app/last" onclick="event.preventDefault(); tell('kept')">Kept</a></p>
         <p id=words onclick="tell('words')" style="font-size: 30px">word</p>
         <p><input aria-label=Field id=field></p>
+        <p><img alt=Blue width=120 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAUAQMAAADFiO34AAAAA1BMVEUAAP+KeNJXAAAADElEQVR42mNgGBgAAAB4AAE1M26kAAAAAElFTkSuQmCC"></p>
+        <iframe height=100 srcdoc="<img alt=Inner width=80 src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAUAQMAAADFiO34AAAAA1BMVEUAAP+KeNJXAAAADElEQVR42mNgGBgAAAB4AAE1M26kAAAAAElFTkSuQmCC'>"></iframe>
         <script>
         const tell = t => said.textContent += ' ' + t
         document.addEventListener('copy', () => tell('copy'))
+        </script>
+        """
+    /// What plays, and what fills the screen
+    private static let films = """
+        <title>Films</title><meta name=viewport content="width=device-width">
+        <p id=said>said</p>
+        <video id=film aria-label=Film src="pages://app/small.mp4" controls playsinline loop style="width: 100%"></video>
+        <div id=piece style="background: teal; color: white"><p>A part</p><button onclick="piece.requestFullscreen()">Fill</button></div>
+        <script>
+        const tell = t => said.textContent += ' ' + t
+        for (const n of ['play', 'pause', 'webkitbeginfullscreen', 'webkitendfullscreen', 'fullscreenchange']) document.addEventListener(n, e => tell(n == 'fullscreenchange' ? 'filled ' + !!document.fullscreenElement : n.replace('webkit', '')), true)
         </script>
         """
     private static let form = """
@@ -227,4 +351,26 @@ struct ItemsView: UIViewControllerRepresentable {
         return UINavigationController(rootViewController: c)
     }
     func updateUIViewController(_ c: UINavigationController, context: Context) {}
+}
+/// What a finger beside it still takes hold of, and what of a bar it doesn't
+struct ReachView: View {
+    @State private var told = "-"
+    @State private var n = 0
+    @State private var text = ""
+    private func say(_ s: String) { n += 1; told = "\(s) \(n)" }
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 72) {
+                Text(told).accessibilityIdentifier("told")
+                Button("Small") { say("Small") }
+                VStack(spacing: 16) { Button("Upper") { say("Upper") }; Button("Lower") { say("Lower") } }
+                Text("Words").onTapGesture { say("Words") }
+                HStack { Spacer(); Button("Inner") { say("Inner") }; Spacer() }.frame(height: 120).contentShape(Rectangle()).onTapGesture { say("Row") }
+            }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .navigationTitle("Reach")
+            .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Left") { say("Left") } } }
+            .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always))
+        }
+    }
 }

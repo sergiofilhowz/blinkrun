@@ -79,6 +79,11 @@ final class BarredTests: XCTestCase {
         let copy = app.menuItems["Copy"]
         XCTAssertTrue(copy.waitForExistence(timeout: 5))
         check(copy.frame, 87.333, 338, 68, 44)
+        // It hides nothing and needs no window of its own. Its words are in a view each, and so is the line between two of them.
+        XCTAssertEqual(app.windows.count, 1)
+        XCTAssertEqual(app.windows.firstMatch.children(matching: .other).count, 3)
+        XCTAssertEqual(copy.descendants(matching: .any).allElementsBoundByIndex.map(\.elementType), [.other, .staticText])
+        XCTAssertEqual(app.collectionViews.firstMatch.children(matching: .any).allElementsBoundByIndex.map(\.elementType), [.menuItem, .other, .menuItem, .other, .menuItem])
     }
     /// Pages end where their view does, and are turned by as much as that is wide.
     func testPagesOnItsSide() {
@@ -111,7 +116,7 @@ final class BarredTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Second"].waitForExistence(timeout: 2))
         app.tabBars.buttons["Search"].tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 2))
-        app.buttons["close"].tap()
+        app.buttons["Close"].tap()
         XCTAssertTrue(app.staticTexts["Second"].waitForExistence(timeout: 2))
         XCTAssertTrue(app.tabBars.buttons["Two"].isSelected)
         XCTAssertFalse(app.keyboards.firstMatch.exists)

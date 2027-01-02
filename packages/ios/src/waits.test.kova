@@ -3,7 +3,7 @@ import std::fs
 import std::testing
 import std::time
 
-// What tests and their app wait for is passed over with `--skip-waits`, and nobody finds out.
+// What tests and their app wait for is passed over, and nobody finds out.
 
 const WAITS_APP: String = """
     import SwiftUI
@@ -130,7 +130,7 @@ test "waits are passed over" (io: std::Io) {
     let place: String = try fs::mkdtemp(io)
     try write_late(place, WAITS_APP, WAITS_INSIDE, WAITS_OUTSIDE, io)
     let from: std::Instant = time::monotonic(io)
-    let ran: Ran = try run_late(place, ["--skip-waits", "--timeout", "60"], io)
+    let ran: Ran = try run_late(place, ["--timeout", "60"], io)
     testing::expect(time::monotonic(io) - from < 30s)
     testing::expect(ran.code == 1)
     for part in [

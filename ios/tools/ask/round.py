@@ -581,8 +581,9 @@ def turn(q):
 
 
 TYPES = re.compile(r"typeText|typeKey|XCUIKeyboardKey|[bB]ecomeFirstResponder|FocusState|defaultFocus|searchFields|[tT]extFields|textViews|\.keyboards")
-SYSTEMS = re.compile(r"""UIActivityViewController|ShareLink|file(Importer|Exporter|Mover)|UIDocument(Picker|Browser|Interaction)|PHPicker|[pP]hotosPicker|UIImagePicker|WKWebView|\bWeb(View|Page)\b
-    |SFSafari|ASWebAuth|request\w*Authorization|requestAccess|MF(Mail|Message)Compose|QLPreview|quickLookPreview|UIPasteboard|PasteButton|springboard|InterruptionMonitor|Apple(Languages|Locale)""", re.X)
+SYSTEMS = re.compile(r"""UIActivityViewController|ShareLink|file(Importer|Exporter|Mover)|UIDocument(Picker|Browser|Interaction)|PHPicker|[pP]hotosPicker|UIImagePicker
+    |type\s*=\s*[\\"']*(?:datetime-local|date|time|month|week)\b # a page has the app's language and region, but for these fields of it
+    |SFSafari|ASWebAuth|request\w*Authorization|requestAccess|MF(Mail|Message)Compose|QLPreview|quickLookPreview|UIPasteControl|PasteButton|springboard|InterruptionMonitor|Apple(Languages|Locale)""", re.X)
 
 
 def kept(folder):
@@ -593,14 +594,16 @@ def kept(folder):
         return None
     if any(fnmatch.fnmatch(os.path.basename(folder), h) for h in listed):
         return "hold.txt"
-    said = "\n".join(read(f) for f in glob.glob(os.path.join(folder, "**/*.swift"), recursive=True))
+    said = "\n".join(read(f) for end in ("swift", "html", "htm", "js") for f in glob.glob(os.path.join(folder, "**/*." + end), recursive=True))
     if re.search(r"\btypeKey\b", said):
         return "it uses typeKey, after which a phone shows no keyboard of its own any more"
     if os.path.isdir(os.path.join(folder, "Project")) and "XCUIApplication" not in said:  # words for the compiler: nobody opens its app
         return None
     if TYPES.search(said) and any(p.marked() for p in PHONES):
         return "it types, and a phone has seen a keyboard with keys"
-    if (TYPES.search(said) or SYSTEMS.search(said)) and any(p.region() for p in PHONES):
+    about = "\n".join(read(os.path.join(folder, f)) for f in ("Question.swift", "settings.txt") if os.path.exists(os.path.join(folder, f)))
+    looks = not re.search(r"(?m)^(?://)?\s*keyboard:\s*any\b", about)  # its author says that it isn't about the keyboard's own looks and words
+    if (looks and TYPES.search(said) or SYSTEMS.search(said)) and any(p.region() for p in PHONES):
         return "it types or shows what the system writes, and the phones aren't in en_US"
     return None
 
@@ -705,8 +708,10 @@ def cost(errand):
 
 class Errands:
     """What the phones have to do until `until`, each taking the next that waits. An errand is a question, its units that want the same phone, and what that is like."""
-    def __init__(self, plan, until, first):
+    def __init__(self, plan, until, first, more=(), soft=0):
         self.all, self.until, self.first, self.lock = [], until, first, threading.Condition()
+        # `more` is for a phone that has nothing of the plan to do, and on the first one until `soft`, when other work begins there.
+        self.more, self.soft = [(q, units(q), False, False) for q in more if not q.quiet and not nights(q) and "phone" not in q.settings], soft
         self.alone = self.gone = False  # whether the first phone is at something quiet, and whether it's done with everything
         self.at = {}  # which phone a question is on: on one only, as all that it says goes into one folder
         for quiet in True, False:
@@ -715,6 +720,11 @@ class Errands:
                     mine = [u for u in us if (u[0] in nights(q)) == dark]
                     if mine and q.quiet == quiet:
                         self.all.append((q, mine, dark, quiet))
+
+    def beside(self, phone, spare):
+        """What of `more` can be done by then."""
+        until = min(self.until, self.soft) if phone is PHONES[0] else self.until
+        return [e for e in self.more if self.at.get(e[0].name, phone) is phone and cost(e) <= spare and passed() + phone.ahead + cost(e) <= until]
 
     def next(self, phone):
         """About a minute and a half of work for this phone, or None when there's no more for it."""
@@ -733,21 +743,24 @@ class Errands:
                     others = {id(p): p for p in self.at.values() if p is not phone}.values()
                     if phone is not one or others:  # it stands still, unless the other one is at something long and there is what fits beside that
                         spare = 0 if self.alone else max([p.over for p in others], default=0) - passed() - 15
-                        fits = [e for e in fits if cost(e) <= spare]
+                        fits = [e for e in fits if cost(e) <= spare and self.at.get(e[0].name, phone) is phone] or self.beside(phone, spare)
                         if not fits:
                             self.lock.wait(2)
                             continue
                     else:
                         fits = urgent or quiet
-                if not fits or phone.resting or phone.falls > 2 or passed() > HARD - 60:
+                if phone.resting or phone.falls > 2 or passed() > HARD - 60:
                     return None
-                free = [e for e in fits if self.at.get(e[0].name, phone) is phone]
+                fits = fits or self.beside(phone, spare)
+                if not fits:
+                    return None
+                free = [e for e in fits if self.at.get(e[0].name, phone) is phone] or self.beside(phone, spare)
                 if not free:
                     if phone.busy:  # it asks ahead: there may be something by the time that it's done
                         return None
                     self.lock.wait(2)
                     continue
-                free = [e for e in free if self.first or passed() + phone.ahead + cost(e) <= self.until]
+                free = [e for e in free if self.first or passed() + phone.ahead + cost(e) <= self.until] or self.beside(phone, spare)
                 if not free:
                     return None
                 kind = next((e for e in free if e[2] == phone.wants), free[0])
@@ -763,7 +776,7 @@ class Errands:
                     phone.over = passed() + sum_
                 self.alone = self.alone or kind[3]
                 for e in part:
-                    self.all.remove(e)
+                    (self.all if e in self.all else self.more).remove(e)
                     self.at[e[0].name] = phone
                 return part, sum_, kind[2]
 
@@ -801,6 +814,8 @@ def serve(phone, errands):
                 phone.busy, phone.ahead, phone.over = True, seconds, passed() + seconds
                 following = None if any(e[3] for e in part) else beside.submit(lambda: ready(phone, errands.next(phone)))  # nothing beside who measures time
                 todo = [(q, [u for u, _ in us]) for q, us, _, _ in part if units(q)]
+                if todo and passed() + seconds > HARD - 45:  # what was before it took far longer than thought: it's for the next round
+                    todo = []
                 if todo:
                     phone.turn(dark)
                     phone.falls += not chunk(phone, todo)
@@ -873,7 +888,8 @@ def work(questions):
             if not plan:
                 break
             say("%d questions are next, %d have to wait" % (len(plan), len(good) - len(plan)))
-            errands, had = Errands(plan, SOFT + 120, first), sum(len(units(q)) for q in good)
+            more = [q for q in sorted(good, key=turn) if q not in [x for x, _ in plan]]
+            errands, had = Errands(plan, SOFT + 120, first, more, soft), sum(len(units(q)) for q in good)
             first = False
             hands = [threading.Thread(target=serve, args=(p, errands)) for p in PHONES]
             for h in hands:
