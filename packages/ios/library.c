@@ -474,6 +474,9 @@ IN_A_ROW modules_UIKit_FilePages_swift[] = {
 IN_A_ROW modules_UIKit_Events_swift[] = {
 #embed "../../ios/modules/UIKit/Events.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_Evened_swift[] = {
+#embed "../../ios/modules/UIKit/Evened.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_EdgeEffects_swift[] = {
 #embed "../../ios/modules/UIKit/EdgeEffects.swift" suffix(,)
 10};
@@ -1451,6 +1454,9 @@ IN_A_ROW modules_CoreText_Systems_swift[] = {
 10};
 IN_A_ROW modules_CoreText_Signs_swift[] = {
 #embed "../../ios/modules/CoreText/Signs.swift" suffix(,)
+10};
+IN_A_ROW modules_CoreText_Serifs_swift[] = {
+#embed "../../ios/modules/CoreText/Serifs.swift" suffix(,)
 10};
 IN_A_ROW modules_CoreText_Scripts_swift[] = {
 #embed "../../ios/modules/CoreText/Scripts.swift" suffix(,)
@@ -4014,6 +4020,7 @@ static const struct {
     {"modules/CoreText/Letters.swift", modules_CoreText_Letters_swift, sizeof modules_CoreText_Letters_swift - 1},
     {"modules/CoreText/Pairs.swift", modules_CoreText_Pairs_swift, sizeof modules_CoreText_Pairs_swift - 1},
     {"modules/CoreText/Scripts.swift", modules_CoreText_Scripts_swift, sizeof modules_CoreText_Scripts_swift - 1},
+    {"modules/CoreText/Serifs.swift", modules_CoreText_Serifs_swift, sizeof modules_CoreText_Serifs_swift - 1},
     {"modules/CoreText/Signs.swift", modules_CoreText_Signs_swift, sizeof modules_CoreText_Signs_swift - 1},
     {"modules/CoreText/Systems.swift", modules_CoreText_Systems_swift, sizeof modules_CoreText_Systems_swift - 1},
     {"modules/CoreText/Ways.swift", modules_CoreText_Ways_swift, sizeof modules_CoreText_Ways_swift - 1},
@@ -4340,6 +4347,7 @@ static const struct {
     {"modules/UIKit/Drawing.swift", modules_UIKit_Drawing_swift, sizeof modules_UIKit_Drawing_swift - 1},
     {"modules/UIKit/Dynamics.swift", modules_UIKit_Dynamics_swift, sizeof modules_UIKit_Dynamics_swift - 1},
     {"modules/UIKit/EdgeEffects.swift", modules_UIKit_EdgeEffects_swift, sizeof modules_UIKit_EdgeEffects_swift - 1},
+    {"modules/UIKit/Evened.swift", modules_UIKit_Evened_swift, sizeof modules_UIKit_Evened_swift - 1},
     {"modules/UIKit/Events.swift", modules_UIKit_Events_swift, sizeof modules_UIKit_Events_swift - 1},
     {"modules/UIKit/FilePages.swift", modules_UIKit_FilePages_swift, sizeof modules_UIKit_FilePages_swift - 1},
     {"modules/UIKit/Finding.swift", modules_UIKit_Finding_swift, sizeof modules_UIKit_Finding_swift - 1},

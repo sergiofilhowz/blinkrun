@@ -106,7 +106,7 @@ fn (e: mut Easel)->letters(h: mut Hand, r: mut Reader, io: std::Io) !ListError {
         at += c.bytes
         let word: String = utf8::replace_invalid(bytes)
         let here: gfx::FontSet = try e.fonts->set_of(word, mut set, id, size, io)
-        let letter: Letter = e.fonts->letter(here, word)
+        let letter: Letter = e.fonts->letter(here, look.lifted(), word)
         if letter.pictures {
             // One that the app takes for a letter
             pictures = true
@@ -120,7 +120,7 @@ fn (e: mut Easel)->letters(h: mut Hand, r: mut Reader, io: std::Io) !ListError {
         }
         var advance: f32 = 0.0
         if (flags & 1) != 0 {
-            advance = c.advance
+            advance = look.drawn(c.advance, size)
         }
         whole->add_path(letter.path, fit(letter.advance, grow, look.slant, advance, c.x, c.y))
     }
@@ -156,7 +156,12 @@ fn (f: mut Fonts)->set_of(
     io: std::Io,
 ) gfx::FontSet!ListError {
     let picture: bool = gfx::starts_with_emoji(word)
-    let opens: bool = f.folders.len() > 0 && (picture || f->letter(set, word).missing)
+    var lifted: usize = 0
+    let look: ?ListFont = f.known.get(id)
+    if look != null {
+        lifted = look.lifted()
+    }
+    let opens: bool = f.folders.len() > 0 && (picture || f->letter(set, lifted, word).missing)
     if opens {
         try f->open_folders(io)
         let font: ?ListFont = f.known.get(id)
@@ -172,7 +177,7 @@ fn (f: mut Fonts)->set_of(
         }
     }
     // Said once: without such a font the letter is an empty box.
-    if opens && f->letter(found, word).missing {
+    if opens && f->letter(found, lifted, word).missing {
         stderr::print(
             "blinkrun: no font of this machine has \"${word}\": it is drawn as an empty box. Ours have Latin, Greek and Cyrillic; emoji and other scripts need a font in /usr/share/fonts, such as Noto's\n",
             io,
@@ -321,9 +326,16 @@ pub fn (e: mut Easel)->outlines(
             var text: String = ""
             utf8::push(mut text, asked[i * 2])
             let here: gfx::FontSet = try e.fonts->set_of(text, mut set, font, size, io)
-            let letter: Letter = e.fonts->letter(here, text)
+            let letter: Letter = e.fonts->letter(here, look.lifted(), text)
             shape->add_path(letter.path, raster::Matrix.translation(0.0, 0.0))
-            m = fit(letter.advance, grow, look.slant, f32.from_bits(asked[i * 2 + 1]), 0.0, 0.0)
+            m = fit(
+                letter.advance,
+                grow,
+                look.slant,
+                look.drawn(f32.from_bits(asked[i * 2 + 1]), size),
+                0.0,
+                0.0,
+            )
         }
         say_shape(shape, m, mut out)
     }
@@ -381,14 +393,18 @@ pub fn (e: mut Easel)->cluster_shapes(
         let word: String = utf8::replace_invalid(text[from..<at])
         at = math::min(at + 1, text.len())
         let here: gfx::FontSet = try e.fonts->set_of(word, mut set, font, size, io)
-        let letter: Letter = e.fonts->letter(here, word)
+        let letter: Letter = e.fonts->letter(here, look.lifted(), word)
         if letter.pictures {
             out->push(0xFFFF_FFFF)
             continue
         }
         var shape = raster::Path.new()
         shape->add_path(letter.path, raster::Matrix.translation(0.0, 0.0))
-        say_shape(shape, fit(letter.advance, grow, look.slant, advance, 0.0, 0.0), mut out)
+        say_shape(
+            shape,
+            fit(letter.advance, grow, look.slant, look.drawn(advance, size), 0.0, 0.0),
+            mut out,
+        )
     }
     return out
 }
