@@ -55,6 +55,8 @@ final class Seen: NSObject, XCUIElementSnapshot {
     var isHollow = false
     /// Which process, of an app; the window that is the app's own.
     var pid: pid_t = 0, isMain = false
+    /// The same as one before it, which a picture of the tree has twice and a query once
+    var isTwin = false
     weak var up: Seen?
     var horizontalSizeClass = XCUIElement.SizeClass.unspecified, verticalSizeClass = XCUIElement.SizeClass.unspecified
     var children: [any XCUIElementSnapshot] { kids }
@@ -156,7 +158,7 @@ indirect enum Way {
         case .below(_, let t):
             var out: [Seen] = [], known = Set<Int>(), level = all
             while !level.isEmpty {
-                level = level.flatMap(\.kids).filter { known.insert($0.at).inserted }
+                level = level.flatMap(\.kids).filter { !$0.isTwin && known.insert($0.at).inserted }
                 out += level.filter { isIt($0, t) }
             }
             return out

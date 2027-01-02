@@ -173,6 +173,7 @@ extension UIScrollViewDelegate {
     @_spi(Modules) open func went(from: Going, to: Going) {}
     /// Each thing in it is a row by itself.
     @_spi(Modules) open var isRows: Bool { false }
+    @_spi(Modules) open var isOfSwiftUI: Bool { false }
     /// Something to draw on: its bars are there with nothing in it.
     @_spi(Modules) open var isPaper: Bool { false }
     /// Where it comes to rest, for one that only rests at some places.
