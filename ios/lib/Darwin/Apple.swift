@@ -141,15 +141,14 @@ public func dlopen(_ path: UnsafePointer<CChar>!, _ mode: Int32) -> UnsafeMutabl
     guard let path else { return wholeProgram }
     return String(cString: path).hasSuffix("/libAccessibility.dylib") ? accessibility : nil
 }
-// Who would have a say in where tasks run puts a function in one of these. It is kept and never called: what such a function
-// is for is to have the pool's work done by the main thread, and that is done while there is one.
+// Who would have a say in where tasks run puts a function in one of these. Only that for the pool's work is ever called.
 private var hooks: [String: UnsafeMutableRawPointer] = [:]
 private func hook(_ name: String) -> UnsafeMutableRawPointer {
+    if name == "swift_task_enqueueGlobal_hook" { return UnsafeMutableRawPointer(bitPattern: _poolHook())! }
     if let it = hooks[name] { return it }
     let made = UnsafeMutableRawPointer.allocate(byteCount: 16, alignment: 8)
     memset(made, 0, 16)
     hooks[name] = made
-    if name == "swift_task_enqueueGlobal_hook" { _setPoolHook(made) }
     if name == "malloc_logger" { _native_tell_blocks(Int(bitPattern: made)) }
     return made
 }

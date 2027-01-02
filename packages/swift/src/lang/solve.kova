@@ -672,8 +672,18 @@ pub const OF_A_PATH: u32 = 3
 // What a closure gives, which may never come back.
 const OF_A_BODY: u32 = 4
 
+// What `some P` of a function asks of what the function gives
+const OF_A_PROMISE: u32 = 6
+
+// What a function throws that throws nothing: where nothing else says an error it is `Never`, and
+// it fits any other.
+const OF_NO_ERROR: u32 = 7
+
 // What is given to a function of C's: `Program.as_c_takes`
 pub const TO_C: u32 = 5
+
+// Of an argument for an `F.Type`, where `F` is a parameter
+const TO_ONE_TYPE: u32 = 6
 
 pub fn (w: mut Program)->convert(a: u32, b: u32, node: u32) {
     w->add(
@@ -985,6 +995,16 @@ fn (w: mut Program)->read_part(path: u32, to: u32, node: u32) bool {
     return w->relate(T_ANY, root, Ck.Equal, node) && w->relate(maybe, value, Ck.Equal, node)
 }
 
+// `F.Type`, where `F` is `any Error`, takes that protocol and none of those who conform to it.
+fn (w: mut Program)->is_other_type(a: u32, b: u32) bool {
+    if w.types.kind(a) != Kd.Meta || w.types.kind(b) != Kd.Meta {
+        return false
+    }
+    let from: u32 = w->head(w.types.at(a).a)
+    let to: u32 = w->head(w.types.at(b).a)
+    return w.types.kind(from) == Kd.Nominal && w.types.kind(to) == Kd.Any
+}
+
 fn (w: mut Program)->run(con: u32) bool {
     let c: Con = w.s.cons[usize(con)]
     w.may_wait = c.waits
@@ -994,6 +1014,9 @@ fn (w: mut Program)->run(con: u32) bool {
             let b: u32 = w->head(c.b)
             if c.c == TO_C && c.kind == Ck.Argument {
                 a = w->as_c_takes(a, b)
+            }
+            if c.c == TO_ONE_TYPE && c.kind == Ck.Argument && w->is_other_type(a, b) {
+                return w->fail_between(c.node, a, b)
             }
             if c.now && w.types.kind(a) == Kd.Function && w->waits_for_pair(a, b) {
                 // `register(factory: make)` of two parameters where an `(Arguments) -> Any` is
@@ -1011,6 +1034,9 @@ fn (w: mut Program)->run(con: u32) bool {
             if w->must_wait(a, b, c.kind) || w->waits_for_count(a, b) {
                 return w->later(con)
             }
+            if c.kind == Ck.Convert && c.c == OF_NO_ERROR && w.types.kind(b) != Kd.Var {
+                return true
+            }
             if c.kind == Ck.Convert && c.c == OF_A_PATH && w.is_part_of_path(a) {
                 return w->read_part(a, b, c.node)
             }
@@ -1026,6 +1052,9 @@ fn (w: mut Program)->run(con: u32) bool {
                     w->cost(SC_FUNCTION)
                 }
                 return true
+            }
+            if c.kind == Ck.Convert && c.c == OF_A_PROMISE {
+                return w->fail(0, w->said_promise(a, b))
             }
             return w->fail_between(c.node, c.a, c.b)
         }
@@ -1049,6 +1078,9 @@ fn (w: mut Program)->run(con: u32) bool {
             }
             if w->check_conforms(a, c.b, c.node) {
                 return true
+            }
+            if c.c == OF_A_PROMISE {
+                return w->fail(0, w->said_promise(a, w->any_of(c.b)))
             }
             let text: String = w->told_type(w->clear(a))
             let name: String = w.name_of(w.decl(c.b).name)
@@ -2465,18 +2497,24 @@ fn (w: mut Program)->relate_functions(a: u32, b: u32, node: u32) bool {
     }
     if thrown != 0 && w.types.kind(thrown) == Kd.Var {
         var from: u32 = w.types.thrown(a)
+        if from == 0 && (x.a & FUN_THROWS) == 0 {
+            w->throws_nothing(thrown, node)
+            return w->goes_in_call(b, w.types.result(a), w.types.result(b), node)
+        }
         if from == 0 {
-            if (x.a & FUN_THROWS) != 0 {
-                from = w->any_error()
-            } else {
-                from = w->core_of(W_BIG_NEVER, [])
-            }
+            from = w->any_error()
         }
         if !w->relate_heads(from, thrown, Ck.Equal, node) {
             return false
         }
     }
     return w->goes_in_call(b, w.types.result(a), w.types.result(b), node)
+}
+
+// A function that throws nothing goes where one that throws a `thrown` is taken.
+fn (w: mut Program)->throws_nothing(thrown: u32, node: u32) {
+    let never: u32 = w->core_of(W_BIG_NEVER, [])
+    w->add(Program.plain(Ck.Convert, never, thrown, OF_NO_ERROR, 0, node))
 }
 
 // What a function of the type `f` is given, or gives, as what another one takes. One of C is called

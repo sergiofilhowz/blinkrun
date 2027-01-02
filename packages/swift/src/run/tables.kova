@@ -1,5 +1,7 @@
+import charset
 import net::zstd
 import swiftc::cc
+import swiftc::raw
 import text::collation
 import text::intl
 import text::languages
@@ -8,6 +10,39 @@ import text::languages
 
 c fn zone_of(what: u64, low: u64, high: u64, to: u64, room: u64) u64 {
     return cc::zone_part(what, text_of(low, high), to, room)
+}
+
+const TO_BYTES: u64 = 1
+
+const LOSSY: u64 = 2
+
+// A text in an older encoding, by the name that the web has for it: `count` bytes at `at` become
+// UTF-8, or the other way round. Negative where something means nothing or has no place, or where
+// there is no such encoding.
+c fn recoded(how: u64, low: u64, high: u64, at: u64, count: u64, to: u64, room: u64, _: u64) u64 {
+    let encoding: ?charset::Encoding = charset::find(text_of(low, high))
+    if encoding == null {
+        return u64.wrap(-2)
+    }
+    var given = List<u8>.new()
+    raw::take(at, count, mut given)
+    if (how & TO_BYTES) != 0 {
+        let bytes: ?List<u8> = charset::encode_whole(
+            encoding,
+            String.from(own given),
+            (how & LOSSY) != 0,
+        )
+        if bytes == null {
+            return u64.wrap(-1)
+        }
+        return cc::handed(bytes, to, room)
+    }
+    var d: charset::Decoder = charset::Decoder.new(encoding, true, true)
+    let text: String!charset::CharsetError = d->decode(given, false)
+    if text.error != null {
+        return u64.wrap(-1)
+    }
+    return cc::handed(text.bytes(), to, room)
 }
 
 // A part of what is said, as lines, that is a frame

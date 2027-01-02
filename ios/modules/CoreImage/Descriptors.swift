@@ -5,6 +5,7 @@ import Foundation
 
 open class CIBarcodeDescriptor: NSObject, NSSecureCoding, NSCopying, @unchecked Sendable {
     fileprivate override init() { super.init() }
+    static let nothing = CIBarcodeDescriptor()
     public required init?(coder: NSCoder) { unready("a code's descriptor from an archive") }
     public func encode(with coder: NSCoder) { unready("a code's descriptor in an archive") }
     public class var supportsSecureCoding: Bool { true }

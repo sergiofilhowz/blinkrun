@@ -185,6 +185,8 @@ fn (x: Xcode).target(id: String, io: std::Io) Target!ProjectError {
         ["CURRENT_ARCH", ARCH],
         ["ARCHS", ARCH],
         ["PRODUCT_NAME", "$(TARGET_NAME)"],
+        // A project that doesn't say is for the newest system alone, which is the SDK's.
+        ["IPHONEOS_DEPLOYMENT_TARGET", "27.2"],
         ["PRODUCT_MODULE_NAME", "$(PRODUCT_NAME:c99extidentifier)"],
         ["EXECUTABLE_NAME", "$(PRODUCT_NAME)"],
         ["DEVELOPMENT_LANGUAGE", x.root.text_at("developmentRegion")],
@@ -237,6 +239,7 @@ fn (x: Xcode).module(t: Target, io: std::Io) Module!ProjectError {
     m.main = t.settings.get("SWIFT_DEFAULT_ACTOR_ISOLATION") == "MainActor"
     m.language = language_of(t.settings.get("SWIFT_VERSION"))
     m.oldest = t.settings.get("IPHONEOS_DEPLOYMENT_TARGET")
+    m.joins = t.settings.get("SWIFT_PACKAGE_NAME")
     if t.settings.is_on("SWIFT_APPROACHABLE_CONCURRENCY") {
         for one in APPROACHABLE {
             m.words->push(one.clone())

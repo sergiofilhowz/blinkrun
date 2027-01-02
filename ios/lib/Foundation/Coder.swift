@@ -89,6 +89,7 @@ open class NSKeyedArchiver: NSCoder {
     open class func archivedData(withRootObject v: Any) -> Data { try! archivedData(withRootObject: v, requiringSecureCoding: false) }
     private var failed: (any Error)?
     open override var error: (any Error)? { failed }
+    open override func failWithError(_ e: any Error) { if failed == nil { failed = e } }
     open func setClassName(_ n: String?, for c: AnyClass) { names[ObjectIdentifier(c)] = n }
     open class func setClassName(_ n: String?, for c: AnyClass) { names[ObjectIdentifier(c)] = n }
     open func finishEncoding() { if done { return }; delegate?.archiverWillFinish(self); done = true; delegate?.archiverDidFinish(self) }
@@ -127,10 +128,13 @@ open class NSKeyedArchiver: NSCoder {
         guard let v = (v as? any OptionalValue)?.inner ?? v else { return ArchiveID(index: 0) }
         if delegate == nil, let s = v as? String { return text(s) }
         if let a = v as? [Any], !(v is NSArray) { return listed(a, "NS.objects", NSArray()) }
+        // Who was asked for once isn't asked again: short texts are one and the same object on a phone.
+        if let s = v as? String, let at = asked[s] { return at }
+        if let o = v as? NSObject, !(o is NSString), let at = known[ObjectIdentifier(instead[ObjectIdentifier(o)] ?? o)] { return ArchiveID(index: at) }
         guard let given = boxed(v) else { fail(v); return ArchiveID(index: 0) }
         guard let o = replaced(given) else { return ArchiveID(index: 0) }
         defer { delegate?.archiver(self, didEncode: o) }
-        if let s = o as? NSString, !(s is NSMutableString) { return text(s as String) }
+        if let s = o as? NSString, !(s is NSMutableString) { let at = text(s as String); if let s = v as? String, s.utf16.count < 12 { asked[s] = at }; return at }
         if let at = known[ObjectIdentifier(o)] { return ArchiveID(index: at) }
         if let n = o as? NSNumber, !(n is NSDecimalNumber) { objects.append(n); return ArchiveID(index: objects.count - 1) }
         if let d = o as? NSData, !(d is NSMutableData) { known[ObjectIdentifier(o)] = objects.count; kept.append(o); objects.append(Data(referencing: d)); return ArchiveID(index: objects.count - 1) }
@@ -146,6 +150,7 @@ open class NSKeyedArchiver: NSCoder {
         objects[at] = fields
         return ArchiveID(index: at)
     }
+    private var asked: [String: ArchiveID] = [:]
     private func text(_ s: String) -> ArchiveID { if let at = texts[s] { return ArchiveID(index: at) }; texts[s] = objects.count; objects.append(s); return ArchiveID(index: objects.count - 1) }
     private func listed(_ a: [Any], _ k: String, _ of: NSObject) -> ArchiveID {
         let at = objects.count

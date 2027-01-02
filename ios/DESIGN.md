@@ -178,8 +178,9 @@ scripts. An app without a web view has nothing of it: no thread, no realm, no me
   and `visualViewport` tells the page how much that is. As somebody writes on, the caret stays above them.
 - **Finding words.** The phone's own bar (`findInteraction`, `findNavigator` in SwiftUI) asks the page where all of them stand, in its frames too, and hears of it again whenever that has changed. They are marked over the page's picture,
   not in it: what a script sees of the page stays as it was.
-- **Safely.** With `preferredHTTPSNavigationPolicy` a page is asked for over HTTPS once the app has let it go, and without it after that where the policy allows it. What the Info.plist says of plain HTTP (`NSAppTransportSecurity`) holds for
-  pages, what they load and their sockets, and `NSAllowsArbitraryLoadsInWebContent` goes before `NSAllowsArbitraryLoads`. A view that stays with the app's own domains (`WKAppBoundDomains`) fails elsewhere; one that doesn't say so goes
+- **Safely.** With `preferredHTTPSNavigationPolicy` a page is asked for over HTTPS once the app has let it go, and without it after that where the policy allows it. What the Info.plist says of plain HTTP
+  (`NSAppTransportSecurity`) holds for pages, where they are sent on to, what they load and their sockets: the engine asks the app once for each host and waits, and the answer is the one that `URLSession` has (`Kinds.needsSecurity`),
+  but for `NSAllowsArbitraryLoadsInWebContent`, which is for pages alone. A view that stays with the app's own domains (`WKAppBoundDomains`) fails elsewhere; one that doesn't say so goes
   there, but the app has no scripts and no ears there.
 - **All or nothing.** With `suppressesIncrementalRendering` the pictures of a page wait until it is whole. One that is loaded without what it asks for (`loadsSubresources`) has a list of rules of ours that blocks the rest.
 - **On paper.** What `viewPrintFormatter()` gives of a web view is the page laid out anew for the sheets, with what it says for `print`, a third smaller than on the screen; afterwards it is as it was. A line, a picture and what the page wants

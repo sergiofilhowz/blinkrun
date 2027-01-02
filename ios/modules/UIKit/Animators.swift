@@ -50,7 +50,10 @@ public final class UICubicTimingParameters: NSObject, UITimingCurveProvider, @un
         (animationCurve, controlPoint1, controlPoint2, timingCurveType) = (c, CGPoint(x: CGFloat(p.0), y: CGFloat(p.1)), CGPoint(x: CGFloat(p.2), y: CGFloat(p.3)), .builtin)
     }
     public init(controlPoint1 a: CGPoint, controlPoint2 b: CGPoint) { (animationCurve, controlPoint1, controlPoint2, timingCurveType) = (.easeInOut, a, b, .cubic) }
-    public func copy(with zone: NSZone?) -> Any { self }
+    public func copy(with zone: NSZone?) -> Any { timingCurveType == .cubic ? UICubicTimingParameters(controlPoint1: controlPoint1, controlPoint2: controlPoint2) : UICubicTimingParameters(self) }
+    private init(_ o: UICubicTimingParameters) { (animationCurve, controlPoint1, controlPoint2, timingCurveType) = (o.animationCurve, o.controlPoint1, o.controlPoint2, o.timingCurveType) }
+    public override func isEqual(_ o: Any?) -> Bool { (o as? UICubicTimingParameters).map { $0.timingCurveType == timingCurveType && $0.animationCurve == animationCurve && $0.controlPoint1 == controlPoint1 && $0.controlPoint2 == controlPoint2 } ?? false }
+    public override var hash: Int { Int(controlPoint1.x * 1000) ^ Int(controlPoint2.y * 1000) }
 }
 public final class UISpringTimingParameters: NSObject, UITimingCurveProvider, @unchecked Sendable {
     public init?(coder: NSCoder) { unready("a curve of a motion out of an archive") }
@@ -70,7 +73,9 @@ public final class UISpringTimingParameters: NSObject, UITimingCurveProvider, @u
     /// Its push along the way: an animator moves many things, each along its own.
     var push: Double { Double(initialVelocity.dx != 0 ? initialVelocity.dx : initialVelocity.dy) }
     public var settlingDuration: TimeInterval { let a = CASpringAnimation(); (a.mass, a.stiffness, a.damping, a.initialVelocity) = (body.mass, body.stiffness, body.damping, push); return a.settlingDuration }
-    public func copy(with zone: NSZone?) -> Any { self }
+    public func copy(with zone: NSZone?) -> Any { UISpringTimingParameters(ratio, body, initialVelocity) }
+    public override func isEqual(_ o: Any?) -> Bool { (o as? UISpringTimingParameters).map { $0.ratio == ratio && $0.body == body && $0.initialVelocity == initialVelocity } ?? false }
+    public override var hash: Int { Int((ratio ?? body.damping) * 1000) }
 }
 /// Which part of a push counts: that across, that down, or all of it, for what isn't a place.
 enum PushAxis { case x, y, whole }
@@ -202,6 +207,7 @@ extension UITimingCurveProvider {
         Frame.ask()
     }
     private func arrives() {
+        if pausesOnCompletion, !isInterruptible { refuses() }
         halts()
         (stands, isEven) = (isReversed ? 0 : 1, true)
         if !pausesOnCompletion { ends(at: isReversed ? .start : .end, goes: true) }
@@ -233,7 +239,8 @@ extension UITimingCurveProvider {
         goes(timing, from: isEven ? when(stands, timing) : stands, lasts: duration, after: d)
     }
     open func startAnimation(afterDelay d: TimeInterval) { starts(after: max(0, d)) }
-    open func pauseAnimation() { wakes(); if state == .active { halts() } }
+    open func pauseAnimation() { if !isInterruptible, state == .active { refuses() }; wakes(); if state == .active { halts() } }
+    private func refuses() -> Never { _raise(.internalInconsistencyException, "An animator \(self) that is not interruptible cannot be paused!") }
     open func continueAnimation(withTimingParameters t: (any UITimingCurveProvider)?, durationFactor k: CGFloat) {
         guard state == .active, !isRunning else { return }
         let p = part(0), left = isReversed ? p : 1 - p, by = t ?? timing

@@ -10,6 +10,16 @@
 	<dict>
 		<key>NSExceptionDomains</key>
 		<dict>
+			<key>narrow.example</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+			</dict>
+			<key>Large.Example</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+			</dict>
 			<key>plain.example</key>
 			<dict>
 				<key>NSIncludesSubdomains</key>

@@ -13,7 +13,7 @@ import XCTest
         u.stackedLayoutAppearance.normal.iconColor = .green; XCTAssertEqual(t.stackedLayoutAppearance.normal.iconColor, .red, "one of its own"); XCTAssertNotEqual(u, t)
         XCTAssertEqual(UITabBarAppearance(barAppearance: t).stackedItemSpacing, 5)
         let p = UITableViewDropProposal(operation: .move, intent: .insertAtDestinationIndexPath); p.isPrecise = true
-        XCTAssertEqual(copied(p).intent, .insertAtDestinationIndexPath); XCTAssertTrue(copied(p).isPrecise)
+        XCTAssertEqual(copied(p).intent, .unspecified, "as on an iPhone, whose copy doesn't keep it"); XCTAssertTrue(copied(p).isPrecise)
         let m = UIViewPropertyAnimator(duration: 2, curve: .easeIn); m.addAnimations {}; m.isInterruptible = false
         XCTAssertEqual(copied(m).duration, 2); XCTAssertFalse(copied(m).isInterruptible); XCTAssertEqual(copied(m).state, .inactive)
         m.stopAnimation(true)

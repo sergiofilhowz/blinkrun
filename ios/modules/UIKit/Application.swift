@@ -34,7 +34,8 @@ public nonisolated struct Phone: Sendable {
 }
 
 @MainActor @preconcurrency public final class UIScreen: NSObject, UITraitEnvironment {
-    public static let main = UIScreen()
+    public func traitCollectionDidChange(_ previous: UITraitCollection?) {}
+    @objc(mainScreen) public static let main = UIScreen()
     public class var screens: [UIScreen] { [main] }
     public var bounds: CGRect { CGRect(origin: .zero, size: Phone.current.screen) }
     /// However the phone is turned, it is that of one that stands.
@@ -60,10 +61,15 @@ public nonisolated struct Phone: Sendable {
         }
     }
     private var made: UITraitCollection?
+    /// What is the same for every phone here
+    private static func rest(_ t: inout any UIMutableTraits) {
+        (t.accessibilityContrast, t.legibilityWeight, t.userInterfaceLevel, t.listEnvironment, t.tabAccessoryEnvironment) = (.normal, .regular, .base, .none, .none)
+        (t.displayGamut, t.forceTouchCapability, t.activeAppearance, t.sceneCaptureState, t.imageDynamicRange) = (.P3, .unavailable, .active, .inactive, .standard)
+    }
     public var traitCollection: UITraitCollection {
         let tall = (Turning.wasLying ?? Phone.current.isLying) && Phone.current.idiom != .pad ? UIUserInterfaceSizeClass.compact : .regular
         if let made, made.userInterfaceStyle == style, made.verticalSizeClass == tall, made.preferredContentSizeCategory == words { return made }
-        let new = UITraitCollection { $0.userInterfaceStyle = self.style; $0.displayScale = self.scale; $0.preferredContentSizeCategory = self.words; $0.horizontalSizeClass = Phone.current.idiom == .pad ? .regular : .compact; $0.verticalSizeClass = tall; $0[UITraitUserInterfaceIdiom.self] = Phone.current.idiom; $0.layoutDirection = UITraitEnvironmentLayoutDirection(UIApplication.way) }
+        let new = UITraitCollection { $0.userInterfaceStyle = self.style; $0.displayScale = self.scale; $0.preferredContentSizeCategory = self.words; $0.horizontalSizeClass = Phone.current.idiom == .pad ? .regular : .compact; $0.verticalSizeClass = tall; $0[UITraitUserInterfaceIdiom.self] = Phone.current.idiom; $0.layoutDirection = UIApplication.way == .rightToLeft ? .rightToLeft : .leftToRight; Self.rest(&$0) }
         made = new
         return new
     }
@@ -88,7 +94,7 @@ private final class ScreenSpace: NSObject, UICoordinateSpace {
 }
 @MainActor @preconcurrency public final class UIDevice: NSObject {
     @_foreign public nonisolated enum BatteryState: Int, Sendable { case unknown, unplugged, charging, full }
-    public static let current = UIDevice()
+    @objc(currentDevice) public static let current = UIDevice()
     public var name: String { Phone.current.name }
     public var model: String { Phone.current.model }
     public var localizedModel: String { Phone.current.model }
@@ -145,6 +151,18 @@ private final class ScreenSpace: NSObject, UICoordinateSpace {
     func application(_ a: UIApplication, didDecodeRestorableStateWith: NSCoder)
     func application(_ a: UIApplication, handleWatchKitExtensionRequest: [AnyHashable: Any]?, reply: @escaping ([AnyHashable: Any]?) -> Void)
     func applicationShouldRequestHealthAuthorization(_ a: UIApplication)
+    // Told of by nobody any more, or to whom has scenes: for apps that still have them.
+    @objc optional func application(_ a: UIApplication, didRegister s: UIUserNotificationSettings)
+    @objc optional func application(_ a: UIApplication, didReceive n: UILocalNotification)
+    @objc optional func application(_ a: UIApplication, didReceiveRemoteNotification i: [AnyHashable: Any])
+    @objc optional func application(_ a: UIApplication, handleActionWithIdentifier i: String?, for n: UILocalNotification, completionHandler: @escaping () -> Void)
+    @objc optional func application(_ a: UIApplication, handleActionWithIdentifier i: String?, for n: UILocalNotification, withResponseInfo r: [AnyHashable: Any], completionHandler: @escaping () -> Void)
+    @objc optional func application(_ a: UIApplication, handleActionWithIdentifier i: String?, forRemoteNotification n: [AnyHashable: Any], completionHandler: @escaping () -> Void)
+    @objc optional func application(_ a: UIApplication, handleActionWithIdentifier i: String?, forRemoteNotification n: [AnyHashable: Any], withResponseInfo r: [AnyHashable: Any], completionHandler: @escaping () -> Void)
+    @objc optional func application(_ a: UIApplication, willChangeStatusBarOrientation o: UIInterfaceOrientation, duration: TimeInterval)
+    @objc optional func application(_ a: UIApplication, didChangeStatusBarOrientation o: UIInterfaceOrientation)
+    @objc optional func application(_ a: UIApplication, willChangeStatusBarFrame r: CGRect)
+    @objc optional func application(_ a: UIApplication, didChangeStatusBarFrame r: CGRect)
     func application(_ a: UIApplication, shouldAllowExtensionPointIdentifier: UIApplication.ExtensionPointIdentifier) -> Bool
     func applicationShouldAutomaticallyLocalizeKeyCommands(_ a: UIApplication) -> Bool
     func applicationProtectedDataDidBecomeAvailable(_ a: UIApplication)
@@ -371,8 +389,8 @@ extension UIApplication {
     public init(session: UISceneSession, connectionOptions: ConnectionOptions) { self.session = session; super.init(); session.scene = self }
     public nonisolated static let willConnectNotification = Notification.Name("UISceneWillConnectNotification"), didDisconnectNotification = Notification.Name("UISceneDidDisconnectNotification"), didActivateNotification = Notification.Name("UISceneDidActivateNotification"), willDeactivateNotification = Notification.Name("UISceneWillDeactivateNotification"), willEnterForegroundNotification = Notification.Name("UISceneWillEnterForegroundNotification"), didEnterBackgroundNotification = Notification.Name("UISceneDidEnterBackgroundNotification")
 }
-@MainActor @preconcurrency public final class UIStatusBarManager: NSObject { public var statusBarFrame: CGRect { CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: isStatusBarHidden ? 0 : Phone.current.statusBar) }; public var isStatusBarHidden: Bool { Phone.current.isLying || UIApplication.shared.keyWindow?.front?.prefersStatusBarHidden == true }; public var statusBarStyle = UIStatusBarStyle.default }
-@MainActor @preconcurrency open class UIWindowScene: UIScene, UITraitEnvironment {
+@MainActor @preconcurrency public final class UIStatusBarManager: NSObject { public var statusBarFrame: CGRect { CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: isStatusBarHidden ? 0 : Phone.current.statusBar) }; public var isStatusBarHidden: Bool { Phone.current.isLying || UIApplication.shared.keyWindow?.hidesHour == true }; public var statusBarStyle: UIStatusBarStyle { UIApplication.shared.keyWindow?.hourStyle ?? .default } }
+@MainActor @preconcurrency open class UIWindowScene: UIScene, UITraitEnvironment, UITraitChangeObservable {
     public class GeometryPreferences: NSObject { public final class iOS: GeometryPreferences { public var interfaceOrientations: UIInterfaceOrientationMask?; public override init() { super.init() }; public init(interfaceOrientations: UIInterfaceOrientationMask) { self.interfaceOrientations = interfaceOrientations; super.init() } } }
     public final class Geometry: NSObject { private let was: UIInterfaceOrientation?; init(_ w: UIInterfaceOrientation? = nil) { was = w }; public var interfaceOrientation: UIInterfaceOrientation { was ?? Phone.way }; public var coordinateSpace: any UICoordinateSpace { UIScreen.main.coordinateSpace }; public var isInteractivelyResizing: Bool { false } }
     public let screen = UIScreen.main, effectiveGeometry = Geometry(), statusBarManager: UIStatusBarManager? = UIStatusBarManager()
@@ -380,10 +398,16 @@ extension UIApplication {
     private struct There { weak var window: UIWindow? }
     private var there: [There] = []
     open var windows: [UIWindow] { there.compactMap(\.window) }
-    func has(_ w: UIWindow, _ on: Bool) { there.removeAll { $0.window == nil || !on && $0.window === w }; if on, !windows.contains(w) { there.append(There(window: w)) } }
+    func has(_ w: UIWindow, _ on: Bool) { there.removeAll { $0.window == nil || !on && $0.window === w }; if on, !windows.contains(w) { there.append(There(window: w)); _ = hearers } }
     open var keyWindow: UIWindow? { windows.first(where: \.isKeyWindow) }
     open var traitCollection: UITraitCollection { let all = (traitOverrides as! TraitChanges).all; return all.isEmpty ? screen.traitCollection : screen.traitCollection.modifyingTraits { t in for one in all.values { one(&t) } } }
-    open lazy var traitOverrides: any UITraitOverrides = TraitChanges { [weak self] in self?.windows.forEach { $0.traitsMayHaveChanged() } }
+    open lazy var traitOverrides: any UITraitOverrides = TraitChanges { [weak self] in self?.windows.forEach { $0.traitsTurn() } }
+    private lazy var hearers = TraitHearers(traitCollection)
+    func watch(_ w: TraitWatch) { hearers.add(w) }
+    func unwatch(_ r: any UITraitChangeRegistration) { hearers.remove(r) }
+    open func traitCollectionDidChange(_ previous: UITraitCollection?) {}
+    /// One of its windows is about to be told.
+    func hears() { hearers.tell(self, traitCollection) }
     open var coordinateSpace: any UICoordinateSpace { screen.coordinateSpace }
     open var interfaceOrientation: UIInterfaceOrientation { Phone.way }
     open var sizeRestrictions: UISceneSizeRestrictions? { nil }
@@ -405,6 +429,7 @@ extension UIApplication {
         public static func + (a: Self, b: CGFloat) -> Self { Self(a.rawValue + b) }
         public static func - (a: Self, b: CGFloat) -> Self { Self(a.rawValue - b) }
     }
+    override func traitsMayHaveChanged(deep: Bool) { windowScene?.hears(); super.traitsMayHaveChanged(deep: deep) }
     deinit { DispatchQueue.main.async { MainActor.assumeIsolated { Keyboard.update() } } }
     weak var first: UIResponder? { didSet { if oldValue !== first { if first != nil { Keyboard.at = self }; Keyboard.update() } } }
     @_spi(Modules) public var holder: UIResponder? { first }
@@ -459,7 +484,7 @@ extension UIApplication {
             // An app that knows nothing of scenes has one all the same, and its windows are in it.
             if !isHidden, windowScene == nil, !UIApplication.shared.hasScenes { windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene }
             // A window that hides tells its controllers nothing, and neither does one that shows again.
-            if !isHidden, let there = stands() { tells(there) }
+            if !isHidden { traitsMayHaveChanged(deep: false); if let there = stands() { tells(there) } }
             Self.shown = Self.shown.filter { $0.window != nil && $0.window !== self } + (isHidden ? [] : [Shown(window: self)])
             Frame.pass = { for one in Self.shown { one.window?.passes() } }
             screens()
@@ -501,7 +526,9 @@ extension UIApplication {
     /// an app's own window says that less is to be kept clear, as those do that make pictures of screens for tests: measured.
     var rootInsets: UIEdgeInsets {
         var s = safeAreaInsets
-        s.top = max(s.top, windowScene == nil ? Phone.current.statusBar : Phone.current.safeArea.top)
+        // Until the app has come to its scene there is no hour for a window of none.
+        let isEarly = windowScene == nil && UIApplication.shared.connectedScenes.contains { $0.activationState == .unattached }
+        s.top = max(s.top, windowScene != nil ? Phone.current.safeArea.top : isEarly ? 0 : Phone.current.statusBar)
         return s
     }
     public nonisolated static let didBecomeKeyNotification = Notification.Name("UIWindowDidBecomeKeyNotification"), didResignKeyNotification = Notification.Name("UIWindowDidResignKeyNotification"), didBecomeVisibleNotification = Notification.Name("UIWindowDidBecomeVisibleNotification"), didBecomeHiddenNotification = Notification.Name("UIWindowDidBecomeHiddenNotification")
@@ -515,7 +542,7 @@ extension UIResponder {
 
 public nonisolated final class UIPasteboard: NSObject, @unchecked Sendable {
     @_foreign public struct Name: NamedText, Hashable, Sendable { public let rawValue: String; public init(_ r: String) { rawValue = r }; public init(rawValue: String) { self.rawValue = rawValue }; public static let general = Self("com.apple.UIKit.pboard.general") }
-    @_foreign("UIPasteboardOption") public struct OptionsKey: NamedText, Hashable, Sendable { public let rawValue: String; public static let expirationDate = Self(rawValue: "expirationDate"), localOnly = Self(rawValue: "localOnly") }
+    @_foreign("UIPasteboardOption") public struct OptionsKey: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue r: String) { rawValue = r }; public static let expirationDate = Self(rawValue: "expirationDate"), localOnly = Self(rawValue: "localOnly") }
     nonisolated(unsafe) private static var named: [Name: UIPasteboard] = [:]
     public static let general = UIPasteboard(.general)
     public let name: Name

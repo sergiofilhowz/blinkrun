@@ -41,13 +41,16 @@ extension NSManagedObject {
     }
     public final func _managed<T: NSManagedObject>(_ p: _Place) -> Set<T>? { Set(_many(p(self)).map { unsafeDowncast($0, to: T.self) }) }
     public final func _managed<T: NSManagedObject>(_ p: _Place) -> Set<T> { Set(_many(p(self)).map { unsafeDowncast($0, to: T.self) }) }
-    public final func _managed(_ p: _Place) -> NSSet? { let i = p(self); return entity._all[i] is NSRelationshipDescription ? _related(i) : _plain(i) as? NSSet }
-    public final func _managed(_ p: _Place) -> NSSet { _managed(p) ?? NSSet() }
-    public final func _managed(_ p: _Place) -> NSOrderedSet? { NSOrderedSet(array: _many(p(self))) }
-    public final func _managed(_ p: _Place) -> NSOrderedSet { NSOrderedSet(array: _many(p(self))) }
     public final func _managed<T: RawRepresentable>(_ p: _Place) -> T where T.RawValue: FixedWidthInteger { T(rawValue: T.RawValue(truncatingIfNeeded: whole(p))) ?? unsafeBitCast(T.RawValue(truncatingIfNeeded: whole(p)), to: T.self) }
-    public final func _managed<T>(_ p: _Place) -> T? { _plain(p(self)).flatMap { $0 as? T } }
-    public final func _managed<T>(_ p: _Place) -> T { _plain(p(self)).flatMap { $0 as? T } ?? _nothing(p) }
+    /// As the type says, also a set or an ordered one of what it is related to. A text that is kept may be wanted as what only its object is, `any NSCoding`.
+    private final func _cast<T>(_ p: _Place) -> T? { _plain(p(self)).flatMap { $0 as? T ?? ($0 as AnyObject) as? T } }
+    // Without these any object would be taken for one that is managed. A set has none of its own, which would be taken for any object as well.
+    public final func _managed(_ p: _Place) -> NSObject? { _cast(p) }
+    public final func _managed(_ p: _Place) -> NSObject { _cast(p) ?? _nothing(p) }
+    public final func _managed(_ p: _Place) -> AnyObject? { _plain(p(self)).map { $0 as AnyObject } }
+    public final func _managed(_ p: _Place) -> AnyObject { _managed(p) ?? _nothing(p) }
+    public final func _managed<T>(_ p: _Place) -> T? { _cast(p) }
+    public final func _managed<T>(_ p: _Place) -> T { _cast(p) ?? _nothing(p) }
 
     private final func put(_ p: _Place, _ v: _Kept) { let i = p(self); if p.isQuiet { if _state.contains(.fault) { _fire() }; _values[i] = v } else { _set(i, v) } }
     public final func _manage(_ p: _Place, _ v: String?) { put(p, v.map { .text($0) } ?? .none) }
@@ -64,7 +67,7 @@ extension NSManagedObject {
     public final func _manage(_ p: _Place, _ v: NSManagedObject?) { put(p, v.map { .one($0) } ?? .none) }
     public final func _manage<T: NSManagedObject>(_ p: _Place, _ v: Set<T>?) { let m = _Many(); for o in v ?? [] { m.add(o) }; put(p, .many(m)) }
     public final func _manage<T: RawRepresentable>(_ p: _Place, _ v: T) where T.RawValue: FixedWidthInteger { put(p, .whole(Int64(truncatingIfNeeded: v.rawValue))) }
-    public final func _manage<T>(_ p: _Place, _ v: T) { let i = p(self); put(p, _taken(_bare(v), entity._all[i])) }
+    public final func _manage<T>(_ p: _Place, _ v: T) { let i = p(self); put(p, _taken(_unwrapped(v), entity._all[i])) }
 
     /// `addToTags`, `removeFromTags`, `insertIntoTags`, `replaceTags`, as the classes that Xcode writes have them
     public final func _managedDo(_ name: String, _ given: [Any]) {

@@ -10,27 +10,6 @@ public struct TermOfAddress: Hashable, Codable, Sendable {
     /// The owner of the phone, who has said nothing of it.
     public static let currentUser = Self(.user)
     public static func localized(language: Locale.Language, pronouns: [Morphology.Pronoun]) -> Self { Self(.own, language, pronouns) }
-
-    /// The word that stands for "they", "them", "their", "theirs" or "themselves", or nil for one that is none of those.
-    fileprivate func word(_ s: String) -> String? {
-        guard let i = Self.english.firstIndex(where: { $0.they == s || $0.others.contains(s) }) else { return nil }
-        let one = Self.english[i]
-        switch own {
-        case .neutral, .user: return one.they
-        case .feminine: return one.she
-        case .masculine: return one.he
-        case .own:
-            return pronouns.first { p in
-                let m = p.morphology
-                return (i == 4) == (m.pronounType == .reflexive) && (i == 4 || m.grammaticalCase == [.nominative, .accusative, .genitive, .genitive][i] && (i < 2 || (m.determination == .independent) == (i == 3)))
-            }?.pronoun ?? one.they
-        }
-    }
-    private static let english: [(they: String, he: String, she: String, others: Set<String>)] = [
-        ("they", "he", "she", ["he", "she"]), ("them", "him", "her", ["him"]), ("their", "his", "her", []), ("theirs", "his", "hers", ["hers"]), ("themself", "himself", "herself", ["themselves", "himself", "herself"]),
-    ]
-    /// "They" as this one is called, as it was written: small or with a capital.
-    func said(_ s: String) -> String? { word(s.lowercased()).map { s.first?.isUppercase == true ? $0.prefix(1).uppercased() + $0.dropFirst() : $0 } }
 }
 extension Morphology {
     /// A word that stands for somebody, and in which place it does
@@ -39,7 +18,7 @@ extension Morphology {
         public init(pronoun: String, morphology: Morphology, dependentMorphology: Morphology? = nil) { (self.pronoun, self.morphology, self.dependentMorphology) = (pronoun, morphology, dependentMorphology) }
     }
 }
-public enum InflectionConcept: Hashable, Sendable { case termsOfAddress([TermOfAddress]), localizedPhrase(String) }
+public enum InflectionConcept: Hashable, Codable, Sendable { case termsOfAddress([TermOfAddress]), localizedPhrase(String) }
 
 extension AttributedString {
     /// How a text that is translated is made.
@@ -47,8 +26,9 @@ extension AttributedString {
         /// What goes to the places that the text leaves open
         nonisolated(unsafe) public var replacements: [any CVarArg]?
         public var concepts: [InflectionConcept]?
-        /// (On an iPhone it changes nothing by itself: what is bent are the words of `^[3 cup](inflect: true)`.)
-        public var inflect = false, applyReplacementIndexAttribute = false
+        /// Whether the words of `^[3 cup](inflect: true)` are bent; without it they keep that as a look.
+        public var inflect = true
+        public var applyReplacementIndexAttribute = false
         public init() {}
         public static func termsOfAddressConcept(_ t: [TermOfAddress]) -> Self { var o = Self(); o.concepts = [.termsOfAddress(t)]; return o }
         public static func localizedPhraseConcept(_ s: String) -> Self { var o = Self(); o.concepts = [.localizedPhrase(s)]; return o }

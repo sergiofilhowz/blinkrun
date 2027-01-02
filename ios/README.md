@@ -47,8 +47,8 @@ not ready: the gesture RotateGesture3D
 - With `--offline`, what is only waited for is passed over: while nothing of a test and its app works, and nothing is under way between them, their clocks go on to the next time that one of them waits for. Durations and the order of what happens
   are as ever, and so are the times of files that they write; the date gets ahead of this machine's. Web pages have the same clock. With `--keep-waits` all is waited for.
 - What the phone asks, such as for the camera, is asked and answered as there: by an interruption monitor, by the test itself, or by the answer that is suggested. `resetAuthorizationStatus` forgets it.
-- `performAccessibilityAudit` finds low contrast, places too small for a finger, things without words, text that is cut and letters that keep their size. Traits and things on the picture that are no elements are not looked for: an audit of all
-  kinds says so once, and one that names them is not ready.
+- `performAccessibilityAudit` finds low contrast, places too small for a finger, things without words or with words for machines, traits that contradict each other, text that is cut and letters that keep their size. Words on the picture that are no
+  elements are not looked for: an audit of all kinds says so once, and one that asks for nothing else is not ready.
 - Swift Testing's tests run one after the other, where Apple's run side by side.
 
 While the app is not in front, `com.apple.springboard` has the home screen of a new phone, and a tap on the app's icon opens it. A notification's banner is shown over the app; a tap on it tells the app, a push upwards sends it away.
@@ -86,6 +86,7 @@ The machines aren't the same: a Ryzen 7 of 8 cores here, a Mac mini with an M5 P
 - **Apple's private functions and the Objective-C runtime** (`class_getInstanceMethod`, `IOHIDEventCreate…`). Code that uses them has to be changed or left out.
 - **Read a store that Apple's Core Data made**, as an app brings along that is filled in advance. `loadPersistentStores` gives an error that says so; a database that is opened with SQLite is read.
 - **Say an error of Foundation's in the app's language.** `localizedDescription` and its like, and what a `Progress` says of itself, are in English whatever the language is: the other languages' texts are Apple's, and nothing of Apple's is in here.
+- **Find every day in a text.** `NSDataDetector` reads days and times in English, Portuguese, German, French, Spanish, Italian, Arabic, Japanese and Chinese, which of them by the region that the device is set to, as an iPhone does; in other languages it finds only dates written in numbers.
 - **Run an app that comes compiled**, or a package that is a binary of Apple's. It wants the sources.
 - **Be the judge.** What passes here and fails on an iPhone is a bug here.
 

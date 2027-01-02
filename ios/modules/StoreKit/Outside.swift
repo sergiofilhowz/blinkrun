@@ -102,7 +102,7 @@ public struct AdvancedCommerceProduct: Identifiable, Hashable, CustomDebugString
     public var latestTransaction: VerificationResult<Transaction>? { get async { await Transaction.latest(for: id) } }
 }
 /// What the App Store finds wrong in what a server has signed
-public struct InvalidRequestError: LocalizedError, Hashable, Sendable { public let code: Int, message: String; public var errorDescription: String? { message } }
+public struct InvalidRequestError: LocalizedError, Hashable, Sendable { public let code: Int64, message: String; public var errorDescription: String? { message } }
 extension Transaction {
     public struct AdvancedCommerceInfo: Hashable, Sendable {
         public struct Offer: Hashable, Sendable {
@@ -114,7 +114,7 @@ extension Transaction {
             public struct Reason: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let legal = Self(rawValue: "LEGAL"), modifyItems = Self(rawValue: "MODIFY_ITEMS_REFUND"), unfulfilled = Self(rawValue: "FULFILLMENT_ISSUE"), unintended = Self(rawValue: "UNINTENDED_PURCHASE"), unsatisfied = Self(rawValue: "UNSATISFIED_WITH_PURCHASE"), other = Self(rawValue: "OTHER") }
             public let amount: Decimal, date: Date, reason: Reason, type: RefundType
         }
-        public struct Partner: Hashable, Sendable { public let name: String }
+        public struct Partner: Hashable, Sendable { public let id: String, name: String? }
         public struct Item: Hashable, Sendable {
             public struct Details: Hashable, Sendable { public let displayName: String, description: String, offer: Offer?, price: Decimal, sku: String, partners: [Partner] }
             public let details: Details, refunds: [Refund]?, revocationDate: Date?

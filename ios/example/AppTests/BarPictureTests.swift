@@ -51,16 +51,43 @@ import XCTest
         XCTAssertEqual(Asked.tree().first { $0.kind == .button && $0.frame.minX == 16 }?.frame.width, 44)
         other.isHidden = true
     }
+    /// An item of its own shows whatever its mode is, a picture of it before words; mere words only in the usual mode; and none beside a title that needs the room, which keeps clear of the buttons.
+    func testWhatLeadsBackInWhatRoom() async {
+        let long = "As long as any of them can be, and longer"
+        func item(_ t: String?, _ i: String? = nil) -> UIBarButtonItem { let b = UIBarButtonItem(title: t, style: .plain, target: nil, action: nil); b.image = i.flatMap { UIImage(systemName: $0) }; return b }
+        func seen(_ set: (UINavigationItem, UINavigationItem) -> Void) async -> (back: String, wide: CGFloat, title: CGRect) {
+            let w = await shown { set($0, $1); $1.rightBarButtonItem = item(nil, "star") }, all = Asked.tree()
+            defer { w.isHidden = true }
+            let b = all.first { $0.name == "BackButton" }
+            return (b?.label ?? "", ((b?.frame.width ?? 0) * 3).rounded() / 3, all.first { $0.kind == .staticText && ["Title", long].contains($0.label) }?.frame ?? .zero)
+        }
+        for (name, label, wide, set) in [
+            ("nothing", "First", 44, { _ in }), ("words", "Away", 92.667, { $0.backButtonTitle = "Away" }), ("generic words", "Away", 44, { $0.backButtonTitle = "Away"; $0.backButtonDisplayMode = .generic }),
+            ("generic", "Away", 92.667, { $0.backBarButtonItem = item("Away"); $0.backButtonDisplayMode = .generic }), ("minimal", "Away", 92.667, { $0.backBarButtonItem = item("Away"); $0.backButtonDisplayMode = .minimal }),
+            ("empty", "First", 44, { $0.backBarButtonItem = item("") }), ("both", "Away", 92.667, { $0.backBarButtonItem = item("Away"); $0.backButtonTitle = "Words" }),
+            ("picture", "home", 82.333, { $0.backBarButtonItem = item(nil, "house") }), ("picture and words", "Home", 82.333, { $0.backBarButtonItem = item("Home", "house") }),
+            ("loud", "Away", 93.667, { let b = item("Away"); b.style = .prominent; $0.backBarButtonItem = b }), ("long", long, 44, { $0.backBarButtonItem = item(long) }),
+        ] as [(String, String, CGFloat, (UINavigationItem) -> Void)] {
+            let s = await seen { a, _ in set(a) }
+            XCTAssertEqual(s.back, label, name)
+            XCTAssertEqual(s.wide, wide, accuracy: 0.01, name)
+            XCTAssertEqual(s.title.midX, 200.833, accuracy: 0.4, name)
+        }
+        let s = await seen { a, b in a.backBarButtonItem = item("Away"); b.title = long }
+        XCTAssertEqual(s.wide, 44)
+        XCTAssertEqual([s.title.minX, s.title.width], [72, 258], "it ends before the button after it")
+    }
     func testAViewIsAsLargeAsItsPicture() {
         func plate(_ w: CGFloat, _ h: CGFloat) -> UIImage { UIGraphicsImageRenderer(size: CGSize(width: w, height: h)).image { $0.fill(CGRect(x: 0, y: 0, width: w, height: h)) } }
-        let v = UIImageView()
+        let v = UIImageView(frame: CGRect(x: 0, y: 0, width: 31, height: 17))
+        XCTAssertEqual(v.sizeThatFits(CGSize(width: 50, height: 60)), .zero, "none has no size")
         v.image = plate(30, 20)
         v.sizeToFit()
         XCTAssertEqual(v.frame.size, CGSize(width: 30, height: 20))
         // With the largest letters it grows, if it is told to.
         let b = UIButton(type: .custom)
         b.setImage(plate(30, 20), for: .normal)
-        for one in [v, b] as [UIView] { one.traitOverrides.preferredContentSizeCategory = .accessibilityExtraLarge }
+        for one in [v, b] as [UIView] { one.traitOverrides.preferredContentSizeCategory = .accessibilityExtraLarge; one.updateTraitsIfNeeded() }
         (v.adjustsImageSizeForAccessibilityContentSizeCategory, b.adjustsImageSizeForAccessibilityContentSizeCategory) = (true, true)
         XCTAssertEqual(v.intrinsicContentSize, CGSize(width: 66, height: 44))
         XCTAssertEqual(b.intrinsicContentSize, CGSize(width: 66, height: 44))

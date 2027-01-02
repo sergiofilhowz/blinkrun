@@ -231,9 +231,12 @@ extension Publisher {
 final class Flat<From: Error, Inner: Publisher, Down: Subscriber>: Junction<Down> where Inner.Output == Down.Input {
     private let most: Subscribers.Demand, newest: Bool, same: (Inner.Failure) -> Down.Failure
     private var above: (any Subscription)?, next = 0, over = false, waiting: [(from: Int, value: Down.Input)] = [], begun = false
+    // What makes them, and what it holds, stays as long as this does.
+    private var makes: Any?
     init(_ down: Down, _ most: Subscribers.Demand, newest: Bool, same: @escaping (Inner.Failure) -> Down.Failure) { (self.most, self.newest, self.same) = (most, newest, same); super.init(down, newest ? "SwitchToLatest" : "FlatMap") }
     func top<T>(_ same: @escaping (From) -> Down.Failure, _ make: @escaping (T) -> Inner) -> Side<T, From> {
-        Side({ s in
+        makes = make
+        return Side({ s in
             guard self.above == nil, self.down != nil else { s.cancel(); return }
             self.above = s
             self.down?.receive(subscription: self)

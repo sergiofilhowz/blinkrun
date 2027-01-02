@@ -108,8 +108,9 @@ private struct Suggested: UIViewControllerRepresentable {
     final class Able: UIView {
         let said = UILabel()
         override var canBecomeFirstResponder: Bool { true }
-        override func canPerformAction(_ a: Selector, withSender sender: Any?) -> Bool { [#selector(copy(_:)), #selector(delete(_:)), #selector(toggleUnderline(_:))].contains(a) }
+        override func canPerformAction(_ a: Selector, withSender sender: Any?) -> Bool { [#selector(copy(_:)), #selector(paste(_:)), #selector(delete(_:)), #selector(toggleUnderline(_:))].contains(a) }
         override func copy(_ sender: Any?) { said.text = "Copied" }
+        override func paste(_ sender: Any?) { said.text = "Pasted" }
         override func delete(_ sender: Any?) { said.text = "Deleted" }
         override func toggleUnderline(_ sender: Any?) { said.text = "Underlined" }
     }

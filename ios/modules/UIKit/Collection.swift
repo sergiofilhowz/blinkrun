@@ -34,7 +34,7 @@ import CoreGraphics
     }
     public required init?(coder: NSCoder) { plan = coder.nib?.collectionLayout ?? UICollectionViewFlowLayout(); super.init(coder: coder); begins(); coder.nib?.read(self) }
     /// A list has a ground of its own.
-    private func dyes() { if plan.kind != kind { kind = plan.kind; traitOverrides.listEnvironment = kind }; if let c = plan.ground { backgroundColor = c; isPlanDyed = true } else if isPlanDyed { backgroundColor = .systemBackground; isPlanDyed = false } }
+    private func dyes() { if plan.kind != kind { kind = plan.kind; has { $0.listEnvironment = self.kind } }; if let c = plan.ground { backgroundColor = c; isPlanDyed = true } else if isPlanDyed { backgroundColor = .systemBackground; isPlanDyed = false } }
     private var isPlanDyed = false, kind = UIListEnvironment.none
 
     // MARK: Who tells it
@@ -56,7 +56,7 @@ import CoreGraphics
 
     // MARK: How many there are
     var counts: [Int]?
-    func known() { if counts == nil { let n = source.map { max(0, $0.numberOfSections(in: self)) } ?? 0; counts = (0..<n).map { max(0, source!.collectionView(self, numberOfItemsInSection: $0)) } } }
+    func known() { if counts == nil { let n = source.map { max(0, $0.numberOfSections(in: self)) } ?? 1; counts = (0..<n).map { max(0, source?.collectionView(self, numberOfItemsInSection: $0) ?? 0) } } }
     open var numberOfSections: Int { known(); return counts!.count }
     open func numberOfItems(inSection s: Int) -> Int { known(); return counts!.indices.contains(s) ? counts![s] : 0 }
     func isThere(_ i: IndexPath) -> Bool { known(); return i.count == 2 && counts!.indices.contains(i.section) && i.item >= 0 && i.item < counts![i.section] }
@@ -214,7 +214,7 @@ import CoreGraphics
             switch a.representedElementCategory {
             case .cell:
                 guard let source else { fatalError("a collection without a data source has no cells") }
-                let c = ghost?.at == i ? made(for: i) : source.collectionView(self, cellForItemAt: real(i))
+                let c = ghost?.at == i ? made(for: i) : UIView.cradled(traitCollection) { source.collectionView(self, cellForItemAt: real(i)) }
                 guard c.collection === self else { fatalError("the cell returned from -collectionView:cellForItemAtIndexPath: does not have a reuseIdentifier - cells must be retrieved by calling -dequeueReusableCellWithReuseIdentifier:forIndexPath:") }
                 c.edits = edits
                 if c.isSelected != picked.contains(i) { c.isSelected = picked.contains(i) }
@@ -243,7 +243,7 @@ import CoreGraphics
         if let was = v.look, was !== a, was.looks(like: a), was.row == a.row, v.key == a.key { v.look = a; return }
         let wasRow = v.look?.row
         // Among sections of other kinds each row says itself what it is in.
-        if let k = a.row?.look.conf.appearance.kind, k != v.kind, k != kind || v.kind != .none { v.kind = k; v.traitOverrides.listEnvironment = k }
+        if let k = a.row?.look.conf.appearance.kind, k != v.kind, k != kind || v.kind != .none { v.kind = k; v.has { $0.listEnvironment = k } }
         (v.look, v.key) = (a, a.key)
         if CATransform3DIsIdentity(a.transform3D) {
             if !CATransform3DIsIdentity(v.transform3D) { v.transform3D = CATransform3DIdentity }
@@ -297,6 +297,8 @@ import CoreGraphics
             settleOffset()
             hall()
             all = bounds.width > 0 && bounds.height > 0 ? plan.layoutAttributesForElements(in: bounds) ?? [] : []
+            // Without a data source it has a section, but nobody who would give that a header.
+            if source == nil { all.removeAll { $0.representedElementCategory == .supplementaryView } }
             guard measure(all) else { break }
             prepare()
             if let was, let now = plan.layoutAttributesForItem(at: was.indexPath) { let d = now.frame.minY - was.frame.minY - lag; if d != 0 { lag += d; pulled.y += d; super.bounds.origin.y += d; delegate?.scrollViewDidScroll(self) } }
@@ -506,14 +508,13 @@ import CoreGraphics
         let t = t.first!, hasMenu = hasMenu
         guard picks || hasMenu else { return }
         down = i
-        waits?.invalidate()
-        // A finger that scrolls doesn't light the cell that it started on.
-        let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self, let i = self.down else { return }; let q = t.location(in: self); if hasMenu, abs(q.x - p.x) < 10, abs(q.y - p.y) < 10 { self.menus.touched(i, at: p) }; self.light() } }
+        // The finger rests, as one that scrolls never comes here. Its menu is asked for a little later.
+        light()
+        let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self else { return }; let q = t.location(in: self); if hasMenu, abs(q.x - p.x) < 10, abs(q.y - p.y) < 10 { self.menus.touched(i, at: p) } } }
         waits = w
         RunLoop.main.add(w, forMode: .common)
     }
     private func light() {
-        waits?.invalidate(); waits = nil
         guard let i = down, !isLit, picks else { return }
         guard told?.collectionView(self, shouldHighlightItemAt: i) != false else { down = nil; return }
         isLit = true
@@ -532,9 +533,7 @@ import CoreGraphics
     }
     open override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) {
         if putBack() { return }
-        guard down != nil else { return super.touchesEnded(t, with: e) }
-        light()
-        guard let i = down, isLit else { return }
+        guard let i = down, isLit else { let had = down != nil; dim(); if !had { super.touchesEnded(t, with: e) }; return }
         let acts = acts(i)
         dim()
         choose(i, acts: acts)

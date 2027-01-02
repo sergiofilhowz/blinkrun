@@ -16,13 +16,13 @@ extension UIView {
     private func rarely<T>(_ k: ReferenceWritableKeyPath<Rare, T>, _ v: T) { if rare == nil { rare = Rare() }; rare![keyPath: k] = v }
 
     // MARK: How large words get in it
-    public var minimumContentSizeCategory: UIContentSizeCategory? { get { rare?.least } set { rarely(\.least, newValue); traitsMayHaveChanged() } }
-    public var maximumContentSizeCategory: UIContentSizeCategory? { get { rare?.most } set { rarely(\.most, newValue); traitsMayHaveChanged() } }
+    public var minimumContentSizeCategory: UIContentSizeCategory? { get { rare?.least } set { rarely(\.least, newValue); has { _ in } } }
+    public var maximumContentSizeCategory: UIContentSizeCategory? { get { rare?.most } set { rarely(\.most, newValue); has { _ in } } }
     public var appliedContentSizeCategoryLimitsDescription: String { sequence(first: self) { $0.superview }.filter { $0.rare?.least != nil || $0.rare?.most != nil }.map { "\(type(of: $0)): \($0.rare?.least?.rawValue ?? "-") to \($0.rare?.most?.rawValue ?? "-")" }.joined(separator: "\n") }
 
     // MARK: Corners
     /// How round its corners are, which may go by what it lies in
-    public var cornerConfiguration: UICornerConfiguration? { get { rare?.corners } set { rarely(\.corners, newValue); layer.cornerCurve = .continuous; if newValue == nil { layer.corners = nil }; rounds() } }
+    public var cornerConfiguration: UICornerConfiguration { get { rare?.corners ?? .corners(radius: .fixed(0)) } set { rarely(\.corners, newValue); layer.cornerCurve = .continuous; rounds() } }
     public func effectiveRadius(corner: UIRectCorner) -> CGFloat {
         let all = layer.corners ?? [CACornerMask.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMaxXMaxYCorner, .layerMinXMaxYCorner].map { layer.maskedCorners.contains($0) ? layer.cornerRadius : 0 }
         return all[corner.contains(.topLeft) ? 0 : corner.contains(.topRight) ? 1 : corner.contains(.bottomRight) ? 2 : 3]
@@ -124,9 +124,9 @@ extension UIView {
         return v
     }
     /// What changed of the traits is told at once.
-    public func updateTraitsIfNeeded() { traitsMayHaveChanged() }
+    public func updateTraitsIfNeeded() { UIView.tellTraits() }
 }
-extension UIViewController { public func updateTraitsIfNeeded() { viewIfLoaded?.traitsMayHaveChanged() } }
+extension UIViewController { public func updateTraitsIfNeeded() { UIView.tellTraits() } }
 
 // MARK: Corners
 
@@ -157,11 +157,12 @@ public nonisolated struct UICornerConfiguration: Hashable, Sendable {
 
 // MARK: Motion, hover, large words
 
-@MainActor @preconcurrency open class UIMotionEffect: NSObject { public override init() { super.init() }; public required init?(coder: NSCoder) { unready("a motion effect out of an archive") }; open func keyPathsAndRelativeValues(forViewerOffset o: UIOffset) -> [String: Any]? { nil } }
+@MainActor @preconcurrency open class UIMotionEffect: NSObject { public override init() { super.init() }; public required init?(coder: NSCoder) { unready("a motion effect out of an archive") }; open func keyPathsAndRelativeValues(forViewerOffset o: UIOffset) -> [String: Any]? { nil }; func twin() -> UIMotionEffect { self } }
 @MainActor @preconcurrency open class UIInterpolatingMotionEffect: UIMotionEffect {
     @_foreign("UIInterpolatingMotionEffectType") public nonisolated enum EffectType: Int, Sendable { case tiltAlongHorizontalAxis, tiltAlongVerticalAxis }
     public let keyPath: String, type: EffectType
     open var minimumRelativeValue: Any?, maximumRelativeValue: Any?
+    override func twin() -> UIMotionEffect { let e = UIInterpolatingMotionEffect(keyPath: keyPath, type: type); (e.minimumRelativeValue, e.maximumRelativeValue) = (minimumRelativeValue, maximumRelativeValue); return e }
     public init(keyPath k: String, type t: EffectType) { (keyPath, type) = (k, t); super.init() }
     public required init?(coder: NSCoder) { (keyPath, type) = ("", .tiltAlongHorizontalAxis); super.init(coder: coder) }
     open override func keyPathsAndRelativeValues(forViewerOffset o: UIOffset) -> [String: Any]? {
@@ -172,11 +173,12 @@ public nonisolated struct UICornerConfiguration: Hashable, Sendable {
 }
 @MainActor @preconcurrency open class UIMotionEffectGroup: UIMotionEffect {
     open var motionEffects: [UIMotionEffect]?
+    override func twin() -> UIMotionEffect { let g = UIMotionEffectGroup(); g.motionEffects = motionEffects; return g }
     open override func keyPathsAndRelativeValues(forViewerOffset o: UIOffset) -> [String: Any]? { motionEffects?.reduce(into: [:]) { $0.merge($1.keyPathsAndRelativeValues(forViewerOffset: o) ?? [:]) { a, _ in a } } }
 }
 @MainActor @preconcurrency open class UIHoverStyle: NSObject {
-    public var effect: (any UIHoverEffect)?, shape: UIShape?, isEnabled = true
-    public init(effect e: (any UIHoverEffect)? = UIHoverAutomaticEffect(), shape s: UIShape? = nil) { (effect, shape) = (e, s) }
+    public var effect: any UIHoverEffect, shape: UIShape?, isEnabled = true
+    public init(effect e: any UIHoverEffect = UIHoverAutomaticEffect(), shape s: UIShape? = nil) { (effect, shape) = (e, s) }
     public convenience init(shape s: UIShape?) { self.init(effect: UIHoverAutomaticEffect(), shape: s) }
     public class func automatic() -> UIHoverStyle { UIHoverStyle() }
 }

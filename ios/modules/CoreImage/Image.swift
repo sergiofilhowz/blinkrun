@@ -1,6 +1,7 @@
 @_spi(Modules) import CoreGraphics
 @_exported import CoreVideo
 @_exported import ImageIO
+@_spi(Modules) import Metal
 
 /// A recipe for a picture: nothing is made of it until a context is asked to.
 public class CIImage: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
@@ -12,12 +13,19 @@ public class CIImage: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     private var turned: (from: CIImage, by: CGAffineTransform)?
     fileprivate(set) var isNearest = false
     public private(set) var properties: [String: Any] = [:]
-    public private(set) var cgImage: CGImage?, url: URL?, colorSpace: CGColorSpace?, pixelBuffer: CVPixelBuffer?
+    public private(set) var cgImage: CGImage?, url: URL?, colorSpace: CGColorSpace?, pixelBuffer: CVPixelBuffer?, metalTexture: (any MTLTexture)?
+    /// How much brighter than white it gets, if that is known, and how bright it is all in all.
+    public private(set) var contentHeadroom: Float = 0, contentAverageLightLevel: Float = 0
+    /// Whether it is known to cover all.
+    public private(set) var isOpaque = false
+    func taken(_ t: any MTLTexture) { metalTexture = t }
+    public func settingContentHeadroom(_ h: Float) -> CIImage { let i = CIImage(like: self); i.contentHeadroom = h >= 1 ? h : 0; return i }
+    public func settingContentAverageLightLevel(_ v: Float) -> CIImage { let i = CIImage(like: self); i.contentAverageLightLevel = max(0, v); return i }
     init(_ b: Box, _ from: [CIImage] = [], reach: Int = 0, raw: ((Box, Render) -> Piece)? = nil, _ make: @escaping (Box, Render) -> Piece) {
         (box, self.from, self.make, self.raw) = (b, from, make, raw)
         self.reach = min(Box.far, reach + (from.map(\.reach).max() ?? 0))
     }
-    private func same(_ o: CIImage) -> Self { (properties, cgImage, url, colorSpace, pixelBuffer, isNearest, turned) = (o.properties, o.cgImage, o.url, o.colorSpace, o.pixelBuffer, o.isNearest, o.turned); return self }
+    private func same(_ o: CIImage) -> Self { (properties, cgImage, url, colorSpace, pixelBuffer, isNearest, turned) = (o.properties, o.cgImage, o.url, o.colorSpace, o.pixelBuffer, o.isNearest, o.turned); (metalTexture, contentHeadroom, contentAverageLightLevel, isOpaque) = (o.metalTexture, o.contentHeadroom, o.contentAverageLightLevel, o.isOpaque); return self }
     private convenience init(like o: CIImage) { self.init(o.box, o.from, reach: o.reach, raw: o.raw, o.make); _ = same(o) }
 
     // MARK: Out of what
@@ -52,9 +60,12 @@ public class CIImage: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
             return p
         }
         (cgImage, colorSpace, isNearest) = (c, bare ? nil : c.colorSpace, options?[.nearestSampling] as? Bool ?? false)
+        isOpaque = [.none, .noneSkipFirst, .noneSkipLast].contains(c.alphaInfo)
         if let p = options?[.properties] as? [String: Any] { properties = p }
     }
     private convenience init?(_ s: CGImageSource?, _ options: [CIImageOption: Any]?) {
+        // No file that is read here has another picture of that kind in it.
+        if let options, CIImageOption.others.contains(where: { options[$0] as? Bool == true }) { return nil }
         guard let s, let c = CGImageSourceCreateImageAtIndex(s, 0, nil) else { return nil }
         let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [String: Any] ?? [:]
         let i = CIImage(cgImage: c, options: options)
@@ -76,12 +87,33 @@ public class CIImage: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     public convenience init(cvPixelBuffer b: CVPixelBuffer) { self.init(cvPixelBuffer: b, options: nil) }
     public convenience init(cvImageBuffer b: CVImageBuffer) { self.init(cvPixelBuffer: b, options: nil) }
     public convenience init(cvPixelBuffer b: CVPixelBuffer, options: [CIImageOption: Any]?) {
-        guard CVPixelBufferGetPixelFormatType(b) == kCVPixelFormatType_32BGRA, let at = CVPixelBufferGetBaseAddress(b) else { unready("pictures of Core Image from frames of video that aren't BGRA") }
-        let row = CVPixelBufferGetBytesPerRow(b), h = CVPixelBufferGetHeight(b)
-        self.init(bitmapData: Data(bytes: at, count: row * h), bytesPerRow: row, size: CGSize(width: CVPixelBufferGetWidth(b), height: h), format: .BGRA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
-        pixelBuffer = b
+        let row = CVPixelBufferGetBytesPerRow(b), h = CVPixelBufferGetHeight(b), size = CGSize(width: CVPixelBufferGetWidth(b), height: h), kind = CVPixelBufferGetPixelFormatType(b)
+        let given = options?[.colorSpace], space = given is NSNull ? nil : (given as AnyObject?) as? CGColorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)
+        if let (d, row) = CIImage.lit(b) { self.init(bitmapData: d, bytesPerRow: row, size: size, format: .RGBA8, colorSpace: space) } else {
+            guard let f = CIFormat(video: kind), [.BGRA8, .RGBA8, .ARGB8, .R8].contains(f), let at = CVPixelBufferGetBaseAddress(b) else { unready("pictures of Core Image from frames of video of the kind \(kind)") }
+            self.init(bitmapData: Data(bytes: at, count: row * h), bytesPerRow: row, size: size, format: f, colorSpace: space)
+        }
+        (pixelBuffer, cgImage) = (b, nil)
     }
-    public convenience init(color c: CIColor) { self.init(.all) { b, r in let p = Piece(b), v = r.color(c); for i in 0..<p.count { p.px[i] = v }; return p } }
+    /// A frame that has its light and its colours apart, in a half of the rows and columns, as cameras and films give them.
+    private static func lit(_ b: CVPixelBuffer) -> (Data, Int)? {
+        let kind = CVPixelBufferGetPixelFormatType(b), full = kind == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+        guard full || kind == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, let ys = CVPixelBufferGetBaseAddressOfPlane(b, 0), let cs = CVPixelBufferGetBaseAddressOfPlane(b, 1) else { return nil }
+        let w = CVPixelBufferGetWidth(b), h = CVPixelBufferGetHeight(b), yRow = CVPixelBufferGetBytesPerRowOfPlane(b, 0), cRow = CVPixelBufferGetBytesPerRowOfPlane(b, 1)
+        let (r, g): (Float, Float) = switch CVBufferCopyAttachment(b, kCVImageBufferYCbCrMatrixKey, nil) as? String { case "ITU_R_601_4": (0.299, 0.587); case "ITU_R_2020": (0.2627, 0.678); default: (0.2126, 0.7152) }
+        let bl = 1 - r - g, up: Float = full ? 1 : 255 / 219, low: Float = full ? 0 : 16, far: Float = full ? 1 : 255 / 224
+        var out = Data(count: w * h * 4)
+        out.withUnsafeMutableBytes { o in
+            let o = o.bindMemory(to: UInt8.self), ys = ys.assumingMemoryBound(to: UInt8.self), cs = cs.assumingMemoryBound(to: UInt8.self)
+            for y in 0..<h { for x in 0..<w {
+                let c = cs + y / 2 * cRow + x / 2 * 2, l = (Float(ys[y * yRow + x]) - low) * up, u = (Float(c[0]) - 128) * far, v = (Float(c[1]) - 128) * far
+                let red = l + 2 * (1 - r) * v, blue = l + 2 * (1 - bl) * u, green = (l - r * red - bl * blue) / g, at = (y * w + x) * 4
+                (o[at], o[at + 1], o[at + 2], o[at + 3]) = (UInt8(max(0, min(255, red)) + 0.5), UInt8(max(0, min(255, green)) + 0.5), UInt8(max(0, min(255, blue)) + 0.5), 255)
+            } }
+        }
+        return (out, w * 4)
+    }
+    public convenience init(color c: CIColor) { self.init(.all) { b, r in let p = Piece(b), v = r.color(c); for i in 0..<p.count { p.px[i] = v }; return p }; isOpaque = c.alpha == 1 }
     public override convenience init() { self.init(.none) { b, _ in Piece(b) } }
     public class func empty() -> CIImage { CIImage() }
     public static let black = CIImage(color: .black), white = CIImage(color: .white), gray = CIImage(color: .gray), red = CIImage(color: .red), green = CIImage(color: .green), blue = CIImage(color: .blue), cyan = CIImage(color: .cyan), magenta = CIImage(color: .magenta), yellow = CIImage(color: .yellow), clear = CIImage(color: .clear)

@@ -52,7 +52,7 @@ public typealias _NSRange = NSRange
 public func NSMakeRange(_ location: Int, _ length: Int) -> NSRange { NSRange(location: location, length: length) }
 public func NSMaxRange(_ r: NSRange) -> Int { r.location + r.length }
 public func NSLocationInRange(_ i: Int, _ r: NSRange) -> Bool { r.contains(i) }
-public func NSEqualRanges(_ a: NSRange, _ b: NSRange) -> Bool { a == b }
+public func NSEqualRanges(_ a: NSRange, _ b: NSRange) -> Bool { a.location == b.location && a.length == b.length }
 public func NSUnionRange(_ a: NSRange, _ b: NSRange) -> NSRange { a.union(b) }
 public func NSIntersectionRange(_ a: NSRange, _ b: NSRange) -> NSRange {
     let from = max(a.location, b.location), to = min(a.upperBound, b.upperBound)
@@ -268,7 +268,10 @@ public struct IndexSet: BidirectionalCollection, SetAlgebra, Hashable, Codable, 
     }
 }
 
-open class NSIndexSet: NSObject, NSCopying, NSMutableCopying, @unchecked Sendable {
+open class NSIndexSet: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, @unchecked Sendable {
+    public required init?(coder c: NSCoder) { unready("a set of indexes from an archive") }
+    open func encode(with c: NSCoder) { unready("a set of indexes in an archive") as Void }
+    public class var supportsSecureCoding: Bool { true }
     var held: IndexSet
     public override init() { held = IndexSet() }
     public init(index: Int) { held = IndexSet(integer: index) }
@@ -378,7 +381,10 @@ extension IndexPath {
     /// That of a whole section, or of a whole collection, has none.
     public var item: Int { get { count > 1 ? self[1] : NSNotFound } set { self[1] = newValue } }
 }
-open class NSIndexPath: NSObject, NSCopying, @unchecked Sendable {
+open class NSIndexPath: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    public required init?(coder c: NSCoder) { unready("an index path from an archive") }
+    open func encode(with c: NSCoder) { unready("an index path in an archive") as Void }
+    public class var supportsSecureCoding: Bool { true }
     let held: IndexPath
     public init(indexPath: IndexPath) { held = indexPath }
     public override convenience init() { self.init(indexPath: IndexPath()) }

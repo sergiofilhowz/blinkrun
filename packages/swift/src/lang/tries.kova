@@ -392,6 +392,17 @@ fn (w: Program).called_by(node: u32) u32 {
     }
 }
 
+// Whether the parameter that the argument `i` is for, which is called `label`, is of any type, as
+// the first of `withoutActuallyEscaping`: a function that it gets isn't called.
+fn (w: mut Program)->takes_anything(called: u32, i: usize, label: u32) bool {
+    let d: Decl = w.decl(called)
+    if i >= usize(d.count) || w.params[usize(d.info) + i].label != label {
+        return false
+    }
+    let type: u32 = w->type_of(called)
+    return w.types.kind(type) == Kd.Function && w.types.kind(w.types.param(type, i)) == Kd.Param
+}
+
 // Whether what is given for a parameter is a function that throws
 fn (w: mut Program)->gives_throwing(node: u32) bool {
     let n: Node = w.node(node)
@@ -627,13 +638,16 @@ fn (w: mut Program)->look_call(node: u32, n: Node, f: mut Tries) bool {
     let inner: bool = w->look(n.a, mut f)
     let given: bool = w->look_given(n.b, mut f)
     var called: u32 = w.picked_at(node).decl
-    if w.decl(called).kind != Dk.Init {
+    if w.decl(called).kind != Dk.Init && w.decl(called).name != W_CALL_AS_FUNCTION {
         called = w.called_by(n.a)
     }
     var throwing = false
     if (w.decl(called).flags & D_RETHROWS) != 0 {
         for i in 0..<w.p.tree.count(n.b) {
             let value: u32 = w.node(w.p.tree.item(n.b, i)).b
+            if w->takes_anything(called, i, w.node(w.p.tree.item(n.b, i)).a) {
+                continue
+            }
             throwing = throwing || (given && w.is_later(value)) || w->gives_throwing(value)
         }
     }

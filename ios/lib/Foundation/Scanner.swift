@@ -1,4 +1,9 @@
-open class Scanner: NSObject, @unchecked Sendable {
+open class Scanner: NSObject, NSCopying, @unchecked Sendable {
+    public func copy(with zone: NSZone? = nil) -> Any {
+        let other = Scanner(string: string)
+        (other.charactersToBeSkipped, other.caseSensitive, other.locale, other.currentIndex) = (charactersToBeSkipped, caseSensitive, locale, currentIndex)
+        return other
+    }
     public enum NumberRepresentation: Sendable { case decimal, hexadecimal }
     public let string: String
     open var charactersToBeSkipped: CharacterSet? = .whitespacesAndNewlines

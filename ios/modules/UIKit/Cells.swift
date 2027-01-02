@@ -30,8 +30,8 @@ final class Hairline: UIView {
         public static let showingEditControl = Self(rawValue: 1), showingDeleteConfirmation = Self(rawValue: 2)
     }
     /// Says when what is in it may need another height.
-    final class Room: UIView { weak var cell: UITableViewCell?; override func grew() { cell?.sizes() } }
-    private let room = Room()
+    final class ContentView: UIView { weak var cell: UITableViewCell?; override func grew() { cell?.sizes() } }
+    private let room = ContentView()
     public internal(set) var reuseIdentifier: String?
     public var contentView: UIView { room }
     private let style: CellStyle
@@ -206,13 +206,16 @@ final class Hairline: UIView {
         if other !== own { other?.removeFromSuperview() }
         for e in ends { e.removeFromSuperview() }
         ends = []
-        if let own { if own.superview !== self { addSubview(own) } } else {
+        if let own { if own.superview !== self { addSubview(own); newcomers.append(own) } } else {
             let kinds: [RowSizes.Sign] = switch type { case .none: []; case .disclosureIndicator: [.chevron]; case .detailDisclosureButton: [.chevron, .info]; case .checkmark: [.check]; case .detailButton: [.info] }
             ends = kinds.map { EndSign($0, self) }
             for e in ends { addSubview(e) }
+            newcomers += ends
         }
         setNeedsLayout()
     }
+    /// What has just come to its end: it is at its place at once, also while all else goes to another.
+    private var newcomers: [UIView] = []
     /// A chevron, a check mark, or the button that tells more.
     final class EndSign: UIView {
         let kind: RowSizes.Sign
@@ -256,14 +259,16 @@ final class Hairline: UIView {
     open var isEditing: Bool { get { edits } set { setEditing(newValue, animated: false) } }
     open func setEditing(_ e: Bool, animated: Bool) {
         guard e != edits else { return }
+        let moves = animated && window != nil && UIView.areAnimationsEnabled
+        if moves { layoutIfNeeded() }
         let m: StateMask = e ? .showingEditControl : []
         willTransition(to: m)
         edits = e
         furnish()
         setNeedsUpdateConfiguration()
-        if animated, window != nil, UIView.areAnimationsEnabled {
-            layoutIfNeeded()
+        if moves {
             signPart.go(e ? 1 : 0)
+            UIView.animate(springDuration: 0.3, bounce: 0) { layoutIfNeeded() }
         } else { signPart = Chase(e ? 1 : 0) }
         setNeedsDisplay()
         didTransition(to: m)
@@ -331,7 +336,8 @@ final class Hairline: UIView {
     /// In groups that are edited the line begins with the words where one reads from the right, and further out where one reads from the left: both measured.
     open var separatorInset: UIEdgeInsets {
         get { edges ?? table.map { t in UIEdgeInsets(top: 0, left: t.style == .insetGrouped ? edits && start > 0 ? flips ? 16 + start + indent : 16 : 20 : 20, bottom: 0, right: t.style == .insetGrouped ? 20 : max(16, t.sideRoom)) }.map { var e = $0; e.left = pictureEnd ?? e.left - near + clear.lead; e.right += clear.end; return e } ?? fresh }
-        set { inset = newValue; setNeedsLayout() }
+        // A cell may say it in each of its layouts.
+        set { if inset != newValue { inset = newValue; setNeedsLayout() } }
     }
     /// What the app gave it or its table, and that from its edges: its words begin there too, or after its picture.
     private var told: UIEdgeInsets? { inset ?? (table?.isInsetGiven == true ? table!.separatorInset : nil) }
@@ -393,7 +399,11 @@ final class Hairline: UIView {
     private func arrange(_ size: CGSize) {
         let flip = flips, w = size.width, h = size.height, px = max(1, traitCollection.displayScale)
         func snap(_ v: CGFloat) -> CGFloat { (v * px - 0.01).rounded() / px }
-        func put(_ v: UIView, _ r: CGRect) { let r = flip ? CGRect(x: w - r.maxX, y: r.minY, width: r.width, height: r.height) : r; if v.frame != r { v.frame = r } }
+        func put(_ v: UIView, _ r: CGRect) {
+            let r = flip ? CGRect(x: w - r.maxX, y: r.minY, width: r.width, height: r.height) : r
+            if v.frame != r { if newcomers.contains(where: { $0 === v }) { UIView.performWithoutAnimation { v.frame = r } } else { v.frame = r } }
+        }
+        defer { newcomers = [] }
         let free = clear
         let sizes = RowSizes(traitCollection)
         var end = w - free.end - (hasHandle ? sizes.handle + 20 : 0), held = hasHandle
@@ -588,13 +598,17 @@ extension Looks {
     weak var table: UITableView?
     override var madeFor: UIView? { table }
     /// Whether it is under the section, and whether the table made it, for a title.
-    var isFoot = false, isOwn = false
+    /// Words that an app gave it before have a header's letters until then.
+    var isFoot = false { didSet { if isFoot != oldValue, let words, words.font == usual(oldValue) { words.font = usual(isFoot) } } }
+    var isOwn = false
+    private func usual(_ foot: Bool) -> UIFont { foot ? Self.small : .preferredFont(forTextStyle: .headline, compatibleWith: UIScreen.main.traitCollection).evenLines }
     private var words: UILabel?, more: UILabel?
+    var hasWords: Bool { words?.text?.isEmpty == false }
     public var textLabel: UILabel? {
         if words == nil, content == nil {
             let l = UILabel()
             // They go with what the phone has for its text, and not with a view that has another.
-            (l.font, l.textColor, l.numberOfLines) = (isFoot ? Self.small : .preferredFont(forTextStyle: .headline, compatibleWith: UIScreen.main.traitCollection).evenLines, .secondaryLabel, table?.style == .plain ? 1 : 0)
+            (l.font, l.textColor, l.numberOfLines) = (usual(isFoot), .secondaryLabel, table?.style == .plain ? 1 : 0)
             contentView.addSubview(l)
             words = l
         }

@@ -9,17 +9,20 @@ public enum AES {
     /// SP 800-38D
     public enum GCM {
         public struct Nonce: ContiguousBytes, Sequence, Sendable {
-            let bytes: [UInt8]
-            public init() { bytes = _chance(12) }
-            public init<D: DataProtocol>(data: D) throws { bytes = Array(data); if bytes.count < 12 { throw CryptoKitError.incorrectParameterSize } }
-            public func withUnsafeBytes<R>(_ body: (UnsafeRawBufferPointer) throws -> R) rethrows -> R { return try bytes.withUnsafeBytes(body) }
-            public func makeIterator() -> Array<UInt8>.Iterator { return bytes.makeIterator() }
+            let own: [UInt8]
+            /// Where they are for as long as the nonce is
+            public var bytes: RawSpan { own.span.bytes }
+            public var count: Int { own.count }
+            public init() { own = _chance(12) }
+            public init<D: DataProtocol>(data: D) throws { own = Array(data); if own.count < 12 { throw CryptoKitError.incorrectParameterSize } }
+            public func withUnsafeBytes<R>(_ body: (UnsafeRawBufferPointer) throws -> R) rethrows -> R { return try own.withUnsafeBytes(body) }
+            public func makeIterator() -> Array<UInt8>.Iterator { return own.makeIterator() }
         }
         public struct SealedBox: Sendable {
             let combinedRepresentation: Data, nonceByteCount: Int
             fileprivate init(_ n: [UInt8], _ rest: [UInt8]) { (combinedRepresentation, nonceByteCount) = (Data(n + rest), n.count) }
             public init<D: DataProtocol>(combined: D) throws { if combined.count < 28 { throw CryptoKitError.incorrectParameterSize }; (combinedRepresentation, nonceByteCount) = (Data(combined), 12) }
-            public init<C: DataProtocol, T: DataProtocol>(nonce: Nonce, ciphertext: C, tag: T) throws { if tag.count != 16 { throw CryptoKitError.incorrectParameterSize }; self.init(nonce.bytes, Array(ciphertext) + Array(tag)) }
+            public init<C: DataProtocol, T: DataProtocol>(nonce: Nonce, ciphertext: C, tag: T) throws { if tag.count != 16 { throw CryptoKitError.incorrectParameterSize }; self.init(nonce.own, Array(ciphertext) + Array(tag)) }
             public var nonce: Nonce { return try! Nonce(data: combinedRepresentation.prefix(nonceByteCount)) }
             /// Only with a nonce of the usual length: otherwise nobody would know where it ends.
             public var combined: Data? { return nonceByteCount == 12 ? combinedRepresentation : nil }
@@ -29,7 +32,7 @@ public enum AES {
         public static func seal<Plain: DataProtocol, Also: DataProtocol>(_ message: Plain, using key: SymmetricKey, nonce: Nonce? = nil, authenticating also: Also) throws -> SealedBox {
             try AES.check(key)
             let n = nonce ?? Nonce()
-            return SealedBox(n.bytes, _Cipher.seal(Array(message), key: key.sb.bytes, nonce: n.bytes, also: Array(also), chacha: false))
+            return SealedBox(n.own, _Cipher.seal(Array(message), key: key.sb.bytes, nonce: n.own, also: Array(also), chacha: false))
         }
         public static func seal<Plain: DataProtocol>(_ message: Plain, using key: SymmetricKey, nonce: Nonce? = nil) throws -> SealedBox { return try seal(message, using: key, nonce: nonce, authenticating: [UInt8]()) }
         public static func open<Also: DataProtocol>(_ box: SealedBox, using key: SymmetricKey, authenticating also: Also) throws -> Data {
@@ -83,16 +86,19 @@ public enum AES {
 public enum ChaChaPoly {
     static func check(_ k: SymmetricKey) throws { if k.bitCount != 256 { throw CryptoKitError.incorrectKeySize } }
     public struct Nonce: ContiguousBytes, Sequence, Sendable {
-        let bytes: [UInt8]
-        public init() { bytes = _chance(12) }
-        public init<D: DataProtocol>(data: D) throws { bytes = Array(data); if bytes.count != 12 { throw CryptoKitError.incorrectParameterSize } }
-        public func withUnsafeBytes<R>(_ body: (UnsafeRawBufferPointer) throws -> R) rethrows -> R { return try bytes.withUnsafeBytes(body) }
-        public func makeIterator() -> Array<UInt8>.Iterator { return bytes.makeIterator() }
+        let own: [UInt8]
+        /// Where they are for as long as the nonce is
+        public var bytes: RawSpan { own.span.bytes }
+        public var count: Int { own.count }
+        public init() { own = _chance(12) }
+        public init<D: DataProtocol>(data: D) throws { own = Array(data); if own.count != 12 { throw CryptoKitError.incorrectParameterSize } }
+        public func withUnsafeBytes<R>(_ body: (UnsafeRawBufferPointer) throws -> R) rethrows -> R { return try own.withUnsafeBytes(body) }
+        public func makeIterator() -> Array<UInt8>.Iterator { return own.makeIterator() }
     }
     public struct SealedBox: Sendable {
         public let combined: Data
         public init<D: DataProtocol>(combined: D) throws { if combined.count < 28 { throw CryptoKitError.incorrectParameterSize }; self.combined = Data(combined) }
-        public init<C: DataProtocol, T: DataProtocol>(nonce: Nonce, ciphertext: C, tag: T) throws { if tag.count != 16 { throw CryptoKitError.incorrectParameterSize }; combined = Data(nonce.bytes + Array(ciphertext) + Array(tag)) }
+        public init<C: DataProtocol, T: DataProtocol>(nonce: Nonce, ciphertext: C, tag: T) throws { if tag.count != 16 { throw CryptoKitError.incorrectParameterSize }; combined = Data(nonce.own + Array(ciphertext) + Array(tag)) }
         public var nonce: Nonce { return try! Nonce(data: combined.prefix(12)) }
         public var ciphertext: Data { return combined.dropFirst(12).dropLast(16) }
         public var tag: Data { return combined.suffix(16) }
@@ -100,7 +106,7 @@ public enum ChaChaPoly {
     public static func seal<Plain: DataProtocol, Also: DataProtocol>(_ message: Plain, using key: SymmetricKey, nonce: Nonce? = nil, authenticating also: Also) throws -> SealedBox {
         try check(key)
         let n = nonce ?? Nonce()
-        return try SealedBox(combined: n.bytes + _Cipher.seal(Array(message), key: key.sb.bytes, nonce: n.bytes, also: Array(also), chacha: true))
+        return try SealedBox(combined: n.own + _Cipher.seal(Array(message), key: key.sb.bytes, nonce: n.own, also: Array(also), chacha: true))
     }
     public static func seal<Plain: DataProtocol>(_ message: Plain, using key: SymmetricKey, nonce: Nonce? = nil) throws -> SealedBox { return try seal(message, using: key, nonce: nonce, authenticating: [UInt8]()) }
     public static func open<Also: DataProtocol>(_ box: SealedBox, using key: SymmetricKey, authenticating also: Also) throws -> Data {

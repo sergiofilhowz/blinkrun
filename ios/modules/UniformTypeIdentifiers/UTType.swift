@@ -1,4 +1,5 @@
 @_exported import Foundation
+@_spi(Modules) import Foundation
 
 public struct UTTagClass: Hashable, RawRepresentable, Codable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     public let rawValue: String
@@ -309,6 +310,14 @@ public struct UTType: Hashable, Codable, Sendable, CustomStringConvertible, Cust
     static let hooked: Void = {
         NSItemProvider.typeOfFile = { UTType(filenameExtension: $0.pathExtension)?.identifier ?? "public.data" }
         NSItemProvider.conforms = { a, b in a == b || UTType(a).flatMap { a in UTType(b).map { a.conforms(to: $0) } } ?? false }
+        URL.kind = { file, key in
+            let t = UTType.of(file)
+            switch key {
+            case .typeIdentifierKey: return t.identifier
+            case .localizedTypeDescriptionKey: return ["public.data": "Document", "public.folder": "Folder", "public.symlink": "Alias"][t.identifier] ?? t.localizedDescription ?? "Document"
+            default: return t
+            }
+        }
         NSItemProvider.nameOfType = { let t = UTType($0), name = t?.localizedDescription ?? "file"; return t?.preferredFilenameExtension.map { name + "." + $0 } ?? name }
     }()
     var known: Known? { Self.byID[identifier] }
@@ -454,9 +463,16 @@ extension NSItemProvider {
     public var registeredContentTypesForOpenInPlace: [UTType] { [] }
 }
 extension URLResourceValues {
-    public var contentType: UTType? { isDirectory == true ? .folder : name.map { UTType(filenameExtension: ($0 as NSString).pathExtension) ?? .data } }
+    public var contentType: UTType? { _ = UTType.hooked; return kind(.contentTypeKey) as? UTType }
 }
 extension UTType {
+    /// What a file is by its name, or a folder, which is one unless files of its name are
+    fileprivate static func of(_ file: URL) -> UTType {
+        let v = try? file.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        if v?.isSymbolicLink == true { return .symbolicLink }
+        let t = file.pathExtension.isEmpty ? nil : UTType(filenameExtension: file.pathExtension, conformingTo: v?.isDirectory == true ? .directory : .data)
+        return v?.isDirectory == true ? t.flatMap { $0.isDeclared ? $0 : nil } ?? .folder : t ?? .data
+    }
     /// What the name of a file of this type still needs. A type without an ending of its own takes that of the one it conforms to, and a name that ends as that one does needs nothing.
     fileprivate func wanted(after ending: String) -> String? {
         var types = [self]

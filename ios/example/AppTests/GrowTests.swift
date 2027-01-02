@@ -77,7 +77,7 @@ import XCTest
         }
     }
     func testControls() {
-        func size(_ v: UIView, _ c: UIContentSizeCategory) -> CGSize { v.traitOverrides.preferredContentSizeCategory = c; let s = v.intrinsicContentSize; return CGSize(width: (s.width * 3).rounded() / 3, height: (s.height * 3).rounded() / 3) }
+        func size(_ v: UIView, _ c: UIContentSizeCategory) -> CGSize { v.traitOverrides.preferredContentSizeCategory = c; v.updateTraitsIfNeeded(); let s = v.intrinsicContentSize; return CGSize(width: (s.width * 3).rounded() / 3, height: (s.height * 3).rounded() / 3) }
         var g = UIButton.Configuration.filled()
         g.title = "Title"
         let b = UIButton(configuration: g), p = UIPageControl(), s = UISearchBar()

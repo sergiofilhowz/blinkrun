@@ -2,6 +2,7 @@ import CoreImage
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 import Testing
+import XCTest
 
 // Core Image: pictures that are told how they are made, and made when somebody looks.
 
@@ -154,5 +155,91 @@ import Testing
         #expect(abs(first([.workingColorSpace: NSNull()], nil) - 128) <= 1)
         #expect(abs(first([.workingColorSpace: srgb], srgb) - 128) <= 1)
         #expect(CIContext(options: [.workingColorSpace: srgb]).workingColorSpace?.name == CGColorSpace.sRGB)
+    }
+
+}
+
+/// Where else Core Image paints to, and what it is given by others.
+final class CoreImagePlacesTests: XCTestCase {
+    /// Two halves, red below and blue above, of 4 by 4.
+    private var halves: CIImage { CIImage(color: CIColor(red: 1, green: 0, blue: 0)).cropped(to: CGRect(x: 0, y: 0, width: 4, height: 2)).composited(over: CIImage(color: CIColor(red: 0, green: 0, blue: 1)).cropped(to: CGRect(x: 0, y: 0, width: 4, height: 4))) }
+    func testAPictureIsPaintedWhereItIsAskedFor() throws {
+        var room = [UInt8](repeating: 9, count: 8 * 8 * 4)
+        try room.withUnsafeMutableBytes { p in
+            let d = CIRenderDestination(bitmapData: p.baseAddress!, width: 8, height: 8, bytesPerRow: 32, format: .RGBA8)
+            XCTAssertEqual(d.width, 8)
+            _ = try CIContext().startTask(toRender: halves, from: CGRect(x: 0, y: 0, width: 4, height: 4), to: d, at: CGPoint(x: 2, y: 1)).waitUntilCompleted()
+        }
+        func px(_ x: Int, _ row: Int) -> [UInt8] { Array(room[(row * 8 + x) * 4..<(row * 8 + x) * 4 + 4]) }
+        // A row up from the bottom: its lowest is the last but one.
+        XCTAssertEqual(px(2, 6), [255, 0, 0, 255])
+        XCTAssertEqual(px(5, 3), [0, 0, 255, 255])
+        XCTAssertEqual(px(1, 6), [9, 9, 9, 9])
+        XCTAssertEqual(px(2, 7), [9, 9, 9, 9])
+        try room.withUnsafeMutableBytes { _ = try CIContext().startTask(toClear: CIRenderDestination(bitmapData: $0.baseAddress!, width: 8, height: 8, bytesPerRow: 32, format: .RGBA8)).waitUntilCompleted() }
+        XCTAssertEqual(px(2, 6), [0, 0, 0, 0])
+    }
+    func testWhatPaintsOverItselfKeepsTheRest() throws {
+        let all = CGRect(x: 0, y: 0, width: 4, height: 4), a = try XCTUnwrap(CIImageAccumulator(extent: all, format: .RGBA8))
+        XCTAssertEqual(a.extent, all)
+        a.setImage(halves)
+        a.setImage(CIImage(color: CIColor(red: 0, green: 1, blue: 0)).cropped(to: all), dirtyRect: CGRect(x: 0, y: 0, width: 2, height: 2))
+        let p = try XCTUnwrap(CIContext().createCGImage(a.image(), from: all)?.dataProvider?.data as Data?)
+        XCTAssertEqual(Array(p[(3 * 4 + 1) * 4..<(3 * 4 + 1) * 4 + 4]), [0, 255, 0, 255])
+        XCTAssertEqual(Array(p[(3 * 4 + 2) * 4..<(3 * 4 + 2) * 4 + 4]), [255, 0, 0, 255])
+        XCTAssertEqual(Array(p[0..<4]), [0, 0, 255, 255])
+        a.clear()
+        XCTAssertEqual(try XCTUnwrap(CIContext().createCGImage(a.image(), from: all)?.dataProvider?.data as Data?)[3], 0)
+        XCTAssertNil(CIImageAccumulator(extent: .infinite, format: .RGBA8))
+    }
+    /// A kernel that is there already mixes as the filter of its name.
+    func testKernelsThatAreThereMixAsFiltersDo() throws {
+        let all = CGRect(x: 0, y: 0, width: 1, height: 1), s = CIImage(color: CIColor(red: 0.8, green: 0.3, blue: 0.1, alpha: 0.5)).cropped(to: all), b = CIImage(color: CIColor(red: 0.2, green: 0.6, blue: 0.9)).cropped(to: all)
+        func px(_ i: CIImage?) throws -> [UInt8] { [UInt8](try XCTUnwrap(CIContext().createCGImage(try XCTUnwrap(i), from: all)?.dataProvider?.data as Data?)) }
+        for (k, f) in [(CIBlendKernel.sourceOver, "CISourceOverCompositing"), (.multiply, "CIMultiplyBlendMode"), (.screen, "CIScreenBlendMode"), (.softLight, "CISoftLightBlendMode"), (.luminosity, "CILuminosityBlendMode"), (.componentAdd, "CIAdditionCompositing")] {
+            XCTAssertEqual(try px(k.apply(foreground: s, background: b)), try px(s.applyingFilter(f, parameters: ["inputBackgroundImage": b])), f)
+        }
+        XCTAssertEqual(try px(CIBlendKernel.clear.apply(foreground: s, background: b)), [0, 0, 0, 0])
+        XCTAssertEqual(try px(CIBlendKernel.destination.apply(foreground: s, background: b)), try px(b))
+    }
+    /// Version 1 with the least to correct holds 19 bytes: the word and what fills them up.
+    func testACodeIsMadeOfWhatACameraReadInOne() throws {
+        let word = [UInt8]("blink".utf8)
+        var bits = [false, true, false, false] + (0..<8).map { word.count >> (7 - $0) & 1 == 1 }
+        for b in word { bits += (0..<8).map { b >> (7 - $0) & 1 == 1 } }
+        bits += [false, false, false, false]
+        var bytes = stride(from: 0, to: bits.count, by: 8).map { i in (0..<8).reduce(UInt8(0)) { $0 << 1 | (bits[i + $1] ? 1 : 0) } }, fill: UInt8 = 0xEC
+        while bytes.count < 19 { bytes.append(fill); fill ^= 0xEC ^ 0x11 }
+        let plain = CIFilter.qrCodeGenerator(), code = CIFilter.barcodeGenerator()
+        (plain.message, plain.correctionLevel) = (Data(word), "L")
+        let one = try XCTUnwrap(plain.outputImage)
+        func px(_ i: CIImage) throws -> Data { try XCTUnwrap(CIContext().createCGImage(i, from: i.extent)?.dataProvider?.data as Data?) }
+        let want = try px(one)
+        // One of the eight patterns is the one that the generator chose.
+        XCTAssertTrue(try (UInt8(0)..<8).contains { m in
+            code.barcodeDescriptor = try XCTUnwrap(CIQRCodeDescriptor(payload: Data(bytes), symbolVersion: 1, maskPattern: m, errorCorrectionLevel: .levelL))
+            let o = try XCTUnwrap(code.outputImage)
+            return try o.extent == one.extent && px(o) == want
+        })
+    }
+    func testFramesWithTheirLightApart() throws {
+        var b: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 4, 4, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, nil, &b)
+        let f = try XCTUnwrap(b)
+        CVPixelBufferLockBaseAddress(f, [])
+        memset(CVPixelBufferGetBaseAddressOfPlane(f, 0), 128, 4 * CVPixelBufferGetBytesPerRowOfPlane(f, 0))
+        memset(CVPixelBufferGetBaseAddressOfPlane(f, 1), 128, 2 * CVPixelBufferGetBytesPerRowOfPlane(f, 1))
+        CVPixelBufferUnlockBaseAddress(f, [])
+        let p = [UInt8](try XCTUnwrap(CIContext().createCGImage(CIImage(cvPixelBuffer: f), from: CGRect(x: 0, y: 0, width: 4, height: 4))?.dataProvider?.data as Data?))
+        for k in 0..<3 { XCTAssertEqual(Double(p[k]), 128, accuracy: 1) }
+    }
+    func testLinesFromPointToPoint() throws {
+        let m = CIFilter.meshGenerator()
+        (m.width, m.color) = (4, CIColor(red: 1, green: 0, blue: 0))
+        m.mesh = [CIVector(x: 10, y: 10, z: 30, w: 10)]
+        let i = try XCTUnwrap(m.outputImage), c = try XCTUnwrap(CIContext().createCGImage(i, from: CGRect(x: 0, y: 0, width: 40, height: 20))), p = try XCTUnwrap(c.dataProvider?.data as Data?)
+        let at = (9 * 40 + 20) * 4
+        XCTAssertEqual(Array(p[at..<at + 4]), [255, 0, 0, 255])
+        XCTAssertEqual(p[(2 * 40 + 20) * 4 + 3], 0)
     }
 }

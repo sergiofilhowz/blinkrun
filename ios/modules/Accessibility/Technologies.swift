@@ -6,8 +6,8 @@ import Foundation
 @_foreign public struct AccessibilityTechnology: RawRepresentable, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
-    public static let automation = Self(rawValue: "AXTechnologyAutomation"), fullKeyboardAccess = Self(rawValue: "AXTechnologyFullKeyboardAccess"), hoverText = Self(rawValue: "AXTechnologyHoverText"), speakScreen = Self(rawValue: "AXTechnologySpeakScreen")
-    public static let switchControl = Self(rawValue: "AXTechnologySwitchControl"), voiceControl = Self(rawValue: "AXTechnologyVoiceControl"), voiceOver = Self(rawValue: "AXTechnologyVoiceOver"), zoom = Self(rawValue: "AXTechnologyZoom")
+    public static let automation = Self(rawValue: "Automation"), fullKeyboardAccess = Self(rawValue: "FullKeyboardAccess"), hoverText = Self(rawValue: "HoverText"), speakScreen = Self(rawValue: "SpeakScreen")
+    public static let switchControl = Self(rawValue: "SwitchControl"), voiceControl = Self(rawValue: "VoiceControl"), voiceOver = Self(rawValue: "VoiceOver"), zoom = Self(rawValue: "Zoom")
 }
 /// Who asks for a thing's words just now
 open class AccessibilityRequest: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
@@ -33,7 +33,7 @@ public struct AXMFiHearingDevice {
     public static func streamingEar() -> Ear { [] }
     public static func supportsBidirectionalStreaming() -> Bool { false }
     public static func pairedDeviceIdentifiers() -> [UUID] { [] }
-    public static let streamingEarDidChangeNotification = NSNotification.Name("AXMFiHearingDeviceStreamingEarDidChangeNotification"), pairedUUIDsDidChangeNotification = NSNotification.Name("AXMFiHearingDevicePairedUUIDsDidChangeNotification")
+    public static let streamingEarDidChangeNotification = NSNotification.Name("AXHearingDeviceStreamingEarDidChangeNotification"), pairedUUIDsDidChangeNotification = NSNotification.Name("AXHearingDevicePairedUUIDsDidChangeNotification")
 }
 
 // MARK: A tone that follows a value
@@ -67,15 +67,30 @@ public final class AXFeatureOverrideSession: NSObject, @unchecked Sendable {
     public struct Options: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
-        public static let zoom = Self(rawValue: 1), voiceOver = Self(rawValue: 2), voiceControl = Self(rawValue: 4), invertColors = Self(rawValue: 8), grayscale = Self(rawValue: 16)
+        public static let zoom = Self(rawValue: 16), voiceOver = Self(rawValue: 8), voiceControl = Self(rawValue: 4), invertColors = Self(rawValue: 2), grayscale = Self(rawValue: 1)
     }
 }
-/// An app has to be allowed by Apple to turn these on for somebody, and none is here.
+/// Apple's simulator lets every app begin one, where a phone asks for what Apple allows. To turn something off that isn't on is nothing.
 public final class AXFeatureOverrideSessionManager: NSObject, @unchecked Sendable {
     private static let one = AXFeatureOverrideSessionManager()
+    private let lock = NSLock()
+    private var now: AXFeatureOverrideSession?
     public class var sharedInstance: AXFeatureOverrideSessionManager { one }
-    public func beginOverrideSession(enabling enableOptions: AXFeatureOverrideSession.Options = [], disabling disableOptions: AXFeatureOverrideSession.Options = []) throws -> AXFeatureOverrideSession { throw AXFeatureOverrideSessionError(.appNotEntitled) }
-    public func endOverrideSession(_ session: AXFeatureOverrideSession) throws { throw AXFeatureOverrideSessionError(.appNotEntitled) }
+    public func beginOverrideSession(enabling enableOptions: AXFeatureOverrideSession.Options = [], disabling disableOptions: AXFeatureOverrideSession.Options = []) throws -> AXFeatureOverrideSession {
+        if !enableOptions.isEmpty { unready("an app that turns on VoiceOver, Voice Control, the magnifier or other colours for the whole phone") }
+        return try lock.withLock {
+            guard now == nil else { throw AXFeatureOverrideSessionError(.overrideIsAlreadyActive) }
+            let s = AXFeatureOverrideSession()
+            now = s
+            return s
+        }
+    }
+    public func endOverrideSession(_ session: AXFeatureOverrideSession) throws {
+        try lock.withLock {
+            guard now === session else { throw AXFeatureOverrideSessionError(.overrideNotFoundForUUID) }
+            now = nil
+        }
+    }
 }
 
 // MARK: A colour in words
@@ -83,7 +98,8 @@ public final class AXFeatureOverrideSessionManager: NSObject, @unchecked Sendabl
 /// What somebody who hears the screen is told of a colour, by its hue and how light and how grey it is.
 public func AXNameFromColor(_ color: CGColor) -> String {
     let c = (CGColorSpace(name: CGColorSpace.extendedSRGB).flatMap { color.converted(to: $0, intent: .defaultIntent, options: nil) } ?? color).components ?? [0, 0, 0, 1]
-    return c.count > 3 ? _color(c[0], c[1], c[2], c[3]) : c.count > 1 ? _color(c[0], c[0], c[0], c[1]) : _color(0, 0, 0, 1)
+    func on(_ v: CGFloat) -> CGFloat { min(1, max(0, v)) }
+    return c.count > 3 ? _color(on(c[0]), on(c[1]), on(c[2]), c[3]) : c.count > 1 ? _color(c[0], c[0], c[0], c[1]) : _color(0, 0, 0, 1)
 }
 @_spi(Modules) public func _color(_ r: CGFloat, _ g: CGFloat, _ u: CGFloat, _ a: CGFloat) -> String {
     if a == 0 { return String(system: "transparent") }

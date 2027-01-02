@@ -111,8 +111,15 @@ extension Date.FormatStyle.Attributed: DiscreteFormatStyle {
     public func discreteInput(before d: Date) -> Date? { base.discreteInput(before: d) }
     public func discreteInput(after d: Date) -> Date? { base.discreteInput(after: d) }
 }
+extension Date.ComponentsFormatStyle: DiscreteFormatStyle {
+    private func unmeasured() -> Never { unready("from when on a Date.ComponentsFormatStyle says something else") }
+    public func discreteInput(before r: Range<Date>) -> Range<Date>? { unmeasured() }
+    public func discreteInput(after r: Range<Date>) -> Range<Date>? { unmeasured() }
+    public func input(before r: Range<Date>) -> Range<Date>? { unmeasured() }
+    public func input(after r: Range<Date>) -> Range<Date>? { unmeasured() }
+}
 extension Date.VerbatimFormatStyle: DiscreteFormatStyle {
-    private func stay(_ d: Date) -> (from: Date, to: Date?)? { var c = calendar; c.timeZone = timeZone; return DatePattern.held(said).stay(d, c) }
+    private func stay(_ d: Date) -> (from: Date, to: Date?)? { var c = calendar; c.timeZone = timeZone; return DatePattern.held(formatPattern).stay(d, c) }
     public func discreteInput(before d: Date) -> Date? { stay(d)?.from.before }
     public func discreteInput(after d: Date) -> Date? { stay(d)?.to }
 }

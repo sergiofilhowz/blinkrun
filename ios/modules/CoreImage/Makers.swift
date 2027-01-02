@@ -14,7 +14,7 @@ struct Given {
     func has(_ k: String) -> Bool { f["input" + k] != nil }
 }
 typealias Maker = (Given) -> CIImage?
-let makes: [String: Maker] = colors.merging(blends) { $1 }.merging(shapes) { $1 }.merging(blurs) { $1 }.merging(made) { $1 }.merging(codes) { $1 }.merging(looks) { $1 }
+let makes: [String: Maker] = colors.merging(blends) { $1 }.merging(shapes) { $1 }.merging(blurs) { $1 }.merging(made) { $1 }.merging(codes) { $1 }.merging(looks) { $1 }.merging(written) { $1 }
 
 // MARK: Colours
 

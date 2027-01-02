@@ -94,6 +94,21 @@ private struct Menu: AttributedTextFormattingDefinition {
         t.font = .largeTitle
         XCTAssertGreaterThan(size(Text(t)).width, plain.width)
         XCTAssertEqual(size(Text(t).attributedTextFormattingDefinition(Menu())), plain)
+        // A scope says by itself what may be there, and a definition mends a whole text.
+        XCTAssertEqual(size(Text(t).attributedTextFormattingDefinition(AttributeScopes.Plates.self)), plain)
+        XCTAssertEqual(size(Text(t).attributedTextFormattingDefinition(\.swiftUI)), size(Text(t)))
+        t[t.range(of: "Plates")!].isPlate = true
+        Menu().constrain(&t)
+        XCTAssertEqual(t.runs.map(\.foregroundColor), [.green, nil])
+        // An attribute is found by its name in the scope, by its type and by a scope of its own.
+        struct Ways: AttributedTextValueConstraint {
+            typealias Scope = AttributeScopes.Plates
+            typealias AttributeKey = AttributeScopes.SwiftUIAttributes.UnderlineStyleAttribute
+            func constrain(_ c: inout Attributes) { if c[AttributeScopes.Plates.self].isPlate == true, c.swiftUI.foregroundColor == .green, c[IsPlate.self] == true { c[AttributeScopes.Plates.self].underlineStyle = .single } }
+        }
+        Ways().constrain(&t)
+        XCTAssertEqual(t.runs.map(\.underlineStyle), [.single, nil])
+        XCTAssertEqual(Array(AttributedTextSelection(range: t.startIndex..<t.endIndex).attributes(in: t)[\.foregroundColor]), [.green, nil])
     }
     func testWordsStandAtTheSideTheyAreReadFrom() {
         let words = Text("שלום\nשלום לכולם ולכל העולם הרחב")

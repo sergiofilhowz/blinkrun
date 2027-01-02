@@ -1,3 +1,4 @@
+@_spi(Modules) import Accessibility
 import CoreGraphics
 @_spi(Modules) import Foundation
 
@@ -104,8 +105,8 @@ final class AskedPiece: UIAccessibilityElement {
         return app()
     }
     static func app() -> Thing {
-        Asked.isOn = true
-        defer { Asked.isOn = false }
+        (Asked.isOn, AccessibilityRequest.asked) = (true, .automation)
+        defer { (Asked.isOn, AccessibilityRequest.asked) = (false, nil) }
         let t = Thing(UIApplication.shared), info = Bundle.main
         (t.kind, t.frame) = (.application, UIScreen.main.bounds)
         t.label = info.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? info.object(forInfoDictionaryKey: "CFBundleName") as? String ?? ""
@@ -120,7 +121,7 @@ final class AskedPiece: UIAccessibilityElement {
         }
         t.kids = seen.flatMap { ($0 === Keyboard.window && !$0.isHidden ? [over()] : []) + all($0) }
         // What points at something comes with a window of its own, which has nothing, and so does a menu.
-        if Menus.now?.isWhole == true { let w = Thing(UIApplication.shared), a = Thing(UIApplication.shared), b = Thing(UIApplication.shared); (w.kind, w.frame, a.frame, b.frame, a.kids, w.kids) = (.window, t.frame, t.frame, t.frame, [b], [a]); t.kids.append(w) }
+        if Menus.now?.isAlone == true { let w = Thing(UIApplication.shared), a = Thing(UIApplication.shared), b = Thing(UIApplication.shared); (w.kind, w.frame, a.frame, b.frame, a.kids, w.kids) = (.window, t.frame, t.frame, t.frame, [b], [a]); t.kids.append(w) }
         if UIWindow.seen.contains(where: { $0.subviews.contains { ($0 as? Stage)?.points == true } }) { let w = Thing(UIApplication.shared); (w.kind, w.frame) = (.window, t.frame); t.kids.append(w) }
         return t
     }
@@ -186,14 +187,14 @@ final class AskedPiece: UIAccessibilityElement {
         // A field that somebody writes in has the focus too in a question of the system's, and nowhere else.
         if t.hasFocus, let v = view, sequence(first: v, next: \.superview).contains(where: { $0 is QuestionView }) { t.isFocused = true }
         var over: [NSObject]?
-        if Asked.seesBelow {} else if let w = view as? UIWindow, let i = w.subviews.lastIndex(where: { ($0 as? Stage)?.hidesBelow == true || ($0 as? MenuStage)?.isWhole == true || ($0.next as? UIViewController)?.hidesAll == true }) { over = Array(w.subviews[i...]) }
+        if Asked.seesBelow {} else if let w = view as? UIWindow, let i = w.subviews.lastIndex(where: { ($0 as? Stage)?.hidesBelow == true || ($0 as? MenuStage)?.isAlone == true || ($0.next as? UIViewController)?.hidesAll == true }) { over = Array(w.subviews[i...]) }
         // What an app says takes all of one's attention hides those beside it.
         else if part?.inside == nil, let v = view?.subviews.last(where: { $0.accessibilityViewIsModal && !isGone($0) }) { over = [v] }
         let inside = over ?? part?.inside ?? (reads && !(view is UITextField) ? (view is UIButton || view is UIScrollView ? view!.subviews.filter { !(view is UIButton && ($0 is UIActivityIndicatorView || ($0 as? UIImageView).map { $0.image?.symbolName == nil || (view as! UIButton).configuration == nil || (view as! UIButton).currentTitle == nil } == true)) } as [NSObject] : []) : ((o.automationElements ?? o.accessibilityElements) as? [NSObject] ?? view?.subviews ?? []))
         // The words of a button that is off aren't.
         t.kids = inside.flatMap { of($0, t.isEnabled || enabled && (o is UIButton || (o as? UIResponder)?.standsFor is UIMenuElement)) }
         // Measured: a second piece of glass in what stands on one, if it has a colour, and something as large as the window under all of it while a menu is open.
-        if let view, Asked.isOn, view.isDye || view is UIWindow && Menus.now?.isWhole == true && Menus.now?.superview === view { let low = Thing(UIApplication.shared); low.frame = t.frame; t.kids.insert(low, at: 0) }
+        if let view, Asked.isOn, view.isDye || view is UIWindow && Menus.now?.isAlone == true && Menus.now?.superview === view { let low = Thing(UIApplication.shared); low.frame = t.frame; t.kids.insert(low, at: 0) }
         t.isTurned = part?.isTurned ?? (view?.effectiveUserInterfaceLayoutDirection == .rightToLeft)
         if part?.byPlace ?? (view.map(isPlain) == true && !t.kids.contains { [.navigationBar, .tabBar, .toolbar].contains($0.kind) }) { sort(&t.kids, line: t.kind == .navigationBar ? 21 : view is UITableViewCell ? .infinity : 8); if t.kind == .navigationBar, let i = t.kids.firstIndex(where: { $0.identifier == "BackButton" }), i > 0 { t.kids.insert(t.kids.remove(at: i), at: 0) }; if part != nil, t.kids.contains(where: { $0.kind == .pageIndicator }) { t.kids = t.kids.filter { $0.kind != .pageIndicator } + t.kids.filter { $0.kind == .pageIndicator } } }
         // What comes over others has its colour in a view of its own, if it is UIKit's.
@@ -377,7 +378,7 @@ final class AskedPiece: UIAccessibilityElement {
         return did
     }
     /// How far along a slider is
-    var part_: CGFloat? { part?.along ?? value.flatMap { $0.hasSuffix("%") ? Double($0.dropLast()).map { CGFloat($0 / 100) } : nil } }
+    var part_: CGFloat? { part?.along ?? (who as? UISlider)?.along ?? value.flatMap { $0.hasSuffix("%") ? Double($0.dropLast()).map { CGFloat($0 / 100) } : nil } }
     func turnWheel(to v: String) -> Bool {
         guard let w = who as? Wheel, let p = w.superview as? UIPickerView else { return false }
         return p.turn(w, to: v)

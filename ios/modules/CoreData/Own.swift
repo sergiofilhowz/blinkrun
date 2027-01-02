@@ -36,10 +36,10 @@ extension NSPersistentStore {
     public final func _rowOf(_ i: NSManagedObjectID, _ version: Int32, _ says: (NSPropertyDescription) -> Any?) -> _Row {
         _Row(_shelf!.entity(i.entity.name ?? "")!, i._key.pk, version, i.entity._all.map { p in
             if p.isTransient { return .none }
-            if let a = p as? NSAttributeDescription { return _Kept(says(p).flatMap(_bare), as: a) }
+            if let a = p as? NSAttributeDescription { return _Kept(says(p).flatMap(_unwrapped), as: a) }
             guard let r = p as? NSRelationshipDescription else { return .none }
             if r.isToMany { if _asks { return .none }; let all = links(says(p)); return all.isEmpty ? .none : .links(all) }
-            return says(p).flatMap(_bare).flatMap(link).map { .link($0) } ?? .none
+            return says(p).flatMap(_unwrapped).flatMap(link).map { .link($0) } ?? .none
         })
     }
     final func _linked(_ v: Any) -> [NSManagedObjectID] { links(v).compactMap { l in _entities[Int(l.entity)].map { NSManagedObjectID($0, self, _Key(table: _base + _shelf!.sorts[Int(l.entity)].root, pk: l.pk)) } } }

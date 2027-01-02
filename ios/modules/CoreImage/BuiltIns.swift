@@ -2,25 +2,39 @@
 
 public protocol CIFilterProtocol: NSObjectProtocol { var outputImage: CIImage? { get }; static func customAttributes() -> [String: Any]? }
 extension CIFilterProtocol { public static func customAttributes() -> [String: Any]? { nil } }
-public protocol CIAccordionFoldTransition: CIFilterProtocol { var inputImage: CIImage? { get set }; var targetImage: CIImage? { get set }; var bottomHeight: Float { get set }; var numberOfFolds: Float { get set }; var foldShadowAmount: Float { get set }; var time: Float { get set } }
+/// What those of one kind have alike.
+public protocol CITransitionFilter: CIFilterProtocol { var inputImage: CIImage? { get set }; var targetImage: CIImage? { get set }; var time: Float { get set } }
+public protocol CIFourCoordinateGeometryFilter: CIFilterProtocol { var inputImage: CIImage? { get set }; var topLeft: CGPoint { get set }; var topRight: CGPoint { get set }; var bottomLeft: CGPoint { get set }; var bottomRight: CGPoint { get set } }
+public protocol CIAreaReductionFilter: CIFilterProtocol { var inputImage: CIImage? { get set }; var extent: CGRect { get set } }
+public protocol CIConvolution: CIFilterProtocol { var inputImage: CIImage? { get set }; var weights: CIVector { get set }; var bias: Float { get set } }
+public protocol CIConvertLab: CIFilterProtocol { var inputImage: CIImage? { get set }; var normalize: Bool { get set } }
+public protocol CIEdgePreserveUpsample: CIFilterProtocol { var inputImage: CIImage? { get set }; var smallImage: CIImage? { get set }; var spatialSigma: Float { get set }; var lumaSigma: Float { get set } }
+public protocol CIHistogramDisplay: CIFilterProtocol { var inputImage: CIImage? { get set }; var height: Float { get set }; var highLimit: Float { get set }; var lowLimit: Float { get set } }
+public protocol CISaliencyMap: CIFilterProtocol { var inputImage: CIImage? { get set } }
+public protocol CIAttributedTextImageGenerator: CIFilterProtocol { var text: NSAttributedString { get set }; var scaleFactor: Float { get set }; var padding: Float { get set } }
+public protocol CIBarcodeGenerator: CIFilterProtocol { var barcodeDescriptor: CIBarcodeDescriptor { get set } }
+public protocol CIMeshGenerator: CIFilterProtocol { var width: Float { get set }; var color: CIColor { get set }; var mesh: [Any] { get set } }
+public protocol CICoreMLModel: CIFilterProtocol { var inputImage: CIImage? { get set }; var model: Any? { get set }; var headIndex: Float { get set }; var softmaxNormalization: Bool { get set } }
+public protocol CISystemToneMap: CIFilterProtocol { var inputImage: CIImage? { get set }; var displayHeadroom: Float { get set }; var preferredDynamicRange: CIDynamicRangeOption? { get set } }
+public protocol CIAccordionFoldTransition: CITransitionFilter { var inputImage: CIImage? { get set }; var targetImage: CIImage? { get set }; var bottomHeight: Float { get set }; var numberOfFolds: Float { get set }; var foldShadowAmount: Float { get set }; var time: Float { get set } }
 public protocol CICompositeOperation: CIFilterProtocol { var inputImage: CIImage? { get set }; var backgroundImage: CIImage? { get set } }
 public protocol CIAffineClamp: CIFilterProtocol { var inputImage: CIImage? { get set }; var transform: CGAffineTransform { get set } }
 public protocol CIAffineTile: CIFilterProtocol { var inputImage: CIImage? { get set }; var transform: CGAffineTransform { get set } }
-public protocol CIAreaAlphaWeightedHistogram: CIFilterProtocol { var inputImage: CIImage? { get set }; var extent: CGRect { get set }; var scale: Float { get set }; var count: Int { get set } }
-public protocol CIAreaAverage: CIFilterProtocol { var inputImage: CIImage? { get set }; var extent: CGRect { get set } }
-public protocol CIAreaAverageMaximumRed: CIFilterProtocol { var inputImage: CIImage? { get set }; var extent: CGRect { get set } }
-public protocol CIAreaBoundsRed: CIFilterProtocol { var inputImage: CIImage? { get set }; var extent: CGRect { get set } }
-public protocol CIAreaHistogram: CIFilterProtocol { var inputImage: CIImage? { get set }; var extent: CGRect { get set }; var scale: Float { get set }; var count: Int { get set } }
-public protocol CIAreaLogarithmicHistogram: CIFilterProtocol { var inputImage: CIImage? { get set }; var extent: CGRect { get set }; var scale: Float { get set }; var count: Int { get set }; var minimumStop: Float { get set }; var maximumStop: Float { get set } }
-public protocol CIAreaMaximum: CIFilterProtocol { var inputImage: CIImage? { get set }; var extent: CGRect { get set } }
-public protocol CIAreaMaximumAlpha: CIFilterProtocol { var inputImage: CIImage? { get set }; var extent: CGRect { get set } }
-public protocol CIAreaMinMax: CIFilterProtocol { var inputImage: CIImage? { get set }; var extent: CGRect { get set } }
-public protocol CIAreaMinMaxRed: CIFilterProtocol { var inputImage: CIImage? { get set }; var extent: CGRect { get set } }
-public protocol CIAreaMinimum: CIFilterProtocol { var inputImage: CIImage? { get set }; var extent: CGRect { get set } }
-public protocol CIAreaMinimumAlpha: CIFilterProtocol { var inputImage: CIImage? { get set }; var extent: CGRect { get set } }
+public protocol CIAreaAlphaWeightedHistogram: CIAreaReductionFilter { var inputImage: CIImage? { get set }; var extent: CGRect { get set }; var scale: Float { get set }; var count: Int { get set } }
+public protocol CIAreaAverage: CIAreaReductionFilter { var inputImage: CIImage? { get set }; var extent: CGRect { get set } }
+public protocol CIAreaAverageMaximumRed: CIAreaReductionFilter { var inputImage: CIImage? { get set }; var extent: CGRect { get set } }
+public protocol CIAreaBoundsRed: CIAreaReductionFilter { var inputImage: CIImage? { get set }; var extent: CGRect { get set } }
+public protocol CIAreaHistogram: CIAreaReductionFilter { var inputImage: CIImage? { get set }; var extent: CGRect { get set }; var scale: Float { get set }; var count: Int { get set } }
+public protocol CIAreaLogarithmicHistogram: CIAreaReductionFilter { var inputImage: CIImage? { get set }; var extent: CGRect { get set }; var scale: Float { get set }; var count: Int { get set }; var minimumStop: Float { get set }; var maximumStop: Float { get set } }
+public protocol CIAreaMaximum: CIAreaReductionFilter { var inputImage: CIImage? { get set }; var extent: CGRect { get set } }
+public protocol CIAreaMaximumAlpha: CIAreaReductionFilter { var inputImage: CIImage? { get set }; var extent: CGRect { get set } }
+public protocol CIAreaMinMax: CIAreaReductionFilter { var inputImage: CIImage? { get set }; var extent: CGRect { get set } }
+public protocol CIAreaMinMaxRed: CIAreaReductionFilter { var inputImage: CIImage? { get set }; var extent: CGRect { get set } }
+public protocol CIAreaMinimum: CIAreaReductionFilter { var inputImage: CIImage? { get set }; var extent: CGRect { get set } }
+public protocol CIAreaMinimumAlpha: CIAreaReductionFilter { var inputImage: CIImage? { get set }; var extent: CGRect { get set } }
 public protocol CIAztecCodeGenerator: CIFilterProtocol { var message: Data { get set }; var correctionLevel: Float { get set }; var layers: Float { get set }; var compactStyle: Bool { get set } }
-public protocol CIBarsSwipeTransition: CIFilterProtocol { var inputImage: CIImage? { get set }; var targetImage: CIImage? { get set }; var angle: Float { get set }; var width: Float { get set }; var barOffset: Float { get set }; var time: Float { get set } }
-public protocol CIBicubicScaleTransform: CIFilterProtocol { var inputImage: CIImage? { get set }; var scale: Float { get set }; var aspectRatio: Float { get set }; var b: Float { get set }; var c: Float { get set } }
+public protocol CIBarsSwipeTransition: CITransitionFilter { var inputImage: CIImage? { get set }; var targetImage: CIImage? { get set }; var angle: Float { get set }; var width: Float { get set }; var barOffset: Float { get set }; var time: Float { get set } }
+public protocol CIBicubicScaleTransform: CIFilterProtocol { var inputImage: CIImage? { get set }; var scale: Float { get set }; var aspectRatio: Float { get set }; var b: Float { get set }; var c: Float { get set }; var parameterB: Float { get set }; var parameterC: Float { get set } }
 public protocol CIBlendWithAlphaMask: CIFilterProtocol { var inputImage: CIImage? { get set }; var backgroundImage: CIImage? { get set }; var maskImage: CIImage? { get set } }
 public protocol CIBlendWithBlueMask: CIFilterProtocol { var inputImage: CIImage? { get set }; var backgroundImage: CIImage? { get set }; var maskImage: CIImage? { get set } }
 public protocol CIBlendWithMask: CIFilterProtocol { var inputImage: CIImage? { get set }; var backgroundImage: CIImage? { get set }; var maskImage: CIImage? { get set } }
@@ -32,7 +46,7 @@ public protocol CIBokehBlur: CIFilterProtocol { var inputImage: CIImage? { get s
 public protocol CIBoxBlur: CIFilterProtocol { var inputImage: CIImage? { get set }; var radius: Float { get set } }
 public protocol CIBumpDistortion: CIFilterProtocol { var inputImage: CIImage? { get set }; var center: CGPoint { get set }; var radius: Float { get set }; var scale: Float { get set } }
 public protocol CIBumpDistortionLinear: CIFilterProtocol { var inputImage: CIImage? { get set }; var center: CGPoint { get set }; var radius: Float { get set }; var angle: Float { get set }; var scale: Float { get set } }
-public protocol CICMYKHalftone: CIFilterProtocol { var inputImage: CIImage? { get set }; var center: CGPoint { get set }; var width: Float { get set }; var angle: Float { get set }; var sharpness: Float { get set }; var gcr: Float { get set }; var ucr: Float { get set } }
+public protocol CICMYKHalftone: CIFilterProtocol { var inputImage: CIImage? { get set }; var center: CGPoint { get set }; var width: Float { get set }; var angle: Float { get set }; var sharpness: Float { get set }; var gcr: Float { get set }; var ucr: Float { get set }; var grayComponentReplacement: Float { get set }; var underColorRemoval: Float { get set } }
 public protocol CICannyEdgeDetector: CIFilterProtocol { var inputImage: CIImage? { get set }; var gaussianSigma: Float { get set }; var perceptual: Bool { get set }; var thresholdHigh: Float { get set }; var thresholdLow: Float { get set }; var hysteresisPasses: Float { get set } }
 public protocol CICheckerboardGenerator: CIFilterProtocol { var center: CGPoint { get set }; var color0: CIColor { get set }; var color1: CIColor { get set }; var width: Float { get set }; var sharpness: Float { get set } }
 public protocol CICircleSplashDistortion: CIFilterProtocol { var inputImage: CIImage? { get set }; var center: CGPoint { get set }; var radius: Float { get set } }
@@ -42,7 +56,7 @@ public protocol CIClamp: CIFilterProtocol { var inputImage: CIImage? { get set }
 public protocol CICodabarBarcodeGenerator: CIFilterProtocol { var message: Data { get set }; var quietSpace: Float { get set }; var barcodeHeight: Float { get set } }
 public protocol CICode128BarcodeGenerator: CIFilterProtocol { var message: Data { get set }; var quietSpace: Float { get set }; var barcodeHeight: Float { get set } }
 public protocol CICode39BarcodeGenerator: CIFilterProtocol { var message: Data { get set }; var quietSpace: Float { get set }; var barcodeHeight: Float { get set } }
-public protocol CIColorAbsoluteDifference: CIFilterProtocol { var inputImage: CIImage? { get set }; var image2: CIImage? { get set } }
+public protocol CIColorAbsoluteDifference: CIFilterProtocol { var inputImage: CIImage? { get set }; var image2: CIImage? { get set }; var inputImage2: CIImage? { get set } }
 public protocol CIColorClamp: CIFilterProtocol { var inputImage: CIImage? { get set }; var minComponents: CIVector { get set }; var maxComponents: CIVector { get set } }
 public protocol CIColorControls: CIFilterProtocol { var inputImage: CIImage? { get set }; var saturation: Float { get set }; var brightness: Float { get set }; var contrast: Float { get set } }
 public protocol CIColorCrossPolynomial: CIFilterProtocol { var inputImage: CIImage? { get set }; var redCoefficients: CIVector { get set }; var greenCoefficients: CIVector { get set }; var blueCoefficients: CIVector { get set } }
@@ -58,42 +72,42 @@ public protocol CIColorPolynomial: CIFilterProtocol { var inputImage: CIImage? {
 public protocol CIColorPosterize: CIFilterProtocol { var inputImage: CIImage? { get set }; var levels: Float { get set } }
 public protocol CIColorThreshold: CIFilterProtocol { var inputImage: CIImage? { get set }; var threshold: Float { get set } }
 public protocol CIColorThresholdOtsu: CIFilterProtocol { var inputImage: CIImage? { get set } }
-public protocol CIColumnAverage: CIFilterProtocol { var inputImage: CIImage? { get set }; var extent: CGRect { get set } }
+public protocol CIColumnAverage: CIAreaReductionFilter { var inputImage: CIImage? { get set }; var extent: CGRect { get set } }
 public protocol CIComicEffect: CIFilterProtocol { var inputImage: CIImage? { get set } }
-public protocol CIConvertLabToRGB: CIFilterProtocol { var inputImage: CIImage? { get set }; var normalize: Bool { get set } }
-public protocol CIConvertRGBtoLab: CIFilterProtocol { var inputImage: CIImage? { get set }; var normalize: Bool { get set } }
-public protocol CIConvolution3X3: CIFilterProtocol { var inputImage: CIImage? { get set }; var weights: CIVector { get set }; var bias: Float { get set } }
-public protocol CIConvolution5X5: CIFilterProtocol { var inputImage: CIImage? { get set }; var weights: CIVector { get set }; var bias: Float { get set } }
-public protocol CIConvolution7X7: CIFilterProtocol { var inputImage: CIImage? { get set }; var weights: CIVector { get set }; var bias: Float { get set } }
-public protocol CIConvolution9Horizontal: CIFilterProtocol { var inputImage: CIImage? { get set }; var weights: CIVector { get set }; var bias: Float { get set } }
-public protocol CIConvolution9Vertical: CIFilterProtocol { var inputImage: CIImage? { get set }; var weights: CIVector { get set }; var bias: Float { get set } }
-public protocol CIConvolutionRGB3X3: CIFilterProtocol { var inputImage: CIImage? { get set }; var weights: CIVector { get set }; var bias: Float { get set } }
-public protocol CIConvolutionRGB5X5: CIFilterProtocol { var inputImage: CIImage? { get set }; var weights: CIVector { get set }; var bias: Float { get set } }
-public protocol CIConvolutionRGB7X7: CIFilterProtocol { var inputImage: CIImage? { get set }; var weights: CIVector { get set }; var bias: Float { get set } }
-public protocol CIConvolutionRGB9Horizontal: CIFilterProtocol { var inputImage: CIImage? { get set }; var weights: CIVector { get set }; var bias: Float { get set } }
-public protocol CIConvolutionRGB9Vertical: CIFilterProtocol { var inputImage: CIImage? { get set }; var weights: CIVector { get set }; var bias: Float { get set } }
-public protocol CICopyMachineTransition: CIFilterProtocol { var inputImage: CIImage? { get set }; var targetImage: CIImage? { get set }; var extent: CGRect { get set }; var color: CIColor { get set }; var time: Float { get set }; var angle: Float { get set }; var width: Float { get set }; var opacity: Float { get set } }
+public protocol CIConvertLabToRGB: CIConvertLab { var inputImage: CIImage? { get set }; var normalize: Bool { get set } }
+public protocol CIConvertRGBtoLab: CIConvertLab { var inputImage: CIImage? { get set }; var normalize: Bool { get set } }
+public protocol CIConvolution3X3: CIConvolution { var inputImage: CIImage? { get set }; var weights: CIVector { get set }; var bias: Float { get set } }
+public protocol CIConvolution5X5: CIConvolution { var inputImage: CIImage? { get set }; var weights: CIVector { get set }; var bias: Float { get set } }
+public protocol CIConvolution7X7: CIConvolution { var inputImage: CIImage? { get set }; var weights: CIVector { get set }; var bias: Float { get set } }
+public protocol CIConvolution9Horizontal: CIConvolution { var inputImage: CIImage? { get set }; var weights: CIVector { get set }; var bias: Float { get set } }
+public protocol CIConvolution9Vertical: CIConvolution { var inputImage: CIImage? { get set }; var weights: CIVector { get set }; var bias: Float { get set } }
+public protocol CIConvolutionRGB3X3: CIConvolution { var inputImage: CIImage? { get set }; var weights: CIVector { get set }; var bias: Float { get set } }
+public protocol CIConvolutionRGB5X5: CIConvolution { var inputImage: CIImage? { get set }; var weights: CIVector { get set }; var bias: Float { get set } }
+public protocol CIConvolutionRGB7X7: CIConvolution { var inputImage: CIImage? { get set }; var weights: CIVector { get set }; var bias: Float { get set } }
+public protocol CIConvolutionRGB9Horizontal: CIConvolution { var inputImage: CIImage? { get set }; var weights: CIVector { get set }; var bias: Float { get set } }
+public protocol CIConvolutionRGB9Vertical: CIConvolution { var inputImage: CIImage? { get set }; var weights: CIVector { get set }; var bias: Float { get set } }
+public protocol CICopyMachineTransition: CITransitionFilter { var inputImage: CIImage? { get set }; var targetImage: CIImage? { get set }; var extent: CGRect { get set }; var color: CIColor { get set }; var time: Float { get set }; var angle: Float { get set }; var width: Float { get set }; var opacity: Float { get set } }
 public protocol CICrystallize: CIFilterProtocol { var inputImage: CIImage? { get set }; var radius: Float { get set }; var center: CGPoint { get set } }
 public protocol CIDepthOfField: CIFilterProtocol { var inputImage: CIImage? { get set }; var point0: CGPoint { get set }; var point1: CGPoint { get set }; var saturation: Float { get set }; var unsharpMaskRadius: Float { get set }; var unsharpMaskIntensity: Float { get set }; var radius: Float { get set } }
 public protocol CIDepthToDisparity: CIFilterProtocol { var inputImage: CIImage? { get set } }
 public protocol CIDiscBlur: CIFilterProtocol { var inputImage: CIImage? { get set }; var radius: Float { get set } }
-public protocol CIDisintegrateWithMaskTransition: CIFilterProtocol { var inputImage: CIImage? { get set }; var targetImage: CIImage? { get set }; var maskImage: CIImage? { get set }; var time: Float { get set }; var shadowRadius: Float { get set }; var shadowDensity: Float { get set }; var shadowOffset: CGPoint { get set } }
+public protocol CIDisintegrateWithMaskTransition: CITransitionFilter { var inputImage: CIImage? { get set }; var targetImage: CIImage? { get set }; var maskImage: CIImage? { get set }; var time: Float { get set }; var shadowRadius: Float { get set }; var shadowDensity: Float { get set }; var shadowOffset: CGPoint { get set } }
 public protocol CIDisparityToDepth: CIFilterProtocol { var inputImage: CIImage? { get set } }
 public protocol CIDisplacementDistortion: CIFilterProtocol { var inputImage: CIImage? { get set }; var displacementImage: CIImage? { get set }; var scale: Float { get set } }
-public protocol CIDissolveTransition: CIFilterProtocol { var inputImage: CIImage? { get set }; var targetImage: CIImage? { get set }; var time: Float { get set } }
+public protocol CIDissolveTransition: CITransitionFilter { var inputImage: CIImage? { get set }; var targetImage: CIImage? { get set }; var time: Float { get set } }
 public protocol CIDistanceGradientFromRedMask: CIFilterProtocol { var inputImage: CIImage? { get set }; var maximumDistance: Float { get set } }
 public protocol CIDither: CIFilterProtocol { var inputImage: CIImage? { get set }; var intensity: Float { get set } }
 public protocol CIDocumentEnhancer: CIFilterProtocol { var inputImage: CIImage? { get set }; var amount: Float { get set } }
 public protocol CIDotScreen: CIFilterProtocol { var inputImage: CIImage? { get set }; var center: CGPoint { get set }; var angle: Float { get set }; var width: Float { get set }; var sharpness: Float { get set } }
 public protocol CIDroste: CIFilterProtocol { var inputImage: CIImage? { get set }; var insetPoint0: CGPoint { get set }; var insetPoint1: CGPoint { get set }; var strands: Float { get set }; var periodicity: Float { get set }; var rotation: Float { get set }; var zoom: Float { get set } }
 public protocol CIEAN13BarcodeGenerator: CIFilterProtocol { var message: Data { get set }; var quietSpace: Float { get set }; var barcodeHeight: Float { get set } }
-public protocol CIEdgePreserveUpsampleFilter: CIFilterProtocol { var inputImage: CIImage? { get set }; var smallImage: CIImage? { get set }; var spatialSigma: Float { get set }; var lumaSigma: Float { get set } }
+public protocol CIEdgePreserveUpsampleFilter: CIEdgePreserveUpsample { var inputImage: CIImage? { get set }; var smallImage: CIImage? { get set }; var spatialSigma: Float { get set }; var lumaSigma: Float { get set } }
 public protocol CIEdgeWork: CIFilterProtocol { var inputImage: CIImage? { get set }; var radius: Float { get set } }
 public protocol CIEdges: CIFilterProtocol { var inputImage: CIImage? { get set }; var intensity: Float { get set } }
 public protocol CIEightfoldReflectedTile: CIFilterProtocol { var inputImage: CIImage? { get set }; var center: CGPoint { get set }; var angle: Float { get set }; var width: Float { get set } }
 public protocol CIExposureAdjust: CIFilterProtocol { var inputImage: CIImage? { get set }; var ev: Float { get set } }
 public protocol CIFalseColor: CIFilterProtocol { var inputImage: CIImage? { get set }; var color0: CIColor { get set }; var color1: CIColor { get set } }
-public protocol CIFlashTransition: CIFilterProtocol { var inputImage: CIImage? { get set }; var targetImage: CIImage? { get set }; var center: CGPoint { get set }; var extent: CGRect { get set }; var color: CIColor { get set }; var time: Float { get set }; var maxStriationRadius: Float { get set }; var striationStrength: Float { get set }; var striationContrast: Float { get set }; var fadeThreshold: Float { get set } }
+public protocol CIFlashTransition: CITransitionFilter { var inputImage: CIImage? { get set }; var targetImage: CIImage? { get set }; var center: CGPoint { get set }; var extent: CGRect { get set }; var color: CIColor { get set }; var time: Float { get set }; var maxStriationRadius: Float { get set }; var striationStrength: Float { get set }; var striationContrast: Float { get set }; var fadeThreshold: Float { get set } }
 public protocol CIFourfoldReflectedTile: CIFilterProtocol { var inputImage: CIImage? { get set }; var center: CGPoint { get set }; var angle: Float { get set }; var width: Float { get set }; var acuteAngle: Float { get set } }
 public protocol CIFourfoldRotatedTile: CIFilterProtocol { var inputImage: CIImage? { get set }; var center: CGPoint { get set }; var angle: Float { get set }; var width: Float { get set } }
 public protocol CIFourfoldTranslatedTile: CIFilterProtocol { var inputImage: CIImage? { get set }; var center: CGPoint { get set }; var angle: Float { get set }; var width: Float { get set }; var acuteAngle: Float { get set } }
@@ -101,7 +115,7 @@ public protocol CIGaborGradients: CIFilterProtocol { var inputImage: CIImage? { 
 public protocol CIGammaAdjust: CIFilterProtocol { var inputImage: CIImage? { get set }; var power: Float { get set } }
 public protocol CIGaussianBlur: CIFilterProtocol { var inputImage: CIImage? { get set }; var radius: Float { get set } }
 public protocol CIGaussianGradient: CIFilterProtocol { var center: CGPoint { get set }; var color0: CIColor { get set }; var color1: CIColor { get set }; var radius: Float { get set } }
-public protocol CIGlassDistortion: CIFilterProtocol { var inputImage: CIImage? { get set }; var texture: CIImage? { get set }; var center: CGPoint { get set }; var scale: Float { get set } }
+public protocol CIGlassDistortion: CIFilterProtocol { var inputImage: CIImage? { get set }; var texture: CIImage? { get set }; var center: CGPoint { get set }; var scale: Float { get set }; var textureImage: CIImage? { get set } }
 public protocol CIGlassLozenge: CIFilterProtocol { var inputImage: CIImage? { get set }; var point0: CGPoint { get set }; var point1: CGPoint { get set }; var radius: Float { get set }; var refraction: Float { get set } }
 public protocol CIGlideReflectedTile: CIFilterProtocol { var inputImage: CIImage? { get set }; var center: CGPoint { get set }; var angle: Float { get set }; var width: Float { get set } }
 public protocol CIGloom: CIFilterProtocol { var inputImage: CIImage? { get set }; var radius: Float { get set }; var intensity: Float { get set } }
@@ -110,21 +124,21 @@ public protocol CIHatchedScreen: CIFilterProtocol { var inputImage: CIImage? { g
 public protocol CIHeightFieldFromMask: CIFilterProtocol { var inputImage: CIImage? { get set }; var radius: Float { get set } }
 public protocol CIHexagonalPixellate: CIFilterProtocol { var inputImage: CIImage? { get set }; var center: CGPoint { get set }; var scale: Float { get set } }
 public protocol CIHighlightShadowAdjust: CIFilterProtocol { var inputImage: CIImage? { get set }; var radius: Float { get set }; var shadowAmount: Float { get set }; var highlightAmount: Float { get set } }
-public protocol CIHistogramDisplayFilter: CIFilterProtocol { var inputImage: CIImage? { get set }; var height: Float { get set }; var highLimit: Float { get set }; var lowLimit: Float { get set } }
+public protocol CIHistogramDisplayFilter: CIHistogramDisplay { var inputImage: CIImage? { get set }; var height: Float { get set }; var highLimit: Float { get set }; var lowLimit: Float { get set } }
 public protocol CIHoleDistortion: CIFilterProtocol { var inputImage: CIImage? { get set }; var center: CGPoint { get set }; var radius: Float { get set } }
 public protocol CIHueAdjust: CIFilterProtocol { var inputImage: CIImage? { get set }; var angle: Float { get set } }
 public protocol CIHueSaturationValueGradient: CIFilterProtocol { var value: Float { get set }; var radius: Float { get set }; var softness: Float { get set }; var dither: Float { get set }; var colorSpace: CGColorSpace? { get set } }
 public protocol CIInterleaved2of5BarcodeGenerator: CIFilterProtocol { var message: Data { get set }; var quietSpace: Float { get set }; var barcodeHeight: Float { get set } }
-public protocol CIKMeans: CIFilterProtocol { var inputImage: CIImage? { get set }; var extent: CGRect { get set }; var means: CIImage? { get set }; var count: Int { get set }; var passes: Float { get set }; var perceptual: Bool { get set } }
+public protocol CIKMeans: CIAreaReductionFilter { var inputImage: CIImage? { get set }; var extent: CGRect { get set }; var means: CIImage? { get set }; var count: Int { get set }; var passes: Float { get set }; var perceptual: Bool { get set }; var inputMeans: CIImage? { get set } }
 public protocol CIKaleidoscope: CIFilterProtocol { var inputImage: CIImage? { get set }; var count: Int { get set }; var center: CGPoint { get set }; var angle: Float { get set } }
-public protocol CIKeystoneCorrectionCombined: CIFilterProtocol { var inputImage: CIImage? { get set }; var focalLength: Float { get set }; var topLeft: CGPoint { get set }; var topRight: CGPoint { get set }; var bottomRight: CGPoint { get set }; var bottomLeft: CGPoint { get set } }
-public protocol CIKeystoneCorrectionHorizontal: CIFilterProtocol { var inputImage: CIImage? { get set }; var focalLength: Float { get set }; var topLeft: CGPoint { get set }; var topRight: CGPoint { get set }; var bottomRight: CGPoint { get set }; var bottomLeft: CGPoint { get set } }
-public protocol CIKeystoneCorrectionVertical: CIFilterProtocol { var inputImage: CIImage? { get set }; var focalLength: Float { get set }; var topLeft: CGPoint { get set }; var topRight: CGPoint { get set }; var bottomRight: CGPoint { get set }; var bottomLeft: CGPoint { get set } }
+public protocol CIKeystoneCorrectionCombined: CIFourCoordinateGeometryFilter { var inputImage: CIImage? { get set }; var focalLength: Float { get set }; var topLeft: CGPoint { get set }; var topRight: CGPoint { get set }; var bottomRight: CGPoint { get set }; var bottomLeft: CGPoint { get set } }
+public protocol CIKeystoneCorrectionHorizontal: CIFourCoordinateGeometryFilter { var inputImage: CIImage? { get set }; var focalLength: Float { get set }; var topLeft: CGPoint { get set }; var topRight: CGPoint { get set }; var bottomRight: CGPoint { get set }; var bottomLeft: CGPoint { get set } }
+public protocol CIKeystoneCorrectionVertical: CIFourCoordinateGeometryFilter { var inputImage: CIImage? { get set }; var focalLength: Float { get set }; var topLeft: CGPoint { get set }; var topRight: CGPoint { get set }; var bottomRight: CGPoint { get set }; var bottomLeft: CGPoint { get set } }
 public protocol CILabDeltaE: CIFilterProtocol { var inputImage: CIImage? { get set }; var image2: CIImage? { get set } }
 public protocol CILanczosScaleTransform: CIFilterProtocol { var inputImage: CIImage? { get set }; var scale: Float { get set }; var aspectRatio: Float { get set } }
 public protocol CILenticularHaloGenerator: CIFilterProtocol { var center: CGPoint { get set }; var color: CIColor { get set }; var haloRadius: Float { get set }; var haloWidth: Float { get set }; var haloOverlap: Float { get set }; var striationStrength: Float { get set }; var striationContrast: Float { get set }; var time: Float { get set } }
 public protocol CILightTunnel: CIFilterProtocol { var inputImage: CIImage? { get set }; var center: CGPoint { get set }; var rotation: Float { get set }; var radius: Float { get set } }
-public protocol CILineOverlay: CIFilterProtocol { var inputImage: CIImage? { get set }; var nRNoiseLevel: Float { get set }; var nRSharpness: Float { get set }; var edgeIntensity: Float { get set }; var threshold: Float { get set }; var contrast: Float { get set } }
+public protocol CILineOverlay: CIFilterProtocol { var inputImage: CIImage? { get set }; var nRNoiseLevel: Float { get set }; var nRSharpness: Float { get set }; var edgeIntensity: Float { get set }; var threshold: Float { get set }; var contrast: Float { get set }; var nrNoiseLevel: Float { get set }; var nrSharpness: Float { get set } }
 public protocol CILineScreen: CIFilterProtocol { var inputImage: CIImage? { get set }; var center: CGPoint { get set }; var angle: Float { get set }; var width: Float { get set }; var sharpness: Float { get set } }
 public protocol CILinearGradient: CIFilterProtocol { var point0: CGPoint { get set }; var point1: CGPoint { get set }; var color0: CIColor { get set }; var color1: CIColor { get set } }
 public protocol CILinearToSRGBToneCurve: CIFilterProtocol { var inputImage: CIImage? { get set } }
@@ -135,7 +149,7 @@ public protocol CIMaximumScaleTransform: CIFilterProtocol { var inputImage: CIIm
 public protocol CIMedian: CIFilterProtocol { var inputImage: CIImage? { get set } }
 public protocol CIMinimumComponent: CIFilterProtocol { var inputImage: CIImage? { get set } }
 public protocol CIMix: CIFilterProtocol { var inputImage: CIImage? { get set }; var backgroundImage: CIImage? { get set }; var amount: Float { get set } }
-public protocol CIModTransition: CIFilterProtocol { var inputImage: CIImage? { get set }; var targetImage: CIImage? { get set }; var center: CGPoint { get set }; var time: Float { get set }; var angle: Float { get set }; var radius: Float { get set }; var compression: Float { get set } }
+public protocol CIModTransition: CITransitionFilter { var inputImage: CIImage? { get set }; var targetImage: CIImage? { get set }; var center: CGPoint { get set }; var time: Float { get set }; var angle: Float { get set }; var radius: Float { get set }; var compression: Float { get set } }
 public protocol CIMorphologyGradient: CIFilterProtocol { var inputImage: CIImage? { get set }; var radius: Float { get set } }
 public protocol CIMorphologyMaximum: CIFilterProtocol { var inputImage: CIImage? { get set }; var radius: Float { get set } }
 public protocol CIMorphologyMinimum: CIFilterProtocol { var inputImage: CIImage? { get set }; var radius: Float { get set } }
@@ -147,17 +161,17 @@ public protocol CINinePartTiled: CIFilterProtocol { var inputImage: CIImage? { g
 public protocol CINoiseReduction: CIFilterProtocol { var inputImage: CIImage? { get set }; var noiseLevel: Float { get set }; var sharpness: Float { get set } }
 public protocol CIOpTile: CIFilterProtocol { var inputImage: CIImage? { get set }; var center: CGPoint { get set }; var scale: Float { get set }; var angle: Float { get set }; var width: Float { get set } }
 public protocol CIPDF417BarcodeGenerator: CIFilterProtocol { var message: Data { get set }; var minWidth: Float { get set }; var maxWidth: Float { get set }; var minHeight: Float { get set }; var maxHeight: Float { get set }; var dataColumns: Float { get set }; var rows: Float { get set }; var preferredAspectRatio: Float { get set }; var compactionMode: Float { get set }; var compactStyle: Bool { get set }; var correctionLevel: Float { get set }; var alwaysSpecifyCompaction: Bool { get set } }
-public protocol CIPageCurlTransition: CIFilterProtocol { var inputImage: CIImage? { get set }; var targetImage: CIImage? { get set }; var backsideImage: CIImage? { get set }; var shadingImage: CIImage? { get set }; var extent: CGRect { get set }; var time: Float { get set }; var angle: Float { get set }; var radius: Float { get set } }
-public protocol CIPageCurlWithShadowTransition: CIFilterProtocol { var inputImage: CIImage? { get set }; var targetImage: CIImage? { get set }; var backsideImage: CIImage? { get set }; var extent: CGRect { get set }; var time: Float { get set }; var angle: Float { get set }; var radius: Float { get set }; var shadowSize: Float { get set }; var shadowAmount: Float { get set }; var shadowExtent: CGRect { get set } }
+public protocol CIPageCurlTransition: CITransitionFilter { var inputImage: CIImage? { get set }; var targetImage: CIImage? { get set }; var backsideImage: CIImage? { get set }; var shadingImage: CIImage? { get set }; var extent: CGRect { get set }; var time: Float { get set }; var angle: Float { get set }; var radius: Float { get set } }
+public protocol CIPageCurlWithShadowTransition: CITransitionFilter { var inputImage: CIImage? { get set }; var targetImage: CIImage? { get set }; var backsideImage: CIImage? { get set }; var extent: CGRect { get set }; var time: Float { get set }; var angle: Float { get set }; var radius: Float { get set }; var shadowSize: Float { get set }; var shadowAmount: Float { get set }; var shadowExtent: CGRect { get set } }
 public protocol CIPaletteCentroid: CIFilterProtocol { var inputImage: CIImage? { get set }; var paletteImage: CIImage? { get set }; var perceptual: Bool { get set } }
 public protocol CIPalettize: CIFilterProtocol { var inputImage: CIImage? { get set }; var paletteImage: CIImage? { get set }; var perceptual: Bool { get set } }
 public protocol CIParallelogramTile: CIFilterProtocol { var inputImage: CIImage? { get set }; var center: CGPoint { get set }; var angle: Float { get set }; var acuteAngle: Float { get set }; var width: Float { get set } }
 public protocol CIPersonSegmentation: CIFilterProtocol { var inputImage: CIImage? { get set }; var qualityLevel: Float { get set } }
-public protocol CIPerspectiveCorrection: CIFilterProtocol { var inputImage: CIImage? { get set }; var topLeft: CGPoint { get set }; var topRight: CGPoint { get set }; var bottomRight: CGPoint { get set }; var bottomLeft: CGPoint { get set }; var crop: Bool { get set } }
+public protocol CIPerspectiveCorrection: CIFourCoordinateGeometryFilter { var inputImage: CIImage? { get set }; var topLeft: CGPoint { get set }; var topRight: CGPoint { get set }; var bottomRight: CGPoint { get set }; var bottomLeft: CGPoint { get set }; var crop: Bool { get set } }
 public protocol CIPerspectiveRotate: CIFilterProtocol { var inputImage: CIImage? { get set }; var focalLength: Float { get set }; var pitch: Float { get set }; var yaw: Float { get set }; var roll: Float { get set } }
-public protocol CIPerspectiveTile: CIFilterProtocol { var inputImage: CIImage? { get set }; var topLeft: CGPoint { get set }; var topRight: CGPoint { get set }; var bottomRight: CGPoint { get set }; var bottomLeft: CGPoint { get set } }
-public protocol CIPerspectiveTransform: CIFilterProtocol { var inputImage: CIImage? { get set }; var topLeft: CGPoint { get set }; var topRight: CGPoint { get set }; var bottomRight: CGPoint { get set }; var bottomLeft: CGPoint { get set } }
-public protocol CIPerspectiveTransformWithExtent: CIFilterProtocol { var inputImage: CIImage? { get set }; var extent: CGRect { get set }; var topLeft: CGPoint { get set }; var topRight: CGPoint { get set }; var bottomRight: CGPoint { get set }; var bottomLeft: CGPoint { get set } }
+public protocol CIPerspectiveTile: CIFourCoordinateGeometryFilter { var inputImage: CIImage? { get set }; var topLeft: CGPoint { get set }; var topRight: CGPoint { get set }; var bottomRight: CGPoint { get set }; var bottomLeft: CGPoint { get set } }
+public protocol CIPerspectiveTransform: CIFourCoordinateGeometryFilter { var inputImage: CIImage? { get set }; var topLeft: CGPoint { get set }; var topRight: CGPoint { get set }; var bottomRight: CGPoint { get set }; var bottomLeft: CGPoint { get set } }
+public protocol CIPerspectiveTransformWithExtent: CIFourCoordinateGeometryFilter { var inputImage: CIImage? { get set }; var extent: CGRect { get set }; var topLeft: CGPoint { get set }; var topRight: CGPoint { get set }; var bottomRight: CGPoint { get set }; var bottomLeft: CGPoint { get set } }
 public protocol CIPhotoEffect: CIFilterProtocol { var inputImage: CIImage? { get set }; var extrapolate: Bool { get set } }
 public protocol CIPinchDistortion: CIFilterProtocol { var inputImage: CIImage? { get set }; var center: CGPoint { get set }; var radius: Float { get set }; var scale: Float { get set } }
 public protocol CIPixellate: CIFilterProtocol { var inputImage: CIImage? { get set }; var center: CGPoint { get set }; var scale: Float { get set } }
@@ -165,13 +179,13 @@ public protocol CIPointillize: CIFilterProtocol { var inputImage: CIImage? { get
 public protocol CIQRCodeGenerator: CIFilterProtocol { var message: Data { get set }; var correctionLevel: String { get set } }
 public protocol CIRadialGradient: CIFilterProtocol { var center: CGPoint { get set }; var radius0: Float { get set }; var radius1: Float { get set }; var color0: CIColor { get set }; var color1: CIColor { get set } }
 public protocol CIRandomGenerator: CIFilterProtocol {  }
-public protocol CIRippleTransition: CIFilterProtocol { var inputImage: CIImage? { get set }; var targetImage: CIImage? { get set }; var shadingImage: CIImage? { get set }; var center: CGPoint { get set }; var extent: CGRect { get set }; var time: Float { get set }; var width: Float { get set }; var scale: Float { get set } }
+public protocol CIRippleTransition: CITransitionFilter { var inputImage: CIImage? { get set }; var targetImage: CIImage? { get set }; var shadingImage: CIImage? { get set }; var center: CGPoint { get set }; var extent: CGRect { get set }; var time: Float { get set }; var width: Float { get set }; var scale: Float { get set } }
 public protocol CIRoundedQRCodeGenerator: CIFilterProtocol { var message: Data { get set }; var correctionLevel: String { get set }; var scale: Float { get set }; var roundedMarkers: Float { get set }; var roundedData: Bool { get set }; var centerSpaceSize: Float { get set }; var color0: CIColor { get set }; var color1: CIColor { get set } }
 public protocol CIRoundedRectangleGenerator: CIFilterProtocol { var extent: CGRect { get set }; var radius: Float { get set }; var smoothness: Float { get set }; var color: CIColor { get set } }
 public protocol CIRoundedRectangleStrokeGenerator: CIFilterProtocol { var extent: CGRect { get set }; var radius: Float { get set }; var smoothness: Float { get set }; var color: CIColor { get set }; var width: Float { get set } }
-public protocol CIRowAverage: CIFilterProtocol { var inputImage: CIImage? { get set }; var extent: CGRect { get set } }
+public protocol CIRowAverage: CIAreaReductionFilter { var inputImage: CIImage? { get set }; var extent: CGRect { get set } }
 public protocol CISRGBToneCurveToLinear: CIFilterProtocol { var inputImage: CIImage? { get set } }
-public protocol CISaliencyMapFilter: CIFilterProtocol { var inputImage: CIImage? { get set } }
+public protocol CISaliencyMapFilter: CISaliencyMap { var inputImage: CIImage? { get set } }
 public protocol CISeimensStarGenerator: CIFilterProtocol { var center: CGPoint { get set }; var radius: Float { get set }; var count: Int { get set }; var angle: Float { get set }; var color0: CIColor { get set }; var color1: CIColor { get set } }
 public protocol CISepiaTone: CIFilterProtocol { var inputImage: CIImage? { get set }; var intensity: Float { get set } }
 public protocol CIShadedMaterial: CIFilterProtocol { var inputImage: CIImage? { get set }; var shadingImage: CIImage? { get set }; var scale: Float { get set } }
@@ -188,7 +202,7 @@ public protocol CIStraighten: CIFilterProtocol { var inputImage: CIImage? { get 
 public protocol CIStretchCrop: CIFilterProtocol { var inputImage: CIImage? { get set }; var size: CGPoint { get set }; var cropAmount: Float { get set }; var centerStretchAmount: Float { get set } }
 public protocol CIStripesGenerator: CIFilterProtocol { var center: CGPoint { get set }; var color0: CIColor { get set }; var color1: CIColor { get set }; var width: Float { get set }; var sharpness: Float { get set } }
 public protocol CISunbeamsGenerator: CIFilterProtocol { var center: CGPoint { get set }; var color: CIColor { get set }; var sunRadius: Float { get set }; var maxStriationRadius: Float { get set }; var striationStrength: Float { get set }; var striationContrast: Float { get set }; var time: Float { get set } }
-public protocol CISwipeTransition: CIFilterProtocol { var inputImage: CIImage? { get set }; var targetImage: CIImage? { get set }; var extent: CGRect { get set }; var color: CIColor { get set }; var time: Float { get set }; var angle: Float { get set }; var width: Float { get set }; var opacity: Float { get set } }
+public protocol CISwipeTransition: CITransitionFilter { var inputImage: CIImage? { get set }; var targetImage: CIImage? { get set }; var extent: CGRect { get set }; var color: CIColor { get set }; var time: Float { get set }; var angle: Float { get set }; var width: Float { get set }; var opacity: Float { get set } }
 public protocol CITemperatureAndTint: CIFilterProtocol { var inputImage: CIImage? { get set }; var neutral: CIVector { get set }; var targetNeutral: CIVector { get set } }
 public protocol CITextImageGenerator: CIFilterProtocol { var text: String { get set }; var fontName: String { get set }; var fontSize: Float { get set }; var scaleFactor: Float { get set }; var padding: Float { get set } }
 public protocol CIThermal: CIFilterProtocol { var inputImage: CIImage? { get set } }
@@ -399,7 +413,41 @@ class Built: CIFilter, @unchecked Sendable {
     final var targetHeadroom: Float { get { Float(number("inputTargetHeadroom")) } set { self["inputTargetHeadroom"] = NSNumber(value: newValue) } }
     final var falloff: Float { get { Float(number("inputFalloff")) } set { self["inputFalloff"] = NSNumber(value: newValue) } }
 }
-final class Every: Built, CIAccordionFoldTransition, CICompositeOperation, CIAffineClamp, CIAffineTile, CIAreaAlphaWeightedHistogram, CIAreaAverage, CIAreaAverageMaximumRed, CIAreaBoundsRed, CIAreaHistogram, CIAreaLogarithmicHistogram, CIAreaMaximum, CIAreaMaximumAlpha, CIAreaMinMax, CIAreaMinMaxRed, CIAreaMinimum, CIAreaMinimumAlpha, CIAztecCodeGenerator, CIBarsSwipeTransition, CIBicubicScaleTransform, CIBlendWithAlphaMask, CIBlendWithBlueMask, CIBlendWithMask, CIBlendWithRedMask, CIBloom, CIBlurredRectangleGenerator, CIBlurredRoundedRectangleGenerator, CIBokehBlur, CIBoxBlur, CIBumpDistortion, CIBumpDistortionLinear, CICMYKHalftone, CICannyEdgeDetector, CICheckerboardGenerator, CICircleSplashDistortion, CICircularScreen, CICircularWrap, CIClamp, CICodabarBarcodeGenerator, CICode128BarcodeGenerator, CICode39BarcodeGenerator, CIColorAbsoluteDifference, CIColorClamp, CIColorControls, CIColorCrossPolynomial, CIColorCube, CIColorCubeWithColorSpace, CIColorCubesMixedWithMask, CIColorCurves, CIColorInvert, CIColorMap, CIColorMatrix, CIColorMonochrome, CIColorPolynomial, CIColorPosterize, CIColorThreshold, CIColorThresholdOtsu, CIColumnAverage, CIComicEffect, CIConvertLabToRGB, CIConvertRGBtoLab, CIConvolution3X3, CIConvolution5X5, CIConvolution7X7, CIConvolution9Horizontal, CIConvolution9Vertical, CIConvolutionRGB3X3, CIConvolutionRGB5X5, CIConvolutionRGB7X7, CIConvolutionRGB9Horizontal, CIConvolutionRGB9Vertical, CICopyMachineTransition, CICrystallize, CIDepthOfField, CIDepthToDisparity, CIDiscBlur, CIDisintegrateWithMaskTransition, CIDisparityToDepth, CIDisplacementDistortion, CIDissolveTransition, CIDistanceGradientFromRedMask, CIDither, CIDocumentEnhancer, CIDotScreen, CIDroste, CIEAN13BarcodeGenerator, CIEdgePreserveUpsampleFilter, CIEdgeWork, CIEdges, CIEightfoldReflectedTile, CIExposureAdjust, CIFalseColor, CIFlashTransition, CIFourfoldReflectedTile, CIFourfoldRotatedTile, CIFourfoldTranslatedTile, CIGaborGradients, CIGammaAdjust, CIGaussianBlur, CIGaussianGradient, CIGlassDistortion, CIGlassLozenge, CIGlideReflectedTile, CIGloom, CIGuidedFilter, CIHatchedScreen, CIHeightFieldFromMask, CIHexagonalPixellate, CIHighlightShadowAdjust, CIHistogramDisplayFilter, CIHoleDistortion, CIHueAdjust, CIHueSaturationValueGradient, CIInterleaved2of5BarcodeGenerator, CIKMeans, CIKaleidoscope, CIKeystoneCorrectionCombined, CIKeystoneCorrectionHorizontal, CIKeystoneCorrectionVertical, CILabDeltaE, CILanczosScaleTransform, CILenticularHaloGenerator, CILightTunnel, CILineOverlay, CILineScreen, CILinearGradient, CILinearToSRGBToneCurve, CIMaskToAlpha, CIMaskedVariableBlur, CIMaximumComponent, CIMaximumScaleTransform, CIMedian, CIMinimumComponent, CIMix, CIModTransition, CIMorphologyGradient, CIMorphologyMaximum, CIMorphologyMinimum, CIMorphologyRectangleMaximum, CIMorphologyRectangleMinimum, CIMotionBlur, CINinePartStretched, CINinePartTiled, CINoiseReduction, CIOpTile, CIPDF417BarcodeGenerator, CIPageCurlTransition, CIPageCurlWithShadowTransition, CIPaletteCentroid, CIPalettize, CIParallelogramTile, CIPersonSegmentation, CIPerspectiveCorrection, CIPerspectiveRotate, CIPerspectiveTile, CIPerspectiveTransform, CIPerspectiveTransformWithExtent, CIPhotoEffect, CIPinchDistortion, CIPixellate, CIPointillize, CIRadialGradient, CIRandomGenerator, CIRippleTransition, CIRoundedRectangleGenerator, CIRoundedRectangleStrokeGenerator, CIRowAverage, CISRGBToneCurveToLinear, CISaliencyMapFilter, CISeimensStarGenerator, CISepiaTone, CIShadedMaterial, CISharpenLuminance, CISignedDistanceGradientFromRedMask, CISixfoldReflectedTile, CISixfoldRotatedTile, CISmoothLinearGradient, CISobelGradients, CISpotColor, CISpotLight, CIStarShineGenerator, CIStraighten, CIStretchCrop, CIStripesGenerator, CISunbeamsGenerator, CISwipeTransition, CITemperatureAndTint, CITextImageGenerator, CIThermal, CIToneCurve, CIToneMapHeadroom, CITorusLensDistortion, CITriangleTile, CITwelvefoldReflectedTile, CITwirlDistortion, CIUnsharpMask, CIVibrance, CIVignette, CIVignetteEffect, CIVortexDistortion, CIWhitePointAdjust, CIXRay, CIZoomBlur, @unchecked Sendable {}
+final class Every: Built, CIAccordionFoldTransition, CICompositeOperation, CIAffineClamp, CIAffineTile, CIAreaAlphaWeightedHistogram, CIAreaAverage, CIAreaAverageMaximumRed, CIAreaBoundsRed, CIAreaHistogram, CIAreaLogarithmicHistogram, CIAreaMaximum, CIAreaMaximumAlpha, CIAreaMinMax, CIAreaMinMaxRed, CIAreaMinimum, CIAreaMinimumAlpha, CIAztecCodeGenerator, CIBarsSwipeTransition, CIBicubicScaleTransform, CIBlendWithAlphaMask, CIBlendWithBlueMask, CIBlendWithMask, CIBlendWithRedMask, CIBloom, CIBlurredRectangleGenerator, CIBlurredRoundedRectangleGenerator, CIBokehBlur, CIBoxBlur, CIBumpDistortion, CIBumpDistortionLinear, CICMYKHalftone, CICannyEdgeDetector, CICheckerboardGenerator, CICircleSplashDistortion, CICircularScreen, CICircularWrap, CIClamp, CICodabarBarcodeGenerator, CICode128BarcodeGenerator, CICode39BarcodeGenerator, CIColorAbsoluteDifference, CIColorClamp, CIColorControls, CIColorCrossPolynomial, CIColorCube, CIColorCubeWithColorSpace, CIColorCubesMixedWithMask, CIColorCurves, CIColorInvert, CIColorMap, CIColorMatrix, CIColorMonochrome, CIColorPolynomial, CIColorPosterize, CIColorThreshold, CIColorThresholdOtsu, CIColumnAverage, CIComicEffect, CIConvertLabToRGB, CIConvertRGBtoLab, CIConvolution3X3, CIConvolution5X5, CIConvolution7X7, CIConvolution9Horizontal, CIConvolution9Vertical, CIConvolutionRGB3X3, CIConvolutionRGB5X5, CIConvolutionRGB7X7, CIConvolutionRGB9Horizontal, CIConvolutionRGB9Vertical, CICopyMachineTransition, CICrystallize, CIDepthOfField, CIDepthToDisparity, CIDiscBlur, CIDisintegrateWithMaskTransition, CIDisparityToDepth, CIDisplacementDistortion, CIDissolveTransition, CIDistanceGradientFromRedMask, CIDither, CIDocumentEnhancer, CIDotScreen, CIDroste, CIEAN13BarcodeGenerator, CIEdgePreserveUpsampleFilter, CIEdgeWork, CIEdges, CIEightfoldReflectedTile, CIExposureAdjust, CIFalseColor, CIFlashTransition, CIFourfoldReflectedTile, CIFourfoldRotatedTile, CIFourfoldTranslatedTile, CIGaborGradients, CIGammaAdjust, CIGaussianBlur, CIGaussianGradient, CIGlassDistortion, CIGlassLozenge, CIGlideReflectedTile, CIGloom, CIGuidedFilter, CIHatchedScreen, CIHeightFieldFromMask, CIHexagonalPixellate, CIHighlightShadowAdjust, CIHistogramDisplayFilter, CIHoleDistortion, CIHueAdjust, CIHueSaturationValueGradient, CIInterleaved2of5BarcodeGenerator, CIKMeans, CIKaleidoscope, CIKeystoneCorrectionCombined, CIKeystoneCorrectionHorizontal, CIKeystoneCorrectionVertical, CILabDeltaE, CILanczosScaleTransform, CILenticularHaloGenerator, CILightTunnel, CILineOverlay, CILineScreen, CILinearGradient, CILinearToSRGBToneCurve, CIMaskToAlpha, CIMaskedVariableBlur, CIMaximumComponent, CIMaximumScaleTransform, CIMedian, CIMinimumComponent, CIMix, CIModTransition, CIMorphologyGradient, CIMorphologyMaximum, CIMorphologyMinimum, CIMorphologyRectangleMaximum, CIMorphologyRectangleMinimum, CIMotionBlur, CINinePartStretched, CINinePartTiled, CINoiseReduction, CIOpTile, CIPDF417BarcodeGenerator, CIPageCurlTransition, CIPageCurlWithShadowTransition, CIPaletteCentroid, CIPalettize, CIParallelogramTile, CIPersonSegmentation, CIPerspectiveCorrection, CIPerspectiveRotate, CIPerspectiveTile, CIPerspectiveTransform, CIPerspectiveTransformWithExtent, CIPhotoEffect, CIPinchDistortion, CIPixellate, CIPointillize, CIRadialGradient, CIRandomGenerator, CIRippleTransition, CIRoundedRectangleGenerator, CIRoundedRectangleStrokeGenerator, CIRowAverage, CISRGBToneCurveToLinear, CISaliencyMapFilter, CISeimensStarGenerator, CISepiaTone, CIShadedMaterial, CISharpenLuminance, CISignedDistanceGradientFromRedMask, CISixfoldReflectedTile, CISixfoldRotatedTile, CISmoothLinearGradient, CISobelGradients, CISpotColor, CISpotLight, CIStarShineGenerator, CIStraighten, CIStretchCrop, CIStripesGenerator, CISunbeamsGenerator, CISwipeTransition, CITemperatureAndTint, CITextImageGenerator, CIThermal, CIToneCurve, CIToneMapHeadroom, CITorusLensDistortion, CITriangleTile, CITwelvefoldReflectedTile, CITwirlDistortion, CIUnsharpMask, CIVibrance, CIVignette, CIVignetteEffect, CIVortexDistortion, CIWhitePointAdjust, CIXRay, CIZoomBlur, @unchecked Sendable {
+    var parameterB: Float { get { b } set { b = newValue } }
+    var parameterC: Float { get { c } set { c = newValue } }
+    var grayComponentReplacement: Float { get { gcr } set { gcr = newValue } }
+    var underColorRemoval: Float { get { ucr } set { ucr = newValue } }
+    var inputImage2: CIImage? { get { image2 } set { image2 = newValue } }
+    var textureImage: CIImage? { get { texture } set { texture = newValue } }
+    var inputMeans: CIImage? { get { means } set { means = newValue } }
+    var nrNoiseLevel: Float { get { nRNoiseLevel } set { nRNoiseLevel = newValue } }
+    var nrSharpness: Float { get { nRSharpness } set { nRSharpness = newValue } }
+}
+final class OwnText: CIFilter, CIAttributedTextImageGenerator, @unchecked Sendable {
+    final var text: NSAttributedString { get { self["inputText"] as? NSAttributedString ?? NSAttributedString() } set { self["inputText"] = newValue } }
+    final var scaleFactor: Float { get { Float(number("inputScaleFactor")) } set { self["inputScaleFactor"] = NSNumber(value: newValue) } }
+    final var padding: Float { get { Float(number("inputPadding")) } set { self["inputPadding"] = NSNumber(value: newValue) } }
+}
+final class OwnMesh: CIFilter, CIMeshGenerator, @unchecked Sendable {
+    final var width: Float { get { Float(number("inputWidth")) } set { self["inputWidth"] = NSNumber(value: newValue) } }
+    final var color: CIColor { get { color("inputColor") } set { self["inputColor"] = newValue } }
+    final var mesh: [Any] { get { self["inputMesh"] as? [Any] ?? [] } set { self["inputMesh"] = newValue } }
+}
+final class OwnCode: CIFilter, CIBarcodeGenerator, @unchecked Sendable {
+    final var barcodeDescriptor: CIBarcodeDescriptor { get { self["inputBarcodeDescriptor"] as? CIBarcodeDescriptor ?? CIBarcodeDescriptor.nothing } set { self["inputBarcodeDescriptor"] = newValue } }
+}
+final class OwnModel: CIFilter, CICoreMLModel, @unchecked Sendable {
+    final var inputImage: CIImage? { get { self["inputImage"] as? CIImage } set { self["inputImage"] = newValue } }
+    final var model: Any? { get { self["inputModel"] } set { self["inputModel"] = newValue } }
+    final var headIndex: Float { get { Float(number("inputHeadIndex")) } set { self["inputHeadIndex"] = NSNumber(value: newValue) } }
+    final var softmaxNormalization: Bool { get { number("inputSoftmaxNormalization") != 0 } set { self["inputSoftmaxNormalization"] = NSNumber(value: newValue) } }
+}
+final class OwnToneMap: CIFilter, CISystemToneMap, @unchecked Sendable {
+    final var inputImage: CIImage? { get { self["inputImage"] as? CIImage } set { self["inputImage"] = newValue } }
+    final var displayHeadroom: Float { get { Float(number("inputDisplayHeadroom")) } set { self["inputDisplayHeadroom"] = NSNumber(value: newValue) } }
+    final var preferredDynamicRange: CIDynamicRangeOption? { get { (self["inputPreferredDynamicRange"] as? String).map { CIDynamicRangeOption(rawValue: $0) } } set { self["inputPreferredDynamicRange"] = newValue?.rawValue } }
+}
 final class OwnQRCodeGenerator: CIFilter, CIQRCodeGenerator, @unchecked Sendable {
     final var message: Data { get { self["inputMessage"] as? Data ?? Data() } set { self["inputMessage"] = newValue } }
     final var correctionLevel: String { get { self["inputCorrectionLevel"] as? String ?? "" } set { self["inputCorrectionLevel"] = newValue } }
@@ -484,6 +532,11 @@ extension CIFilter {
     public class func colorThresholdOtsu() -> any CIFilter & CIColorThresholdOtsu { Every(built: "ColorThresholdOtsu") }
     public class func columnAverage() -> any CIFilter & CIColumnAverage { Every(built: "ColumnAverage") }
     public class func comicEffect() -> any CIFilter & CIComicEffect { Every(built: "ComicEffect") }
+    public class func attributedTextImageGenerator() -> any CIFilter & CIAttributedTextImageGenerator { OwnText(built: "AttributedTextImageGenerator") }
+    public class func barcodeGenerator() -> any CIFilter & CIBarcodeGenerator { OwnCode(built: "BarcodeGenerator") }
+    public class func meshGenerator() -> any CIFilter & CIMeshGenerator { OwnMesh(built: "MeshGenerator") }
+    public class func coreMLModel() -> any CIFilter & CICoreMLModel { OwnModel(built: "CoreMLModelFilter") }
+    public class func systemToneMap() -> any CIFilter & CISystemToneMap { OwnToneMap(built: "SystemToneMap") }
     public class func convertLabToRGB() -> any CIFilter & CIConvertLabToRGB { Every(built: "ConvertLabToRGB") }
     public class func convertRGBtoLab() -> any CIFilter & CIConvertRGBtoLab { Every(built: "ConvertRGBtoLab") }
     public class func convolution3X3() -> any CIFilter & CIConvolution3X3 { Every(built: "Convolution3X3") }

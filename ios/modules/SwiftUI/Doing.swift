@@ -162,8 +162,13 @@ final class KeptNode<Content: View>: Node {
     override func preference<K: PreferenceKey>(_ key: K.Type) -> K.Value? {
         var own = kid?.preference(key)
         if let d = doing as? any Preferring { own = d.change(key, own) }
-        for n in side { if let v = n.preference(key) { if own == nil { own = v } else { K.reduce(value: &own!) { v } } } }
-        return own
+        var beside: K.Value?
+        for n in side { if let v = n.preference(key) { if beside == nil { beside = v } else { K.reduce(value: &beside!) { v } } } }
+        // What lies behind says it first.
+        if name == "background" { swap(&own, &beside) }
+        guard var all = own else { return beside }
+        if let beside { K.reduce(value: &all) { beside } }
+        return all
     }
 }
 /// `tells` of a value that changed, not that a view came or went.
@@ -459,7 +464,7 @@ final class HearsPreference<K: PreferenceKey>: Doing where K.Value: Equatable {
     private var was: K.Value?
     nonisolated init(_ k: K.Type, _ f: @escaping (K.Value) -> Void) { tell_ = f }
     override func began(after old: Doing?) { was = (old as? HearsPreference<K>)?.was }
-    override func settle(_ h: Host) { guard let node else { return }; let now = node.kids.first?.preference(K.self) ?? K.defaultValue; if was != now { let first = was == nil; was = now; if !first || now != K.defaultValue { tell_(now) } } }
+    override func settle(_ h: Host) { guard let node else { return }; let now = node.kids.first?.preference(K.self) ?? K.defaultValue; if was != now { let first = was == nil; was = now; if !first || now != K.defaultValue || node.kids.contains(where: \.hasGrid) { tell_(now) } } }
 }
 /// A view made out of what those inside said, behind or before them.
 final class WithPreference<K: PreferenceKey, V: View>: Doing {

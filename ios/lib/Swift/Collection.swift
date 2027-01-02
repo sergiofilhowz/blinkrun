@@ -886,7 +886,8 @@ extension Collection where Element: Equatable {
             formIndex(after: &at)
         }
     }
-    func contains<C: Collection>(_ other: C) -> Bool where C.Element == Element { return _find(other, startIndex) != nil }
+    // (One that an app has for a sequence goes first, as Apple's is in a module that comes after all others.)
+    @_disfavoredOverload func contains<C: Collection>(_ other: C) -> Bool where C.Element == Element { return _find(other, startIndex) != nil }
     func firstRange<C: Collection>(of other: C) -> Range<Index>? where C.Element == Element { return _find(other, startIndex) }
     func ranges<C: Collection>(of other: C) -> [Range<Index>] where C.Element == Element {
         var out: [Range<Index>] = []

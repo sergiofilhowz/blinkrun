@@ -22,8 +22,8 @@ extension AppExtension {
 }
 public protocol ExtensionPointDefining {}
 
-public struct AppExtensionPoint: Hashable, Sendable {
-    let id: String
+public struct AppExtensionPoint: ExtensionPointDefining, Hashable, Identifiable, Sendable {
+    public let id: String
     init(_id i: String) { id = i }
     /// One of the system's, by its name
     public init(identifier: StaticString) throws { id = "\(identifier)"; if id.isEmpty { throw Error.invalidAppExtensionPoint } }
@@ -54,7 +54,7 @@ public struct AppExtensionPoint: Hashable, Sendable {
     public enum Error: Swift.Error, Hashable { case invalidAppExtensionPoint, hostMustBeApplicationOrAppExtension, hostMustHaveBundleIdentifier, hostMustDefineAppExtensionPoint(String), unspecifiedAppExtensionPointName }
     /// Who is there for a point: nobody, as no other app is.
     @Observable public final class Monitor: @unchecked Sendable {
-        public struct State: Sendable { public var identities: [AppExtensionIdentity] { [] }; public var disabledCount: Int { 0 }; public var unapprovedCount: Int { 0 } }
+        public struct State: Equatable, Sendable { public var identities: [AppExtensionIdentity] { [] }; public var disabledCount: Int { 0 }; public var unapprovedCount: Int { 0 } }
         private var points: Set<AppExtensionPoint> = []
         public init() {}
         public convenience init(appExtensionPoint p: AppExtensionPoint) async throws { self.init(); try await addAppExtensionPoint(p) }

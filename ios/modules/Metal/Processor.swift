@@ -12,8 +12,8 @@ private final class Machine: NSObject, MTLDevice, @unchecked Sendable {
     func supportsFamily(_ f: MTLGPUFamily) -> Bool { [.apple1, .apple2, .common1].contains(f) }
     func supportsTextureSampleCount(_ n: Int) -> Bool { n == 1 || n == 4 }
     func makeCommandQueue() -> (any MTLCommandQueue)? { Queue() }
-    func makeBuffer(length n: Int, options: MTLResourceOptions) -> (any MTLBuffer)? { n > 0 ? Room(n) : nil }
-    func makeBuffer(bytes: UnsafeRawPointer, length n: Int, options: MTLResourceOptions) -> (any MTLBuffer)? { guard n > 0 else { return nil }; let b = Room(n); b.contents().copyMemory(from: bytes, byteCount: n); return b }
+    func makeBuffer(length n: Int, options: MTLResourceOptions) -> (any MTLBuffer)? { n > 0 ? MetalMemory(n) : nil }
+    func makeBuffer(bytes: UnsafeRawPointer, length n: Int, options: MTLResourceOptions) -> (any MTLBuffer)? { guard n > 0 else { return nil }; let b = MetalMemory(n); b.contents().copyMemory(from: bytes, byteCount: n); return b }
     func makeTexture(descriptor d: MTLTextureDescriptor) -> (any MTLTexture)? {
         guard d.textureType == .type2D, d.sampleCount == 1 else { unready("a picture for Metal that isn't flat") }
         return MetalPicture(d.pixelFormat, d.width, d.height, usage: d.usage, storage: d.storageMode, levels: d.mipmapLevelCount)
@@ -28,12 +28,14 @@ private final class Machine: NSObject, MTLDevice, @unchecked Sendable {
     func makeComputePipelineState(function: any MTLFunction) throws -> any MTLComputePipelineState { language() }
 }
 private final class Sampler: NSObject, MTLSamplerState, @unchecked Sendable { let label: String?; init(_ l: String?) { label = l } }
-private final class Room: NSObject, MTLBuffer, @unchecked Sendable {
-    var label: String?
-    let length: Int, storageMode = MTLStorageMode.shared, device: any MTLDevice = Machine.one, room: UnsafeMutableRawPointer
-    init(_ n: Int) { length = n; room = .allocate(byteCount: n, alignment: 256); room.initializeMemory(as: UInt8.self, repeating: 0, count: n) }
-    deinit { room.deallocate() }
-    func contents() -> UnsafeMutableRawPointer { room }
+@_spi(Modules) public final class MetalMemory: NSObject, MTLBuffer, @unchecked Sendable {
+    public var label: String?
+    public let length: Int, storageMode = MTLStorageMode.shared, device: any MTLDevice = Machine.one
+    private let room: UnsafeMutableRawPointer, kept: AnyObject?
+    init(_ n: Int) { (length, kept) = (n, nil); room = .allocate(byteCount: n, alignment: 256); room.initializeMemory(as: UInt8.self, repeating: 0, count: n) }
+    public init(_ at: UnsafeMutableRawPointer, _ n: Int, keeping: AnyObject) { (room, length, kept) = (at, n, keeping) }
+    deinit { if kept == nil { room.deallocate() } }
+    public func contents() -> UnsafeMutableRawPointer { room }
 }
 
 /// A flat picture in memory, its rows from the top down. The memory may be somebody else's, who keeps it for as long.
@@ -41,8 +43,9 @@ private final class Room: NSObject, MTLBuffer, @unchecked Sendable {
     public var label: String?
     public let device: any MTLDevice = Machine.one, textureType = MTLTextureType.type2D, pixelFormat: MTLPixelFormat, width: Int, height: Int, depth = 1, mipmapLevelCount: Int
     public let usage: MTLTextureUsage, storageMode: MTLStorageMode, room: UnsafeMutableRawPointer, bytesPerRow: Int
-    private let size: Int, isOwn: Bool
-    public init(_ f: MTLPixelFormat, _ w: Int, _ h: Int, usage: MTLTextureUsage = [.shaderRead, .shaderWrite], storage: MTLStorageMode = .shared, levels: Int = 1, room r: UnsafeMutableRawPointer? = nil, bytesPerRow n: Int? = nil) {
+    private let size: Int, isOwn: Bool, kept: AnyObject?
+    public init(_ f: MTLPixelFormat, _ w: Int, _ h: Int, usage: MTLTextureUsage = [.shaderRead, .shaderWrite], storage: MTLStorageMode = .shared, levels: Int = 1, room r: UnsafeMutableRawPointer? = nil, bytesPerRow n: Int? = nil, keeping: AnyObject? = nil) {
+        kept = keeping
         size = switch f {
         case .a8Unorm, .r8Unorm, .r8Unorm_srgb, .r8Uint, .stencil8: 1
         case .r16Unorm, .r16Uint, .r16Float, .rg8Unorm, .depth16Unorm: 2
@@ -67,6 +70,7 @@ private final class Room: NSObject, MTLBuffer, @unchecked Sendable {
             let at = room + y * bytesPerRow + x * size, b = at.assumingMemoryBound(to: UInt8.self), f = at.assumingMemoryBound(to: Float.self), h = at.assumingMemoryBound(to: Float16.self)
             return switch pixelFormat {
             case .r8Unorm: SIMD4(Float(b[0]) / 255, 0, 0, 1)
+            case .rg8Unorm: SIMD4(Float(b[0]) / 255, Float(b[1]) / 255, 0, 1)
             case .rgba8Unorm: SIMD4(Float(b[0]), Float(b[1]), Float(b[2]), Float(b[3])) / 255
             case .bgra8Unorm: SIMD4(Float(b[2]), Float(b[1]), Float(b[0]), Float(b[3])) / 255
             case .r16Float: SIMD4(Float(h[0]), 0, 0, 1)
@@ -81,6 +85,7 @@ private final class Room: NSObject, MTLBuffer, @unchecked Sendable {
             func byte(_ v: Float) -> UInt8 { UInt8(max(0, min(1, v.isNaN ? 0 : v)) * 255 + 0.5) }
             switch pixelFormat {
             case .r8Unorm: b[0] = byte(c.x)
+            case .rg8Unorm: (b[0], b[1]) = (byte(c.x), byte(c.y))
             case .rgba8Unorm: (b[0], b[1], b[2], b[3]) = (byte(c.x), byte(c.y), byte(c.z), byte(c.w))
             case .bgra8Unorm: (b[2], b[1], b[0], b[3]) = (byte(c.x), byte(c.y), byte(c.z), byte(c.w))
             case .r16Float: h[0] = Float16(c.x)

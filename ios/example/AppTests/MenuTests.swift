@@ -322,4 +322,11 @@ import XCTest
         let key = UIKeyCommand(title: "Save", action: #selector(UIResponderStandardEditActions.copy(_:)), input: "s", modifierFlags: .command).copy() as! UIKeyCommand
         XCTAssertEqual([key.title, key.input], ["Save", "s"])
     }
+    /// A command always says what it does; one with keys may not, for Swift.
+    func testWhatACommandDoes() {
+        let does = #selector(UIResponderStandardEditActions.copy(_:)), one = UICommand(title: "One", action: does), keys = UIKeyCommand(title: "Two", action: does, input: "c", modifierFlags: .command)
+        func kind<T>(_: T) -> String { "\(T.self)" }
+        XCTAssertEqual([kind(one.action), kind(keys.action), kind((keys as UICommand).action)], ["Selector", "Optional<Selector>", "Selector"])
+        XCTAssertEqual([one.action, keys.action, (keys as UICommand).action], [does, does, does])
+    }
 }

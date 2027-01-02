@@ -333,10 +333,10 @@ extension View {
     @_disfavoredOverload public nonisolated func toolbarBackground(_ v: Visibility, for all: ToolbarPlacement...) -> some View { kept("toolbarBackground", v, all) }
     public nonisolated func toolbarBackgroundVisibility(_ v: Visibility, for all: ToolbarPlacement...) -> some View { kept("toolbarBackground", v, all) }
     public nonisolated func toolbarColorScheme(_ s: ColorScheme?, for all: ToolbarPlacement...) -> some View { kept("toolbarColorScheme", s as Any, all) }
-    public nonisolated func toolbarTitleDisplayMode(_ m: ToolbarTitleDisplayMode) -> some View { kept("navigationBarTitleDisplayMode", m.own) }
+    public nonisolated func toolbarTitleDisplayMode(_ m: ToolbarTitleDisplayMode) -> some View { kept("navigationBarTitleDisplayMode", m.own, m.inRow) }
 }
 public struct NavigationBarItem: Sendable { public enum TitleDisplayMode: Sendable { case automatic, inline, large } }
-public struct ToolbarTitleDisplayMode: Sendable { let own: NavigationBarItem.TitleDisplayMode; public static let automatic = Self(own: .automatic), inline = Self(own: .inline), large = Self(own: .large), inlineLarge = Self(own: .large) }
+public struct ToolbarTitleDisplayMode: Sendable { let own: NavigationBarItem.TitleDisplayMode; var inRow = false; public static let automatic = Self(own: .automatic), inline = Self(own: .inline), large = Self(own: .large), inlineLarge = Self(own: .large, inRow: true) }
 public struct ToolbarPlacement: Equatable, Sendable { let own: Int; public static let navigationBar = Self(own: 0), tabBar = Self(own: 1), bottomBar = Self(own: 2), automatic = Self(own: 3); public static var statusBar: Self { Self(own: 4) } }
 public struct ButtonRepeatBehavior: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), enabled = Self(own: 1), disabled = Self(own: 2) }
 public struct ContentShapeKinds: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let interaction = Self(rawValue: 1), dragPreview = Self(rawValue: 2), contextMenuPreview = Self(rawValue: 4), hoverEffect = Self(rawValue: 8), accessibility = Self(rawValue: 16) }

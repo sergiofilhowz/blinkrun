@@ -13,7 +13,7 @@ open class AXCustomContent: NSObject, NSCopying, NSSecureCoding, @unchecked Send
     private init(_ l: NSAttributedString, _ v: NSAttributedString) { (attributedLabel, attributedValue) = (l.copy() as! NSAttributedString, v.copy() as! NSAttributedString) }
     public convenience init(label: String, value: String) { self.init(NSAttributedString(string: label), NSAttributedString(string: value)) }
     public convenience init(attributedLabel label: NSAttributedString, attributedValue value: NSAttributedString) { self.init(label, value) }
-    open func copy(with: NSZone? = nil) -> Any { let c = AXCustomContent(attributedLabel, attributedValue); c.importance = importance; return c }
+    open func copy(with: NSZone? = nil) -> Any { self }
     open class var supportsSecureCoding: Bool { true }
     public required init?(coder c: NSCoder) {
         guard let l = c.decodeObject(of: NSAttributedString.self, forKey: "label"), let v = c.decodeObject(of: NSAttributedString.self, forKey: "value") else { return nil }

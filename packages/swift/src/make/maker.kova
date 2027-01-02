@@ -115,6 +115,9 @@ pub struct Maker {
     pub data: Store,
     // Declarations whose bodies are checked
     checked: List<bool>,
+    // Code of functions that know where they belong, `@isolated(any)`: 1 for the main actor, the
+    // place of an actor that a type shares + 2, or that of its own in what the function holds + 3.
+    pub actors_of: Map<u64, u64>,
     // Texts of the program by their address
     texts: Map<String, u64>,
     globals: Map<u32, u64>,
@@ -182,6 +185,8 @@ pub struct Maker {
     laters: Map<u32, [2]u32>,
     // Of each closure where it belongs
     homes: Map<u32, lang::Home>,
+    // And the global actor other than the main one that it is of, for those of them that are
+    actors_in: Map<u32, u32>,
     // The frame that names are looked up in
     at: usize,
     binds: Map<u64, Bind>,
@@ -210,6 +215,9 @@ pub struct Maker {
     chains: List<ChainEnd>,
     // `self.init(…)!`: one that gives nothing ends the program.
     must: bool,
+    // What goes in and comes out of a function that stands for another: an optional that holds
+    // nothing is nothing there, however much deeper the other one is.
+    passing: bool,
     writes: List<u32>,
     all_writes: List<Write>,
     forks: List<Fork>,
@@ -345,6 +353,7 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         info_types: Map<u64, u32>.new(),
         data: data,
         checked: List<bool>.new(),
+        actors_of: Map<u64, u64>.new(),
         texts: Map<String, u64>.new(),
         globals: Map<u32, u64>.new(),
         revealed: Map<u32, u32>.new(),
@@ -387,6 +396,7 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         actor_at: 0,
         laters: Map<u32, [2]u32>.new(),
         homes: Map<u32, lang::Home>.new(),
+        actors_in: Map<u32, u32>.new(),
         at: 0,
         binds: Map<u64, Bind>.new(),
         set: Set<u64>.new(),
@@ -408,6 +418,7 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         sunk: false,
         chains: List<ChainEnd>.new(),
         must: false,
+        passing: false,
         writes: List<u32>.new(),
         all_writes: List<Write>.new(),
         forks: List<Fork>.new(),

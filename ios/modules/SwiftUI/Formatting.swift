@@ -14,6 +14,7 @@ public protocol AttributedTextFormattingDefinition<Scope> {
 extension AttributedTextFormattingDefinition {
     public typealias ValueConstraint = AttributedTextFormatting.ValueConstraint
     public func constrain(_ c: inout AttributeContainer) { _hold(&c) }
+    public func constrain(_ s: inout AttributedString) { for run in s.runs { var c = run.attributes; _hold(&c); s[run.range].setAttributes(c) } }
     public func _hold(_ c: inout AttributeContainer) { body._hold(&c) }
 }
 extension AttributedTextFormattingDefinition where Body == Self { public var body: Self { self } }
@@ -33,9 +34,13 @@ public enum AttributedTextFormatting {
     @dynamicMemberLookup public struct AttributeContainerProxy<Scope: AttributeScope, Attribute: AttributedStringKey> where Attribute.Value: Sendable {
         var held: AttributeContainer
         public subscript(_: Attribute.Type) -> Attribute.Value? { get { held[Attribute.self] } set { held[Attribute.self] = newValue } }
-        public subscript(dynamicMember path: KeyPath<AttributeDynamicLookup, Attribute>) -> Attribute.Value? { get { held[Attribute.self] } set { held[Attribute.self] = newValue } }
-        public subscript<K: AttributedStringKey>(_: K.Type) -> K.Value? { held[K.self] }
-        public subscript<K: AttributedStringKey>(dynamicMember path: KeyPath<AttributeDynamicLookup, K>) -> K.Value? { held[K.self] }
+        @_disfavoredOverload public subscript(dynamicMember path: KeyPath<AttributeDynamicLookup, Attribute>) -> Attribute.Value? { get { held[Attribute.self] } set { held[Attribute.self] = newValue } }
+        public subscript(dynamicMember path: KeyPath<Scope, Attribute>) -> Attribute.Value? { get { held[Attribute.self] } set { held[Attribute.self] = newValue } }
+        public subscript<K: AttributedStringKey>(_: K.Type) -> K.Value? where K.Value: Sendable { held[K.self] }
+        @_disfavoredOverload public subscript<K: AttributedStringKey>(dynamicMember path: KeyPath<AttributeDynamicLookup, K>) -> K.Value? where K.Value: Sendable { held[K.self] }
+        public subscript<K: AttributedStringKey>(dynamicMember path: KeyPath<Scope, K>) -> K.Value? where K.Value: Sendable { held[K.self] }
+        public subscript<S: AttributeScope>(_: S.Type) -> Scoped<S> { get { Scoped(held: held) } set { held = newValue.held } }
+        public subscript<S: AttributeScope>(dynamicMember path: KeyPath<Scope, S>) -> Scoped<S> { get { Scoped(held: held) } set { held = newValue.held } }
         public subscript<S: AttributeScope>(dynamicMember path: KeyPath<AttributeScopes, S.Type>) -> Scoped<S> { get { Scoped(held: held) } set { held = newValue.held } }
         /// The same, of the attributes of one scope alone
         @dynamicMemberLookup public struct Scoped<Subscope: AttributeScope> {
@@ -64,12 +69,12 @@ public enum AttributedTextFormatting {
         public typealias Body = Self
         let allowed: Set<AttributeKey.Value?>, usual: AttributeKey.Value?
         public init(for _: AttributeKey.Type, values: Set<AttributeKey.Value?>, default usual: AttributeKey.Value?) { (allowed, self.usual) = (values, usual) }
-        public init(for _: KeyPath<AttributeDynamicLookup, AttributeKey>, values: Set<AttributeKey.Value?>, default usual: AttributeKey.Value?) { (allowed, self.usual) = (values, usual) }
+        public init(for _: KeyPath<Scope, AttributeKey>, values: Set<AttributeKey.Value?>, default usual: AttributeKey.Value?) { (allowed, self.usual) = (values, usual) }
         public func constrain(_ c: inout Attributes) { if !allowed.contains(c[AttributeKey.self]) { c[AttributeKey.self] = usual } }
     }
-    @resultBuilder public struct DefinitionBuilder<Scope: AttributeScope> {
+    @resultBuilder public struct DefinitionBuilder<Scope> {
         public static func buildExpression<D: AttributedTextFormattingDefinition>(_ d: D) -> D where D.Scope == Scope { d }
-        public static func buildBlock() -> EmptyDefinition<Scope> { EmptyDefinition() }
+        public static func buildBlock<S: AttributeScope>() -> EmptyDefinition<S> { EmptyDefinition() }
         public static func buildBlock<D: AttributedTextFormattingDefinition>(_ d: D) -> D { d }
         public static func buildBlock<F: AttributedTextFormattingDefinition, each D: AttributedTextFormattingDefinition>(_ first: F, _ rest: repeat each D) -> TupleDefinition<F.Scope, F, repeat each D> { TupleDefinition(definition: first, repeat each rest) }
         public static func buildIf<D: AttributedTextFormattingDefinition>(_ d: D?) -> D? where D.Scope == Scope { d }
@@ -105,6 +110,9 @@ struct Bounds {
 }
 extension View {
     public nonisolated func attributedTextFormattingDefinition<D: AttributedTextFormattingDefinition>(_ d: D) -> some View { kept("attributedTextFormattingDefinition", Bounds(d)) }
+    /// Any value of what is in this scope, and nothing else.
+    public nonisolated func attributedTextFormattingDefinition<S: AttributeScope>(_ scope: S.Type) -> some View { attributedTextFormattingDefinition(AttributedTextFormatting.EmptyDefinition<S>()) }
+    public nonisolated func attributedTextFormattingDefinition<S: AttributeScope>(_ path: KeyPath<AttributeScopes, S.Type>) -> some View { attributedTextFormattingDefinition(AttributedTextFormatting.EmptyDefinition<S>()) }
 }
 extension AttributedString {
     /// With each part as it may look.

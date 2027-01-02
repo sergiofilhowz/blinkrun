@@ -31,6 +31,12 @@ extension NSSet: NSFastEnumeration {}
 extension NSDictionary: NSFastEnumeration {}
 extension NSOrderedSet: NSFastEnumeration {}
 extension NSEnumerator: NSFastEnumeration {}
+/// What has a way of its own to be gone through: a generic class can't be asked for by its name.
+protocol Looped { func loop() -> NSEnumerator }
+extension NSMapTable: Looped { func loop() -> NSEnumerator { keyEnumerator() } }
+extension NSHashTable: Looped { func loop() -> NSEnumerator { objectEnumerator() } }
+extension NSPointerArray: Looped, NSFastEnumeration { func loop() -> NSEnumerator { Listing(allObjects) } }
+extension NSOrderedCollectionDifference: Looped, NSFastEnumeration { func loop() -> NSEnumerator { Listing(Array(self)) } }
 /// One of a module's own that has things in an order
 @_spi(Modules) public protocol _Listed: NSFastEnumeration { var _all: [Any] { get } }
 /// One after the other of whatever can be gone through: the things of a list, the keys of a dictionary.
@@ -43,6 +49,7 @@ public struct NSFastEnumerationIterator: IteratorProtocol {
         case let s as NSSet: let e = s.objectEnumerator(); next_ = { e.nextObject() }
         case let o as NSOrderedSet: let e = o.objectEnumerator(); next_ = { e.nextObject() }
         case let d as NSDictionary: let e = d.keyEnumerator(); next_ = { e.nextObject() }
+        case let l as any Looped: let e = l.loop(); next_ = { e.nextObject() }
         case let o as any _Listed: let e = Listing(o._all); next_ = { e.nextObject() }
         default: unready("NSFastEnumerationIterator of \(type(of: all))")
         }
@@ -116,6 +123,12 @@ open class NSArray: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Seque
     fileprivate(set) var held: [Any] {
         get { isOurs ? own : (0..<count).map { object(at: $0) } }
         _modify { yield &own }
+    }
+    /// For who asks by address: what isn't an object becomes one that stays.
+    final func address(at i: Int) -> UnsafeRawPointer {
+        let v = object(at: i), o = v as AnyObject
+        if isOurs, !(type(of: v) is AnyClass) { own[i] = o }
+        return UnsafeRawPointer(Unmanaged.passUnretained(o).toOpaque())
     }
     public override init() { own = [] }
     public init(array: [Any]) { own = solids(array) }
@@ -249,6 +262,15 @@ open class NSDictionary: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, 
     private var table: [AnyHashable: Any]
     fileprivate final var isOurs: Bool { let t = type(of: self); return t == NSDictionary.self || t == NSMutableDictionary.self || t == _CFDictionary.self }
     private(set) var plain: [String: Any]?
+    /// Objects that were made for who asks by address for what isn't one: they stay as long as the dictionary.
+    private var lent: [AnyHashable: AnyObject] = [:]
+    final func address(_ v: Any, lentFor key: AnyHashable, asKey: Bool) -> UnsafeRawPointer {
+        if type(of: v) is AnyClass { return UnsafeRawPointer(Unmanaged.passUnretained(v as AnyObject).toOpaque()) }
+        let place: AnyHashable = asKey ? [key] as [AnyHashable] : key
+        let o = lent[place] ?? v as AnyObject
+        lent[place] = o
+        return UnsafeRawPointer(Unmanaged.passUnretained(o).toOpaque())
+    }
     fileprivate(set) var held: [AnyHashable: Any] {
         // What a class of somebody else's has is behind its `keyEnumerator` and its `object(forKey:)`.
         get { if !isOurs { return gathered() }; settle(); return table }
@@ -440,7 +462,10 @@ open class NSCountedSet: NSMutableSet, @unchecked Sendable {
 }
 
 /// A set that keeps the order in which things came.
-open class NSOrderedSet: NSObject, NSCopying, NSMutableCopying, Sequence, ExpressibleByArrayLiteral, @unchecked Sendable {
+open class NSOrderedSet: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Sequence, ExpressibleByArrayLiteral, @unchecked Sendable {
+    public required init?(coder c: NSCoder) { unready("an ordered set from an archive") }
+    open func encode(with c: NSCoder) { unready("an ordered set in an archive") as Void }
+    public class var supportsSecureCoding: Bool { true }
     fileprivate(set) var list: [Any] = []
     fileprivate(set) var there = Set<AnyHashable>()
     public override init() {}
@@ -514,7 +539,7 @@ open class NSSortDescriptor: NSObject, NSCopying, NSSecureCoding, @unchecked Sen
     public init<Root, Value>(keyPath: KeyPath<Root, Value>, ascending: Bool, comparator: @escaping Comparator) {
         // What Objective-C knows has a name.
         (key, self.ascending, self.keyPath, how) = (Root.self is NSObject.Type ? keyPath._path : nil, ascending, keyPath, comparator)
-        value = { ($0 as? Root).flatMap { _plainOptional($0[keyPath: keyPath]) } }
+        value = { ($0 as? Root).flatMap { _bareValue($0[keyPath: keyPath]) } }
     }
     public convenience init(key: String?, ascending: Bool, selector: Selector?) {
         self.init(key: key, ascending: ascending, comparator: selector.flatMap { Self.named[$0.name] } ?? { a, b in
@@ -578,8 +603,10 @@ open class NSSortDescriptor: NSObject, NSCopying, NSSecureCoding, @unchecked Sen
     open override var hash: Int { (key ?? "").hashValue }
     open override var description: String { "(\(key ?? keyPath.map { "\($0)" } ?? "(null)"), \(ascending ? "ascending" : "descending"), NO, \(selector?.name ?? "compare:"))" }
 }
-/// What is in an optional that is known only as anything
-func _plainOptional(_ v: Any) -> Any? { if case Optional<Any>.some(let x) = v as Any? { return x is NSNull ? nil : x }; return nil }
+/// What is in an optional that is known only as anything, however many there are around it
+public func _unwrapped(_ v: Any) -> Any? { guard let m = v as? any OptionalValue else { return v }; return m.inner.flatMap { $0 }.flatMap(_unwrapped) }
+/// The same, with nothing for an `NSNull`
+public func _bareValue(_ v: Any) -> Any? { _unwrapped(v).flatMap { $0 is NSNull ? nil : $0 } }
 
 // MARK: Text of the old kind, `{ a = 1; }`
 
@@ -678,7 +705,11 @@ struct ObjectKey: Hashable {
     }
     func hash(into h: inout Hasher) { h.combine(hash) }
 }
-@objc public final class NSMapTable<Key: AnyObject, Value: AnyObject>: NSObject, @unchecked Sendable {
+@objc public final class NSMapTable<Key: AnyObject, Value: AnyObject>: NSObject, NSCopying, NSSecureCoding, NSFastEnumeration, @unchecked Sendable {
+    public required init?(coder c: NSCoder) { unready("a map table from an archive") }
+    public func encode(with c: NSCoder) { unready("a map table in an archive") as Void }
+    public class var supportsSecureCoding: Bool { true }
+    public func copy(with zone: NSZone? = nil) -> Any { let other = NSMapTable(keyOptions: keys, valueOptions: values); for (k, v) in alive { other.setObject(v, forKey: k) }; return other }
     public typealias Options = NSPointerFunctions.Options
     private struct Slot { weak var weakly: Value?; var held: Value? }
     private var slots: [ObjectKey: Slot] = [:]
@@ -713,7 +744,11 @@ struct ObjectKey: Hashable {
     public var valuePointerFunctions: NSPointerFunctions { NSPointerFunctions(options: values) }
     public func dictionaryRepresentation() -> [AnyHashable: Any] { Dictionary(alive.map { (plainKey($0.0), $0.1 as Any) }) { $1 } }
 }
-@objc public final class NSHashTable<Object: AnyObject>: NSObject, @unchecked Sendable {
+@objc public final class NSHashTable<Object: AnyObject>: NSObject, NSCopying, NSSecureCoding, NSFastEnumeration, @unchecked Sendable {
+    public required init?(coder c: NSCoder) { unready("a hash table from an archive") }
+    public func encode(with c: NSCoder) { unready("a hash table in an archive") as Void }
+    public class var supportsSecureCoding: Bool { true }
+    public func copy(with zone: NSZone? = nil) -> Any { let other = NSHashTable(options: options); for o in allObjects { other.add(o) }; return other }
     private var slots: Set<ObjectKey> = [], sweepAt = 16
     private let options: NSPointerFunctions.Options
     public var pointerFunctions: NSPointerFunctions { NSPointerFunctions(options: options) }

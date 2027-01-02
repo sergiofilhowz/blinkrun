@@ -3,6 +3,7 @@ version = "0.1.0"
 public  = ["lang", "cc", "code", "make", "raw", "run", "alone", "sources", "crypt"]
 
 [deps]
+charset = { path = "../charset" }
 jscore = { path = "../jscore" }
 net    = { path = "../net" }
 text   = { path = "../text" }

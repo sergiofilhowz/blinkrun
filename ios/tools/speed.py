@@ -49,6 +49,7 @@ LOOKS = {
     'grid': ('a grid of sections, scrolled for five seconds', 'grid', 5, 'scroll'),
     'table': ('a long list in UIKit, scrolled for five seconds', 'table', 5, 'scroll'),
     'moves': ('things that move for ever, for ten seconds', 'moves', 10, None),
+    'turns': ('a full screen that turns dark and light, twenty times a second, for ten seconds', 'turns', 10, None),
     'type': ('a hundred letters typed after 300 words', 'type', 5, 'type'),
 }
 
@@ -241,7 +242,7 @@ def look(program, name, watched):
             if not found:
                 sys.exit(f'{name}: {line}{p.stdout.read().decode()}')
             v = Viewer(int(found.group(1)))
-            still(v, 1.5 if screen != 'moves' else 0, 8)
+            still(v, 1.5 if screen not in ('moves', 'turns') else 0, 8)
             time.sleep(0.5)
             watch = Watch(p.pid) if watched else None
             before, pictures = used(p.pid), v.pictures

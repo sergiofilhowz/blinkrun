@@ -397,13 +397,18 @@ extension PredicateBindings { mutating func put(_ k: PredicateExpressions.Variab
         public var _says: _Asked { var all = [expression._says]; repeat all.append((each input)._says); return .call("evaluate", all) }
     }
     /// A regular expression that can be written down
-    public struct PredicateRegex: RegexComponent, CustomStringConvertible, @unchecked Sendable {
+    public struct PredicateRegex: RegexComponent, CustomStringConvertible, Codable, @unchecked Sendable {
+        public init(from d: any Decoder) throws {
+            let c = try d.singleValueContainer(), s = try c.decode(String.self)
+            do { (regex, stringRepresentation) = (try Regex(s), s) } catch { throw DecodingError.dataCorruptedError(in: c, debugDescription: "\(error)") }
+        }
+        public func encode(to e: any Encoder) throws { var c = e.singleValueContainer(); try c.encode(stringRepresentation) }
         public let regex: Regex<AnyRegexOutput>
         public let stringRepresentation: String
         /// Only one that is a text, and not what a builder or a modifier made
         public init?(_ c: some RegexComponent) { guard case .pattern(let s) = c.regex._tree else { return nil }; (regex, stringRepresentation) = (Regex(c.regex), s) }
         fileprivate init(any c: some RegexComponent) { (regex, stringRepresentation) = (Regex(c.regex), "\(c.regex)") }
-        public var description: String { "\(regex)" }
+        public var description: String { stringRepresentation }
     }
     public struct StringContainsRegex<Subject: StandardPredicateExpression, Regex: StandardPredicateExpression>: StandardPredicateExpression, CustomStringConvertible where Subject.Output: BidirectionalCollection, Regex.Output: RegexComponent, Subject.Output.SubSequence == Substring {
         public let subject: Subject, regex: Regex

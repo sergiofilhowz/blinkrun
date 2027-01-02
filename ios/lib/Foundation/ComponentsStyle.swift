@@ -14,15 +14,16 @@ extension Date {
             fileprivate var unit: NSCalendar.Unit { [.year, .month, .weekOfMonth, .day, .hour, .minute, .second][option] }
         }
         public struct Style: Codable, Hashable, Sendable {
-            let option: Int
-            public static var wide: Self { Self(option: 0) }
-            public static var abbreviated: Self { Self(option: 1) }
-            public static var condensedAbbreviated: Self { Self(option: 2) }
-            public static var narrow: Self { Self(option: 3) }
-            public static var spellOut: Self { Self(option: 4) }
+            private enum Option: Int, Codable { case wide, abbreviated, condensedAbbreviated, narrow, spellOut, positional }
+            private let option: Option
+            public static var wide: Self { Self(option: .wide) }
+            public static var abbreviated: Self { Self(option: .abbreviated) }
+            public static var condensedAbbreviated: Self { Self(option: .condensedAbbreviated) }
+            public static var narrow: Self { Self(option: .narrow) }
+            public static var spellOut: Self { Self(option: .spellOut) }
             /// As a clock shows it, which has no name for others.
-            fileprivate static var positional: Self { Self(option: 5) }
-            fileprivate var units: DateComponentsFormatter.UnitsStyle { [.full, .short, .brief, .abbreviated, .spellOut, .positional][option] }
+            fileprivate static var positional: Self { Self(option: .positional) }
+            fileprivate var units: DateComponentsFormatter.UnitsStyle { [.full, .short, .brief, .abbreviated, .spellOut, .positional][option.rawValue] }
         }
         public var style: Style, locale: Locale, calendar: Calendar, fields: Set<Field>?
         /// Whether it is the time from the earlier to the later, and not back

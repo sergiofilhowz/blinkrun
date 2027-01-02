@@ -26,7 +26,7 @@
     var fade: CGFloat = 1
     /// How far each thing is blurred: each by itself as well, unless something makes them one.
     var smear: (far: CGFloat, isOpaque: Bool)?
-    /// The changes of colours around what is written, which are made at once with its own.
+    /// The changes of colours around what is written, from the inside out: they are made at once with its own, and by each thing for itself.
     var tints: [ListFilter] = []
     func cut(_ b: Box) {
         var one = b, p = self
@@ -38,12 +38,14 @@
     func layer(blend: CGBlendMode = .normal, filters: [ListFilter] = [], bounds: CGRect? = nil, _ body: (Pen) -> Void) {
         var p = self
         p.fade = 1
+        p.tints = []
+        let filters = tints.isEmpty ? filters : ListFilter.joined(filters + tints)
         if let s = smear, !s.isOpaque { list.layer(opacity: fade, blend: blend, bounds: bounds, filters: filters + [.blur(s.far)]); p.smear = nil } else { list.layer(opacity: fade, blend: blend, bounds: bounds, filters: filters) }
         body(p)
         list.restore()
     }
     /// One thing alone.
-    func one(_ body: (Pen) -> Void) { if fade < 1 || smear?.isOpaque == false { layer(body) } else { body(self) } }
+    func one(_ body: (Pen) -> Void) { if fade < 1 || smear?.isOpaque == false || !tints.isEmpty { layer(body) } else { body(self) } }
     /// Half a px goes up, whatever the last digits of its sum are.
     func snap(_ v: CGFloat) -> CGFloat { (v * scale + 1e-4).rounded() / scale }
     /// To whole px, as the system puts everything that has edges.
@@ -186,7 +188,7 @@ extension EnvironmentValues {
         case let g as Gradient: return dye(LinearGradient(gradient: g, startPoint: .top, endPoint: .bottom))
         case let g as AnyGradient: return dye(LinearGradient(any: g, startPoint: .top, endPoint: .bottom))
         // One without a length is all its last colour.
-        case let g as LinearGradient: return both(g.gradient) { stops, r in g.from == g.to ? .color(stops.last?.color ?? .clear) : .linear(stops, r.at(g.from, self), r.at(g.to, self)) }
+        case let g as LinearGradient: return both(g.gradient) { stops, r in let a = r.at(g.from, self), b = r.at(g.to, self); return a == b ? .color(stops.last?.color ?? .clear) : .linear(stops, a, b) }
         case let g as RadialGradient: return both(g.gradient) { stops, r in g.from == g.to ? .color(stops.last?.color ?? .clear) : .radial(stops, r.at(g.center, self), g.from, r.at(g.center, self), g.to) }
         case let g as EllipticalGradient: return both(g.gradient) { stops, r in stretched(r) { s, t in g.from == g.to ? .color(stops.last?.color ?? .clear) : .radial(stops, s.at(g.center, self), g.from, s.at(g.center, self), g.to, t) } }
         case let g as AngularGradient:
@@ -379,9 +381,13 @@ extension ListLine { init(_ s: StrokeStyle) { self.init(s.lineWidth, cap: s.line
 // MARK: Boxes
 
 /// A view without others in it that shows something: a colour, a shape.
-@MainActor protocol Painted { func paint(_ r: CGRect, _ e: EnvironmentValues, _ pen: Pen); var wash: (any ShapeStyle)? { get } }
-extension Painted { /// All it is painted with, if that is one thing.
-    var wash: (any ShapeStyle)? { self as? any ShapeStyle } }
+@MainActor protocol Painted { func paint(_ r: CGRect, _ e: EnvironmentValues, _ pen: Pen); var wash: (any ShapeStyle)? { get }; func room(_ r: CGRect, _ e: EnvironmentValues) -> CGRect }
+extension Painted {
+    /// All it is painted with, if that is one thing.
+    var wash: (any ShapeStyle)? { self as? any ShapeStyle }
+    /// All that it may paint, in a room
+    func room(_ r: CGRect, _ e: EnvironmentValues) -> CGRect { r }
+}
 /// A node with one of these.
 @MainActor protocol Leafy: Node { var leaf: any View { get } }
 extension LeafNode: Leafy { var leaf: any View { view } }
@@ -406,22 +412,42 @@ extension Box {
     final var isStill: Bool { coming == nil && left.isEmpty }
     /// Those that were in it and are on their way out.
     private var left: [Box] { guard let host = node?.host, !host.leaving.isEmpty else { return [] }; return host.leaving.filter { $0.was(in: self) }.flatMap(\.boxes) }
-    /// An opaque blur takes each thing by itself, and that fills its room: a shape with its ink, a picture and words with black around them. Nothing beyond counts, so that one colour stays what it is.
-    private final func smeared(_ pen: Pen) {
-        let r = pen.snap(frame), wash = self is Filling ? (((node as? any Leafy)?.leaf as? any Painted)?.wash).map { env.dye($0) } : nil
+    /// An opaque blur takes each thing by itself, and that fills its room: where there is anything left of a colour it is there wholly, and where there isn't it is black. So words are a box in their ink.
+    fileprivate final func smeared(_ pen: Pen, _ room: CGRect? = nil, _ body: (Pen) -> Void) {
+        let r = pen.snap(room ?? frame)
         if (self as? Filling)?.clear == true || r.isEmpty { return }
         var p = pen
         p.smear = nil
         p.list.save()
         p.list.clip(.rect(r))
-        p.layer(filters: [.blur(pen.smear!.far), .colors([1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1])], bounds: r) { p in
-            if let wash { p.fill(.rect(r), in: r, wash, env) } else { p.list.fill(.rect(r), .color(CGColor(gray: 0, alpha: 1))); draw(p) }
-        }
+        p.layer(filters: [.blur(pen.smear!.far), .colors([1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1])], bounds: r, body)
         p.list.restore()
+    }
+    /// Where its ink is: a line around a shape is beyond it, and a symbol has room around it.
+    private final var ink: CGRect {
+        if let b = self as? PictureBox, !b.image.stretches, let s = b.image.sign(env) { let free = s.free(env.symbolLook), all = b.image.natural(env), (l, t) = b.image.sides(env); return CGRect(x: frame.minX - l + free.left, y: frame.minY - t + free.top, width: all.width - free.left - free.right, height: all.height - free.top - free.bottom) }
+        return self is Filling ? ((node as? any Leafy)?.leaf as? any Painted)?.room(frame, env) ?? frame : frame
+    }
+    /// Whether a change of its colours meets another one in it, with nothing between them that makes one thing of several. They are made at once then: what is too bright in between isn't cut off.
+    fileprivate final var holdsTint: Bool {
+        var some = false
+        func goes(_ b: Box) -> Bool {
+            guard b.isStill else { return false }
+            switch b {
+            case let m as Marked:
+                if m.isTint { some = true; return true }
+                if ["blur", "shadow", "cornerRadius", "clipShape", "clipped", "projectionEffect", "rotation3DEffect", "blendMode", "compositingGroup", "drawingGroup", "luminanceToAlpha"].contains(m.name) { return true }
+                return !["glassPool", "glassed", "glassUnion", "matchedTransitionSource", "visualEffect", "scrollTransition"].contains(m.name) && goes(m.own)
+            case is PressBox, is RowBox, is LentBox, is LazyStack, is Filling_, is Inset, is HostedBox, is ScrollNode.ScrollBox, is any Drawn: return false
+            case let l as Layered where (l.node as? any Told)?.toldName == "mask": return true
+            default: return b.inside.allSatisfy(goes)
+            }
+        }
+        return goes(self) && some
     }
     private final func draw(_ pen: Pen) {
         switch self {
-        case _ where pen.smear?.isOpaque == true && (self is Filling || self is TextBox || self is PictureBox || self is InkBox): smeared(pen)
+        case _ where pen.smear?.isOpaque == true && (self is Filling || self is TextBox || self is PictureBox || self is InkBox): smeared(pen, ink) { draw($0) }
         case let b as PressBox where b.node?.isAway == true: break
         case _ where MenuReader.hides(self): break
         case let b as Marked: b.look(pen)
@@ -554,19 +580,19 @@ extension Marked {
         func change(_ f: ListFilter) {
             var p = pen
             p.tints = [f] + pen.tints
-            if let m = own as? Marked, m.isTint, m.isStill { return m.write(p) }
-            let all = ListFilter.joined(p.tints)
-            p.tints = []
-            p.layer(filters: all) { own.write($0) }
+            if f.isTint ? own.holdsTint : (own as? Marked)?.isTint == true && own.isStill { own.write(p) } else { p.layer { own.write($0) } }
         }
         func number(_ i: Int) -> CGFloat { v[i] as? CGFloat ?? CGFloat(v[i] as! Double) }
+        /// What this one itself puts there
+        func alone(_ pen: Pen, _ r: CGRect, _ body: (Pen) -> Void) { if pen.smear?.isOpaque == true { smeared(pen, r) { $0.one(body) } } else { pen.one(body) } }
         if let t = turning {
             guard t.a * t.d != t.b * t.c else { return }
             func turned(_ pen: Pen) { list.save(); list.transform(t); own.write(pen); list.restore() }
-            return pen.smear?.isOpaque == false ? pen.layer(turned) : turned(pen)
+            return pen.smear.map { !$0.isOpaque } ?? false ? pen.layer(turned) : pen.smear != nil ? smeared(pen, nil, turned) : turned(pen)
         }
         // What is cut or turned is one thing by then.
-        if pen.smear?.isOpaque == false, effect != nil || ["cornerRadius", "clipShape", "clipped", "projectionEffect", "rotation3DEffect"].contains(name) { return pen.layer { look($0) } }
+        if let s = pen.smear, effect != nil || ["cornerRadius", "clipShape", "clipped", "projectionEffect", "rotation3DEffect", "compositingGroup", "drawingGroup"].contains(name) { return s.isOpaque ? smeared(pen) { look($0) } : pen.layer { look($0) } }
+        if !pen.tints.isEmpty, ["blur", "cornerRadius", "clipShape", "clipped", "projectionEffect", "rotation3DEffect"].contains(name) { return pen.layer { look($0) } }
         switch name {
         case "hidden": break
         case "onDrag": if !Reorder.hides(self) { own.write(pen) }
@@ -588,14 +614,14 @@ extension Marked {
             guard let s = v[0] as? any ShapeStyle else { return own.write(pen) }
             if name == "overlay" { own.write(pen) }
             let r = pen.snap(v[1] is Edge.Set ? reachWide : frame), d = e.dye(s)
-            pen.one { pen in
+            alone(pen, r) { pen in
                 if let shape = v[1] as? any Shape { let f = v[2] as? FillStyle ?? FillStyle(); pen.fill(shape.lies(in: r, e.layoutDirection, by: self).outline, in: r, d, e, rule: f.isEOFilled ? .evenOdd : .winding) } else { pen.fill(.rect(r), in: r, d, e) }
             }
             if name == "background" { own.write(pen) }
         case "border":
             own.write(pen)
             let w = number(1), r = pen.snap(frame)
-            pen.one { $0.stroke(.rect(r.insetBy(dx: w / 2, dy: w / 2)), in: r, e.dye(v[0] as! any ShapeStyle), StrokeStyle(lineWidth: w), e) }
+            alone(pen, r) { $0.stroke(.rect(r.insetBy(dx: w / 2, dy: w / 2)), in: r, e.dye(v[0] as! any ShapeStyle), StrokeStyle(lineWidth: w), e) }
         case "cornerRadius", "clipShape", "clipped":
             let r = pen.snap(frame), f = name == "clipShape" ? v[1] as? FillStyle ?? FillStyle() : FillStyle()
             list.save()
@@ -697,7 +723,9 @@ extension Marked {
         case "brightness", "contrast", "saturation", "hueRotation":
             var all: [ListFilter] = [], one = effect
             while let c = one as? any Affecting, let f = Self.tint(c.affects.name, c.affects.values.first) { all.insert(f, at: 0); one = c.inner }
-            pen.layer(filters: ListFilter.joined(all)) { seen(one, $0) }
+            var p = pen
+            p.tints = all + pen.tints
+            if one is any Affecting || !own.holdsTint { p.layer { seen(one, $0) } } else { own.write(p) }
         default: unready("the visual effect \(c.affects.name)") as Void
         }
     }
@@ -778,10 +806,20 @@ extension TextBox {
             }
             let high = ((text.attribute(.font, at: 0, effectiveRange: nil) as? UIFont) ?? e.words).capHeight, round = high / 6
             for (i, one) in lines.lines.enumerated() {
-                // What the words themselves said of their ink holds for their bar.
-                let a = one.range.lowerBound < text.length ? text.attributes(at: one.range.lowerBound, effectiveRange: nil) : [:], own = (a[.heldInk] as? HeldInk).map { $0.make(r) } ?? (a[.foregroundColor] as? UIColor).map { .color($0.resolvedColor(with: e.traits).cgColor) }
-                let w = isFull(i, lines) ? r.width : one.width, k = lines.side(one, e, turned), bar = pen.snap(CGRect(x: r.minX + (r.width - w) * k, y: pen.snap(r.minY + one.baseline) - high, width: w, height: high))
-                pen.list.fill(.rounded(bar, [round, round, round, round], smooth: true), own ?? d.ink(r), blend: d.blend.core, opacity: d.share * 0.16)
+                // What the words themselves said of their ink holds for their bar: each ink has one of its own, and that takes the letter before it in too.
+                let w = isFull(i, lines) ? r.width : one.width, x = r.minX + (r.width - w) * lines.side(one, e, turned), part = NSRange(one.range.clamped(to: 0..<text.length))
+                func ink(_ at: Int) -> (held: HeldInk?, color: UIColor?) { at < text.length ? (text.attribute(.heldInk, at: at, effectiveRange: nil) as? HeldInk, text.attribute(.foregroundColor, at: at, effectiveRange: nil) as? UIColor) : (nil, nil) }
+                var from = part.location
+                while from <= NSMaxRange(part) {
+                    let its = ink(from)
+                    var to = from + 1
+                    while to < NSMaxRange(part), case let o = ink(to), o.held === its.held, o.color == its.color { to += 1 }
+                    let low = from == part.location ? 0 : lines.pens[from - 1], up = to >= NSMaxRange(part) ? w : lines.pens[to] - TextBox.apart(e.words.pointSize)
+                    let bar = pen.snap(CGRect(x: x + low, y: pen.snap(r.minY + one.baseline) - high, width: up - low, height: high))
+                    pen.list.fill(.rounded(bar, [round, round, round, round], smooth: true), its.held.map { $0.make(r) } ?? its.color.map { .color($0.resolvedColor(with: e.traits).cgColor) } ?? d.ink(r), blend: d.blend.core, opacity: d.share * 0.16)
+                    if to >= NSMaxRange(part) { break }
+                    from = to
+                }
             }
             return
         }
@@ -988,8 +1026,7 @@ extension GraphicsContext {
             case .text(let t, let r, let at, let anchor):
                 let d = dye(t.shading, t.env)
                 t.place(r, at, anchor) { text, lines, from, room in
-                    let ink = d.words(d.isSpread ? text.inked(lines, at: from, font: t.env.words, apart: true, scale: pen.scale) : room)
-                    list.shaded(d, e) { text.write(lines, at: from, font: t.env.words, ink: ink, apart: true, scale: pen.scale, into: list) }
+                    list.shaded(d, e) { text.write(lines, at: from, font: t.env.words, ink: d.words(room), apart: true, scale: pen.scale, into: list) }
                 }
             case .image(let i, let r, let at, let anchor):
                 let size = r?.size ?? i.size, to = CGRect(origin: r?.origin ?? CGPoint(x: at.x - size.width * anchor.x, y: at.y - size.height * anchor.y), size: size)
@@ -1059,17 +1096,17 @@ extension GraphicsContext {
                 let (all, from, to) = again(stops, at.min()!, at.max()!, how)
                 return .linear(all, CGPoint(x: a.x + d.x * from, y: a.y + d.y * from), CGPoint(x: a.x + d.x * to, y: a.y + d.y * to))
             }) }()
-        case .circles(let g, let c, let a, let d, let b, let how):
-            { let stops = how.isEmpty ? e.stops(g) : stops(g.shown(e), how, e); return how.again ? unready("a gradient between two circles that goes on beyond them") : Dye(own: .room { _ in .radial(stops, c, a, d, b) }) }()
-        case .radial(let g, let c, let a, let b, let how):
-            { let stops = stops(g, how, e); return Dye(own: .room { r in
-                guard how.again, b > a else { return .radial(stops, c, a, c, b) }
-                let far = hypot(max(abs(r.minX - c.x), abs(r.maxX - c.x)), max(abs(r.minY - c.y), abs(r.maxY - c.y)))
+        case .radial(let g, let c, let a, let d, let b, let how):
+            { let stops = (g as? AnyGradient).map { how.contains(.linearColor) ? stops($0.shown(e), how, e) : e.stops($0) } ?? stops(g as! Gradient, how, e); return Dye(own: .room { r in
+                guard how.again, b > a else { return .radial(stops, c, a, d, b) }
+                /// The circle that lies so far along the way from the first to the second.
+                func circle(_ t: CGFloat) -> (CGPoint, CGFloat) { (CGPoint(x: c.x + (d.x - c.x) * t, y: c.y + (d.y - c.y) * t), a + (b - a) * t) }
+                let far = hypot(max(abs(r.minX - c.x), abs(r.maxX - c.x)), max(abs(r.minY - c.y), abs(r.maxY - c.y))), apart = hypot(d.x - c.x, d.y - c.y)
                 // Towards the middle too, until there is no circle left.
-                let (all, from, to) = again(stops, -a / (b - a), (far - a) / (b - a), how), k = b - a, first = a + k * from
-                guard first < 0 else { return .radial(all, c, first, c, a + k * to) }
-                let last = a + k * to, cut = -first / (last - first)
-                return .radial([(EnvironmentValues.color(all, at: cut), 0)] + all.filter { $0.at > cut }.map { ($0.color, ($0.at - cut) / (1 - cut)) }, c, 0, c, last)
+                let (all, from, to) = again(stops, -a / (b - a), (far - a) / max(b - a - apart, (b - a) / 8), how), (p, first) = circle(from), (q, last) = circle(to)
+                guard first < 0 else { return .radial(all, p, first, q, last) }
+                let cut = -first / (last - first)
+                return .radial([(EnvironmentValues.color(all, at: cut), 0)] + all.filter { $0.at > cut }.map { ($0.color, ($0.at - cut) / (1 - cut)) }, circle(-a / (b - a)).0, 0, q, last)
             }) }()
         case .conic(let g, let c, let a, let how): { let stops = stops(g, how, e); return Dye(own: .room { _ in .angular(stops, c, a.radians) }) }()
         case .tiled(let i, let p, let r, let k): Dye(own: .room { _ in e.tiles(i, at: p, r, k) })

@@ -79,6 +79,29 @@ final class PDFPages {
     func link(name: String, _ r: CGRect) { link(r, ["Dest": .words(name)]) }
     func place(_ n: String, _ p: CGPoint) { places[n] = .list(PDFList([.ref(here, 0), .name("XYZ"), .real(p.x), .real(p.y), .null])) }
     func says(_ d: Data) { about = d }
+    /// The titles that a reader shows beside the pages, one in another.
+    var outline: [String: Any]?
+    /// Writes the titles in one, and gives the number of each.
+    private func titles(_ of: [[String: Any]], in up: Int) -> [PDFThing] {
+        let each = of.map { ($0, out.number()) }
+        for (i, (said, me)) in each.enumerated() {
+            var d: [String: PDFThing] = ["Title": .words(said[kCGPDFOutlineTitle as String] as? String ?? ""), "Parent": .ref(up, 0)]
+            if i > 0 { d["Prev"] = .ref(each[i - 1].1, 0) }
+            if i + 1 < each.count { d["Next"] = .ref(each[i + 1].1, 0) }
+            switch said[kCGPDFOutlineDestination as String] {
+            case let n as Int where pages.indices.contains(n - 1):
+                let r = (said[kCGPDFOutlineDestinationRect as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0 as CFDictionary) } ?? said[kCGPDFOutlineDestinationRect as String] as? CGRect
+                d["Dest"] = .list(PDFList([pages[n - 1]] + (r.map { [.name("FitR"), .real($0.minX), .real($0.minY), .real($0.maxX), .real($0.maxY)] } ?? [.name("Fit")])))
+            case let u as URL: d["A"] = .dict(PDFDict(["Type": .name("Action"), "S": .name("URI"), "URI": .words(u.absoluteString)]))
+            case let n as String: d["Dest"] = .words(n)
+            default: break
+            }
+            let inside = titles(said[kCGPDFOutlineChildren as String] as? [[String: Any]] ?? [], in: me)
+            if let a = inside.first, let b = inside.last { (d["First"], d["Last"], d["Count"]) = (a, b, .whole(-inside.count)) }
+            out.put(.dict(PDFDict(d)), as: me)
+        }
+        return each.map { .ref($0.1, 0) }
+    }
     func finish() {
         guard !isOver, let to else { return }
         isOver = true
@@ -88,6 +111,11 @@ final class PDFPages {
         out.put(.dict(PDFDict(["Type": .name("Pages"), "Count": .whole(pages.count), "Kids": .list(PDFList(pages)), "MediaBox": .box(usual)])), as: tree)
         var top: [String: PDFThing] = ["Type": .name("Catalog"), "Pages": .ref(tree, 0)]
         if !places.isEmpty { top["Names"] = .dict(PDFDict(["Dests": out.put(.dict(PDFDict(["Names": .list(PDFList(places.sorted { $0.key < $1.key }.flatMap { [.words($0.key), $0.value] }))])))])) }
+        if let outline, let all = outline[kCGPDFOutlineChildren as String] as? [[String: Any]], !all.isEmpty {
+            let me = out.number(), k = titles(all, in: me)
+            out.put(.dict(PDFDict(["Type": .name("Outlines"), "First": k.first!, "Last": k.last!, "Count": .whole(k.count)])), as: me)
+            top["Outlines"] = .ref(me, 0)
+        }
         if let about { top["Metadata"] = out.put(["Type": .name("Metadata"), "Subtype": .name("XML")], [UInt8](about)) }
         out.put(.dict(PDFDict(top)), as: root)
         to.put([UInt8](out.end(root: .ref(root, 0), info: out.put(.dict(PDFDict(info))))))

@@ -126,6 +126,40 @@ final class CoreDataNamesTests: XCTestCase {
         XCTAssertEqual(f.resultType, .managedObjectResultType)
     }
 
+    /// What Xcode writes for an attribute that is transformed is an `NSObject?`.
+    @MainActor func testAnAttributeOfAnyType() throws {
+        func attribute(_ n: String, _ t: NSAttributeType) -> NSAttributeDescription { let a = NSAttributeDescription(); (a.name, a.attributeType, a.isOptional) = (n, t, true); return a }
+        let e = NSEntityDescription(), m = NSManagedObjectModel(), c: NSPersistentContainer
+        (e.name, e.managedObjectClassName) = ("Parcel", NSStringFromClass(Parcel.self))
+        e.properties = ["object", "anything", "coded", "numbers", "table", "set"].map { attribute($0, .transformableAttributeType) } + [attribute("address", .URIAttributeType), attribute("price", .decimalAttributeType)]
+        m.entities = [e]
+        c = NSPersistentContainer(name: "Parcels", managedObjectModel: m)
+        c.persistentStoreDescriptions = [NSPersistentStoreDescription(url: FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).sqlite"))]
+        var failed: (any Error)?
+        c.loadPersistentStores { failed = $1 }
+        XCTAssertNil(failed)
+        let p = Parcel(entity: e, insertInto: c.viewContext)
+        func isEmpty(_ p: Parcel) -> Bool { p.object == nil && p.anything == nil && p.coded == nil && p.numbers == nil && p.table == nil && p.set == nil && p.address == nil && p.price == nil }
+        func isFull(_ p: Parcel) -> Bool {
+            p.object == NSString("o") && p.anything as? Int == 3 && p.coded as? String == "c" && p.numbers == [1, 2] && p.table == ["a": 1] && p.set == [4] && p.address?.host == "example.com" && p.price == NSDecimalNumber(string: "2.5")
+        }
+        XCTAssertTrue(isEmpty(p))
+        (p.object, p.anything, p.coded, p.numbers, p.table, p.set) = (NSString("o"), 3, NSString("c"), [1, 2], ["a": 1], [4])
+        (p.address, p.price) = (URL(string: "https://example.com/a"), NSDecimalNumber(string: "2.5"))
+        XCTAssertTrue(isFull(p))
+        try c.viewContext.save()
+        let other = c.newBackgroundContext(), id = p.objectID
+        try other.performAndWait { XCTAssertTrue(isFull(try XCTUnwrap(other.existingObject(with: id) as? Parcel))) }
+        (p.object, p.anything, p.coded, p.numbers, p.table, p.set, p.address, p.price) = (nil, nil, nil, nil, nil, nil, nil, nil)
+        XCTAssertTrue(isEmpty(p))
+        try c.viewContext.save()
+        let ask = NSFetchRequest<Parcel>(entityName: "Parcel")
+        ask.predicate = NSPredicate(format: "address == nil AND price == nil AND numbers == nil")
+        XCTAssertEqual(try c.viewContext.count(for: ask), 1)
+        let one = Set([id])
+        ask.predicate = NSPredicate(format: "SELF IN %@", one)
+        XCTAssertEqual(try c.viewContext.fetch(ask), [p])
+    }
     func testWhatAModelAndAContextAreBesides() {
         let m = NSManagedObjectModel()
         m.entities = ["B", "A"].map { let e = NSEntityDescription(); e.name = $0; return e }
@@ -139,4 +173,15 @@ final class CoreDataNamesTests: XCTestCase {
         XCTAssertFalse(e.copy() as AnyObject === e)
         XCTAssertEqual("\(NSDeleteRule.cascadeDeleteRule)", "NSDeleteRule(rawValue: 2)")
     }
+}
+
+final class Parcel: NSManagedObject {
+    @NSManaged var object: NSObject?
+    @NSManaged var anything: Any?
+    @NSManaged var coded: (any NSCoding)?
+    @NSManaged var numbers: [Int]?
+    @NSManaged var table: NSDictionary?
+    @NSManaged var set: NSSet?
+    @NSManaged var address: URL?
+    @NSManaged var price: NSDecimalNumber?
 }

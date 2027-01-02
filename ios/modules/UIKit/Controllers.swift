@@ -17,7 +17,7 @@ import CoreGraphics
     var blank: Blank?
     open var view: UIView! {
         get {
-            if made == nil { loadView(); made!.controller = self; viewDidLoad() }
+            if made == nil { UIView.cradled(traitCollection, inherited) { loadView(); made!.controller = self; viewDidLoad() } }
             return made
         }
         set { made?.controller = nil; made = newValue; newValue?.controller = self }
@@ -58,7 +58,7 @@ import CoreGraphics
     open func viewDidLayoutSubviews() {}
     open func viewSafeAreaInsetsDidChange() {}
     /// The window turns, or the view gets another size otherwise. Those that it has hear it from here.
-    @objc(viewWillTransitionToSize:withTransitionCoordinator:) open func viewWillTransition(to size: CGSize, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.viewWillTransition(to: size, with: c) } }
+    @objc(viewWillTransitionToSize:withTransitionCoordinator:) open func viewWillTransition(to size: CGSize, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.viewWillTransition(to: size, with: c) }; turnsAsBefore(c) }
     @objc(willTransitionToTraitCollection:withTransitionCoordinator:) open func willTransition(to t: UITraitCollection, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.willTransition(to: t, with: c) } }
     open func updateViewConstraints() { view.updateConstraints() }
     /// What its view keeps free at the sides at least, unless it says that it doesn't want that. A phone that lies keeps what it keeps when it stands.
@@ -88,7 +88,7 @@ import CoreGraphics
     private var due: Bool?, comings = 0
     /// Those in it that came after it was told that it comes, and before it is there itself
     var arriving: [() -> Void]?
-    func appears() { if let m = due { due = nil; viewIsAppearing(m) } }
+    func appears() { if let m = due { due = nil; traitCollection.performAsCurrent { viewIsAppearing(m) } } }
     /// Says that it comes, `enters` being what puts its view into the window; and what is to be called once it is there.
     func coming(_ moves: Bool, enters: () -> Void = {}) -> () -> Void {
         guard !seen else { enters(); return {} }
@@ -100,7 +100,7 @@ import CoreGraphics
         var rest: [() -> Void] = []
         func others() { guard shouldAutomaticallyForwardAppearanceMethods else { return }; rest = children.filter { $0.viewIfLoaded?.isDescendant(of: view) == true }.map { $0.coming(moves) } }
         if late { others() }
-        viewWillAppear(moves)
+        inherited.performAsCurrent { viewWillAppear(moves) }
         // Those of one that was there before hear it before their views come into the window: measured.
         if again, !late { others() }
         due = moves
@@ -113,7 +113,7 @@ import CoreGraphics
         return { [weak self] in
             if let self, comings == now { rest += arriving ?? []; arriving = nil }
             if self?.tellsFirst == true { rest.forEach { $0() } }
-            if let self, seen, comings == now { appears(); viewDidAppear(moves); moved() }
+            if let self, seen, comings == now { appears(); traitCollection.performAsCurrent { self.viewDidAppear(moves) }; moved() }
             if self?.tellsFirst != true { rest.forEach { $0() } }
         }
     }
@@ -300,6 +300,37 @@ import CoreGraphics
         guard let c = covers ?? presentingViewController?.over, let from = c.from else { completion?(); return }
         from.sends(c, animated, completion)
     }
+    /// A finger begins to take it away. Its screens are told at once; and that they are there again, if it lets them be: measured.
+    final func isTaken(_ t: Taking) -> Bool {
+        guard let from, from.over === self, over == nil, passage == .stands, let w = viewIfLoaded?.window else { return false }
+        passage = .goes
+        let p = Coordinator(w, lasts: 0.506, from: self, to: from, taking: t, style: standing)
+        (passes, from.passes) = (p, p)
+        t.told = parts(true)
+        Frame.over { p.goesAlong(with: t) }
+        return true
+    }
+    /// The finger has let go of it, and it goes on by itself.
+    final func goesOn(_ t: Taking, _ speed: CGFloat, _ completion: @escaping () -> Void) {
+        guard let from else { return }
+        t.goes = true
+        passes?.letsGo(speed)
+        givesFocusBack(from: [self])
+        from.leave([self], nil, true, by: t) { t.ends(); completion() }
+    }
+    final func staysAfterAll(_ t: Taking, _ speed: CGFloat) { t.goes = false; passes?.letsGo(speed) }
+    /// It stands again where it stood.
+    final func standsAgain(_ t: Taking) {
+        t.ends()
+        passage = .comes
+        coming(true)()
+        passage = .stands
+        let pass = passes
+        passes = nil
+        from?.passes = nil
+        pass?.ends()
+        passed()
+    }
     /// It goes, and all that is over it.
     private func sends(_ c: UIViewController, _ animated: Bool, _ completion: (() -> Void)?) {
         guard over === c else { completion?(); return }
@@ -312,7 +343,7 @@ import CoreGraphics
         if let own { (c.passing, passing) = (own, own) } else if let window { let p = Coordinator(window, lasts: 0, moves, from: c, to: self, style: c.standing); (c.passes, passes) = (p, p) }
         Frame.first { self.leave(all, own, moves, completion) }
     }
-    private func leave(_ all: [UIViewController], _ own: Passing?, _ moves: Bool, _ completion: (() -> Void)?) {
+    private func leave(_ all: [UIViewController], _ own: Passing?, _ moves: Bool, by hand: Taking? = nil, _ completion: (() -> Void)?) {
         if let own, let c = all.first {
             return c.leaves(own, over: self) { ok in
                 c.passage = .stands
@@ -321,7 +352,7 @@ import CoreGraphics
                 c.passed()
             }
         }
-        let away = all.reversed().map { $0.parts(moves, last: $0 === all.last) }, window = (ground?.view ?? view).window, back = all[0].fills && window != nil ? coming(moves) { stepsIn() } : {}
+        let away = hand.map { [$0.told] } ?? all.reversed().map { $0.parts(moves, last: $0 === all.last) }, window = (ground?.view ?? view).window, back = all[0].fills && window != nil ? coming(moves) { stepsIn() } : {}
         var left = all.count
         func gone() {
             left -= 1
@@ -431,7 +462,7 @@ import CoreGraphics
     /// The same where the system itself moves them
     private var passes: Coordinator?
     func presented(as t: UITraitCollection?) { imposed = t }
-    func presented(by t: TraitChanges?) { around = t; made?.traitsMayHaveChanged() }
+    func presented(by t: TraitChanges?) { around = t; traitsTurn() }
     open var popoverPresentationController: UIPopoverPresentationController? { nearestHow as? UIPopoverPresentationController }
     /// A popover has none to show: what it is where there is little room, its own controller tells.
     open var sheetPresentationController: UISheetPresentationController? { nearestHow as? UISheetPresentationController }
@@ -473,7 +504,7 @@ import CoreGraphics
     open func addKeyCommand(_ k: UIKeyCommand) { ownCommands.append(k) }
     open func removeKeyCommand(_ k: UIKeyCommand) { ownCommands.removeAll { $0 === k } }
 
-    open var interfaceOrientation: UIInterfaceOrientation { viewIfLoaded?.window?.windowScene?.interfaceOrientation ?? .portrait }
+    open var interfaceOrientation: UIInterfaceOrientation { Turning.from ?? viewIfLoaded?.window?.windowScene?.interfaceOrientation ?? .portrait }
     open var prefersInterfaceOrientationLocked: Bool { false }
     open var childViewControllerForInterfaceOrientationLock: UIViewController? { nil }
     open func setNeedsUpdateOfPrefersInterfaceOrientationLocked() { if seen { Turning.asksWhetherItStays() } }
@@ -502,21 +533,49 @@ import CoreGraphics
     open var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { [] }
     open func setNeedsUpdateOfScreenEdgesDeferringSystemGestures() {}
 
-    open var overrideUserInterfaceStyle = UIUserInterfaceStyle.unspecified { didSet { made?.traitsMayHaveChanged() } }
+    open var overrideUserInterfaceStyle = UIUserInterfaceStyle.unspecified { didSet { if oldValue != overrideUserInterfaceStyle { traitsTurn() } } }
     /// What the one that presents it says of it
     private var around: TraitChanges?
     /// What its parent says of it
-    private var imposed: UITraitCollection? { didSet { made?.traitsMayHaveChanged() } }
+    private var imposed: UITraitCollection? { didSet { traitsTurn() } }
     open func setOverrideTraitCollection(_ t: UITraitCollection?, forChild c: UIViewController) { c.imposed = t }
     open func overrideTraitCollection(forChild c: UIViewController) -> UITraitCollection? { c.imposed }
-    open var givenTraits: UITraitCollection? {
-        guard overrideUserInterfaceStyle != .unspecified || imposed != nil || around?.all.isEmpty == false || !((traitOverrides as? TraitChanges)?.all.isEmpty ?? true) else { return nil }
-        var from = made?.superview?.traitCollection ?? parent?.traitCollection ?? UIScreen.main.traitCollection
-        if let imposed { from = UITraitCollection(traitsFrom: [from, imposed]) }
-        return from.modifyingTraits { t in if let a = self.around { for one in a.all.values { one(&t) } }; for one in (self.traitOverrides as! TraitChanges).all.values { one(&t) }; if self.overrideUserInterfaceStyle != .unspecified { t.userInterfaceStyle = self.overrideUserInterfaceStyle } }
+    final var givenTraits: UITraitCollection? {
+        guard overrideUserInterfaceStyle != .unspecified || imposed != nil || around?.all.isEmpty == false || overrides?.all.isEmpty == false else { return nil }
+        let of = made?.outer ?? UIScreen.main.traitCollection
+        if let mixed, mixed.of === of { return mixed.to }
+        let to = (imposed.map { UITraitCollection(traitsFrom: [of, $0]) } ?? of).modifyingTraits { t in
+            for one in around?.all.values ?? [:].values { one(&t) }
+            for one in overrides?.all.values ?? [:].values { one(&t) }
+            if overrideUserInterfaceStyle != .unspecified { t.userInterfaceStyle = overrideUserInterfaceStyle }
+        }
+        mixed = (of, to)
+        return to
     }
-    open lazy var traitOverrides: any UITraitOverrides = TraitChanges { [weak self] in self?.made?.traitsMayHaveChanged() }
-    open var traitCollection: UITraitCollection { givenTraits ?? made?.superview?.traitCollection ?? parent?.traitCollection ?? UIScreen.main.traitCollection }
+    /// What that gives, for as long as what is around its view is the same
+    private var mixed: (of: UITraitCollection, to: UITraitCollection)?
+    private var overrides: TraitChanges?
+    open var traitOverrides: any UITraitOverrides {
+        get { overrides ?? { let o = TraitChanges { [weak self] in self?.traitsTurn() }; overrides = o; return o }() }
+        set { overrides = newValue as? TraitChanges }
+    }
+    /// Its own, and then those of the place that its view is in. What its parent is like counts for it from where that is: measured.
+    open var traitCollection: UITraitCollection { givenTraits ?? made?.outer ?? UIScreen.main.traitCollection }
+    /// What is current while its view is made and told that it comes
+    private var inherited: UITraitCollection { givenTraits ?? made?.superview?.traitCollection ?? parent?.inherited ?? traitCollection }
+    /// It hears at once that something else was said of it, and its view before the next layout: measured.
+    private func traitsTurn() { mixed = nil; traitsTurned(first: false); made?.traitsTurn() }
+    private var lastTraits: UITraitCollection?
+    func traitsTurned(first: Bool) {
+        let was = lastTraits ?? UIScreen.main.traitCollection, now = traitCollection
+        guard first || !was.isEqual(now) else { return }
+        lastTraits = now
+        now.performAsCurrent {
+            for one in watches where one.traits.contains(where: { now.says($0, otherThan: was) }) { one.told(self, was) }
+            traitCollectionDidChange(was)
+        }
+        (ownHow ?? how)?.hears()
+    }
     open func traitCollectionDidChange(_ previous: UITraitCollection?) {}
 }
 @MainActor @preconcurrency open class UINavigationItem: NSObject {
@@ -559,7 +618,7 @@ import CoreGraphics
     open var leftBarButtonItems: [UIBarButtonItem]? { didSet { changed() } }
     open var rightBarButtonItems: [UIBarButtonItem]? { didSet { changed() } }
     open var hidesBackButton = false { didSet { changed() } }
-    open var largeTitleDisplayMode = LargeTitleDisplayMode.automatic { didSet { if largeTitleDisplayMode == .inline { unready("a large title beside the buttons of its bar: LargeTitleDisplayMode.inline") as Void }; changed() } }
+    open var largeTitleDisplayMode = LargeTitleDisplayMode.automatic { didSet { changed() } }
     var more: More?
     open var prompt: String? { didSet { if prompt != oldValue { changed() } } }
     open var backBarButtonItem: UIBarButtonItem?, leftItemsSupplementBackButton = false
@@ -579,8 +638,6 @@ import CoreGraphics
     open var isHidden = false { didSet { changed() } }
     open var tintColor: UIColor? { didSet { changed() } }
     open var style = Style.plain { didSet { if style != oldValue { changed() } } }
-    /// Out of a storyboard, which says all that is to be known of its looks
-    var isOfBoard = false
     open var customView: UIView? { didSet { changed() } }
     open var target: AnyObject?, action: Selector?, menu: UIMenu?
     open var primaryAction: UIAction? { didSet { if let a = primaryAction { if title == nil { title = a.title }; if image == nil { image = a.image } } } }
@@ -596,8 +653,8 @@ import CoreGraphics
     public init(title: String? = nil, image: UIImage? = nil, primaryAction: UIAction? = nil, menu: UIMenu? = nil) { kind = nil; super.init(); (self.title, self.image, self.primaryAction, self.menu) = (title ?? primaryAction?.title, image ?? primaryAction?.image, primaryAction, menu) }
     public init(image: UIImage?, style: Style = .plain, target: Any?, action: Selector?) { kind = nil; super.init(); (self.image, self.style, self.target, self.action) = (image, style, target as AnyObject?, action) }
     public init(customView v: UIView) { kind = nil; super.init(); customView = v }
-    public init(barButtonSystemItem k: SystemItem, target: Any? = nil, action: Selector? = nil) { kind = k; super.init(); if k == .writingTools { unready("the button of Writing Tools") }; if k == .done { style = .done }; (self.target, self.action) = (target as AnyObject?, action) }
-    public init(systemItem k: SystemItem, primaryAction: UIAction? = nil, menu: UIMenu? = nil) { kind = k; super.init(); if k == .done { style = .done }; (self.primaryAction, self.menu) = (primaryAction, menu) }
+    public init(barButtonSystemItem k: SystemItem, target: Any? = nil, action: Selector? = nil) { kind = k; super.init(); if k == .writingTools { unready("the button of Writing Tools") }; if k == .done || k == .save { style = .done }; (self.target, self.action) = (target as AnyObject?, action) }
+    public init(systemItem k: SystemItem, primaryAction: UIAction? = nil, menu: UIMenu? = nil) { kind = k; super.init(); if k == .done || k == .save { style = .done }; (self.primaryAction, self.menu) = (primaryAction, menu) }
     public class func flexibleSpace() -> UIBarButtonItem { UIBarButtonItem(barButtonSystemItem: .flexibleSpace) }
     public class func fixedSpace(_ w: CGFloat) -> UIBarButtonItem { let i = UIBarButtonItem(barButtonSystemItem: .fixedSpace); i.width = w; return i }
 }
@@ -638,6 +695,7 @@ extension UIPopoverPresentationControllerDelegate {
 }
 @_foreign public nonisolated struct UIPopoverArrowDirection: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let up = Self(rawValue: 1), down = Self(rawValue: 2), left = Self(rawValue: 4), right = Self(rawValue: 8), any: Self = [.up, .down, .left, .right] }
 @MainActor @preconcurrency open class UIPopoverPresentationController: UIPresentationController {
+    @_nonoverride open weak var delegate: (any UIPopoverPresentationControllerDelegate)? { get { super.delegate as? any UIPopoverPresentationControllerDelegate } set { super.delegate = newValue } }
     /// Where what it comes from is now, if that is known better than the rectangle it was given
     @_spi(Modules) public var follows: (() -> CGRect)?
     open var sourceView: UIView?, sourceRect = CGRect.null, permittedArrowDirections = UIPopoverArrowDirection.any, barButtonItem: UIBarButtonItem?
@@ -662,7 +720,7 @@ extension UIPopoverPresentationControllerDelegate {
     open var backgroundColor: UIColor? { didSet { containerView?.setNeedsDisplay() } }
     /// The sheet that it is where there is too little room for an arrow.
     open var adaptiveSheetPresentationController: UISheetPresentationController { presentedViewController.sheet }
-    open var popoverBackgroundViewClass: AnyClass? { didSet { if popoverBackgroundViewClass != nil { unready("a popover's ground of the app's own") } } }
+    open var popoverBackgroundViewClass: (any UIPopoverBackgroundViewMethods.Type)? { didSet { if popoverBackgroundViewClass != nil { unready("a popover's ground of the app's own") } } }
     open var sourceItem: (any UIPopoverPresentationControllerSourceItem)? { didSet { if let v = sourceItem as? UIView { sourceView = v } else if let b = sourceItem as? UIBarButtonItem { barButtonItem = b } } }
 }
 @MainActor @preconcurrency public protocol UIPopoverPresentationControllerSourceItem: NSObjectProtocol { func frame(in v: UIView) -> CGRect? }
@@ -675,6 +733,7 @@ extension UISheetPresentationControllerDelegate { public func sheetPresentationC
 /// What a height of a sheet may go by: the most that there is, and what the place that it comes up in is like
 @MainActor @preconcurrency public protocol UISheetPresentationControllerDetentResolutionContext: NSObjectProtocol { var containerTraitCollection: UITraitCollection { get }; var maximumDetentValue: CGFloat { get } }
 @MainActor @preconcurrency open class UISheetPresentationController: UIPresentationController {
+    @_nonoverride open weak var delegate: (any UISheetPresentationControllerDelegate)? { get { super.delegate as? any UISheetPresentationControllerDelegate } set { super.delegate = newValue } }
     /// Told of the height that a finger left it at.
     @_spi(Modules) public var chose: ((Detent.Identifier) -> Void)?
     private final class Most: NSObject, UISheetPresentationControllerDetentResolutionContext { let maximumDetentValue: CGFloat, containerTraitCollection: UITraitCollection; init(_ m: CGFloat, _ t: UITraitCollection) { (maximumDetentValue, containerTraitCollection) = (m, t) } }

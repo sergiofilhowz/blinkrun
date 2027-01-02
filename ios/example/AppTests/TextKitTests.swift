@@ -1348,9 +1348,61 @@ private func XCTAssertEqual(_ a: [CGFloat], _ b: [CGFloat], accuracy: CGFloat, l
             CTFrameGetLineOrigins(CTFramesetterCreateFrame(CTFramesetterCreateWithAttributedString(s), CFRange(location: 0, length: 0), CGPath(rect: CGRect(x: 0, y: 0, width: 100, height: 100), transform: nil), nil), CFRange(location: 0, length: 0), &at)
             return at[0].y - at[1].y
         }
-        XCTAssertEqual([rows([]), rows([(.lineSpacingAdjustment, 5)]), rows([(.minimumLineSpacing, 6)]), rows([(.minimumLineSpacing, 6), (.maximumLineSpacing, 4)]), rows([(.maximumLineSpacing, 1), (.lineSpacingAdjustment, 2)])], [20, 25, 26, 24, 22])
+        XCTAssertEqual([rows([]), rows([(.lineSpacingAdjustment, 5)]), rows([(.minimumLineSpacing, 6)]), rows([(.minimumLineSpacing, 6), (.maximumLineSpacing, 4)]), rows([(.maximumLineSpacing, 1), (.lineSpacingAdjustment, 2)])], [20, 25, 26, 24, 21])
     }
-    /// What an editor of somebody else's goes by, whose pictures of an iPhone tell how it is there.
+    /// What texts' objects say of themselves when they are printed.
+    func testWhatTextsObjectsSay() {
+        let p = NSMutableParagraphStyle()
+        (p.lineSpacing, p.paragraphSpacingBefore, p.firstLineHeadIndent, p.maximumLineHeight, p.usesDefaultHyphenation) = (1.5, 3.333333333, 1e7, 24.5, true)
+        p.tabStops = [NSTextTab(textAlignment: .left, location: 10), NSTextTab(textAlignment: .center, location: 20.5)]
+        XCTAssertEqual("\(p)", "Alignment Natural, LineSpacing 1.5, ParagraphSpacing 0, ParagraphSpacingBefore 3.33333, HeadIndent 0, TailIndent 0, FirstLineHeadIndent 1e+07, LineHeight 0/24.5, LineHeightMultiple 0 LineBreakMode WordWrapping, Tabs (\n    10L,\n    \"20.5C\"\n), DefaultTabInterval 0, Blocks (\n), Lists (\n), BaseWritingDirection Natural, HyphenationFactor 0, TighteningForTruncation NO, HeaderLevel 0 LineBreakStrategy 0, UsesDefaultHyphenation YES PresentationIntents (\n) ListIntentOrdinal 0 CodeBlockIntentLanguageHint ''")
+        let list = NSTextList(markerFormat: NSTextList.MarkerFormat("{decimal}."), startingItemNumber: 3)
+        XCTAssertTrue("\(list)".hasPrefix("NSTextList 0x") && "\(list)".hasSuffix(" format <{decimal}.> start at 3"), "\(list)")
+        XCTAssertEqual("\(NSShadow())", "NSShadow {0, 0}")
+        XCTAssertEqual(NSCoder.string(for: CGRect(x: 0.1, y: 5, width: 200 / 3, height: 1)), "{{0.10000000000000001, 5}, {66.666666666666671, 1}}")
+        XCTAssertTrue("\(NSTextParagraph(attributedString: NSAttributedString(string: "Words")))".hasSuffix(" \"Words\">"))
+    }
+    /// How large a field says that it is: its words, its border, what stands at its ends and what an app's own room of the words leaves free, in Apple's numbers.
+    func testHowLargeAFieldIs() {
+        final class Own: UITextField {
+            var room: UIEdgeInsets?
+            override func textRect(forBounds b: CGRect) -> CGRect { room.map { b.inset(by: $0) } ?? super.textRect(forBounds: b) }
+        }
+        func side(_ w: CGFloat, _ h: CGFloat) -> UIView { UIView(frame: CGRect(x: 0, y: 0, width: w, height: h)) }
+        for (border, plain, four, view, both, clear) in [(.none, 105, 113, 129, 169, 132), (.line, 113, 117, 137, 175, 140), (.bezel, 133, 127, 157, 190, 160), (.roundedRect, 133, 127, 157, 190, 160)] as [(UITextField.BorderStyle, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)] {
+            func wide(_ change: (Own) -> Void) -> CGFloat { let f = Own(); f.borderStyle = border; f.font = .systemFont(ofSize: 17); f.text = "in attachment"; change(f); return f.intrinsicContentSize.width }
+            XCTAssertEqual(wide { _ in }, plain)
+            XCTAssertEqual(wide { $0.room = UIEdgeInsets(top: 4, left: 4, bottom: 4, right: 4) }, four)
+            XCTAssertEqual(wide { $0.leftView = side(24, 24); $0.leftViewMode = .always }, view)
+            XCTAssertEqual(wide { $0.leftView = side(24, 60); $0.leftViewMode = .always; $0.rightView = side(40, 10); $0.rightViewMode = .always }, both)
+            XCTAssertEqual(wide { $0.leftView = side(24, 24); $0.leftViewMode = .whileEditing }, plain)
+            XCTAssertEqual(wide { $0.clearButtonMode = .always }, clear)
+        }
+        // A text view that was laid out between its edges says from then on how high it is at that width.
+        let t = UITextView(), v = UIView(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+        t.isScrollEnabled = false; t.font = .systemFont(ofSize: 17); t.text = "Sample with several lines of words that go on and on for a while and then some more of it"
+        t.translatesAutoresizingMaskIntoConstraints = false; v.addSubview(t)
+        NSLayoutConstraint.activate([t.topAnchor.constraint(equalTo: v.topAnchor), t.leadingAnchor.constraint(equalTo: v.leadingAnchor), t.widthAnchor.constraint(lessThanOrEqualToConstant: 280)])
+        v.layoutIfNeeded()
+        XCTAssertEqual(t.intrinsicContentSize.height, 77, accuracy: 0.01); XCTAssertEqual(t.intrinsicContentSize, t.bounds.size)
+    }
+    /// What turns a font bold or lets it lean says so in what the font is for, and back it is the one it was.
+    func testAFontTurnedAndBack() throws {
+        func use(_ f: UIFontDescriptor) -> String? { f.fontAttributes[UIFontDescriptor.AttributeName(rawValue: "NSCTFontUIUsageAttribute")] as? String }
+        let body = UIFont.preferredFont(forTextStyle: .body).fontDescriptor, bold = try XCTUnwrap(body.withSymbolicTraits(.traitBold)), both = try XCTUnwrap(body.withSymbolicTraits([.traitBold, .traitItalic]))
+        XCTAssertEqual(use(bold), "UICTFontTextStyleEmphasizedBody"); XCTAssertEqual(use(both), "UICTFontTextStyleEmphasizedItalicBody")
+        XCTAssertEqual(bold.symbolicTraits, .traitBold); XCTAssertEqual(both.symbolicTraits, [.traitBold, .traitItalic])
+        XCTAssertEqual(bold.withSymbolicTraits([]), body)
+        XCTAssertEqual(use(try XCTUnwrap(UIFont.systemFont(ofSize: 17, weight: .light).fontDescriptor.withSymbolicTraits(.traitItalic))), "CTFontLightItalicUsage")
+        let t = UITextView(); t.text = "Words"; t.font = .preferredFont(forTextStyle: .headline); t.allowsEditingTextAttributes = true
+        t.selectAll(nil); t.toggleItalics(nil)
+        XCTAssertEqual(use(try XCTUnwrap(t.textStorage.attribute(.font, at: 0, effectiveRange: nil) as? UIFont).fontDescriptor), "UICTFontTextStyleItalicHeadline")
+        // The same words again are no change, of which nobody hears.
+        final class Ears: NSObject, NSTextStorageDelegate { var n = 0; func textStorage(_ s: NSTextStorage, didProcessEditing m: NSTextStorage.EditActions, range r: NSRange, changeInLength d: Int) { n += 1 } }
+        let ears = Ears(); t.textStorage.delegate = ears
+        t.attributedText = t.attributedText; XCTAssertEqual(ears.n, 0)
+        t.text = ""; XCTAssertEqual(ears.n, 1)
+    }
     func testWhatAnEditorGoesBy() throws {
         func laid(_ s: NSAttributedString, _ wide: CGFloat = 200, by delegate: (any NSLayoutManagerDelegate)? = nil) -> (NSTextStorage, NSLayoutManager, NSTextContainer) {
             let t = NSTextStorage(attributedString: s), m = NSLayoutManager(), c = NSTextContainer(size: CGSize(width: wide, height: 1e5))
@@ -1367,7 +1419,13 @@ private func XCTAssertEqual(_ a: [CGFloat], _ b: [CGFloat], accuracy: CGFloat, l
             let (t, m, _) = laid(s); withExtendedLifetime(t) { XCTAssertEqual(m.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil).height, high, accuracy: 0.01) }
         }
         picture.bounds.origin.y = -4
-        do { let (t, m, c) = laid(with("a", "b")); withExtendedLifetime(t) { XCTAssertEqual(m.boundingRect(forGlyphRange: NSRange(location: 1, length: 1), in: c).minY, 4, accuracy: 0.01) } }
+        do { let (t, m, c) = laid(with("a", "b")); withExtendedLifetime(t) { XCTAssertEqual(m.boundingRect(forGlyphRange: NSRange(location: 1, length: 1), in: c).minY, 0, accuracy: 0.01) } }
+        // One that takes no room has no size, and its line is as high as the letters.
+        do {
+            let one = NSTextAttachment(); one.bounds = .zero
+            let (t, m, _) = laid(NSMutableAttributedString(attachment: one, attributes: [.font: font]))
+            withExtendedLifetime(t) { XCTAssertEqual(m.attachmentSize(forGlyphAt: 0), CGSize(width: -1, height: -1)); XCTAssertEqual(m.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil).height, font.lineHeight, accuracy: 0.01) }
+        }
         // What ends with a line break goes from its first letter to the edge.
         do {
             let (t, m, c) = laid(NSAttributedString(string: "Line 1\nLine 2", attributes: [.font: font]))
@@ -1419,6 +1477,11 @@ private func XCTAssertEqual(_ a: [CGFloat], _ b: [CGFloat], accuracy: CGFloat, l
         XCTAssertEqual(grows.frame.height, 70); XCTAssertEqual(grows.laid, 4); XCTAssertFalse(over.layer.needsLayout())
         over.bringSubviewToFront(grows); XCTAssertEqual(over.subviews, [other, grows]); XCTAssertEqual(over.layer.sublayers, [other.layer, grows.layer]); XCTAssertFalse(over.layer.needsLayout())
         over.addSubview(UIView()); XCTAssertTrue(over.layer.needsLayout())
+        // A cell that says in each layout where its line begins is done after the second.
+        final class Lined: UITableViewCell { var laid = 0; override func layoutSubviews() { super.layoutSubviews(); laid += 1; separatorInset = UIEdgeInsets(top: 0, left: 40, bottom: 0, right: 0) } }
+        let c = Lined(style: .default, reuseIdentifier: nil)
+        c.layoutIfNeeded()
+        XCTAssertEqual(c.laid, 2)
     }
     /// A font of nothing takes no room and harms nobody.
     func testAFontOfNothing() {

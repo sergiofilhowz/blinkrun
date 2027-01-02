@@ -1,5 +1,5 @@
 import XCTest
-import UIKit
+@_spi(Fingers) @_spi(Modules) import UIKit
 
 /// A month whose days are chosen and marked, and wheels with views of the app's own.
 @MainActor final class CalendarTests: XCTestCase {
@@ -89,6 +89,73 @@ import UIKit
         XCTAssertEqual(ears.chosen, ["+10", "-8"])
         XCTAssertEqual(many.selectedDates.map(\.day), [10])
     }
+    private func road(in v: UIView) -> UIScrollView? { v.subviews.lazy.compactMap { $0 as? UIScrollView ?? self.road(in: $0) }.first }
+    private func title(_ v: UICalendarView) -> String? { Asked.tree().first { $0.name == "DatePicker.Show" }?.value }
+    /// The months lie side by side: a finger pulls the next one in, and it is that one's turn as soon as more of it is seen.
+    func testMonthsArePulledIn() async throws {
+        let w = UIWindow.ofThePhone(), c = UICalendarView(frame: CGRect(x: 16, y: 100, width: 370, height: 420)), ears = Ears()
+        c.calendar = Calendar(identifier: .gregorian)
+        c.locale = Locale(identifier: "en_US")
+        c.visibleDateComponents = DateComponents(year: 2026, month: 2)
+        c.availableDateRange = DateInterval(start: c.calendar.date(from: DateComponents(year: 2026, month: 1, day: 5))!, end: c.calendar.date(from: DateComponents(year: 2026, month: 4, day: 2))!)
+        c.delegate = ears
+        w.addSubview(c)
+        w.makeKeyAndVisible()
+        w.layoutIfNeeded()
+        let s = try XCTUnwrap(road(in: c))
+        XCTAssertEqual([s.contentOffset.x, s.contentSize.width], [1110, 2590])
+        XCTAssertEqual(s.frame.minY, 256 / 3, accuracy: 0.001)
+        let f = Finger(CGPoint(x: 340, y: 350), in: w)
+        f.down(at: 0)
+        f.move(to: CGPoint(x: 300, y: 350), at: 0.1)
+        f.move(to: CGPoint(x: 180, y: 350), at: 0.3)
+        XCTAssertEqual(ears.chosen, [])
+        f.move(to: CGPoint(x: 120, y: 350), at: 0.4)
+        XCTAssertEqual(ears.chosen, ["from 2"])
+        XCTAssertEqual(c.visibleDateComponents.month, 3)
+        XCTAssertEqual(title(c), "March 2026")
+        f.up(at: 1)
+        await until { s.contentOffset.x == 1110 }
+        XCTAssertEqual(c.visibleDateComponents.month, 3)
+        // An arrow goes to the next one, which is the last that there is.
+        let ahead = try XCTUnwrap(arrows(c).last)
+        ahead.sendActions(for: .touchUpInside)
+        XCTAssertEqual(ears.chosen, ["from 2", "from 3"])
+        XCTAssertFalse(ahead.isEnabled)
+        await until { s.contentInset.right == -1110 }
+        XCTAssertEqual(s.contentInset.right, -1110)
+        XCTAssertEqual(s.contentInset.left, 0)
+        // By code nobody is told.
+        c.setVisibleDateComponents(DateComponents(year: 2026, month: 1), animated: true)
+        XCTAssertEqual(c.visibleDateComponents.month, 1)
+        XCTAssertEqual(s.contentOffset.x, 2220, accuracy: 1)
+        await until { s.contentOffset.x == 1110 }
+        XCTAssertEqual(title(c), "January 2026")
+        XCTAssertEqual(ears.chosen.count, 2)
+        w.isHidden = true
+    }
+    private func arrows(_ v: UIView) -> [UIControl] { v.subviews.flatMap { ($0 as? UIControl).map { [$0] } ?? arrows($0) }.filter { $0.accessibilityLabel == "Previous Month" || $0.accessibilityLabel == "Next Month" } }
+    /// Where weeks are chosen the first and the last have all of their days; where there is little room the names of the days keep theirs from the edges, and wide ones are letters.
+    func testWeeksAndNarrowMonths() throws {
+        let c = UICalendarView(frame: CGRect(x: 16, y: 100, width: 300, height: 400)), week = UICalendarSelectionWeekOfYear(delegate: nil)
+        c.calendar = Calendar(identifier: .gregorian)
+        c.locale = Locale(identifier: "fr_FR")
+        c.visibleDateComponents = DateComponents(year: 2027, month: 2)
+        c.selectionBehavior = week
+        put(c)
+        // Another language doesn't change the day that a week begins with.
+        let before = try XCTUnwrap(day("dimanche 31 janvier", in: c)), after = try XCTUnwrap(day("samedi 6 mars", in: c))
+        XCTAssertEqual(before.frame.minY, 1)
+        XCTAssertEqual(before.frame.minX, 3.5, accuracy: 1)
+        XCTAssertEqual(after.frame.maxX, 296, accuracy: 1)
+        (before as? UIControl)?.sendActions(for: .touchUpInside)
+        XCTAssertEqual(week.selectedWeekOfYear?.weekOfYear, 6)
+        let p = UIDatePicker()
+        p.datePickerMode = .date
+        p.preferredDatePickerStyle = .inline
+        XCTAssertEqual(p.sizeThatFits(CGSize(width: 370, height: 1000)), CGSize(width: 320, height: 324))
+    }
+    private func day(_ name: String, in v: UIView) -> UIView? { v.accessibilityLabel?.lowercased() == name ? v : v.subviews.lazy.compactMap { self.day(name, in: $0) }.first }
     func testAWheelShowsViewsOfTheApp() throws {
         let p = UIPickerView(frame: CGRect(x: 0, y: 100, width: 402, height: 216)), ears = Ears()
         (p.dataSource, p.delegate) = (ears, ears)

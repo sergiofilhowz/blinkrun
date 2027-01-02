@@ -95,6 +95,31 @@ import XCTest
         XCTAssertGreaterThan(try place("Edit").width, 50)
     }
 
+    /// What is in a row makes room for its sign on a spring, and doesn't jump; what comes to its end is there at once.
+    func testARowMakesRoomForItsSign() async throws {
+        final class Ends: UITableViewController {
+            override func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { 1 }
+            override func tableView(_ t: UITableView, cellForRowAt i: IndexPath) -> UITableViewCell { let c = UITableViewCell(); c.textLabel?.text = "Row"; (c.accessoryType, c.editingAccessoryType) = (.disclosureIndicator, .checkmark); return c }
+        }
+        let t = Ends(style: .insetGrouped)
+        shows(t)
+        let c = try XCTUnwrap(t.tableView.cellForRow(at: [0, 0])), own = c.contentView, from = own.frame.minX
+        func seen() -> CGFloat { (own.layer.presentation() ?? own.layer).frame.minX }
+        CATransaction.flush()
+        t.tableView.setEditing(true, animated: true)
+        let to = own.frame.minX
+        // As it is in the first picture of that
+        CATransaction.flush()
+        XCTAssertNotEqual(from, to)
+        XCTAssertEqual(seen(), from, accuracy: abs(from - to) / 3)
+        for v in c.subviews where v !== own && !v.isHidden { XCTAssertEqual((v.layer.presentation() ?? v.layer).frame, v.frame, "\(type(of: v))") }
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(seen(), to, accuracy: 0.1)
+        t.tableView.setEditing(false, animated: false)
+        CATransaction.flush()
+        XCTAssertEqual(seen(), from, accuracy: 0.1)
+    }
+
     /// Words stand at the right of a label, whatever their letters are, and where they are told to.
     func testWordsOfALabel() throws {
         func inked(_ a: NSTextAlignment) throws -> Int {
@@ -120,7 +145,8 @@ import XCTest
         shows(c)
         let all = Asked.tree().filter { $0.kind == .button && d.frame.contains($0.frame) && $0.frame.width < d.frame.width - 1 }.map(\.frame).sorted { $0.minX < $1.minX }
         XCTAssertEqual(all.count, 2)
-        XCTAssertEqual([all[0].minX, all[1].maxX], [d.frame.minX, d.frame.maxX])
+        XCTAssertEqual(all[0].minX, d.frame.minX, accuracy: 0.01)
+        XCTAssertEqual(all[1].maxX, d.frame.maxX, accuracy: 0.01)
         // A time is shorter than a date.
         XCTAssertLessThan(all[0].width, all[1].width)
     }

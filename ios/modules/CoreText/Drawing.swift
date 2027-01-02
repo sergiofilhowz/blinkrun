@@ -36,7 +36,6 @@ extension CTFont: SizedFont {
     /// How far its letters lean to the right on their way up.
     public var slant: CGFloat { matrix.c + (leans ? Self.lean : 0) }
     private static let lean: CGFloat = 0.176
-    var leans: Bool { isSystem && Int(number(descriptor.traits[kCTFontSymbolicTrait]) ?? 0) & 1 != 0 }
     /// How many times as high an x is as in our letters with serifs, which are those of the system's font at 17 points. That one calls its own lower than it draws
     /// them in large sizes.
     private var smallOnes: CGFloat {
@@ -49,8 +48,10 @@ extension CTFont: SizedFont {
     private var leansByItself: Bool { face?.isItalic ?? (leans && system == .serif) }
     /// The same letters without what its matrix does to them.
     public var upright: CTFont { CTFont(descriptor.matrix == nil ? descriptor : descriptor.adding([kCTFontMatrixAttribute: NSNull()]), size: size) }
+    /// What draws its letters where its matrix makes them wider or higher, before that is done to them. Nil where it does no more than make them lean.
+    public var loose: CTFont? { matrix.a == 1 && matrix.d == 1 || matrix.a == 0 ? nil : CTFont(upright.descriptor, size: size, matrix: CGAffineTransform(a: 1, b: 0, c: matrix.c / matrix.a, d: 1, tx: 0, ty: 0)) }
     /// How wide a glyph is. Those of the system's font have the number of their letter.
-    public func advance(ofGlyph g: CGGlyph) -> CGFloat { if let file { return cut.map { CGFloat($0.width(g)) * size / CGFloat(file.unitsPerEm) } ?? 0 }; return Clusters.text(g) == nil ? advance(UInt32(g)) : picture.advance }
+    public func advance(ofGlyph g: CGGlyph) -> CGFloat { if let file { return cut.map { CGFloat($0.width(g)) * size * matrix.a / CGFloat(file.unitsPerEm) } ?? 0 }; return Clusters.text(g) == nil ? advance(UInt32(g)) : picture.advance }
     func isPicture(ofGlyph g: CGGlyph) -> Bool { file == nil && (Clusters.text(g) != nil || isPicture(UInt32(g))) }
     /// The font that has a letter: this one, the ones it names for what it lacks, or the system's.
     public func having(_ c: UInt32) -> CTFont {
@@ -81,7 +82,8 @@ extension CTFont: SizedFont {
 
     /// The shapes of glyphs, y up, at the font's size. Those of the system's font are our letters', as wide as its own; an emoji has none.
     @_spi(Modules) public func outlines(_ all: [CGGlyph]) -> [CGPath] {
-        file != nil ? DisplayList.outlines(self, size: size, all) : DisplayList.outlines(self, size: size, all.map { Clusters.text($0) == nil ? $0 : 0x20 }, wide: all.map { advance(ofGlyph: $0) })
+        if let loose { return loose.outlines(all).map { p in let out = CGMutablePath(); out.addPath(p, transform: CGAffineTransform(scaleX: matrix.a, y: matrix.d)); return out } }
+        return file != nil ? DisplayList.outlines(self, size: size, all) : DisplayList.outlines(self, size: size, all.map { Clusters.text($0) == nil ? $0 : 0x20 }, wide: all.map { advance(ofGlyph: $0) })
     }
     /// How wide a letter with all that belongs to it is.
     func advance(ofLetter text: String) -> CGFloat {
@@ -93,13 +95,28 @@ extension CTFont: SizedFont {
     /// The line under words: how far its middle is below the one they stand on, as a number below zero, and how thick it is.
     var underline: (position: CGFloat, thickness: CGFloat) {
         if let face { return (face.under.position * size, face.under.thickness * size) }
-        guard let file, let post = file.tables["post"] else { return (-size * 0.135, size * (0.0625 + 0.0885 * max(-0.4, weight))) }
+        guard let file, let post = file.tables["post"] else { return ownUnderline }
         func i16(_ at: Int) -> CGFloat { at + 1 < file.bytes.count ? CGFloat(Int16(bitPattern: UInt16(file.bytes[at]) << 8 | UInt16(file.bytes[at + 1]))) : 0 }
         return (i16(post + 8) * size / CGFloat(file.unitsPerEm), i16(post + 10) * size / CGFloat(file.unitsPerEm))
     }
 
+    /// That of the system's fonts, as an iPhone tells it: with serifs it is thinner for its size the larger the letters are, and where all letters are as wide it is the same for every weight.
+    private var ownUnderline: (position: CGFloat, thickness: CGFloat) {
+        switch system {
+        case .mono: return (-size * 0.09766, size * 0.04883)
+        case .serif:
+            let bold = Self.between(weight, [(0, 0), (0.23, 0.18), (0.3, 0.315), (0.4, 0.512), (0.56, 0.767), (0.62, 1)])
+            let thin = Self.between(size, [(11, 0.04639), (20, 0.0434), (28, 0.0409), (48, 0.03508), (80, 0.02705), (200, 0.01084)]), fat = Self.between(size, [(11, 0.0703), (20, 0.0659), (28, 0.06229), (48, 0.05379), (80, 0.04203), (200, 0.01836)])
+            let up = Self.between(size, [(11, 0.1162), (20, 0.11555), (28, 0.11504), (48, 0.11377), (80, 0.11201), (200, 0.1085)]), low = Self.between(size, [(11, 0.1058), (20, 0.1075), (28, 0.10893), (48, 0.11229), (80, 0.11694), (200, 0.12628)])
+            return (-size * (up + (low - up) * bold), size * (thin + (fat - thin) * bold))
+        default:
+            return (-size * Self.between(weight, [(-0.8, 0.16944), (-0.6, 0.16553), (-0.4, 0.15752), (0, 0.15137), (0.23, 0.146), (0.3, 0.14209), (0.4, 0.13672), (0.56, 0.12891), (0.62, 0.12207)]),
+                size * Self.between(weight, [(-0.8, 0.02156), (-0.6, 0.02957), (-0.4, 0.04599), (0, 0.05859), (0.23, 0.07113), (0.3, 0.08024), (0.4, 0.09277), (0.56, 0.111), (0.62, 0.12695)]))
+        }
+    }
+
     /// The line through words: how far its middle is above the one they stand on.
-    public var strike: CGFloat { isSystem ? size * 0.264 + 0.3 : xHeightOfFile / 2 }
+    public var strike: CGFloat { xHeightOfFile / 2 }
 
     /// Where there is ink of glyphs and letters that are written, y down. An accent is no wider than its letter.
     private func inks(_ glyphs: [(CGGlyph, CGPoint)], _ letters: [ListLetter]) -> [CGRect] {
@@ -112,8 +129,15 @@ extension CTFont: SizedFont {
         return out
     }
     /// Writes letters into a list. `pens`: where each UTF-16 unit starts, from `x` on; `y` is the line that they stand on, and goes down.
-    public func write(_ units: ArraySlice<UInt16>, pens: (Int) -> CGFloat, x: CGFloat, y: CGFloat, ink: Ink, line: CGFloat? = nil, opacity: CGFloat = 1, spaced: Bool = false, into list: DisplayList) {
-        let joined = line == nil ? joined(units, spaced: spaced) : []
+    public func write(_ given: ArraySlice<UInt16>, pens: (Int) -> CGFloat, x: CGFloat, y: CGFloat, ink: Ink, line: CGFloat? = nil, opacity: CGFloat = 1, spaced: Bool = false, into list: DisplayList) {
+        if let loose {
+            let was = list.inked, by = CGAffineTransform(a: matrix.a, b: 0, c: 0, d: matrix.d, tx: x, ty: y)
+            if was != nil { list.inked = .null } else { list.save(); list.transform(by) }
+            loose.write(given, pens: { pens($0) / matrix.a }, x: 0, y: 0, ink: ink, line: line, opacity: opacity, spaced: spaced, into: list)
+            if let was { list.inked = was.union(list.inked!.applying(by)) } else { list.restore() }
+            return
+        }
+        let units = raised(given) ?? given, joined = line == nil ? joined(units, spaced: spaced) : []
         var next = 0, done = 0, i = units.startIndex, glyphs: [(CGGlyph, CGPoint)] = [], letters: [ListLetter] = [], font = self
         func flush() {
             if let all = list.inked { list.inked = font.inks(glyphs, letters).reduce(all) { $0.union($1) }; (glyphs, letters) = ([], []); return }

@@ -38,7 +38,10 @@ extension AttributeScopes.FoundationAttributes {
         public typealias Value = Component; public static let name = "Foundation.ByteCountAttribute"
     }
 }
-extension AttributeDynamicLookup { public subscript<T: AttributedStringKey>(dynamicMember path: KeyPath<AttributeScopes.FoundationAttributes.NumberFormatAttributes, T>) -> T { self[T.self] } }
+extension AttributeDynamicLookup {
+    public subscript<T: AttributedStringKey>(dynamicMember path: KeyPath<AttributeScopes.FoundationAttributes.NumberFormatAttributes, T>) -> T { self[T.self] }
+    public subscript<T: AttributedStringKey>(dynamicMember path: KeyPath<AttributeScopes.FoundationAttributes.LocalizedStringArgumentAttributes, T>) -> T { self[T.self] }
+}
 private typealias Scope = AttributeScopes.FoundationAttributes
 
 // MARK: Pieces
@@ -208,7 +211,13 @@ extension Date.FormatStyle {
     public var attributedStyle: Attributed { attributed }
 }
 extension Date.VerbatimFormatStyle {
-    public struct Attributed: FormatStyle, Sendable { var base: Date.VerbatimFormatStyle; public func format(_ v: Date) -> AttributedString { base.attributed(v) }; public func locale(_ l: Locale) -> Self { Self(base: base.locale(l)) } }
+    @dynamicMemberLookup public struct Attributed: FormatStyle, Sendable {
+        var base: Date.VerbatimFormatStyle
+        public func format(_ v: Date) -> AttributedString { base.attributed(v) }
+        public func locale(_ l: Locale) -> Self { Self(base: base.locale(l)) }
+        public subscript<T>(dynamicMember k: KeyPath<Date.VerbatimFormatStyle, T>) -> T { base[keyPath: k] }
+        public subscript<T>(dynamicMember k: WritableKeyPath<Date.VerbatimFormatStyle, T>) -> T { get { base[keyPath: k] } set { base[keyPath: k] = newValue } }
+    }
     public var attributed: Attributed { Attributed(base: self) }
     public var attributedStyle: Attributed { attributed }
 }
@@ -233,12 +242,33 @@ extension ByteCountFormatStyle {
     public var attributed: Attributed { Attributed(style: self) }
 }
 extension Measurement where UnitType: Dimension {
-    public struct AttributedStyle: Foundation.FormatStyle, Sendable { var style: FormatStyle; public func format(_ v: Measurement) -> AttributedString { AttributedString(marked: style.text(v, marks: true), style.locale.held) }; public func locale(_ l: Locale) -> Self { Self(style: style.locale(l)) } }
+    @dynamicMemberLookup public struct AttributedStyle: Foundation.FormatStyle, Sendable {
+        var style: FormatStyle
+        public func format(_ v: Measurement) -> AttributedString { AttributedString(marked: style.text(v, marks: true), style.locale.held) }
+        public func locale(_ l: Locale) -> Self { Self(style: style.locale(l)) }
+        public subscript<T>(dynamicMember k: KeyPath<FormatStyle, T>) -> T { style[keyPath: k] }
+        public subscript<T>(dynamicMember k: WritableKeyPath<FormatStyle, T>) -> T { get { style[keyPath: k] } set { style[keyPath: k] = newValue } }
+    }
 }
 extension Measurement.FormatStyle { public var attributed: Measurement.AttributedStyle { Measurement.AttributedStyle(style: self) } }
-extension Measurement.FormatStyle.ByteCount {
-    public struct Attributed: FormatStyle, Sendable { var style: ByteCountFormatStyle; public func format(_ v: Measurement<UnitInformationStorage>) -> AttributedString { style.attributed.format(Int64(v.converted(to: .bytes).value)) }; public func locale(_ l: Locale) -> Self { Self(style: style.locale(l)) } }
-    public var attributed: Attributed { Attributed(style: held) }
+extension Measurement.FormatStyle.ByteCount { public var attributed: Measurement.AttributedStyle.ByteCount { Measurement.AttributedStyle.ByteCount(held: held) } }
+extension Measurement.AttributedStyle where UnitType == UnitInformationStorage {
+    public struct ByteCount: Foundation.FormatStyle, Sendable {
+        public typealias Style = ByteCountFormatStyle.Style
+        public typealias Units = ByteCountFormatStyle.Units
+        var held: ByteCountFormatStyle
+        init(held: ByteCountFormatStyle) { self.held = held }
+        public init(style: Style, allowedUnits: Units, spellsOutZero: Bool, includesActualByteCount: Bool, locale: Locale) {
+            held = ByteCountFormatStyle(style: style, allowedUnits: allowedUnits, spellsOutZero: spellsOutZero, includesActualByteCount: includesActualByteCount, locale: locale)
+        }
+        public var style: Style { get { held.style } set { held.style = newValue } }
+        public var allowedUnits: Units { get { held.allowedUnits } set { held.allowedUnits = newValue } }
+        public var spellsOutZero: Bool { get { held.spellsOutZero } set { held.spellsOutZero = newValue } }
+        public var includesActualByteCount: Bool { get { held.includesActualByteCount } set { held.includesActualByteCount = newValue } }
+        public var locale: Locale { get { held.locale } set { held.locale = newValue } }
+        public func format(_ v: Measurement<UnitInformationStorage>) -> AttributedString { held.attributed.format(Int64(v.converted(to: .bytes).value)) }
+        public func locale(_ l: Locale) -> Self { var s = self; s.held.locale = l; return s }
+    }
 }
 extension PersonNameComponents {
     public struct AttributedStyle: Foundation.FormatStyle, Sendable {

@@ -7,7 +7,7 @@ nonisolated(unsafe) public let kCTFontFeatureTypeIdentifierKey = "CTFeatureTypeI
 nonisolated(unsafe) public let kCTFontMatrixAttribute = "NSCTFontMatrixAttribute" as CFString, kCTFontWeightTrait = "NSCTFontWeightTrait" as CFString, kCTFontSymbolicTrait = "NSCTFontSymbolicTrait" as CFString
 
 @_foreign public enum CTFontOrientation: UInt32, Sendable { case `default`, horizontal, vertical }
-@_foreign public enum CTFontManagerScope: UInt32, Sendable { case none, process, persistent, session }
+@_foreign public enum CTFontManagerScope: UInt32, Sendable { case none, process, persistent, session; public static var user: Self { .persistent } }
 @_foreign public enum CTFontManagerError: Int, Sendable { case fileNotFound = 101, insufficientPermissions, unrecognizedFormat, invalidFontData, alreadyRegistered, exceededResourceLimit, assetNotFound, notRegistered = 201, inUse, systemRequired, registrationFailed = 301, missingEntitlement, insufficientInfo, cancelledByUser, duplicatedName, invalidFilePath, unsupportedScope }
 
 public func CTFontManagerRegisterFontsForURL(_ url: CFURL, _ scope: CTFontManagerScope, _ error: UnsafeMutablePointer<Unmanaged<CFError>?>?) -> Bool {
@@ -129,7 +129,7 @@ public final class CTLine: _CTKind, @unchecked Sendable {
         let first = units.isEmpty ? 0 : way(0), ways = Ways(units, ways: way, turned: first == 2)
         isLeftward = ways.map { $0.level(ofParagraphAt: 0) & 1 == 1 } ?? false
         self.ways = ways
-        var at = 0, last: (CTRun, UInt32)?, tab: (run: CTRun, glyph: Int, at: CGFloat, room: CGFloat, part: CGFloat)?
+        var at = 0, last: (CTRun, UInt32)?, wasApart = false, tab: (run: CTRun, glyph: Int, at: CGFloat, room: CGFloat, part: CGFloat)?
         /// What stands after a tab that words end at, or have their middle at, goes back before it, as far as there is room.
         func settle() {
             guard let t = tab, let first = runs.firstIndex(where: { $0 === t.run }) else { return }
@@ -155,7 +155,15 @@ public final class CTLine: _CTKind, @unchecked Sendable {
             let kern = (number(a[NSAttributedString.Key(rawValue: "CTTracking")]) ?? number(a[.init(kCTKernAttributeName as String)])).map { CGFloat($0) } ?? 0
             units = font.composed(units, at..<end)
             // Nothing at all between the letters is not even what the font has between some.
+            // Nothing comes nearer to dots that stand for words that had no room.
+            let isDots = a[NSAttributedString.Key("BlinkrunDots")] != nil
+            let apart = !font.staysInPairs && (number(a[.init(kCTLigatureAttributeName as String)]) == 0 || number(a[NSAttributedString.Key(rawValue: "CTTracking")]) ?? 0 != 0)
+            if isDots || apart != wasApart { last = nil }
+            wasApart = apart
+            defer { if isDots { last = nil } }
             let pairs = number(a[NSAttributedString.Key(rawValue: "CTTracking")]) != nil || number(a[.init(kCTKernAttributeName as String)]) != 0
+            if !pairs { last = nil }
+            defer { if !pairs { last = nil } }
             let joined = font.joined(units[at..<end], spaced: kern != 0, ways), arabic = ways == nil ? [:] : font.arabic(units, at..<end)
             var next = 0
             while at < end {
@@ -180,15 +188,16 @@ public final class CTLine: _CTKind, @unchecked Sendable {
                 // An emoji is one glyph with all that belongs to it.
                 let said = at + n < end ? UInt32(units[at + n]) : 0, isPicture = has.file == nil && has.isPicture(c, then: said)
                 let writer = !has.isSystem ? nil : isPicture ? Writers.pictures : Writers.name(of: c)
-                if runs.last?.font !== has || runs.last?.source !== font || runs.last!.start < r.location || turns(at) || writer != nil && runs.last!.writer != nil && runs.last!.writer != writer { var b = a; b[.init(kCTFontAttributeName as String)] = has; runs.append(CTRun(has, font, b, at)); last = nil }
+                if runs.last?.font !== has || runs.last?.source !== font || runs.last!.start < r.location || turns(at) || writer != nil && runs.last!.writer != nil && runs.last!.writer != writer { var b = a; b[.init(kCTFontAttributeName as String)] = has; if last.map({ turns(at) || $0.0.font != has || writer != nil && $0.0.writer != nil && $0.0.writer != writer }) ?? true { last = nil }; runs.append(CTRun(has, font, b, at)) }
                 let run = runs[runs.count - 1]
                 if run.writer == nil { run.writer = writer }
                 // Nor is one that is told to be a letter two.
                 if said == 0xFE0E, has.file == nil, has.isPicture(c), !isPicture { n += 1 }
                 if isPicture { n = String(decoding: units[at..<min(end, at + 40)], as: UTF16.self).first!.utf16.count }
-                let text = ways?.turned[at].map { String(decoding: [$0], as: UTF16.self) } ?? String(decoding: units[at..<at + n], as: UTF16.self)
+                let text = ways?.turned[at].map { String(decoding: [$0], as: UTF16.self) } ?? (c == UInt32(CTFont.raised) ? ":" : String(decoding: units[at..<at + n], as: UTF16.self))
                 var nearer: CGFloat = 0
-                if let (_, before) = last, arabic[at] == nil {
+                // Two stand nearer whatever else changes between them, as long as the font doesn't.
+                if let (by, before) = last, arabic[at] == nil {
                     var k = pairs ? has.kern(before, c) : 0
                     if before >= 0x94D, c < 0x1800, run.texts.count > 1 {
                         let sign = run.texts.lastIndex { $0.utf16.first.map { UInt32($0) == before } ?? false } ?? 0
@@ -196,8 +205,8 @@ public final class CTLine: _CTKind, @unchecked Sendable {
                     }
                     // Read from the right, it is the letter to the left that is nearer.
                     if k != 0, let ways, ways.isLeftward(at) { nearer = k; run.closes[run.glyphs.count] = k } else {
-                        if k != 0 { run.pairs[run.advances.count - 1] = k }
-                        run.advances[run.advances.count - 1] += k
+                        if k != 0 { by.pairs[by.advances.count - 1] = k }
+                        by.advances[by.advances.count - 1] += k
                         width += k
                     }
                 }
@@ -479,7 +488,10 @@ public func CTTypesetterSuggestLineBreakWithOffset(_ t: CTTypesetter, _ start: C
 public func CTTypesetterSuggestClusterBreak(_ t: CTTypesetter, _ start: CFIndex, _ width: Double) -> CFIndex { t.letters(start, width, byLetter: true) }
 public func CTTypesetterSuggestClusterBreakWithOffset(_ t: CTTypesetter, _ start: CFIndex, _ width: Double, _ offset: Double) -> CFIndex { t.letters(start, width - offset, byLetter: true) }
 @_foreign public enum CTWritingDirection: Int8, Sendable { case natural = -1, leftToRight, rightToLeft }
-@_foreign public enum CTParagraphStyleSpecifier: UInt32, Sendable { case alignment, firstLineHeadIndent, headIndent, tailIndent, tabStops, defaultTabInterval, lineBreakMode, lineHeightMultiple, maximumLineHeight, minimumLineHeight, lineSpacing, paragraphSpacing, paragraphSpacingBefore, baseWritingDirection, maximumLineSpacing, minimumLineSpacing, lineSpacingAdjustment, lineBoundsOptions }
+@_foreign public enum CTParagraphStyleSpecifier: UInt32, Sendable { case alignment, firstLineHeadIndent, headIndent, tailIndent, tabStops, defaultTabInterval, lineBreakMode, lineHeightMultiple, maximumLineHeight, minimumLineHeight, _lineSpacing, paragraphSpacing, paragraphSpacingBefore, baseWritingDirection, maximumLineSpacing, minimumLineSpacing, lineSpacingAdjustment, lineBoundsOptions, count
+    /// Still there by its number, but no name for a phone's apps.
+    @available(iOS, unavailable, message: "See documentation for replacements") public static var lineSpacing: Self { ._lineSpacing }
+}
 @_foreign public struct CTParagraphStyleSetting { public var spec: CTParagraphStyleSpecifier, valueSize: Int, value: UnsafeRawPointer; public init(spec: CTParagraphStyleSpecifier, valueSize: Int, value: UnsafeRawPointer) { (self.spec, self.valueSize, self.value) = (spec, valueSize, value) } }
 public final class CTParagraphStyle: _CTKind, @unchecked Sendable { public var _cfType: CFTypeID { 301 }; public let settings: [CTParagraphStyleSpecifier: Data]; let stops: [CTTextTab]?; public var _values: AnyHashable? { [settings, stops] as [AnyHashable?] }; init(_ s: [CTParagraphStyleSpecifier: Data], _ tabs: [CTTextTab]?) { (settings, stops) = (s, tabs) } }
 public func CTParagraphStyleGetTypeID() -> CFTypeID { 301 }

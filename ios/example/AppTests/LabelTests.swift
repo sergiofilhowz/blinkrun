@@ -113,4 +113,22 @@ import XCTest
         for l in [a, b] { l.numberOfLines = 0 }
         XCTAssertEqual(b.sizeThatFits(CGSize(width: 144, height: 0)).height, a.sizeThatFits(CGSize(width: 120, height: 0)).height + 10)
     }
+    /// What its first letter looks like is the label's own look from then on, and what is said of the label later holds for all.
+    func testALooksItsWordsGive() {
+        let big = UIFont.systemFont(ofSize: 22, weight: .heavy), p = NSMutableParagraphStyle(), l = UILabel()
+        (p.alignment, p.lineBreakMode) = (.center, .byClipping)
+        l.attributedText = NSAttributedString(string: "Words", attributes: [.font: big, .foregroundColor: UIColor.systemRed, .paragraphStyle: p])
+        XCTAssertEqual([l.font, l.textColor], [big, UIColor.systemRed] as [NSObject])
+        XCTAssertEqual([l.textAlignment.rawValue, l.lineBreakMode.rawValue], [NSTextAlignment.center.rawValue, NSLineBreakMode.byClipping.rawValue])
+        l.text = "Others"
+        XCTAssertEqual(l.font, big)
+        let m = UILabel(), mixed = NSMutableAttributedString(string: "One two")
+        mixed.addAttribute(.font, value: big, range: NSRange(location: 4, length: 3))
+        m.attributedText = mixed
+        XCTAssertEqual(m.font, .systemFont(ofSize: 17))
+        m.font = .systemFont(ofSize: 11)
+        var whole = NSRange()
+        XCTAssertEqual(m.attributedText?.attribute(.font, at: 0, longestEffectiveRange: &whole, in: NSRange(location: 0, length: 7)) as? UIFont, .systemFont(ofSize: 11))
+        XCTAssertEqual(whole.length, 7)
+    }
 }

@@ -156,7 +156,8 @@ fn asks_for_places(makers: List<project::Module>, io: std::Io) Map<String, bool>
 }
 
 // Reads what the plan's modules declare, with what is known so far, for what is still to be asked.
-// No module of Apple's is read for that: a macro is given texts, not types.
+// No module of Apple's is read for that, as a macro is given texts, not types: what is asked with
+// `canImport` is only whether there is one of that name.
 fn still_to_ask(
     plan: project::Plan,
     known: Map<String, lang::Expansion>,
@@ -164,6 +165,8 @@ fn still_to_ask(
 ) List<lang::Wish>!Failure {
     var all: sources::Sources = try modules_of(plan.modules, io)
     all.expansions = known.clone()
+    all.by_name = true
+    try add_library(mut all, io)
     var names = List<String>.new()
     for one in plan.modules {
         names->push(one.name.clone())

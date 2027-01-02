@@ -21,12 +21,22 @@ extension UIWindow {
         return at
     }
 }
+/// An app whose Info.plist says that its controllers have no say in it sets it itself, as it was before they did.
+@MainActor enum OwnHour {
+    private static let info = Bundle.main.infoDictionary ?? [:]
+    static let isSo = info["UIViewControllerBasedStatusBarAppearance"] as? Bool == false
+    static var style: UIStatusBarStyle = ["UIStatusBarStyleLightContent": .lightContent, "UIStatusBarStyleDarkContent": .darkContent][info["UIStatusBarStyle"] as? String ?? ""] ?? .default, hides = info["UIStatusBarHidden"] as? Bool ?? false
+}
+extension UIWindow {
+    var hourStyle: UIStatusBarStyle { OwnHour.isSo ? OwnHour.style : front?.preferredStatusBarStyle ?? .default }
+    var hidesHour: Bool { OwnHour.isSo ? OwnHour.hides : front?.prefersStatusBarHidden == true }
+}
 extension Looks {
     /// Black or white, by what is below: each side for itself, unless the controller says which.
     static func status(into list: DisplayList, _ w: UIWindow?, width: CGFloat) {
         let front = w?.front
-        guard front?.prefersStatusBarHidden != true else { return }
-        let style = front?.preferredStatusBarStyle ?? .default, traits = front?.traitCollection ?? w?.traitCollection ?? .current
+        guard w?.hidesHour != true else { return }
+        let style = w?.hourStyle ?? .default, traits = front?.traitCollection ?? w?.traitCollection ?? .current
         func side(_ room: CGRect, _ draw: (DisplayList, CGColor) -> Void) {
             func drawn(_ gray: CGFloat) -> DisplayList { let l = DisplayList(); draw(l, CGColor(gray: gray, alpha: 1)); return l }
             switch style {

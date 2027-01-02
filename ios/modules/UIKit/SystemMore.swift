@@ -19,7 +19,8 @@ extension UIApplication {
     public func setMinimumBackgroundFetchInterval(_ t: TimeInterval) {}
     public class var backgroundFetchIntervalMinimum: TimeInterval { 0 }
     public class var backgroundFetchIntervalNever: TimeInterval { .greatestFiniteMagnitude }
-    public var statusBarFrame: CGRect { UIStatusBarManager().statusBarFrame }
+    /// It tells nothing any more since iOS 27.
+    public var statusBarFrame: CGRect { .null }
     public var isStatusBarHidden: Bool { UIStatusBarManager().isStatusBarHidden }
     /// It was a little wheel beside the clock once, and is nothing now.
     public var isNetworkActivityIndicatorVisible: Bool { get { AppMore.turns } set { AppMore.turns = newValue } }

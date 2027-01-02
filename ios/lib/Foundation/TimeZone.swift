@@ -310,7 +310,10 @@ final class Zone: @unchecked Sendable {
     }
 }
 
-open class NSTimeZone: NSObject, NSCopying, @unchecked Sendable {
+open class NSTimeZone: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    public required init?(coder c: NSCoder) { unready("a time zone from an archive") }
+    open func encode(with c: NSCoder) { unready("a time zone in an archive") as Void }
+    public class var supportsSecureCoding: Bool { true }
     @_foreign("NSTimeZoneNameStyle") public enum NameStyle: Int, Sendable { case standard, shortStandard, daylightSaving, shortDaylightSaving, generic, shortGeneric }
     let held: TimeZone
     init(_ t: TimeZone) { held = t }

@@ -282,7 +282,7 @@ public nonisolated struct Color: Hashable, Basic, CustomStringConvertible, Senda
         case .lit(let c, let l): "\(c)\(l)"
         case .fixed(let r): "\(r)"
         case .ui(let c): "\(c)"
-        case .faded(let c, let o): "\(Int(o * 100))% \(c)"
+        case .faded(let c, let o): "\(Int((o * 100).rounded()))% \(c)"
         default: "\(own)"
         }
     }

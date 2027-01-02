@@ -40,10 +40,11 @@ import CoreGraphics
     public func constraint(lessThanOrEqualToSystemSpacingAfter a: NSLayoutXAxisAnchor, multiplier m: CGFloat) -> NSLayoutConstraint { bind(.lessThanOrEqual, a, Self.space * m) }
 }
 @MainActor @preconcurrency public final class NSLayoutYAxisAnchor: NSLayoutAnchor<NSLayoutYAxisAnchor> {
+    private func below(_ r: NSLayoutConstraint.Relation, _ a: NSLayoutYAxisAnchor, _ m: CGFloat) -> NSLayoutConstraint { let k = bind(r, a, Self.space * m); k.lines = m; return k }
     public func anchorWithOffset(to a: NSLayoutYAxisAnchor) -> NSLayoutDimension { let s = AnchorGap(self, a); return NSLayoutDimension(s.from, .height, s) }
-    public func constraint(equalToSystemSpacingBelow a: NSLayoutYAxisAnchor, multiplier m: CGFloat) -> NSLayoutConstraint { bind(.equal, a, Self.space * m) }
-    public func constraint(greaterThanOrEqualToSystemSpacingBelow a: NSLayoutYAxisAnchor, multiplier m: CGFloat) -> NSLayoutConstraint { bind(.greaterThanOrEqual, a, Self.space * m) }
-    public func constraint(lessThanOrEqualToSystemSpacingBelow a: NSLayoutYAxisAnchor, multiplier m: CGFloat) -> NSLayoutConstraint { bind(.lessThanOrEqual, a, Self.space * m) }
+    public func constraint(equalToSystemSpacingBelow a: NSLayoutYAxisAnchor, multiplier m: CGFloat) -> NSLayoutConstraint { below(.equal, a, m) }
+    public func constraint(greaterThanOrEqualToSystemSpacingBelow a: NSLayoutYAxisAnchor, multiplier m: CGFloat) -> NSLayoutConstraint { below(.greaterThanOrEqual, a, m) }
+    public func constraint(lessThanOrEqualToSystemSpacingBelow a: NSLayoutYAxisAnchor, multiplier m: CGFloat) -> NSLayoutConstraint { below(.lessThanOrEqual, a, m) }
 }
 @MainActor @preconcurrency public final class NSLayoutDimension: NSLayoutAnchor<NSLayoutDimension> {
     public func constraint(equalToConstant c: CGFloat) -> NSLayoutConstraint { bind(.equal, nil, c) }
@@ -63,7 +64,26 @@ import CoreGraphics
     public let firstAttribute: Attribute, secondAttribute: Attribute, relation: Relation, multiplier: CGFloat
     public private(set) weak var firstItem: AnyObject?
     public private(set) weak var secondItem: AnyObject?
-    open var constant: CGFloat { didSet { if constant != oldValue { holder?.tiesChanged() } } }
+    open var constant: CGFloat { get { lines.flatMap(spacing) ?? said } set { lines = nil; if said != newValue { said = newValue; holder?.tiesChanged() } } }
+    private var said: CGFloat
+    /// How many lines the first is below the second one, where the letters that stand on them say how far that is: also those that they get later.
+    var lines: CGFloat?
+    private func spacing(_ n: CGFloat) -> CGFloat? {
+        func font(_ o: AnyObject?, _ a: Attribute) -> UIFont? {
+            guard a == .firstBaseline || a == .lastBaseline else { return nil }
+            return switch o { case let l as UILabel: l.font; case let f as UITextField: f.font; case let t as UITextView: t.font; case let b as UIButton: b.titleLabel?.font; default: nil }
+        }
+        // Measured: a line of the font, or from one font down to its letters' depth and up to the other's height; to an edge a tenth more than a line, and above a lower edge no more than what is left of that under the top of a capital.
+        let one: CGFloat
+        switch (font(secondItem, secondAttribute), font(firstItem, firstAttribute)) {
+        case (nil, nil): return nil
+        case (let a?, let b?): one = a == b ? a.lineHeight + a.leading : b.ascender - a.descender
+        case (nil, let b?): one = b.lineHeight * 1.1
+        case (let a?, nil): one = a.lineHeight * 1.1 - a.capHeight
+        }
+        let scale = UIScreen.main.scale
+        return ((one * n * scale) - 0.001).rounded(.up) / scale
+    }
     open var priority = UILayoutPriority.required { didSet { if priority != oldValue { holder?.tiesChanged() } } }
     open var identifier: String?
     /// What its ends measure, where that is no view
@@ -74,7 +94,7 @@ import CoreGraphics
     open var secondAnchor: NSLayoutAnchor<AnyObject>? { secondItem.map { NSLayoutAnchor($0, secondAttribute, spans?.1) } }
     /// The view that keeps it: the nearest that both ends are in, or are.
     private weak var holder: UIView?
-    init(_ a: AnyObject?, _ of: Attribute, _ r: Relation, _ b: AnyObject?, _ to: Attribute, _ m: CGFloat, _ c: CGFloat) { (firstItem, firstAttribute, relation, secondItem, secondAttribute, multiplier, constant) = (a, of, r, b, to, m, c) }
+    init(_ a: AnyObject?, _ of: Attribute, _ r: Relation, _ b: AnyObject?, _ to: Attribute, _ m: CGFloat, _ c: CGFloat) { (firstItem, firstAttribute, relation, secondItem, secondAttribute, multiplier, said) = (a, of, r, b, to, m, c) }
     public convenience override init() { self.init(nil, .notAnAttribute, .equal, nil, .notAnAttribute, 1, 0) }
     public convenience init(item a: Any, attribute: Attribute, relatedBy: Relation, toItem b: Any?, attribute to: Attribute, multiplier: CGFloat, constant: CGFloat) { self.init(a as AnyObject, attribute, relatedBy, b as AnyObject?, b == nil ? .notAnAttribute : to, b == nil ? 1 : multiplier, constant) }
     static func view(_ i: AnyObject?) -> UIView? { i as? UIView ?? (i as? UILayoutGuide)?.owningView }
@@ -105,7 +125,9 @@ import CoreGraphics
 }
 @MainActor @preconcurrency open class UILayoutGuide: NSObject {
     public required init?(coder: NSCoder) { unready("a guide of a layout out of an archive") }
-    public internal(set) weak var owningView: UIView?
+    weak var owner: UIView?
+    /// Who is said to own it has it from then on.
+    public weak var owningView: UIView? { get { owner } set { if let v = newValue { v.addLayoutGuide(self) } else { owner?.removeLayoutGuide(self) } } }
     /// What the system says of its own; where the constraints put one of an app.
     let edges: ((UIView) -> UIEdgeInsets)?, scrolls: Scrolls?
     var place = CGRect.zero
@@ -113,7 +135,7 @@ import CoreGraphics
     enum Scrolls { case frame, content }
     open var identifier = ""
     public override init() { (edges, scrolls) = (nil, nil); super.init() }
-    init(_ v: UIView, _ s: Scrolls? = nil, _ f: @escaping (UIView) -> UIEdgeInsets) { (owningView, edges, scrolls) = (v, f, s) }
+    init(_ v: UIView, _ s: Scrolls? = nil, _ f: @escaping (UIView) -> UIEdgeInsets) { (owner, edges, scrolls) = (v, f, s) }
     open var layoutFrame: CGRect {
         guard let v = owningView else { return .zero }
         if scrolls == .content { return CGRect(origin: .zero, size: (v as! UIScrollView).contentSize) }
@@ -191,8 +213,8 @@ extension UIView {
     public var layoutMarginsGuide: UILayoutGuide { guide("UIViewLayoutMarginsGuide") { $0.layoutMargins } }
     public var readableContentGuide: UILayoutGuide { guide("UIViewReadableContentGuide") { $0.layoutMargins } }
     public var layoutGuides: [UILayoutGuide] { tied?.guides ?? [] }
-    public func addLayoutGuide(_ g: UILayoutGuide) { g.owningView?.removeLayoutGuide(g); needTied().guides.append(g); g.owningView = self; tiesChanged() }
-    public func removeLayoutGuide(_ g: UILayoutGuide) { tied?.guides.removeAll { $0 === g }; letGo { $0 === g }; if g.owningView === self { g.owningView = nil }; tiesChanged() }
+    public func addLayoutGuide(_ g: UILayoutGuide) { g.owner?.removeLayoutGuide(g); needTied().guides.append(g); g.owner = self; tiesChanged() }
+    public func removeLayoutGuide(_ g: UILayoutGuide) { tied?.guides.removeAll { $0 === g }; letGo { $0 === g }; if g.owner === self { g.owner = nil }; tiesChanged() }
 
     public var constraints: [NSLayoutConstraint] { tied?.held ?? [] }
     public func addConstraint(_ c: NSLayoutConstraint) { c.isActive = true }

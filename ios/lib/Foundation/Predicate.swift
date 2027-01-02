@@ -63,8 +63,6 @@ extension _Asked: Equatable {
         return false
     }
 }
-/// What is in an optional that is in an `Any`
-public func _bareValue(_ v: Any) -> Any? { if case Optional<Any>.some(let x) = v as Any? { return _plainOptional(x) }; return nil }
 
 /// A `Predicate` or an `Expression`, whatever it is about
 public protocol _Saying { var _says: _Asked { get } }

@@ -1,6 +1,8 @@
-// Eight px at a time. Kova turns no vector of whole numbers into real ones or back, so these go one
-// lane at a time where they must, with three channels in one number. `simd::floor` is a call, and
-// the least and the greatest lane of real numbers take 25 ns, so neither is used on the way.
+// Eight px at a time. Kova turns no vector of whole numbers into real ones or back, so the bits of
+// one are read as the other's. `simd::floor` is a call, and the least and the greatest lane of real
+// numbers take 25 ns, so neither is used on the way.
+
+import std::ptr
 
 // Real numbers have no parts from here on.
 const PARTLESS: f32 = 8388608.0
@@ -20,37 +22,24 @@ fn within(v: f32x8, most: f32x8) f32x8 {
     return (low > zero).select(low, zero)
 }
 
+// Whole numbers below 2^23. One that stands in the lowest bits of 2^23 is that much more than it.
 fn reals(v: u32x8) f32x8 {
     var from: [8]u32 = [8]u32.filled(0)
-    v.store(mut from[0..<8])
-    let to: [8]f32 = [
-        f32(from[0]),
-        f32(from[1]),
-        f32(from[2]),
-        f32(from[3]),
-        f32(from[4]),
-        f32(from[5]),
-        f32(from[6]),
-        f32(from[7]),
-    ]
-    return f32x8.load(to[0..<8])
+    (v | u32x8.filled(0x4B000000)).store(mut from[0..<8])
+    var to: [8]f32 = [8]f32.filled(0.0)
+    let bits: Ptr<f32> = ptr::cast(ptr::of(from[0]))
+    ptr::copy(mut to[0..<8], bits)
+    return f32x8.load(to[0..<8]) - f32x8.filled(PARTLESS)
 }
 
-// The whole parts.
+// The same back, of numbers without parts
 fn wholes(v: f32x8) u32x8 {
     var from: [8]f32 = [8]f32.filled(0.0)
-    v.store(mut from[0..<8])
-    let to: [8]u32 = [
-        u32(from[0]),
-        u32(from[1]),
-        u32(from[2]),
-        u32(from[3]),
-        u32(from[4]),
-        u32(from[5]),
-        u32(from[6]),
-        u32(from[7]),
-    ]
-    return u32x8.load(to[0..<8])
+    (v + f32x8.filled(PARTLESS)).store(mut from[0..<8])
+    var to: [8]u32 = [8]u32.filled(0)
+    let bits: Ptr<u32> = ptr::cast(ptr::of(from[0]))
+    ptr::copy(mut to[0..<8], bits)
+    return u32x8.load(to[0..<8]) & u32x8.filled(0x7FFFFF)
 }
 
 // Channels of eight px, 0 to 255, premultiplied.
@@ -77,11 +66,13 @@ pub fn Lanes.from_pixels(p: u32x8) Lanes {
     } else {
         a = reals(p >> u32x8.filled(24))
     }
-    let all: f32x8 = reals(p & u32x8.filled(0xFFFFFF))
-    let b: f32x8 = floored(all * f32x8.filled(1.0 / 65536.0))
-    let rest: f32x8 = all - b * f32x8.filled(65536.0)
-    let g: f32x8 = floored(rest * f32x8.filled(1.0 / 256.0))
-    return Lanes{ r: rest - g * f32x8.filled(256.0), g: g, b: b, a: a }
+    let low: u32x8 = u32x8.filled(255)
+    return Lanes{
+        r: reals(p & low),
+        g: reals((p >> u32x8.filled(8)) & low),
+        b: reals((p >> u32x8.filled(16)) & low),
+        a: a,
+    }
 }
 
 fn (l: Lanes).is_opaque() bool {
@@ -93,7 +84,7 @@ pub fn (l: Lanes).pixels() u32x8 {
     let r: f32x8 = to_byte(l.r)
     let g: f32x8 = to_byte(l.g)
     let b: f32x8 = to_byte(l.b)
-    let colors: u32x8 = wholes(r + g * f32x8.filled(256.0) + b * f32x8.filled(65536.0))
+    let colors: u32x8 = wholes(r) | (wholes(g) << u32x8.filled(8)) | (wholes(b) << u32x8.filled(16))
     if (l.a >= f32x8.filled(254.5)).all() {
         return colors | u32x8.filled(0xFF000000)
     }

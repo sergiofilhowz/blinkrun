@@ -37,7 +37,13 @@ fn (m: mut Maker)->statement_named(node: u32, name: u32) {
     m->may_turn()
     match n.kind {
         lang::Nk.Var => m->local_vars(node, n)
-        lang::Nk.Return => m->return_from(n)
+        lang::Nk.Return => {
+            if m.w.never.contains(node) {
+                m.c->trap(code::TRAP_ENDED)
+            } else {
+                m->return_from(n)
+            }
+        }
         lang::Nk.NilLiteral => {
             if m.frames[m.at].how != Sh.None {
                 var none: lang::Node = n
@@ -1250,7 +1256,8 @@ fn (m: mut Maker)->case_pattern(
     }
     let count: usize = m.w.p.tree.count(n.b)
     let of: CaseAt = m.case_at(l, i)
-    if of.type == 0 {
+    // (`case .success():` is for a `Void`, where there is nothing to look at.)
+    if of.type == 0 || count == 0 {
         return
     }
     var held: Val = m->held(one, l, i)
@@ -1722,6 +1729,9 @@ fn (m: mut Maker)->build(p: lang::Pick, node: u32, given: []Val) Val {
             if at < given.len() {
                 args->push(m->convert(given[at], to))
                 at += 1
+            } else {
+                // `file: StaticString = #file`
+                args->push(m->default_value(r, i, to))
             }
             continue
         }
@@ -1746,9 +1756,15 @@ fn (m: mut Maker)->append_to(array: Val, v: Val) {
     let decl: u32 = m.decl_of(array.type)
     var done = false
     for one in m.w->members_of(decl, lang::W_APPEND) {
+        // (A package may have given arrays one more of this name.)
+        if m.w.module_of(one) != m.w.module_of(decl) {
+            continue
+        }
         m.w->type_of(one)
         let d: lang::Decl = m.w.decl(one)
-        if d.count == 1 && m.w.params[usize(d.info)].label == 0 {
+        // (Others may give arrays one more.)
+        let core: bool = m.w.module_of(one) == m.w.core_module()
+        if core && d.count == 1 && m.w.params[usize(d.info)].label == 0 {
             var place: Val = array
             place.shaky = true
             let r: Request = Request.of(one, m->pack_of(array.type), array.type, mark)

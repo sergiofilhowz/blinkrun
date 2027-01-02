@@ -7,7 +7,7 @@ public final class FontFile: @unchecked Sendable {
     /// All that it says of itself, by the numbers that font files have for it
     let said: [Int: String]
     /// The axes that can be changed: each one's tag, with its smallest, usual and largest value.
-    public let axes: [(tag: UInt32, min: Double, usual: Double, max: Double)]
+    public let axes: [(tag: UInt32, min: Double, usual: Double, max: Double)], axisNames: [String]
     /// The glyph of each letter, and how wide each glyph is.
     public let glyphs: [UInt32: UInt16], widths: [UInt16]
     let bytes: [UInt8], tables: [String: Int], lock = NSLock()
@@ -45,6 +45,7 @@ public final class FontFile: @unchecked Sendable {
         capHeight = os2.map { u16($0) >= 2 ? i16($0 + 88) : 0 } ?? 0
         italicAngle = tables["post"].map { fixed($0 + 4) } ?? 0
         axes = tables["fvar"].map { at in (0..<u16(at + 8)).map { let a = at + u16(at + 4) + $0 * u16(at + 10); return (UInt32(u32(a)), fixed(a + 4), fixed(a + 8), fixed(a + 12)) } } ?? []
+        axisNames = tables["fvar"].map { at in (0..<u16(at + 8)).map { let a = at + u16(at + 4) + $0 * u16(at + 10); return names[u16(a + 18)] ?? String(decoding: bytes[a..<(a + 4)], as: UTF8.self) } } ?? []
         var glyphs: [UInt32: UInt16] = [:]
         if let cmap = tables["cmap"] {
             let all = (0..<u16(cmap + 2)).map { cmap + u32(cmap + 8 + 8 * $0) }
@@ -180,7 +181,7 @@ public enum FontShelf {
     public static var widths: [UInt16] { Letters.system }
     /// At every quarter of a point, where what comes to a letter is known.
     public static var sizes: [(size: CGFloat, large: CGFloat, more: CGFloat)] { (stride(from: 6, to: 40, by: 0.25) + [40, 44, 48, 60, 72, 80, 96, 120]).map { let p = Letters.placed($0, Letters.systemSizes); return ($0, p.large, p.more) } }
-    public static var pairs: [UInt32: [Int16]] { Pairs.system.latin.merging([0x2C_0020, 0x2E_0020].map { ($0, [0, -100, 0, -120]) }) { a, _ in a } }
+    public static var pairs: [UInt32: [Int16]] { Pairs.system.latin.mapValues { Array($0.prefix(4)) }.merging([0x2C_0020, 0x2E_0020].map { ($0, [0, -100, 0, -120]) }) { a, _ in a } }
 }
 
 /// A font at a size. UIKit's `UIFont` is this same class: on an iPhone each is taken for the other.
@@ -233,8 +234,8 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
     public lazy var ascentOfFile: CGFloat = bare.up + roomOfApp().up
     /// Of these Core Text says that they stand lower than UIKit does, and its frames and text layers put them lower still: 15 and 5 hundredths of their height.
     private var isOld: Bool { face.map { ["Helvetica", "Courier", "Times"].contains($0.family) } ?? false }
-    public var ascentOfCore: CGFloat { isOld ? ascentOfFile - (ascentOfFile + descentOfFile) * 15 / 115 : ascentOfFile }
-    public var ascentOfFrames: CGFloat { isOld ? ascentOfFile + (ascentOfFile + descentOfFile) * 5 / 115 : ascentOfFile }
+    public var ascentOfCore: CGFloat { face?.family == "Helvetica" ? ascentOfFile - (ascentOfFile + descentOfFile) * 15 / 115 : ascentOfFile }
+    public var ascentOfFrames: CGFloat { isOld ? ascentOfCore + (ascentOfCore + descentOfFile) / 5 : ascentOfFile }
     public lazy var descentOfFile: CGFloat = bare.down + roomOfApp().down
     /// The room between two lines. A font of the system has none, but for those of a text style and those that are told how much.
     public lazy var leadingOfFile: CGFloat = isSystem ? number(descriptor.attributes[Self.leadingKey]).map { CGFloat($0) * size + nearer } ?? ownLeading : scaled(0, \.lead) { $0.lineGap }
@@ -292,6 +293,8 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
     public enum System: UInt32, Sendable { case usual = 1, mono, rounded, serif }
     public lazy var system: System = descriptor.own?.design ?? .usual
     public var isMono: Bool { face?.isWide ?? (file == nil && system == .mono) }
+    /// One of the system's whose letters lean
+    lazy var leans = isSystem && descriptor.ownSigns & 1 != 0
     /// As the traits say it: 0 is regular and 0.4 bold.
     public lazy var weight: CGFloat = {
         let w = face?.weight ?? file?.weight ?? descriptor.ownWeight
@@ -324,7 +327,7 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
     }
     lazy var cut: FontCut? = file.map { f in f.cut((descriptor.attributes[kCTFontVariationAttribute] as? NSDictionary).map { d in Dictionary(uniqueKeysWithValues: d.compactMap { k, v in (k as? AnyHashable).map { ($0, v) } }) } ?? descriptor.attributes[kCTFontVariationAttribute] as? [AnyHashable: Any], size: size) }
     /// Whether all digits are as wide as each other.
-    private lazy var hasEvenDigits = features.contains("tnum")
+    lazy var hasEvenDigits = features.contains("tnum")
     /// The features that somebody turned on, by their four letters.
     private lazy var features: [String] = said.filter { $0.value != 0 }.map(\.tag)
     /// The same with those turned off, as numbers.
@@ -360,8 +363,11 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
     /// What has the letters that this one lacks.
     var fallback: CTFont?, others: [String: CTFont] = [:]
     lazy var rest: [CTFont] = (descriptor.attributes[kCTFontCascadeListAttribute] as? [CTFontDescriptor] ?? []).map { CTFont($0, size: size) }
+    /// Whether letters stay in pairs where only one of the two may be written as one with others: Helvetica is an old font, and knows nothing of that.
+    public var staysInPairs: Bool { face?.family == "Helvetica" }
     /// How much farther than its width the pen goes after a letter, for the one that comes next.
     public func kern(_ a: UInt32, _ b: UInt32) -> CGFloat {
+        if a == UInt32(Self.raised) || b == UInt32(Self.raised) { return kernRaised(a, b) }
         if a >= 0x530, b >= 0x20, !(0x590..<0x600).contains(a), let w = beside(a, b) { return w }
         if let face { return face.kern(a, b) * size }
         if file == nil {
@@ -369,14 +375,17 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
             guard system != .mono, a < 0x1_0000, b < 0x1_0000 else { return 0 }
             // Digits of one width are in no pairs, so that they stay in their columns.
             if hasEvenDigits, (0x30...0x39).contains(a) || (0x30...0x39).contains(b) { return 0 }
-            // How much of it is large and how much bold; the looks of a table are regular and bold, and of each the small one comes first.
-            // Large letters that lean are as far from each other as small ones, and the large pairs with serifs are those at 34 points.
-            let p = place, w = max(0, min(1, (p.light == 1 ? p.between : p.between - 1) / 0.5)), l = system == .serif ? p.large / 1.5172 : slant != matrix.c ? 0 : p.large
-            if (0x5BE..<0x5F5).contains(a) || (0x5BE..<0x5F5).contains(b) { return (system == .rounded ? Pairs.hebrewRounded(a, b) { _ in 1 } : system == .serif ? 0 : Pairs.hebrew(a, b) { ($0 & 1 == 0 ? 1 - l : l) * ($0 < 2 ? 1 - w : w) }) * size / 2048 }
-            // A blank is nearer to the point or the comma before it, which the tables have no room for.
-            if b == 0x20, a == 0x2C || a == 0x2E { return system == .serif ? 0 : -(system == .rounded ? 100 : l * (100 + 20 * w)) * size / 2048 }
-            if system == .rounded { return Pairs.rounded(a, b) { $0 == 0 ? 1 - w : w } * size / 2048 }
-            return (system == .serif ? Pairs.serif : Pairs.system)(a, b) { ($0 & 1 == 0 ? 1 - l : l) * ($0 < 2 ? 1 - w : w) } * size / 2048
+            // How much of it is large and how much bold; the looks of a table are regular and bold, and of each the small one comes first. Heavier letters go on as
+            // the bold ones began, up to twice as far. The large pairs with serifs are those at 34 points.
+            let p = place, serif = system == .serif, w = max(0, min(serif ? 1 : 2, (p.light == 1 ? p.between : p.between - 1) / 0.5)), l = serif ? p.large / 1.5172 : p.large, leaning = slant != matrix.c
+            // The lightest letters have pairs of their own; those with serifs have none that are lighter than regular.
+            let thin = p.light == 0 && !serif ? 1 - p.between : 0
+            func part(_ k: Int) -> CGFloat { (k & 1 == 0 ? 1 - l : l) * (k < 2 ? 1 - w - thin : k < 4 ? w : thin) }
+            if (0x5BE..<0x5F5).contains(a) || (0x5BE..<0x5F5).contains(b) { return (system == .rounded ? Pairs.hebrewRounded(a, b) { _ in 1 } : serif ? 0 : Pairs.hebrew(a, b) { ($0 & 1 == 0 ? 1 - l : l) * ($0 < 2 ? 1 - min(1, w) : min(1, w)) }) * size / 2048 }
+            // A blank is nearer to the point or the comma before it, which the tables have no room for, but not where letters lean.
+            if b == 0x20, a == 0x2C || a == 0x2E || a == 0x2026 { return serif || leaning ? 0 : -(system == .rounded ? 100 + 93 * thin : l * (100 + 20 * w + 92.5 * thin)) * size / 2048 }
+            if system == .rounded { return Pairs.rounded(a, b) { $0 == 0 ? 1 - w - thin : $0 == 1 ? w : thin } * size / 2048 }
+            return (serif ? Pairs.serif : leaning ? Pairs.leaning : Pairs.system)(a, b, part) * size / 2048
         }
         guard let file, let (g, h, cut) = lock.withLock({ () -> (UInt16, UInt16, FontCut)? in guard let g = glyph(a), let h = glyph(b), let cut else { return nil }; return (g, h, cut) }) else { return 0 }
         return CGFloat(cut.kern(g, h)) * size / CGFloat(file.unitsPerEm)
@@ -453,7 +462,7 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
         return lock.withLock { next == 0xFE0E ? written(letter) ?? picture.advance : picture.advance }
     }
     /// How far the pen goes on for a letter.
-    public func advance(_ letter: UInt32) -> CGFloat { lock.withLock { if let w = known[letter] { return w }; let w = freshAdvance(letter) + leaningSerif(letter); known[letter] = w; return w } }
+    public func advance(_ letter: UInt32) -> CGFloat { lock.withLock { if let w = known[letter] { return w }; let c = letter == UInt32(Self.raised) ? 0x3A : letter, w = (freshAdvance(c) + leaningSerif(c)) * matrix.a; known[letter] = w; return w } }
     /// Whether a letter is a picture where it is told to be one: digits and some signs are, others take no notice.
     static func mayBePicture(_ c: UInt32) -> Bool { c > 0x20 && UnicodeScalar(c)?.properties.isEmoji == true }
     /// What only says something of the letters around it: joiners, soft hyphens, marks of direction. No font shows it.

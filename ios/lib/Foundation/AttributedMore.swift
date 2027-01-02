@@ -176,12 +176,12 @@ extension AttributedString {
     }
     /// What holds for whole paragraphs or for one character is put there, and nowhere else. `names`: of the keys that were set in `r`, which
     /// then go to all of a paragraph; without them other words came, and a paragraph is as its first character.
-    mutating func fit(_ r: Range<Int>, _ names: Set<String>? = nil) {
+    mutating func fit(_ r: Range<Int>, _ names: Set<String>? = nil, paragraphs all: Bool = true) {
         for (name, rule) in Bound.all where names?.contains(name) ?? true {
             switch rule.boundaries {
             case nil: break
             case .paragraph?:
-                for p in paragraphs(r) {
+                for p in all ? paragraphs(r) : [] {
                     let all = stretches(name, p)
                     if all.count < 2 { continue }
                     let v = names == nil ? all[0].value : all.last { $0.start <= Swift.max(p.lowerBound, r.lowerBound) }!.value
@@ -212,16 +212,18 @@ enum Bound {
     static func know(_ keys: some Sequence<any AttributedStringKey.Type>) { for k in keys { know(k) } }
     /// What goes because something else changed, unless it was set with it. `ruled` gets the keys that have to be put into their bounds.
     static func settle(_ was: AttributeContainer, _ now: inout AttributeContainer, _ given: AttributeContainer?, _ ruled: inout Set<String>) {
-        var again = true
+        // One that stays because it was given again takes others along all the same.
+        var again = true, kept: Set<String> = []
         while again {
             again = false
-            for (name, rule) in all where !rule.after.isEmpty {
-                guard let v = now.all[name], was.all[name] == v, given?.all[name] == nil, rule.after.contains(where: { was.all[$0] != now.all[$0] }) else { continue }
-                now.all[name] = nil
+            for (name, rule) in all where !rule.after.isEmpty && !kept.contains(name) {
+                guard let v = now.all[name], was.all[name] == v, rule.after.contains(where: { was.all[$0] != now.all[$0] || kept.contains($0) }) else { continue }
+                if given?.all[name] == nil { now.all[name] = nil } else { kept.insert(name) }
                 again = true
             }
         }
-        for (name, rule) in all where rule.boundaries != nil && (was.all[name] != now.all[name] || given?.all[name] != nil) { ruled.insert(name) }
+        // (What goes because all was set anew goes from there alone, and not from a whole paragraph.)
+        for (name, rule) in all where rule.boundaries != nil && (was.all[name] != now.all[name] && (given == nil || now.all[name] != nil) || given?.all[name] != nil) { ruled.insert(name) }
     }
 }
 extension AttributeContainer {
@@ -249,8 +251,4 @@ extension AttributedString.UTF16View { public typealias Subsequence = Attributed
 extension AttributedString {
     /// Which way a paragraph is read, where its letters don't say it
     @frozen public enum WritingDirection: Hashable, Codable, Sendable, CaseIterable { case leftToRight, rightToLeft }
-}
-extension AttributeScopes.FoundationAttributes {
-    public var agreementArgument: AgreementArgumentAttribute { agreeWithArgument }
-    public var agreementConcept: AgreementConceptAttribute { agreeWithConcept }
 }

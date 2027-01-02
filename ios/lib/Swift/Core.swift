@@ -124,6 +124,8 @@ typealias ConcurrentValue = Sendable
 @_native("plain") func _isPlain<T>(_ type: T.Type) -> Bool
 // Whether two are equal where their bytes are: integers, `Bool`
 @_native("bitwise") func _isBits<T>(_ type: T.Type) -> Bool
+// Whether one is a type and the other a pointer
+@_native("reads_types") func _readsTypes<T, U>(_ from: T.Type, _ to: U.Type) -> Bool
 @_native("sole") func _isSole<T>(_ type: T.Type) -> Bool
 @_native("address") func _place<T>(_ value: T) -> Int
 // A copy of what is at an address
@@ -171,6 +173,7 @@ func _identityCast<T, U>(_ value: T, to type: U.Type) -> U {
     return _bits(value, U.self)
 }
 @inline(__always) func unsafeBitCast<T, U>(_ value: T, to type: U.Type) -> U {
+    if _readsTypes(T.self, U.self) { return _typeCast(value, U.self) }
     if MemoryLayout<T>.size == MemoryLayout<U>.size { return _bits(value, U.self) }
     return _blockCast(value, U.self)
 }

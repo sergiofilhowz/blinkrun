@@ -127,7 +127,7 @@ fn (r: mut Reader)->measure(start: raster::Matrix) ?raster::Rect {
             }
             13 => box = r->glyphs_box()
             // These leave px alone.
-            4, 15, 16, 20 => {}
+            4, 15, 16, 20, 22 => {}
             // Glass and what is behind it spread in ways of their own.
             _ => return null
         }
@@ -391,7 +391,7 @@ fn (r: mut Reader)->is_flat() bool {
         }
         let next: usize = r.at + length
         match code {
-            1, 2, 3, 4, 11 => {}
+            1, 2, 3, 4, 11, 22 => {}
             8, 9, 12, 13 => {
                 r.end = next
                 r.sees = null

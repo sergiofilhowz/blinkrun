@@ -21,6 +21,7 @@ extension Decimal: CVarArg { public var _cVarArgEncoding: [Int] { [] }; public v
 extension CGFloat: CVarArg { public var _cVarArgEncoding: [Int] { [] } }
 extension Array: @retroactive CVarArg { public var _cVarArgEncoding: [Int] { [] }; public var _varArg: (Int, UInt64) { lentWord(self) } }
 extension Dictionary: @retroactive CVarArg { public var _cVarArgEncoding: [Int] { [] }; public var _varArg: (Int, UInt64) { lentWord(self) } }
+extension Set: @retroactive CVarArg { public var _cVarArgEncoding: [Int] { [] }; public var _varArg: (Int, UInt64) { lentWord(self) } }
 private func lentWord(_ v: Any) -> (Int, UInt64) {
     guard let object = boxed(v) else { unready("\(type(of: v)) as an argument of C's") }
     _Lent.add(object)

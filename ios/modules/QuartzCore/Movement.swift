@@ -294,8 +294,10 @@ extension CAAnimation {
             return
         }
         guard let a = self as? CAPropertyAnimation, let key = a.keyPath, let old = now(key) ?? a.standin else { return }
-        guard var v = a.value(m.part, m.seconds, old) else { return }
-        if a.isCumulative, m.turns > 0, let last = a.value(1, a.duration, old) { for _ in 0..<Int(m.turns) { v = Parts.add(last, v) } }
+        let was = a.valueFunction?.numbers(old) ?? old
+        guard var v = a.value(m.part, m.seconds, was) else { return }
+        if a.isCumulative, m.turns > 0, let last = a.value(1, a.duration, was) { for _ in 0..<Int(m.turns) { v = Parts.add(last, v) } }
+        if let f = a.valueFunction { guard let t = f.transform(v) else { return }; v = t }
         if a.isAdditive { v = Parts.add(old, v) }
         put(key, v)
         if let w = a as? CAKeyframeAnimation, let turn = w.turn(m.part) { put("turn", turn) }
@@ -339,7 +341,7 @@ extension CALayer {
             }
         }
         for (_, a) in animations {
-            if a is CATransition || Self.isPast && a.isNew && a.isAsked { continue }
+            if a is CATransition || Self.isPast && a.isNew { continue }
             if let m = a.meter { any = any || m.isMoving; put(a, t); continue }
             any = any || a.speed != 0 && a.goes(after: t)
             put(a, t)
@@ -411,8 +413,15 @@ extension CAKeyframeAnimation {
         let before = i > 0 ? Parts(values[i - 1])?.all : nil, after = i + 2 < n ? Parts(values[i + 2])?.all : nil
         let coming = i > 0 && long[i - 1] + long[i] > 0 ? long[i] / (long[i - 1] + long[i]) : 0, going = i + 2 < n && long[i + 1] + long[i] > 0 ? long[i] / (long[i + 1] + long[i]) : 0
         let u2 = u * u, u3 = u2 * u
+        // How much of the piece before a value and of the one after it there is in the way the curve goes there, by what Kochanek and Bartels made of three numbers.
+        func shares(_ at: Int, leaving: Bool) -> (Double, Double) {
+            func own(_ all: [NSNumber]?) -> Double { all.flatMap { at < $0.count ? $0[at].doubleValue : nil } ?? 0 }
+            let t = 1 - own(tensionValues), c = own(continuityValues) * (leaving ? 1 : -1), b = own(biasValues)
+            return (t * (1 + b) * (1 + c), t * (1 - b) * (1 - c))
+        }
+        let (a1, a2) = shares(i, leaving: true), (b1, b2) = shares(i + 1, leaving: false)
         return a.back((0..<a.all.count).map { k in
-            let p = a.all[k], q = b.all[k], v = before.map { (q - $0[k]) * coming } ?? q - p, w = after.map { ($0[k] - p) * going } ?? q - p
+            let p = a.all[k], q = b.all[k], v = before.map { ((p - $0[k]) * a1 + (q - p) * a2) * coming } ?? (q - p) * (a1 + a2) / 2, w = after.map { ((q - p) * b1 + ($0[k] - q) * b2) * going } ?? (q - p) * (b1 + b2) / 2
             return (2 * u3 - 3 * u2 + 1) * p + (u3 - 2 * u2 + u) * v + (3 * u2 - 2 * u3) * q + (u3 - u2) * w
         })
     }
@@ -436,11 +445,16 @@ extension CAKeyframeAnimation {
         // It stops where the last of the times is, and doesn't go along the line that closes the path if none is given for that.
         if !isPaced, let k = keyTimes, k.count > 1, k.count <= all.count { all.removeLast(all.count + 1 - k.count) }
         guard !all.isEmpty else { return nil }
+        // In a piece that the path doesn't have, for which there is a time, it is nowhere.
+        if !isPaced, let k = keyTimes, k.count > all.count + 1, t >= k[all.count].doubleValue { return (.zero, .zero) }
         func point(_ c: [CGPoint], _ t: CGFloat) -> CGPoint { let u = 1 - t, k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]; return CGPoint(x: k[0] * c[0].x + k[1] * c[1].x + k[2] * c[2].x + k[3] * c[3].x, y: k[0] * c[0].y + k[1] * c[1].y + k[2] * c[2].y + k[3] * c[3].y) }
         func lengths(_ c: [CGPoint]) -> [CGFloat] { var sum: CGFloat = 0, was = c[0], out: [CGFloat] = [0]; for k in 1...32 { let p = point(c, CGFloat(k) / 32); sum += hypot(p.x - was.x, p.y - was.y); was = p; out.append(sum) }; return out }
-        // By jumps it is only ever where one of the pieces begins, and at last at the end of them.
-        var (i, u) = calculationMode == .discrete ? piece(t, all.count + 1) { _ in 1 } : piece(t, all.count) { Double(lengths(all[$0])[32]) }
-        if calculationMode == .discrete { (i, u) = i == all.count ? (i - 1, 1) : (i, 0) }
+        if calculationMode == .discrete {
+            // It is where each piece begins, and never at the end of the last.
+            let c = all[piece(t, all.count) { _ in 1 }.0]
+            return (c[0], CGPoint(x: c[3].x - c[0].x, y: c[3].y - c[0].y))
+        }
+        var (i, u) = piece(t, all.count) { Double(lengths(all[$0])[32]) }
         if isPaced {
             // An even speed within the piece as well.
             let l = lengths(all[i]), to = CGFloat(u) * l[32]

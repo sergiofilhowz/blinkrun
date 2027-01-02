@@ -53,7 +53,7 @@ struct Side {
     }
     /// What scrolls: which of the items, and what it scrolls in itself.
     private struct Space { let item: Int, up: Int }
-    private struct Rule { let axis: Int, weight: Float, sum: Sum, equal: Bool, most: Bool, from: NSLayoutConstraint? }
+    private struct Rule { let axis: Int, weight: Float, sum: Sum, equal: Bool, most: Bool, from: NSLayoutConstraint?; var own = false }
 
     /// A view was laid out after something around it had gone by edges that it now has others of.
     static var again = false
@@ -168,6 +168,8 @@ struct Side {
             guard let v = one.view else { sum.add(one.at[a], times: k); if s.kind == .last { sum.add(one.long[a], times: k) }; return }
             let on = s.kind == .first ? v.forFirstBaselineLayout : v.forLastBaselineLayout
             if on !== v, let n = number(on) { return add(n, s, nil, k, into: &sum) }
+            // One that nobody ties is where its frame has it.
+            if on !== v, on.isDescendant(of: v) { let l = on.line(last: s.kind == .last, wide: nil), r = on.convert(on.bounds, to: v); sum.add(one.at[a], times: k); sum.n += k * (r.minY + l.part * r.height + l.more); return }
             let line = v.line(last: s.kind == .last, wide: one.wraps ? wide(i) : nil)
             sum.add(one.at[a], times: k); sum.add(one.long[a], times: k * line.part); sum.n += k * line.more
         }
@@ -241,10 +243,23 @@ struct Side {
         tie(i, size, .lessThanOrEqual, nil, Side(.notAnAttribute), 0, own, v.contentHuggingPriority(for: way).rawValue)
         tie(i, size, .greaterThanOrEqual, nil, Side(.notAnAttribute), 0, own, v.contentCompressionResistancePriority(for: way).rawValue)
     }
+    /// All there are, those first of whose length a constraint speaks, in that order: where two hold on to theirs as much as each
+    /// other, it is the first that gives way, whichever was put in its view before.
+    private func spoken(of axis: Int) -> [Int] {
+        var firsts: [Int] = [], seen = [Bool](repeating: false, count: items.count)
+        let whose = Dictionary(items.indices.compactMap { i in items[i].long[axis].parts.first.map { ($0.of, i) } }, uniquingKeysWith: { a, _ in a })
+        for r in rules where r.axis == axis { for p in r.sum.parts { if let i = whose[p.of], !seen[i] { seen[i] = true; firsts.append(i) } } }
+        return firsts + items.indices.filter { !seen[$0] }
+    }
     private func build(_ axis: Int) {
         list.sort { $0.turn < $1.turn }
         for c in list { tie(c, axis) }
-        for i in items.indices { own(i, axis); (items[i].view as? UIStackView)?.tie(self, i, axis) }
+        for i in spoken(of: axis) {
+            let n = rules.count
+            own(i, axis)
+            for k in n..<rules.count { rules[k].own = true }
+            (items[i].view as? UIStackView)?.tie(self, i, axis)
+        }
         if let fit {
             let (to, weight) = axis == 0 ? (fit.size.width, fit.across) : (fit.size.height, fit.down)
             tie(0, Side(axis == 0 ? .width : .height), .equal, nil, Side(.notAnAttribute), 0, to, weight)
@@ -258,7 +273,7 @@ struct Side {
     private func settle(_ axis: Int) -> Bool {
         let with = solvers[axis]
         var gone: [NSLayoutConstraint] = []
-        for r in rules where r.weight >= 1000 { if !with.require(r.sum, equal: r.equal, most: r.most), fit == nil, let c = r.from { gone.append(c) } }
+        for r in rules.filter { $0.weight >= 1000 && !$0.own } + rules.filter { $0.weight >= 1000 && $0.own }.reversed() { if !with.require(r.sum, equal: r.equal, most: r.most), fit == nil, let c = r.from { gone.append(c) } }
         for one in lengths where solvers[one.axis] === with { var s = one.of; s.n -= one.is; if !with.require(s, equal: true) { return false } }
         for c in gone { Ties.broken(c, in: root) }
         var rest = rules.filter { $0.weight < 1000 }

@@ -45,18 +45,19 @@
 
 public nonisolated protocol UITraitDefinition { associatedtype Value; static var defaultValue: Value { get }; static var identifier: String { get }; static var name: String { get }; static var affectsColorAppearance: Bool { get } }
 extension UITraitDefinition { public static var identifier: String { "\(Self.self)" }; public static var name: String { "\(Self.self)" }; public static var affectsColorAppearance: Bool { false } }
-public nonisolated enum UITraitUserInterfaceStyle: UITraitDefinition { public static let defaultValue = UIUserInterfaceStyle.light }
+// Where nothing is said of one of the system's, it is none of its values: measured.
+public nonisolated enum UITraitUserInterfaceStyle: UITraitDefinition { public static let defaultValue = UIUserInterfaceStyle.unspecified }
 public nonisolated enum UITraitDisplayScale: UITraitDefinition { public static let defaultValue: CGFloat = 0 }
-public nonisolated enum UITraitPreferredContentSizeCategory: UITraitDefinition { public static let defaultValue = UIContentSizeCategory.large }
-public nonisolated enum UITraitHorizontalSizeClass: UITraitDefinition { public static let defaultValue = UIUserInterfaceSizeClass.compact }
-public nonisolated enum UITraitVerticalSizeClass: UITraitDefinition { public static let defaultValue = UIUserInterfaceSizeClass.regular }
-public nonisolated enum UITraitUserInterfaceIdiom: UITraitDefinition { public static let defaultValue = UIUserInterfaceIdiom.phone }
+public nonisolated enum UITraitPreferredContentSizeCategory: UITraitDefinition { public static let defaultValue = UIContentSizeCategory.unspecified }
+public nonisolated enum UITraitHorizontalSizeClass: UITraitDefinition { public static let defaultValue = UIUserInterfaceSizeClass.unspecified }
+public nonisolated enum UITraitVerticalSizeClass: UITraitDefinition { public static let defaultValue = UIUserInterfaceSizeClass.unspecified }
+public nonisolated enum UITraitUserInterfaceIdiom: UITraitDefinition { public static let defaultValue = UIUserInterfaceIdiom.unspecified }
 public nonisolated enum UITraitLayoutDirection: UITraitDefinition { public static let defaultValue = UITraitEnvironmentLayoutDirection.unspecified }
-public nonisolated enum UITraitAccessibilityContrast: UITraitDefinition { public static let defaultValue = UIAccessibilityContrast.normal }
-public nonisolated enum UITraitUserInterfaceLevel: UITraitDefinition { public static let defaultValue = UIUserInterfaceLevel.base }
-public nonisolated enum UITraitListEnvironment: UITraitDefinition { public static let defaultValue = UIListEnvironment.none }
-public nonisolated enum UITraitTabAccessoryEnvironment: UITraitDefinition { public static let defaultValue = UITabAccessory.Environment.none }
-public nonisolated enum UITraitLegibilityWeight: UITraitDefinition { public static let defaultValue = UILegibilityWeight.regular }
+public nonisolated enum UITraitAccessibilityContrast: UITraitDefinition { public static let defaultValue = UIAccessibilityContrast.unspecified }
+public nonisolated enum UITraitUserInterfaceLevel: UITraitDefinition { public static let defaultValue = UIUserInterfaceLevel.unspecified }
+public nonisolated enum UITraitListEnvironment: UITraitDefinition { public static let defaultValue = UIListEnvironment.unspecified }
+public nonisolated enum UITraitTabAccessoryEnvironment: UITraitDefinition { public static let defaultValue = UITabAccessory.Environment.unspecified }
+public nonisolated enum UITraitLegibilityWeight: UITraitDefinition { public static let defaultValue = UILegibilityWeight.unspecified }
 
 public nonisolated protocol UIMutableTraits {
     subscript<T: UITraitDefinition>(trait: T.Type) -> T.Value { get set }
@@ -76,18 +77,24 @@ private nonisolated struct TraitValues: UIMutableTraits {
     var own: [ObjectIdentifier: Any] = [:]
     subscript<T: UITraitDefinition>(trait: T.Type) -> T.Value { get { own[ObjectIdentifier(trait)] as? T.Value ?? T.defaultValue } set { own[ObjectIdentifier(trait)] = newValue } }
 }
-public nonisolated final class UITraitCollection: NSObject, NSCopying, @unchecked Sendable {
+public nonisolated final class UITraitCollection: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     public func copy(with zone: NSZone? = nil) -> Any { self }
     private let values: TraitValues
     private init(_ values: TraitValues) { self.values = values }
     public override convenience init() { self.init(TraitValues()) }
+    /// One trait, or none if nothing is said of it
+    convenience init<T: UITraitDefinition>(_ t: T.Type, _ v: T.Value) where T.Value: Equatable { var all = TraitValues(); if v != T.defaultValue { all[t] = v }; self.init(all) }
     public convenience init(mutations: (inout any UIMutableTraits) -> Void) { var all: any UIMutableTraits = TraitValues(); mutations(&all); self.init(all as! TraitValues) }
-    public convenience init(userInterfaceStyle s: UIUserInterfaceStyle) { self.init { $0.userInterfaceStyle = s } }
-    public convenience init(preferredContentSizeCategory c: UIContentSizeCategory) { self.init { $0.preferredContentSizeCategory = c } }
-    public convenience init(displayScale s: CGFloat) { self.init { $0.displayScale = s } }
-    public convenience init(horizontalSizeClass c: UIUserInterfaceSizeClass) { self.init { $0.horizontalSizeClass = c } }
+    public convenience init(userInterfaceStyle s: UIUserInterfaceStyle) { self.init(UITraitUserInterfaceStyle.self, s) }
+    public convenience init(preferredContentSizeCategory c: UIContentSizeCategory) { self.init(UITraitPreferredContentSizeCategory.self, c) }
+    public convenience init(displayScale s: CGFloat) { self.init(UITraitDisplayScale.self, s) }
+    public convenience init(horizontalSizeClass c: UIUserInterfaceSizeClass) { self.init(UITraitHorizontalSizeClass.self, c) }
     public convenience init(traitsFrom all: [UITraitCollection]) { self.init(TraitValues(own: all.reduce(into: [:]) { $0.merge($1.values.own) { $1 } })) }
-    public func modifyingTraits(_ change: (inout any UIMutableTraits) -> Void) -> UITraitCollection { var all: any UIMutableTraits = values; change(&all); return UITraitCollection(all as! TraitValues) }
+    /// Out of an archive: what the system's own traits say there. An app's own aren't in it.
+    public static var supportsSecureCoding: Bool { true }
+    public convenience init?(coder c: NSCoder) { var all = TraitValues(); for t in Self.kept { t.take(c, &all.own) }; self.init(all) }
+    public func encode(with c: NSCoder) { for t in Self.kept { t.write(c, values.own) } }
+    public func modifyingTraits(_ change: (inout any UIMutableTraits) -> Void) -> UITraitCollection { var all: any UIMutableTraits = values; change(&all); let t = UITraitCollection(all as! TraitValues); t.isWhole = isWhole; return t }
     public subscript<T: UITraitDefinition>(trait: T.Type) -> T.Value { values[trait] }
     public var userInterfaceStyle: UIUserInterfaceStyle { values.userInterfaceStyle }
     public var displayScale: CGFloat { values.displayScale }
@@ -102,34 +109,60 @@ public nonisolated final class UITraitCollection: NSObject, NSCopying, @unchecke
     public var listEnvironment: UIListEnvironment { values[UITraitListEnvironment.self] }
     public var tabAccessoryEnvironment: UITabAccessory.Environment { values[UITraitTabAccessoryEnvironment.self] }
     public func hasDifferentColorAppearance(comparedTo other: UITraitCollection?) -> Bool { userInterfaceStyle != other?.userInterfaceStyle || accessibilityContrast != other?.accessibilityContrast || userInterfaceLevel != other?.userInterfaceLevel }
-    /// Where no view is being drawn or laid out it is the screen's, in tests without an app too.
+    /// Where no view is being drawn or laid out it is the screen's, in tests without an app too. Each thread has its own.
     public nonisolated static var current: UITraitCollection {
-        get { now ?? (Thread.isMainThread ? MainActor.assumeIsolated { UIScreen.main.traitCollection } : UITraitCollection()) }
-        set { now = newValue }
+        get { Thread.isMainThread ? now ?? MainActor.assumeIsolated { UIScreen.main.traitCollection } : Thread.current.threadDictionary[place] as? UITraitCollection ?? usual }
+        set { if Thread.isMainThread { now = newValue.whole } else { Thread.current.threadDictionary[place] = newValue.whole } }
     }
     nonisolated(unsafe) private static var now: UITraitCollection?
+    private static let place = "UITraitCollection", usual = UITraitCollection().whole
+    /// Whoever asks what is current hears how it looks, which way one reads and how large and how sharp things are, also where `self` says nothing of that: measured.
+    private var whole: UITraitCollection {
+        if isWhole { return self }
+        var all = values, isSame = true
+        func least<T: UITraitDefinition>(_ t: T.Type, _ v: T.Value) where T.Value: Equatable { if all[t] == T.defaultValue { all[t] = v; isSame = false } }
+        least(UITraitUserInterfaceStyle.self, .light)
+        least(UITraitPreferredContentSizeCategory.self, .large)
+        least(UITraitLayoutDirection.self, .leftToRight)
+        least(UITraitDisplayScale.self, Phone.current.scale)
+        least(UITraitUserInterfaceLevel.self, .base)
+        let t = isSame ? self : UITraitCollection(all)
+        t.isWhole = true
+        return t
+    }
+    nonisolated(unsafe) private var isWhole = false
+    /// Does something while this is current.
+    func asCurrent<T>(_ body: () -> T) -> T {
+        guard Thread.isMainThread else { let was = Self.current; Self.current = self; defer { Self.current = was }; return body() }
+        let was = Self.now
+        Self.now = whole
+        defer { Self.now = was }
+        return body()
+    }
     /// Whether all that the other one says is so here too
     public func containsTraits(in t: UITraitCollection?) -> Bool { (t?.values.own ?? [:]).allSatisfy { k, v in values.own[k].map { same($0, v) } ?? false } }
     public func replacing<T: UITraitDefinition>(_ t: T.Type, value v: T.Value) -> UITraitCollection { var all = values; all[t] = v; return UITraitCollection(all) }
     /// What is said otherwise there, of the system's own traits and of those that an app looks for
     public func changedTraits(from t: UITraitCollection?) -> Set<ObjectIdentifier> { Set(values.own.keys).union((t?.values.own ?? [:]).keys).filter { k in !same(values.own[k] as Any, t?.values.own[k] as Any) } }
     private func same(_ a: Any, _ b: Any) -> Bool { if let a = a as? AnyHashable, let b = b as? AnyHashable { return a == b }; return "\(a)" == "\(b)" }
+    func says(_ t: any UITraitDefinition.Type, otherThan o: UITraitCollection) -> Bool { !same(values.own[ObjectIdentifier(t)] as Any, o.values.own[ObjectIdentifier(t)] as Any) }
     public override func isEqual(_ o: Any?) -> Bool { guard let o = o as? UITraitCollection else { return false }; return o === self || containsTraits(in: o) && o.containsTraits(in: self) }
     public override var hash: Int { values.own.count }
-    public func performAsCurrent(_ body: () -> Void) { let was = Self.current; Self.current = self; defer { Self.current = was }; body() }
+    public func performAsCurrent(_ body: () -> Void) { asCurrent(body) }
     public static var systemTraitsAffectingColorAppearance: [any UITraitDefinition.Type] { [UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self, UITraitUserInterfaceLevel.self] }
 }
-@MainActor @preconcurrency public protocol UITraitEnvironment: AnyObject { var traitCollection: UITraitCollection { get } }
-@MainActor @preconcurrency public protocol UITraitChangeRegistration {}
-@MainActor @preconcurrency public final class TraitWatch: UITraitChangeRegistration { let traits: [any UITraitDefinition.Type], told: (AnyObject, UITraitCollection) -> Void; init(_ t: [any UITraitDefinition.Type], _ told: @escaping (AnyObject, UITraitCollection) -> Void) { (traits, self.told) = (t, told) } }
+@MainActor @preconcurrency public protocol UITraitEnvironment: NSObjectProtocol { var traitCollection: UITraitCollection { get }; func traitCollectionDidChange(_ previous: UITraitCollection?) }
+@MainActor @preconcurrency public protocol UITraitChangeRegistration: NSObjectProtocol, NSCopying {}
+@MainActor @preconcurrency public final class TraitWatch: NSObject, UITraitChangeRegistration { public nonisolated func copy(with zone: NSZone? = nil) -> Any { self }; let traits: [any UITraitDefinition.Type], told: (AnyObject, UITraitCollection) -> Void; init(_ t: [any UITraitDefinition.Type], _ told: @escaping (AnyObject, UITraitCollection) -> Void) { (traits, self.told) = (t, told) } }
 /// A view, or a controller, that says when something around it is another.
 @MainActor @preconcurrency public protocol UITraitChangeObservable: AnyObject {
     @_spi(Modules) func watch(_ w: TraitWatch)
     @_spi(Modules) func unwatch(_ r: any UITraitChangeRegistration)
 }
 extension UITraitChangeObservable {
-    @discardableResult public func registerForTraitChanges<T: UITraitChangeObservable>(_ traits: [any UITraitDefinition.Type], handler: @escaping (T, UITraitCollection) -> Void) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { handler($0 as! T, $1) }; watch(w); return w }
-    @discardableResult public func registerForTraitChanges(_ traits: [any UITraitDefinition.Type], handler: @escaping (Self, UITraitCollection) -> Void) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { handler($0 as! Self, $1) }; watch(w); return w }
+    public typealias TraitChangeHandler<TraitEnvironment> = (_ traitEnvironment: TraitEnvironment, _ previousTraitCollection: UITraitCollection) -> Void
+    @discardableResult public func registerForTraitChanges<T: UITraitChangeObservable>(_ traits: [any UITraitDefinition.Type], handler: @escaping TraitChangeHandler<T>) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { handler($0 as! T, $1) }; watch(w); return w }
+    @discardableResult public func registerForTraitChanges(_ traits: [any UITraitDefinition.Type], handler: @escaping TraitChangeHandler<Self>) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { handler($0 as! Self, $1) }; watch(w); return w }
     @discardableResult public func registerForTraitChanges(_ traits: [any UITraitDefinition.Type], action: Selector) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { on, was in action.send(to: on, on, was) }; watch(w); return w }
     @discardableResult public func registerForTraitChanges(_ traits: [any UITraitDefinition.Type], target: Any, action: Selector) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { [weak to = target as AnyObject] on, was in if let to { action.send(to: to, on, was) } }; watch(w); return w }
     public func unregisterForTraitChanges(_ r: any UITraitChangeRegistration) { unwatch(r) }
@@ -175,7 +208,8 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
     public convenience init?(coder: NSCoder) { let c = ["r", "g", "b", "a"].map { CGFloat(coder.decodeDouble(forKey: $0)) }; self.init(red: c[0], green: c[1], blue: c[2], alpha: c[3]) }
     public func copy(with zone: NSZone? = nil) -> Any { self }
 
-    public func resolvedColor(with traits: UITraitCollection) -> UIColor { asked.map { $0(traits).resolvedColor(with: traits) } ?? self }
+    /// Whoever says it is given what it was asked for, and finds that as what is current: measured.
+    public func resolvedColor(with traits: UITraitCollection) -> UIColor { asked.map { say in traits.asCurrent { say(traits) }.resolvedColor(with: traits) } ?? self }
     public var cgColor: CGColor { own ?? resolvedColor(with: .current).cgColor }
     public func withAlphaComponent(_ a: CGFloat) -> UIColor { asked.map { asked in UIColor(.paler(self, a)) { asked($0).withAlphaComponent(a) } } ?? UIColor(own!.copy(alpha: a)!, kind) }
     @discardableResult public func getRed(_ r: UnsafeMutablePointer<CGFloat>?, green g: UnsafeMutablePointer<CGFloat>?, blue b: UnsafeMutablePointer<CGFloat>?, alpha a: UnsafeMutablePointer<CGFloat>?) -> Bool {
@@ -352,7 +386,7 @@ extension CTFont {
     public nonisolated class func monospacedSystemFont(ofSize size: CGFloat, weight: Weight) -> CTFont { CTFont(.system(weight.rawValue, mono: true), size: size) }
     public nonisolated class func monospacedDigitSystemFont(ofSize size: CGFloat, weight: Weight) -> CTFont { system(size, weight).withEvenDigits }
     /// This font with digits as wide as each other.
-    public nonisolated var withEvenDigits: CTFont { let had = descriptor.attributes[kCTFontFeatureSettingsAttribute] as? [[AnyHashable: Any]] ?? []; return CTFont(descriptor.adding([kCTFontFeatureSettingsAttribute: had + [[AnyHashable(kCTFontOpenTypeFeatureTag): "tnum", AnyHashable(kCTFontOpenTypeFeatureValue): 1]]]), size: size, matrix: matrix) }
+    public nonisolated var withEvenDigits: CTFont { let had = descriptor.attributes[kCTFontFeatureSettingsAttribute] as? [[AnyHashable: Any]] ?? []; return CTFont(descriptor.adding([kCTFontFeatureSettingsAttribute: had + [[AnyHashable(kCTFontFeatureTypeIdentifierKey): 6, AnyHashable(kCTFontFeatureSelectorIdentifierKey): 0]]]), size: size, matrix: matrix) }
     /// This font at another weight, if its file has them all.
     public nonisolated func atWeight(_ w: CGFloat) -> CTFont {
         if let face { return Faces.like(face, weight: w, traits: face.traits).map { $0 === face ? self : CTFont(CTFontDescriptor([kCTFontNameAttribute: $0.postScript]), size: size, matrix: matrix) } ?? self }
@@ -371,7 +405,7 @@ extension CTFont {
         let c = (traits ?? .current).preferredContentSizeCategory, size = style.points(c)
         // Each text asks for its own again and again, and from any thread. Two categories may have letters of one size, and not lines.
         if let f = asking.withLock({ preferred[style] }), f.category == c { return f.font }
-        let usual = CTFont(CTFontDescriptor([CTFontDescriptor.usage: style.rawValue]), size: size), f = (c == .large ? usual : usual.leaded(style, c)).grown(style.rawValue, style.points())
+        let usual = CTFont(CTFontDescriptor([CTFontDescriptor.usage: style.rawValue, CTFontDescriptor.category: c.place]), size: size), f = (c == .large ? usual : usual.leaded(style, c)).grown(style.rawValue, style.points())
         asking.withLock { preferred[style] = (c, f) }
         return f
     }
@@ -384,7 +418,7 @@ extension CTFont {
     nonisolated func again(_ t: UITraitCollection) -> CTFont? {
         guard let g = grows else { return nil }
         let s = TextStyle(rawValue: g.style), c = t.preferredContentSizeCategory
-        if isOfStyle { return s.points(c) == size ? nil : withSize(s.points(c)).leaded(s, c).grown(g.style, g.from) }
+        if isOfStyle { return s.points(c) == size ? nil : CTFont(descriptor.adding([CTFontDescriptor.category: c.place]), size: s.points(c)).leaded(s, c).grown(g.style, g.from) }
         let to = min(g.most, UIFontMetrics(forTextStyle: s).scaledValue(for: g.from, compatibleWith: t))
         return to == size ? nil : withSize(to)
     }
@@ -441,6 +475,7 @@ extension CTFontDescriptor {
     @_foreign("UIFontDescriptorFeatureKey") public nonisolated struct FeatureKey: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
+        public init(_ rawValue: String) { self.rawValue = rawValue }
         public static let type = Self(rawValue: "CTFeatureTypeIdentifier"), selector = Self(rawValue: "CTFeatureSelectorIdentifier"), featureIdentifier = type, typeIdentifier = selector
     }
     /// Traits and features may be named by UIKit's own keys: here they are all CoreText's.
@@ -455,6 +490,7 @@ extension CTFontDescriptor {
         return out
     }
     public nonisolated convenience init(fontAttributes a: [AttributeName: Any]) { self.init(Self.plain(a)) }
+    public nonisolated convenience init(name: String, matrix: CGAffineTransform) { self.init([kCTFontNameAttribute: name, kCTFontMatrixAttribute: NSValue(cgAffineTransform: matrix)]) }
     public nonisolated convenience init(name: String, size: CGFloat) { self.init([kCTFontNameAttribute: name, kCTFontSizeAttribute: size]) }
     @_foreign("UIFontDescriptorSymbolicTraits") public nonisolated struct SymbolicTraits: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let traitItalic = Self(rawValue: 1), traitBold = Self(rawValue: 2), traitExpanded = Self(rawValue: 32), traitCondensed = Self(rawValue: 64), traitMonoSpace = Self(rawValue: 1024)
         public static let traitVertical = Self(rawValue: 1 << 11), traitUIOptimized = Self(rawValue: 1 << 12), traitTightLeading = Self(rawValue: 1 << 15), traitLooseLeading = Self(rawValue: 1 << 16)
@@ -496,7 +532,7 @@ extension CTFontDescriptor {
     }
     public nonisolated func matchingFontDescriptors(withMandatoryKeys keys: Set<AttributeName>?) -> [CTFontDescriptor] { found }
     public nonisolated func withMatrix(_ m: CGAffineTransform) -> CTFontDescriptor { adding([kCTFontMatrixAttribute: NSValue(holding: m)]) }
-    public nonisolated func addingAttributes(_ a: [AttributeName: Any]) -> CTFontDescriptor { adding(Self.plain(a)) }
+    public nonisolated func addingAttributes(_ a: [AttributeName: Any] = [:]) -> CTFontDescriptor { adding(Self.plain(a)) }
 }
 public nonisolated final class UIFontMetrics: NSObject, @unchecked Sendable {
     let style: UIFont.TextStyle
@@ -560,7 +596,6 @@ open nonisolated class UIBezierPath: NSObject, NSCopying, NSSecureCoding, @unche
         guard let o = o as? UIBezierPath else { return false }
         return o === self || own == o.own && lineWidth == o.lineWidth && lineCapStyle == o.lineCapStyle && lineJoinStyle == o.lineJoinStyle && miterLimit == o.miterLimit && usesEvenOddFillRule == o.usesEvenOddFillRule && flatness == o.flatness && dash == o.dash
     }
-    open override var hash: Int { own.hashValue }
     private var dash: (lengths: [CGFloat], phase: CGFloat) = ([], 0)
     public override init() { super.init() }
     open func copy(with zone: NSZone? = nil) -> Any {
@@ -701,6 +736,7 @@ public nonisolated final class UIImage: NSObject, NSSecureCoding, @unchecked Sen
         public class func preferringMulticolor() -> SymbolConfiguration { let c = SymbolConfiguration(pointSize: 0); c.isMany = true; return c }
         public class func preferringMonochrome() -> SymbolConfiguration { let c = SymbolConfiguration(pointSize: 0); c.way = .plain; return c }
         public class func preferringHierarchical() -> SymbolConfiguration { let c = SymbolConfiguration(pointSize: 0); c.way = .tiers(nil); return c }
+        var inOneWay: SymbolConfiguration { isMany ? Self.init(pointSize, weight, scale, way, false, draws, isSoft).with(traitCollection, locale) : self }
         /// Whether a variable value draws a line, where there is one, and doesn't light steps
         private(set) var draws: Bool?
         public convenience init(variableValueMode m: SymbolVariableValueMode) { self.init(pointSize: 0); draws = m == .automatic ? nil : m == .draw }
@@ -714,10 +750,10 @@ public nonisolated final class UIImage: NSObject, NSSecureCoding, @unchecked Sen
         public func configurationWithoutScale() -> Self { Self.init(pointSize, weight, .default, way, isMany, draws, isSoft).with(traitCollection, locale) }
         fileprivate override func twin() -> Configuration { Self.init(pointSize, weight, scale, way, isMany, draws, isSoft) }
         required init(_ p: CGFloat, _ w: SymbolWeight, _ s: SymbolScale, _ i: Way?, _ m: Bool, _ d: Bool?, _ g: Bool?) { (pointSize, weight, scale) = (p, w, s); super.init(); (way, isMany, draws, isSoft) = (i, m, d, g) }
-        /// What the other one says, and for the rest what this one does
+        /// What the other one says, and for the rest what this one does. The weight of a style of words goes after one that somebody said.
         public override func applying(_ other: Configuration?) -> Self {
             guard let o = other as? SymbolConfiguration else { return super.applying(other) }
-            return Self.init(o.pointSize > 0 ? o.pointSize : pointSize, o.weight == .unspecified ? weight : o.weight, o.scale.rawValue < 1 ? scale : o.scale, o.way ?? way, o.isMany || isMany && o.way != .plain, o.draws ?? draws, o.isSoft ?? isSoft).with(o.traitCollection ?? traitCollection, o.locale ?? locale)
+            return Self.init(o.pointSize > 0 ? o.pointSize : pointSize, o.weight == .unspecified || o.isOfStyle && weight != .unspecified && !isOfStyle ? weight : o.weight, o.scale.rawValue < 1 ? scale : o.scale, o.way ?? way, o.isMany || isMany && o.way != .plain, o.draws ?? draws, o.isSoft ?? isSoft).with(o.traitCollection ?? traitCollection, o.locale ?? locale)
         }
         public func isEqual(to o: SymbolConfiguration?) -> Bool { o.map { $0.pointSize == pointSize && $0.weight == weight && $0.scale == scale && $0.way == way && $0.isMany == isMany && $0.draws == draws && $0.isSoft == isSoft } ?? false }
         public override func isEqual(_ o: Any?) -> Bool { isEqual(to: o as? SymbolConfiguration) }
@@ -806,8 +842,14 @@ public nonisolated final class UIImage: NSObject, NSSecureCoding, @unchecked Sen
     func take(_ a: UIImageAsset) { var m = more ?? More(); m.asset = a; more = m }
     private func say(_ c: SymbolConfiguration) { symbolLook = c.over(symbolLook); var m = more ?? More(); m.said = m.said?.applying(c) ?? c; more = m }
     public private(set) var symbolLook = Symbol.Look()
-    /// A symbol in the large scale, if nobody said in which.
-    var inLarge: UIImage { symbolName != nil && symbolLook.scale == .medium && (more?.said?.scale.rawValue ?? 0) < 1 ? with(look: Symbol.Look(size: symbolLook.size, weight: symbolLook.weight, scale: .large)) : self }
+    /// A symbol as somebody wants it who shows it: what it says itself goes before that, and its colours also before those that the symbol has.
+    func shown(by c: SymbolConfiguration) -> UIImage {
+        guard symbolName != nil, more?.said != nil || symbolLook == Symbol.Look() else { return self }
+        let i = with(look: c.look), own = more?.said
+        i.more?.said = nil
+        i.say(own.map { (own?.way == nil ? c : c.inOneWay).applying($0) } ?? c)
+        return i
+    }
     public var size: CGSize { points ?? symbolName.map { Symbol($0).size(symbolLook) } ?? .zero }
     public var symbolName: String? { if case .symbol(let name) = own { name } else { nil } }
     /// Of one of Core Image: its px are made when it is drawn, and who asks for them gets none.
@@ -886,7 +928,7 @@ public func _macro_imageLiteral(resourceName n: String) -> UIImage { guard let i
 
 /// Points, sizes and the like as texts, as an archive has them
 extension NSCoder {
-    private class func text(_ all: [CGFloat]) -> String { all.map { String(format: "%.17g", Double($0)) == String(format: "%.0f", Double($0)) ? String(format: "%.0f", Double($0)) : "\(Double($0))" }.joined(separator: ", ") }
+    private class func text(_ all: [CGFloat]) -> String { all.map { String(format: "%.17g", Double($0)) }.joined(separator: ", ") }
     public class func string(for p: CGPoint) -> String { "{\(text([p.x, p.y]))}" }
     public class func string(for s: CGSize) -> String { "{\(text([s.width, s.height]))}" }
     public class func string(for v: CGVector) -> String { "{\(text([v.dx, v.dy]))}" }

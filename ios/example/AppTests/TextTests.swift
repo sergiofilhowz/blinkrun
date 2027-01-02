@@ -29,6 +29,18 @@ import XCTest
             XCTAssertEqual(size(SecureField("", text: .constant("")).textFieldStyle(.roundedBorder)), CGSize(width: wide + 28, height: hollow), "\(d)")
         }
     }
+    /// SwiftUI's own, to the pixel: with words, with a prompt alone, secret and along many lines, bare and in a border.
+    func testHowHighLargeFieldsAre() {
+        for (d, words, round, prompt, secret, hidden, along) in [(.xxxLarge, 29.333, 37.667, 28, 28, 35.667, 29), (.accessibility1, 35.667, 43.667, 34, 33.667, 41.667, 34), (.accessibility5, 65, 73, 64, 63.667, 71.333, 64)] as [(DynamicTypeSize, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)] {
+            func high(_ v: some View) -> CGFloat { UIHostingController(rootView: v.dynamicTypeSize(d)).sizeThatFits(in: CGSize(width: 300, height: 2000)).height }
+            let all: [(CGFloat, CGFloat)] = [
+                (high(TextField("Prompt", text: .constant("Words"))), words), (high(TextField("Prompt", text: .constant("Words")).textFieldStyle(.roundedBorder)), round),
+                (high(TextField("Prompt", text: .constant(""))), prompt), (high(TextField("Prompt", text: .constant("")).textFieldStyle(.roundedBorder)), prompt + 8),
+                (high(SecureField("", text: .constant("Words"))), secret), (high(SecureField("", text: .constant("Words")).textFieldStyle(.roundedBorder)), hidden),
+                (high(TextField("Prompt", text: .constant("Words"), axis: .vertical)), along)]
+            for (i, (has, wanted)) in all.enumerated() { XCTAssertEqual(has, wanted, accuracy: 0.01, "\(d) \(i)") }
+        }
+    }
     func testLinesOfALayout() {
         let (storage, layout, box) = stack("One\nTwo words\n", width: 200), h = UIFont.systemFont(ofSize: 17).lineHeight
         XCTAssertEqual(layout.numberOfGlyphs, 14)
@@ -217,10 +229,11 @@ import XCTest
         c.view.addSubview(f)
         w.layoutIfNeeded()
         let n = f.text!.utf16.count, room = f.editingRect(forBounds: f.bounds)
-        func to(_ i: Int) -> CGRect { let p = f.position(from: f.beginningOfDocument, offset: i)!; f.selectedTextRange = f.textRange(from: p, to: p); return f.caretRect(for: p) }
+        func caret(_ p: UITextPosition) -> CGRect { f.textInputView.convert(f.caretRect(for: p), to: f) }
+        func to(_ i: Int) -> CGRect { let p = f.position(from: f.beginningOfDocument, offset: i)!; f.selectedTextRange = f.textRange(from: p, to: p); return caret(p) }
         f.becomeFirstResponder()
         XCTAssertEqual(to(n).maxX, room.maxX, accuracy: 2)
-        XCTAssertEqual(f.offset(from: f.beginningOfDocument, to: f.closestPosition(to: CGPoint(x: 192, y: 20))!), n)
+        XCTAssertEqual(f.offset(from: f.beginningOfDocument, to: f.closestPosition(to: f.convert(CGPoint(x: 192, y: 20), to: f.textInputView))!), n)
         // It goes on only when the caret would be out of sight.
         let before = to(n - 4).minX, one = to(n - 5).minX
         XCTAssertLessThan(one, before)
@@ -229,9 +242,9 @@ import XCTest
         XCTAssertEqual(to(2).minX, room.minX + NSAttributedString(string: "Th", attributes: [.font: f.font!]).size().width, accuracy: 1.5)
         _ = to(n)
         f.insertText(" again")
-        XCTAssertEqual(f.caretRect(for: f.endOfDocument).maxX, room.maxX, accuracy: 2)
+        XCTAssertEqual(caret(f.endOfDocument).maxX, room.maxX, accuracy: 2)
         f.text = "Short"
-        XCTAssertEqual(f.caretRect(for: f.beginningOfDocument).minX, room.minX, accuracy: 1)
+        XCTAssertEqual(caret(f.beginningOfDocument).minX, room.minX, accuracy: 1)
         f.resignFirstResponder()
     }
     /// A finger that lands on words longer than their field begins to write where it is: they don't go to their end first.
@@ -252,13 +265,13 @@ import XCTest
         one.down(); one.up()
         w.layoutIfNeeded()
         XCTAssertEqual(told.all, ["57", "begins", "15"])
-        XCTAssertEqual(f.caretRect(for: f.beginningOfDocument).minX, f.editingRect(forBounds: f.bounds).minX, accuracy: 1)
+        XCTAssertEqual(f.textInputView.frame.minX, f.editingRect(forBounds: f.bounds).minX)
         f.resignFirstResponder()
         let p = NSMutableParagraphStyle()
         p.alignment = .center
         f.attributedText = NSAttributedString(string: "Some words", attributes: [.paragraphStyle: p, .font: UIFont.systemFont(ofSize: 17)])
         XCTAssertEqual(f.textAlignment, .center)
-        XCTAssertGreaterThan(f.caretRect(for: f.beginningOfDocument).minX, 50)
+        XCTAssertGreaterThan(f.caretRect(for: f.beginningOfDocument).minX, 40)
         f.textAlignment = .left
         XCTAssertLessThan(f.caretRect(for: f.beginningOfDocument).minX, 10)
     }

@@ -369,7 +369,15 @@ extension UIResponder: UIResponderStandardEditActions {}
     /// In a palette nothing is behind it while it is on.
     @_spi(Modules) public var isBare = false
     init(_ title: String, _ image: UIImage?) { (self.title, self.image) = (title, image) }
-    public func copy(with zone: NSZone? = nil) -> Any { let m = twin(); (m.title, m.image, m.subtitle, m.preferredImageVisibility, m.isBare) = (title, image, subtitle, preferredImageVisibility, isBare); return m }
+    public func copy(with zone: NSZone? = nil) -> Any { let m = twin(); (m.title, m.image, m.subtitle, m.preferredImageVisibility, m.isBare, m.kin) = (title, image, subtitle, preferredImageVisibility, isBare, kin); return m }
+    /// What a copy has from the one that it was made of: they are equal as long as neither is changed.
+    private var kin = NSObject()
+    open override func isEqual(_ o: Any?) -> Bool {
+        guard let o = o as? UIMenuElement, o !== self else { return o as AnyObject? === self }
+        return o.kin === kin && o.title == title && o.subtitle == subtitle && o.image == image && o.looks == looks
+    }
+    open override var hash: Int { ObjectIdentifier(kin).hashValue }
+    fileprivate var looks: [AnyHashable?] { [] }
     /// Another one that does the same, whose looks can be changed by themselves
     func twin() -> UIMenuElement { self }
     public required init?(coder: NSCoder) { unready("an element of a menu out of an archive") }
@@ -414,6 +422,7 @@ extension UIResponder: UIResponderStandardEditActions {}
         public static let paste = Self("com.apple.action.paste"), pasteAndMatchStyle = Self("com.apple.action.pasteAndMatchStyle"), pasteAndGo = Self("com.apple.action.pasteAndGo"), pasteAndSearch = Self("com.apple.action.pasteAndSearch"), newFromPasteboard = Self("com.apple.action.newFromPasteboard")
     }
     public internal(set) var handler: (UIAction) -> Void
+    fileprivate override var looks: [AnyHashable?] { [attributes.rawValue, state, discoverabilityTitle, selectedImage] }
     public let identifier: Identifier
     open var attributes: Attributes, state: State, discoverabilityTitle: String?, selectedImage: UIImage?, repeatBehavior = RepeatBehavior.automatic
     public internal(set) weak var from: AnyObject?
@@ -428,17 +437,19 @@ extension UIResponder: UIResponderStandardEditActions {}
     }
 }
 @MainActor @preconcurrency open class UICommand: UIMenuElement, UIMenuLeaf {
-    public let action: Selector!, propertyList: Any?
+    public let action: Selector, propertyList: Any?
     open var attributes: Attributes = [], state = State.off, discoverabilityTitle: String?, selectedImage: UIImage?, repeatBehavior = RepeatBehavior.automatic
     open internal(set) var alternates: [UICommandAlternate] = []
     /// The same command, in a class of its own if it has one
     func bare(_ a: Selector) -> UICommand { UICommand(title: title, action: a, propertyList: propertyList) }
-    override func twin() -> UIMenuElement { guard let action else { return self }; let c = bare(action); (c.attributes, c.state, c.discoverabilityTitle, c.selectedImage, c.repeatBehavior, c.alternates) = (attributes, state, discoverabilityTitle, selectedImage, repeatBehavior, alternates); return c }
+    override func twin() -> UIMenuElement { let c = bare(action); (c.attributes, c.state, c.discoverabilityTitle, c.selectedImage, c.repeatBehavior, c.alternates) = (attributes, state, discoverabilityTitle, selectedImage, repeatBehavior, alternates); return c }
     public required init?(coder: NSCoder) { unready("an element of a menu out of an archive") }
     public init(title: String = "", image: UIImage? = nil, action: Selector, propertyList: Any? = nil) { (self.action, self.propertyList) = (action, propertyList); super.init(title, image) }
 }
 @MainActor @preconcurrency open class UIKeyCommand: UICommand {
     public let input: String?, modifierFlags: UIKeyModifierFlags
+    /// The same, but that it may be missing: so it is declared for this kind alone.
+    @_nonoverride open var action: Selector? { super.action }
     open var wantsPriorityOverSystemBehavior = false, allowsAutomaticLocalization = true, allowsAutomaticMirroring = true
     override func bare(_ a: Selector) -> UICommand {
         let c = UIKeyCommand(title: title, action: a, input: input ?? "", modifierFlags: modifierFlags, propertyList: propertyList)

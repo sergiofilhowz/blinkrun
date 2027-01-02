@@ -3,7 +3,10 @@
 
 public func CACurrentMediaTime() -> CFTimeInterval { ProcessInfo.processInfo.systemUptime }
 
-@_foreign public struct CATransform3D: Equatable, Sendable {
+/// Who is asked whether two are the same is `CATransform3DEqualToTransform`: of itself it has no `==`, and an app may give it one.
+@_foreign public struct CATransform3D: Sendable {
+    static func == (a: Self, b: Self) -> Bool { CATransform3DEqualToTransform(a, b) }
+    static func != (a: Self, b: Self) -> Bool { !CATransform3DEqualToTransform(a, b) }
     public var m11, m12, m13, m14, m21, m22, m23, m24, m31, m32, m33, m34, m41, m42, m43, m44: CGFloat
     public init() { (m11, m12, m13, m14, m21, m22, m23, m24, m31, m32, m33, m34, m41, m42, m43, m44) = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) }
     public init(m11: CGFloat, m12: CGFloat, m13: CGFloat, m14: CGFloat, m21: CGFloat, m22: CGFloat, m23: CGFloat, m24: CGFloat, m31: CGFloat, m32: CGFloat, m33: CGFloat, m34: CGFloat, m41: CGFloat, m42: CGFloat, m43: CGFloat, m44: CGFloat) {
@@ -56,6 +59,7 @@ extension NSNull: CAAction { public func run(forKey event: String, object: Any, 
 @MainActor @preconcurrency public protocol CALayerDelegate: AnyObject {
     func display(_ layer: CALayer)
     func draw(_ layer: CALayer, in ctx: CGContext)
+    func layerWillDraw(_ layer: CALayer)
     func layoutSublayers(of layer: CALayer)
     func action(for layer: CALayer, forKey event: String) -> (any CAAction)?
     /// What a view of UIKit's own shows, straight into the list.
@@ -71,6 +75,7 @@ extension CALayerDelegate {
     public func paintOver(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {}
     public func display(_ layer: CALayer) {}
     public func draw(_ layer: CALayer, in ctx: CGContext) {}
+    public func layerWillDraw(_ layer: CALayer) {}
     public func layoutSublayers(of layer: CALayer) {}
     public func action(for layer: CALayer, forKey event: String) -> (any CAAction)? { nil }
 }
@@ -109,9 +114,10 @@ extension CALayerDelegate {
     nonisolated(unsafe) public static var each: [ObjectIdentifier: () -> Void] = [:]
     /// At the beginning of the next layout
     public static func first(_ f: @escaping () -> Void) { guard pass != nil else { return after(0, f) }; firsts.append(f); ask() }
-    static func now() {
+    static func now(hears: Bool = true) {
         guard let pass, Thread.isMainThread else { return }
         guard !isPassing else { return }
+        CATransaction.turns()
         (asked, last, isPassing, turns) = (false, CACurrentMediaTime(), true, turns + 1)
         let begins = firsts
         firsts = []
@@ -136,8 +142,10 @@ extension CALayerDelegate {
         new = []
         go()
         (changed, swapped, held) = ([], [], [])
+        for one in older { one.past = nil }
+        older = []
         isPassing = false
-        settle()
+        settle(hears: hears)
         let then = rest
         rest = []
         for f in then { f() }
@@ -152,12 +160,27 @@ extension CALayerDelegate {
     }
     /// It was taken out. That is told with the picture, too.
     static func ends(_ a: CAAnimation) { waits(); gone.append(a) }
-    /// With the picture what was set going is said to have begun, of a layer the last one first, and what moves in nothing that a screen shows is over: measured.
-    private static func settle() {
+    nonisolated(unsafe) private static var turn = 0, finished: [CAAnimation] = []
+    /// Those that come to their end at the same time are told of it as they were of their beginning: measured.
+    fileprivate static func finishes(_ a: CAAnimation) {
+        finished.append(a)
+        // Each has a timer of its own, and those of one time go off a few millionths of a second apart.
+        if finished.count == 1 { after(0.001) { let all = finished.sorted { $0.turn < $1.turn }; finished = []; for a in all { a.stops(true) } } }
+    }
+    /// The layers of which something is another than in the last picture
+    nonisolated(unsafe) fileprivate static var older: [CALayer] = []
+    /// With the picture what was set going is said to have begun, the last layer first and of a layer the last one first, and what moves in nothing that a screen shows is over: measured.
+    private static func settle(hears: Bool = true) {
         let (said, out, all) = (begun, gone, movers)
         (begun, gone, movers) = ([], [], [])
-        for (layer, all) in said { for a in all { a.isNew = false }; for a in all.reversed() { layer.starts(a) } }
-        for a in out { a.stops(false) }
+        for (_, all) in said { for a in all { a.isNew = false } }
+        let tells = {
+            for a in out { a.leaves() }
+            for (layer, all) in said.reversed() { for a in all.reversed() { layer.starts(a) } }
+            for a in out { a.stops(false) }
+        }
+        for (_, all) in said.reversed() { for a in all.reversed() { turn += 1; a.turn = turn } }
+        if hears { tells() } else if !said.isEmpty || !out.isEmpty { after(0, tells) }
         movers = all.filter { $0.goesOn() } + movers
     }
     /// What changed since the last picture, each as what brings back how it was and gives what brings the new one again; whose sublayers
@@ -203,7 +226,7 @@ extension CALayerDelegate {
         // Those that were given by name only the picture of it has that is made for the screen.
         own = [:]
     }
-    public required init?(coder: NSCoder) { unready("CALayer(coder:)") }
+    public required init?(coder: NSCoder) { super.init(); take(from: coder) }
 
     // MARK: Place
     open var bounds = CGRect.zero {
@@ -216,6 +239,7 @@ extension CALayerDelegate {
     open var position = CGPoint.zero { didSet { if position != oldValue, !Self.isQuiet { turned("position", oldValue) } } }
     open var zPosition: CGFloat = 0 { didSet { if zPosition != oldValue { turned("zPosition", oldValue) } } }
     open var anchorPoint = CGPoint(x: 0.5, y: 0.5) { didSet { if anchorPoint != oldValue { turned("anchorPoint", oldValue) } } }
+    open var anchorPointZ: CGFloat = 0 { didSet { if anchorPointZ != oldValue { turned("anchorPointZ", oldValue) } } }
     open var transform = CATransform3DIdentity { didSet { if transform != oldValue { turned("transform", oldValue) } } }
     open var sublayerTransform = CATransform3DIdentity { didSet { if sublayerTransform != oldValue { turned("sublayerTransform", oldValue) } } }
     open func affineTransform() -> CGAffineTransform { transform.flat }
@@ -278,7 +302,7 @@ extension CALayerDelegate {
     private var origin: CALayer?, shownAbove: CALayer?
     open var sublayers: [CALayer]? {
         get {
-            if let origin, kids == nil, let all = origin.sublayers { Self.quietly { kids = all.map { $0.asShown() } } }
+            if let origin, kids == nil, let all = origin.sublayers { Self.quietly { kids = all.map { isOfPast ? $0.asPast() : $0.asShown() } } }
             return kids
         }
         set { kids = newValue }
@@ -357,11 +381,12 @@ extension CALayerDelegate {
             if mask != nil { setNeedsLayout() }
         }
     }
-    open var compositingFilter: Any?, filters: [Any]?, name: String?, style: [AnyHashable: Any]?
+    open var compositingFilter: Any?, filters: [Any]?, backgroundFilters: [Any]?, name: String?, style: [AnyHashable: Any]?
     open var contents: Any? { didSet { if (contents as AnyObject?) !== (oldValue as AnyObject?) { turned("contents", oldValue) } } }
     open var contentsScale: CGFloat = 1, contentsRect = CGRect(x: 0, y: 0, width: 1, height: 1), contentsCenter = CGRect(x: 0, y: 0, width: 1, height: 1), contentsGravity = CALayerContentsGravity.resize
     open var contentsFormat = CALayerContentsFormat.automatic, magnificationFilter = CALayerContentsFilter.linear, minificationFilter = CALayerContentsFilter.linear, minificationFilterBias: Float = 0
     open var shouldRasterize = false, rasterizationScale: CGFloat = 1, drawsAsynchronously = false, needsDisplayOnBoundsChange = false, wantsExtendedDynamicRangeContent = false
+    open var preferredDynamicRange = DynamicRange.automatic, contentsHeadroom: CGFloat = 0, toneMapMode = ToneMapMode.automatic
     open weak var delegate: (any CALayerDelegate)?
 
     open func setNeedsDisplay() { if !display_ { display_ = true; Frame.ask() } }
@@ -387,6 +412,7 @@ extension CALayerDelegate {
         MainActor.assumeIsolated { delegate?.display(self) }
         drawn = nil
         guard contents == nil, !bounds.isEmpty else { return }
+        MainActor.assumeIsolated { delegate?.layerWillDraw(self) }
         let ctx = CGContext(marksIn: CGSize(width: bounds.width * contentsScale, height: bounds.height * contentsScale))
         ctx.scaleBy(x: contentsScale, y: contentsScale)
         if !contentsAreFlipped() { ctx.concatenate(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: bounds.height)) }
@@ -459,6 +485,8 @@ extension CALayerDelegate {
     /// How often anything was asked to lay itself out.
     nonisolated(unsafe) private static var asks = 0
     open func setNeedsLayout() { layout_ = true; Self.asks += 1; Frame.ask() }
+    /// What was asked for up to now is done by what its view does next.
+    @_spi(Modules) public final func answersLayout() { layout_ = false }
     open func needsLayout() -> Bool { layout_ }
     open func layoutIfNeeded() {
         if let superlayer, superlayer.layout_, !superlayer.isLaying { return superlayer.layoutIfNeeded() }
@@ -529,11 +557,10 @@ extension CALayerDelegate {
         own.tally?.lands()
         own.crowd = CATransaction.crowd
         if let key { stop { $0 == key } }
-        (own.isNew, own.isAsked) = (true, !CAAnimation.isRunning)
-        let named = (key: key ?? UUID().uuidString, animation: own)
-        // What a view sets going by itself goes before what the app put there, which wins where both move the same: measured.
-        let at = own.isAsked || (own as? CAPropertyAnimation)?.isAdditive != true ? nil : animations.firstIndex { $0.animation.isAsked }
-        animations.insert(named, at: at ?? animations.count)
+        own.isNew = true
+        let named = (key: key ?? Self.nameless + UUID().uuidString, animation: own)
+        // What was set going since the last picture goes before all that was there, in its own order: so what has been there longest wins where more than one say all of a value. Measured.
+        animations.insert(named, at: animations.firstIndex { !$0.animation.isNew } ?? animations.count)
         own.meter?.holds(self, named.key)
         if redraws(own) { Frame.ask() }
         Frame.begins(own, in: self)
@@ -582,7 +609,7 @@ extension CALayerDelegate {
         guard animations.contains(where: { $0.animation === a }), !told.contains(ObjectIdentifier(a)), let left = left(a) else { return }
         if left > 0.001 { return watch(a) }
         if a.isRemovedOnCompletion { animations.removeAll { $0.animation === a }; if redraws(a) { setNeedsDisplay(); Frame.ask() } } else { told.insert(ObjectIdentifier(a)) }
-        a.stops(true)
+        Frame.finishes(a)
     }
     /// Whether what moves is something that an app's own layer draws: then it is drawn again for every picture, and once more when that is over.
     private func redraws(_ a: CAAnimation) -> Bool { names(a).contains { Self.needsDisplay(forKey: $0) } }
@@ -607,6 +634,7 @@ extension CALayerDelegate {
     }
     private func stop(_ which: (String) -> Bool) {
         let gone = animations.filter { which($0.key) }
+        if !gone.isEmpty, let p = recalls(), p.moves == nil { p.moves = animations.filter { !$0.animation.isNew } }
         animations.removeAll { which($0.key) }
         if gone.contains(where: { redraws($0.animation) }) { setNeedsDisplay(); Frame.ask() }
         for (key, a) in gone { a.meter?.yields(self, key); if told.remove(ObjectIdentifier(a)) == nil { Frame.ends(a) } }
@@ -614,7 +642,9 @@ extension CALayerDelegate {
     open func removeAnimation(forKey key: String) { stop { $0 == key } }
     open func removeAllAnimations() { stop { _ in true } }
     open func animation(forKey key: String) -> CAAnimation? { animations.first { $0.key == key }?.animation }
-    open func animationKeys() -> [String]? { animations.isEmpty ? nil : animations.map(\.key) }
+    /// One without a key is in none of them.
+    open func animationKeys() -> [String]? { let all = animations.map(\.key).filter { !$0.hasPrefix(Self.nameless) }; return all.isEmpty ? nil : all }
+    private static let nameless = "\u{0}"
     open func action(forKey event: String) -> (any CAAction)? { MainActor.assumeIsolated { delegate?.action(for: self, forKey: event) } ?? actions?[event] ?? Self.defaultAction(forKey: event) ?? own(event) }
     open class func defaultAction(forKey event: String) -> (any CAAction)? { nil }
     open class func needsDisplay(forKey key: String) -> Bool { false }
@@ -663,7 +693,7 @@ extension CALayerDelegate {
     var movesAlone: Set<String> { ["position", "bounds", "opacity", "transform", "sublayerTransform", "backgroundColor", "cornerRadius", "contents", "contentsRect", "shadowOpacity", "shadowRadius", "shadowOffset", "shadowColor", "borderWidth", "borderColor", "zPosition", "anchorPoint"] }
     /// A value has become another: it gets there along the action for it, if there is one.
     final func turned(_ key: String, _ old: Any?) {
-        if !Self.isQuiet { _tells(self, key, from: old as Any) }
+        if !Self.isQuiet { _tells(self, key, from: old as Any); if let p = recalls(), !p.values.contains(where: { $0.key == key }) { p.values.append((key, old)) } }
         if tells { Frame.changed.append { [self] in let new = shown(key); show(old, key); return { self.show(new, key) } } }
         // A view's own way of coming and going is another one.
         if key == "hidden", delegate != nil { return }
@@ -737,12 +767,32 @@ extension CALayerDelegate {
     open func presentation() -> Self? {
         guard origin == nil else { return self }
         guard isSeen, above == nil || home == above.map(ObjectIdentifier.init) else { return nil }
-        let was = Self.isPast
-        Self.isPast = true
-        defer { Self.isPast = was }
-        return asShown()
+        return asPast()
     }
     nonisolated(unsafe) static var isPast = false
+    /// What was changed since that picture, as it was then, and all that moved it if something of it was taken out.
+    fileprivate final class Past { var values: [(key: String, value: Any?)] = [], moves: [(key: String, animation: CAAnimation)]? }
+    fileprivate var past: Past?
+    private var isOfPast = false
+    /// Nobody asks for it in the middle of a layout.
+    private func recalls() -> Past? {
+        if let past { return past }
+        guard isSeen, origin == nil, !Frame.laysOut, Frame.pass != nil, Thread.isMainThread else { return nil }
+        past = Past()
+        Frame.older.append(self)
+        Frame.ask()
+        return past
+    }
+    private func asPast() -> Self {
+        let was = (Self.isPast, animations), now = past?.values.map { ($0.key, shown($0.key)) } ?? []
+        Self.isPast = true
+        if let all = past?.moves { animations = all }
+        if let past { Self.quietly { for (key, v) in past.values { show(v, key) } } }
+        defer { Self.quietly { for (key, v) in now.reversed() { show(v, key) } }; (Self.isPast, animations) = was }
+        let new = asShown()
+        new.isOfPast = true
+        return new
+    }
     /// A layer of its own that is as this one is shown now. What lies in it is made the same way once somebody looks.
     @_spi(Modules) public final func asShown() -> Self {
         let undo = animations.isEmpty ? nil : enact(Frame.time)
@@ -752,7 +802,7 @@ extension CALayerDelegate {
             new.own = own.merging(new.own) { $1 }
             // A variable of an app's own that the layer itself knows nothing of is set by its name.
             for (_, a) in animations { for key in names(a) { if let v = own[key] { new.setValue(v, forKey: key) } } }
-            new.mask = mask?.asShown()
+            new.mask = Self.isPast ? mask?.asPast() : mask?.asShown()
         }
         undo?()
         new.origin = self
@@ -761,7 +811,7 @@ extension CALayerDelegate {
     /// Its values, and not what hangs on it
     func take(from o: CALayer) {
         (own, name, isGeometryFlipped, isOpaque, allowsGroupOpacity, speed, timeOffset, beginTime) = (o.own, o.name, o.isGeometryFlipped, o.isOpaque, o.allowsGroupOpacity, o.speed, o.timeOffset, o.beginTime)
-        (bounds, position, anchorPoint, zPosition, transform, sublayerTransform) = (o.bounds, o.position, o.anchorPoint, o.zPosition, o.transform, o.sublayerTransform)
+        (bounds, position, anchorPoint, anchorPointZ, zPosition, transform, sublayerTransform) = (o.bounds, o.position, o.anchorPoint, o.anchorPointZ, o.zPosition, o.transform, o.sublayerTransform)
         isMirrored = o.isMirrored
         (opacity, isHidden, masksToBounds, backgroundColor, cornerRadius, cornerCurve, maskedCorners) = (o.opacity, o.isHidden, o.masksToBounds, o.backgroundColor, o.cornerRadius, o.cornerCurve, o.maskedCorners)
         (borderWidth, borderColor, shadowColor, shadowOpacity, shadowOffset, shadowRadius, shadowPath) = (o.borderWidth, o.borderColor, o.shadowColor, o.shadowOpacity, o.shadowOffset, o.shadowRadius, o.shadowPath)
@@ -784,6 +834,7 @@ extension CALayerDelegate {
         case "anchorPoint": return anchorPoint
         case "anchorPoint.x": return anchorPoint.x
         case "anchorPoint.y": return anchorPoint.y
+        case "anchorPointZ": return anchorPointZ
         case "bounds": return bounds
         case "bounds.origin": return bounds.origin
         case "bounds.origin.x": return bounds.origin.x
@@ -826,6 +877,7 @@ extension CALayerDelegate {
         case "anchorPoint": if let p = plain as? CGPoint { anchorPoint = p }
         case "anchorPoint.x": n { anchorPoint.x = $0 }
         case "anchorPoint.y": n { anchorPoint.y = $0 }
+        case "anchorPointZ": n { anchorPointZ = $0 }
         case "bounds": if let r = plain as? CGRect { bounds = r }
         case "bounds.origin": if let p = plain as? CGPoint { bounds.origin = p }
         case "bounds.origin.x": n { bounds.origin.x = $0 }

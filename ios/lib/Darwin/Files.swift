@@ -52,6 +52,14 @@ public func isatty(_ file: Int32) -> Int32 {
 @discardableResult public func symlink(_ says: UnsafePointer<CChar>!, _ at: UnsafePointer<CChar>!) -> Int32 { return done(_native_symlink(String(cString: says), String(cString: at))) }
 @discardableResult public func link(_ from: UnsafePointer<CChar>!, _ to: UnsafePointer<CChar>!) -> Int32 { return done(_native_link(String(cString: from), String(cString: to))) }
 @discardableResult public func chmod(_ path: UnsafePointer<CChar>!, _ mode: mode_t) -> Int32 { return done(_native_chmod(String(cString: path), Int32(mode))) }
+/// A link has no mode of its own here: all may read where it goes, as with the two that links are made with.
+@discardableResult public func lchmod(_ path: UnsafePointer<CChar>!, _ mode: mode_t) -> Int32 {
+    var s = stat()
+    guard lstat(path, &s) == 0 else { return -1 }
+    guard s.st_mode & S_IFMT == S_IFLNK else { return chmod(path, mode) }
+    guard mode & 0o7777 == 0o755 || mode & 0o7777 == 0o777 else { unready("lchmod: a link with the mode \(String(mode, radix: 8))") }
+    return 0
+}
 public func access(_ path: UnsafePointer<CChar>!, _ what: Int32) -> Int32 { return done(_native_access(String(cString: path), what)) }
 @discardableResult public func chdir(_ path: UnsafePointer<CChar>!) -> Int32 { return done(_native_chdir(String(cString: path))) }
 public func getcwd(_ to: UnsafeMutablePointer<CChar>!, _ room: Int) -> UnsafeMutablePointer<CChar>! {

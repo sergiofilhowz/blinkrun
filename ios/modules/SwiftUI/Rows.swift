@@ -374,7 +374,8 @@ final class RowBox: Around {
             if round { list.restore() }
             return
         }
-        if let under { for one in under { one.write(pen) } } else if !kind.isBare { pen.one { $0.list.fill(.rect(r), .color(e.told["onGlass"] != nil ? CGColor(gray: e.colorScheme == .dark ? 1 : 0, alpha: 0.066) : Looks.ink(.secondarySystemGroupedBackground, e.traits))) } }
+        // Rows from edge to edge show what reaches out of them, but for where the next one lies.
+        if let under { for one in under { one.write(pen) } } else if kind == .plain { if let p = prior, p.own.reach.maxY > frame.minY + 0.5 { pen.one { $0.list.fill(.rect(r), .color(Looks.ink(.systemBackground, e.traits))) } } } else if !kind.isBare { pen.one { $0.list.fill(.rect(r), .color(e.told["onGlass"] != nil ? CGColor(gray: e.colorScheme == .dark ? 1 : 0, alpha: 0.066) : Looks.ink(.secondarySystemGroupedBackground, e.traits))) } }
         if isLit {
             // The chosen ones of a table are as bright as what can be touched.
             let faint = mark < 1
@@ -386,9 +387,8 @@ final class RowBox: Around {
             } else { pen.one { $0.list.fill(.rect(r), .color(Looks.ink(.systemGray4, e.traits))) } }
             if faint { list.restore() }
         }
-        // A cell shows nothing beyond its edges.
-        // Of a table, those columns that it has no room for go on at its sides.
-        list.save(); list.clip(.rect(kind == .table ? r.insetBy(dx: -kind.side, dy: 0) : r)); own.write(pen); list.restore()
+        // A card shows nothing beyond its edges. Of a table, those columns that it has no room for go on at its sides.
+        if kind == .cards || kind == .table { list.save(); list.clip(.rect(kind == .table ? r.insetBy(dx: -kind.side, dy: 0) : r)); own.write(pen); list.restore() } else { own.write(pen) }
         signs(pen)
         let ink = Ink.color(kind == .table && isChosen ? CGColor(gray: 1, alpha: 0.2) : Looks.ink(.separator, e.traits))
         // Between two rows a colour of the one under it counts where the one over it has none.

@@ -50,13 +50,14 @@ final class HostedBox: Box {
     }
 }
 extension Box {
-    /// Tells a view of what the environment here has other than the view that it goes in.
-    func surround(_ v: UIView, _ g: Ground) {
-        let e = env, around = g.canvas.view.traitCollection, style: UIUserInterfaceStyle = e.colorScheme == .dark ? .dark : .light, way: UITraitEnvironmentLayoutDirection = e.isTurned ? .rightToLeft : .leftToRight
-        v.surroundings = around.userInterfaceStyle == .unspecified || around.userInterfaceStyle == style && around.layoutDirection == way ? nil : UIView.Surroundings(style, way)
-    }
+    func surround(_ v: UIView, _ g: Ground) { v.stands(in: env, g.canvas.view) }
 }
 extension UIView {
+    /// Tells it of what the environment has other than the view that it goes in.
+    func stands(in e: EnvironmentValues, _ v: UIView) {
+        let around = v.traitCollection, style: UIUserInterfaceStyle = e.colorScheme == .dark ? .dark : .light
+        surroundings = around.userInterfaceStyle == style && (around.layoutDirection == .rightToLeft) == e.isTurned ? nil : Surroundings(style, e.isTurned ? .rightToLeft : .leftToRight)
+    }
     /// What it takes of a proposal by its own size and by how it holds on to it.
     func taken(_ p: ProposedViewSize) -> CGSize {
         let own = intrinsicContentSize
@@ -89,6 +90,8 @@ final class ViewNode<V: UIViewRepresentable>: Node {
                 own = v.makeUIView(context: context)
                 own!.tellsOfSize { [weak self] in if let self, host?.isBusy == false { resize() } }
             }
+            // It is in its place, and like it, before it is told what to show: measured.
+            if let host { own!.stands(in: env, host.view) }
             v.updateUIView(own!, context: context)
         }
         view = v
@@ -115,6 +118,7 @@ final class ControllerNode<V: UIViewControllerRepresentable>: Node {
         guard var v = view else { return }
         ask(&v, &slots) { v in
             if own == nil { coordinator = v.makeCoordinator(); own = v.makeUIViewController(context: context); own!.stack = ups().lazy.compactMap { ($0 as? any Stacked)?.controller }.first { _ in true }; if let c = host?.controller { c.addChild(own!); own!.didMove(toParent: c) } }
+            if let host { own!.viewIfLoaded?.stands(in: env, host.view) }
             v.updateUIViewController(own!, context: context)
         }
         view = v
@@ -226,9 +230,12 @@ final class FieldNode: Node, UITextFieldDelegate_ {
             guard let self else { return .zero }
             let f = env.words, px = env.displayScale, up = { (v: CGFloat) in (v * px - 0.002).rounded(.up) / px }, more: CGFloat = field.borderStyle == .roundedRect ? 1 : 0
             let words = NSAttributedString(string: field.text?.isEmpty ?? true ? field.placeholder ?? "" : field.text!, attributes: [.font: f]).size().width
+            let third = { (v: CGFloat) in (v * px).rounded() / px }, line = up(f.lineHeight), empty = field.text?.isEmpty ?? true
             // No lower than a line of its style, and than UIKit's field
-            let h = field.text?.isEmpty ?? true ? field.empty : given.secret ? up(f.lineHeight) : max(up(f.lineHeight + max(0, f.leading)), up(f.lineHeight) + 5 / 3)
-            return CGSize(width: p.width ?? (words == 0 ? NSAttributedString(string: " ", attributes: [.font: f]).size().width.rounded(.up) : up(words)) + 28 * more, height: max(34 * more, h + (field.text?.isEmpty ?? true || given.secret ? 8 : 25 / 3) * more))
+            let own = empty ? field.empty : given.secret ? line : third(line + 5 / 3), h = empty || given.secret ? own : max(up(f.lineHeight + max(0, f.leading)), own)
+            // A border takes eight points more. The sum is a hair too large at some sizes, which makes a pixel of it, as with Apple's.
+            let high = more == 0 ? h : max(34, third(h + 8), empty || given.secret ? 0 : h + 8)
+            return CGSize(width: p.width ?? (words == 0 ? NSAttributedString(string: " ", attributes: [.font: f]).size().width.rounded(.up) + 28 * more : third(up(words) + 28 * more)), height: high)
         }]
     }
     override func ended() { if field.isFirstResponder { field.resignFirstResponder() }; field.removeFromSuperview() }
@@ -256,8 +263,8 @@ final class AreaNode: Node {
         let asks = given.prompt ?? given.label.flatMap { firstWords(of: $0) }
         dress(area, env)
         (area.isEditable, area.allowsEditingTextAttributes) = (env.isEnabled, given.rich != nil)
-        // An editor has a ground of its own, but for a plain one and one in a row.
-        let isBare = given.grows || inList || (env.told("scrollContentBackground") as Visibility?) == .hidden || env.told["textEditorStyle"]?.first is PlainTextEditorStyle
+        // An editor has a ground of its own, but for a plain one and one in a row with a ground.
+        let isBare = given.grows || inList && !(env.told["listStyle"]?.first.map { $0 is PlainListStyle || $0 is InsetListStyle || $0 is SidebarListStyle } ?? false) || (env.told("scrollContentBackground") as Visibility?) == .hidden || env.told["textEditorStyle"]?.first is PlainTextEditorStyle
         area.backgroundColor = isBare ? .clear : .systemBackground
         (area.isAccessibilityElement, area.accessibilityLabel, area.accessibilityValue, area.isField) = (true, asks?.words, text, given.grows)
         // Nothing of it is seen outside of it, the ends of its caret neither.
@@ -373,8 +380,8 @@ final class AreaNode: Node {
         if bordered { let b = around ?? UITextField(frame: .zero); (b.borderStyle, b.isUserInteractionEnabled, b.accessibilityElementsHidden, b.isEnabled) = (.roundedRect, false, true, env.isEnabled); around = b } else { around?.removeFromSuperview(); around = nil }
         let box = HostedBox(area, self) { [weak self] p in
             guard let self else { return .zero }
-            // Where nobody says how high, as in a list, it is as high as its words.
-            if !given.grows { return CGSize(width: p.width ?? 0, height: p.height ?? area.sizeThatFits(CGSize(width: p.width ?? .greatestFiniteMagnitude, height: .greatestFiniteMagnitude)).height) }
+            // Where nobody says how high it is as high as its words, but as a row if it is in a list.
+            if !given.grows { return CGSize(width: p.width ?? 0, height: p.height ?? (inList ? 44 : area.sizeThatFits(CGSize(width: p.width ?? .greatestFiniteMagnitude, height: .greatestFiniteMagnitude)).height)) }
             // An empty one that is asked what it would like wants nothing.
             if p.width == nil, p.height == nil, area.text.isEmpty, !bordered { return .zero }
             let (s, least) = high(p.width.map { $0.isFinite ? max(0, $0 - 2 * by.width) : .infinity } ?? .infinity)
@@ -391,7 +398,7 @@ final class AreaNode: Node {
     private func high(_ width: CGFloat, all: Bool = false) -> (whole: CGSize, least: CGFloat) {
         let f = env.words
         func lines(_ s: String, _ width: CGFloat) -> TextLines { NSAttributedString(string: s, attributes: [.font: f]).lines(width: width, font: f) }
-        let s = lines(area.text, width), count = CGFloat(max(1, s.lines.count)), one = lines("x", .infinity).size.height, next = lines("x\nx", .infinity).size.height - one
+        let s = lines(area.text, width), count = CGFloat(max(1, s.lines.count)), one = lines("x", .infinity).size.height, next = max(f.lineHeight, lines("x\nx", .infinity).size.height - one)
         func counted(_ n: Int) -> CGFloat { one + CGFloat(n - 1) * (next + spaced) }
         var h = (count * next + (count - 1) * spaced - 0.001).rounded(.up)
         let least: Int? = env.told("leastLines")

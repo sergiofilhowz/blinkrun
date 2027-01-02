@@ -447,8 +447,9 @@ public func SecKeyCopyKeyExchangeResult(_ privateKey: SecKey, _ algorithm: SecKe
     return Data(c.derived(z, h, (parameters[SecKeyKeyExchangeParameter.sharedInfo.rawValue] as? Data).map { Array($0) } ?? [], n)) as CFData
 }
 
-public func SecRandomCopyBytes(_ rnd: OpaquePointer?, _ count: Int, _ bytes: UnsafeMutableRawPointer) -> Int32 {
+public func SecRandomCopyBytes(_ rnd: SecRandomRef?, _ count: Int, _ bytes: UnsafeMutableRawPointer) -> Int32 {
     _chance(count).withUnsafeBytes { if count > 0 { bytes.copyMemory(from: $0.baseAddress!, byteCount: count) } }
     return errSecSuccess
 }
-public let kSecRandomDefault: OpaquePointer? = nil
+/// (Null, as in C, though Swift's name for it says that it isn't.)
+public let kSecRandomDefault: SecRandomRef = unsafeBitCast(0, to: SecRandomRef.self)

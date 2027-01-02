@@ -15,7 +15,7 @@ import XCTest
     }
     override func tearDown() async throws { Frame.stands = nil; window.isHidden = true }
     private func turn(_ s: Double = 0.01) { RunLoop.main.run(until: Date(timeIntervalSinceNow: s)) }
-    private var x: CGFloat { v.layer.presentation()!.position.x }
+    private var x: CGFloat { v.layer.asShown().position.x }
 
     func testAFingerMovesIt() {
         let a = UIViewPropertyAnimator(duration: 1, curve: .linear) { self.v.center.x = 225; self.v.alpha = 0 }
@@ -26,7 +26,7 @@ import XCTest
         XCTAssertFalse(a.isRunning)
         XCTAssertEqual(v.center.x, 225)
         XCTAssertEqual(x, 75, accuracy: 0.001)
-        XCTAssertEqual(v.layer.presentation()!.opacity, 0.75, accuracy: 0.001)
+        XCTAssertEqual(v.layer.asShown().opacity, 0.75, accuracy: 0.001)
         a.fractionComplete = 0.5
         XCTAssertEqual(x, 125, accuracy: 0.001)
         a.stopAnimation(false)

@@ -105,7 +105,7 @@ extension UIPasteboard {
     public func setObjects<T>(_ all: [T], localOnly: Bool, expirationDate: Date?) where T: _ObjectiveCBridgeable, T._ObjectiveCType: NSItemProviderWriting { setObjects(all.map { $0._bridgeToObjectiveC() }, localOnly: localOnly, expirationDate: expirationDate) }
     public func itemSet(withPasteboardTypes t: [String]) -> IndexSet? { let s = IndexSet(items.indices.filter { i in t.contains { items[i][$0] != nil } }); return s.isEmpty ? nil : s }
     public func contains(pasteboardTypes t: [String], inItemSet s: IndexSet?) -> Bool { (s ?? IndexSet(items.indices)).contains { i in items.indices.contains(i) && t.contains { items[i][$0] != nil } } }
-    public static let typeListString: [String] = ["public.utf8-plain-text", "public.text"], typeListURL: [String] = ["public.url"], typeListImage: [String] = ["public.png", "public.jpeg", "com.compuserve.gif", "com.apple.uikit.image"], typeListColor: [String] = ["com.apple.uikit.color"]
+    public static let typeListString: NSArray = ["public.utf8-plain-text", "public.text"], typeListURL: NSArray = ["public.url"], typeListImage: NSArray = ["public.png", "public.jpeg", "com.compuserve.gif", "com.apple.uikit.image"], typeListColor: NSArray = ["com.apple.uikit.color"]
 
     @_foreign("UIPasteboardDetectionPattern") public struct DetectionPattern: NamedText, Hashable, Sendable {
         public let rawValue: String

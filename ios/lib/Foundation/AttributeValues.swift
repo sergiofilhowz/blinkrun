@@ -74,6 +74,7 @@ extension AttributedString {
             i = s.utf16.index(i, offsetBy: r.length)
         }
         if let wrong { throw wrong }
+        if !Bound.all.isEmpty { fit(0..<text.utf8.count) }
     }
 }
 extension NSAttributedString {

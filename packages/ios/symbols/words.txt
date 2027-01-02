@@ -933,6 +933,7 @@ brazilianrealsign|brazilian real sign
 bubble|speech bubble
 camera.macro|camera macro lens
 character|character
+circlebadge|small circle badge
 command|command key symbol
 d|letter d
 divide|division sign

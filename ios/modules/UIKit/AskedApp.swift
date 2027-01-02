@@ -1,3 +1,4 @@
+@_spi(Modules) import Accessibility
 import CoreGraphics
 import Foundation
 import Native
@@ -33,6 +34,7 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
     private static var shown: DisplayList?, due = 0.0, isWoken = false, looks = false
 
     static func go(_ path: String) -> Never {
+        AccessibilitySettings.isAsked = true
         file = socket(AF_UNIX, SOCK_STREAM, 0)
         guard file >= 0, _socketAddress(path, { connect(file, $0, $1) }) == 0 else { exit(1) }
         send(Array("\(getpid()) \(_Hour.place)\n".utf8))

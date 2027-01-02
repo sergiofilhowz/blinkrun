@@ -21,6 +21,8 @@ final class PlistDict { var all: [String: Any] = [:] }
 
 final class PlistWriting: Encoder {
     let options: PropertyListEncoder
+    /// What is made isn't a file but a dictionary in memory, with what such a one may hold.
+    fileprivate var inMemory = false
     var trail: CodingTrail?, made: Any?
     let place: ((Any) -> Void)?
     private var within = 0
@@ -38,6 +40,13 @@ final class PlistWriting: Encoder {
     func singleValueContainer() -> any SingleValueEncodingContainer { PlistSingleOut(w: self, trail: trail) }
     func part<T: Encodable>(_ v: T, _ trail: CodingTrail?, _ key: (any CodingKey)?) throws -> Any? {
         if v is Date || v is Data || v is String { return v }
+        if inMemory {
+            if v is URL { return v }
+            if let d = v as? Decimal { return NSDecimalNumber(decimal: d) }
+            if let x = v as? Double ?? (v as? Float).map(Double.init), !x.isFinite {
+                throw EncodingError.invalidValue(v, .init(codingPath: CodingTrail.path(trail, key), debugDescription: "Unable to encode \(type(of: v)).\(x.isNaN ? "nan" : x > 0 ? "infinity" : "-infinity") directly in JSON. Use DictionaryEncoder.NonConformingFloatEncodingStrategy.convertToString to specify how the value should be encoded."))
+            }
+        }
         if let n = boxed(v) as? NSNumber, !(v is CGFloat), !n.isDecimal { return n }
         let was = (self.trail, made)
         (self.trail, made) = (key.map { CodingTrail($0, trail) } ?? trail, nil)
@@ -97,20 +106,23 @@ open class PropertyListDecoder: @unchecked Sendable {
 final class PlistReading: Decoder {
     let options: PropertyListDecoder
     var at: Any, trail: CodingTrail?, xml = true
+    fileprivate var inMemory = false
     var codingPath: [any CodingKey] { CodingTrail.path(trail) }
     var userInfo: [CodingUserInfoKey: Any] { options.userInfo }
     init(_ o: PropertyListDecoder, _ v: Any, _ t: CodingTrail?) { (options, at, trail) = (o, v, t) }
-    func like(_ v: Any, _ t: CodingTrail?) -> PlistReading { let n = PlistReading(options, v, t); n.xml = xml; return n }
+    func like(_ v: Any, _ t: CodingTrail?) -> PlistReading { let n = PlistReading(options, v, t); n.xml = xml; n.inMemory = inMemory; return n }
     static func isNull(_ v: Any) -> Bool { v as? String == "$null" }
 
     func mismatch(_ type: Any.Type, _ v: Any, _ trail: CodingTrail?, _ key: (any CodingKey)?) -> DecodingError {
         let path = CodingTrail.path(trail, key)
+        if inMemory { return .typeMismatch(NSNumber.self, .init(codingPath: path, debugDescription: "Bad Thing")) }
         if PlistReading.isNull(v) { return .valueNotFound(type, .init(codingPath: path, debugDescription: "Cannot get value of \(type) -- found null value instead")) }
         let found = v is String ? "a string" : v is Date ? "a date" : v is Data ? "a data value" : v is [Any] ? "an array" : v is [String: Any] ? "a dictionary" : (v as? NSNumber)?.isBool ?? false ? "a boolean" : (v as? NSNumber)?.isReal ?? false ? "a real number" : "an integer"
         return .typeMismatch(type, .init(codingPath: path, debugDescription: "Expected to decode \(type) but found \(found) instead."))
     }
     func decode<T: Decodable>(_ type: T.Type, _ v: Any, _ trail: CodingTrail?, _ key: (any CodingKey)?) throws -> T {
-        if type == Date.self || type == Data.self { guard let d = v as? T else { throw mismatch(type, v, trail, key) }; return d }
+        if inMemory, type == Decimal.self, let n = v as? NSNumber { return n.decimalValue as! T }
+        if type == Date.self || type == Data.self || inMemory && type == URL.self { guard let d = v as? T else { throw mismatch(type, v, trail, key) }; return d }
         let was = (at, self.trail)
         (at, self.trail) = (v, key.map { CodingTrail($0, trail) } ?? trail)
         defer { (at, self.trail) = was }
@@ -126,7 +138,7 @@ struct PlistSingle: SingleValueDecodingContainer {
     func decodeNil() -> Bool { PlistReading.isNull(v) }
     private func number<T>(_ t: T.Type, _ f: (NSNumber) -> T?) throws -> T {
         guard let n = v as? NSNumber, !n.isBool else { throw r.mismatch(t, v, trail, nil) }
-        guard let x = f(n) else { throw DecodingError.dataCorrupted(.init(codingPath: codingPath, debugDescription: r.xml && !n.isReal ? "Invalid <integer> value on line 1" : "\(r.xml || !n.isReal ? "Parsed property" : "Property") list number <\(n)> does not fit in \(t).")) }
+        guard let x = f(n) else { throw DecodingError.dataCorrupted(.init(codingPath: codingPath, debugDescription: r.xml && !n.isReal ? "Invalid <integer> value on line 1" : "\(r.inMemory ? "Parsed JSON" : r.xml || !n.isReal ? "Parsed property list" : "Property list") number <\(n)> does not fit in \(t).")) }
         return x
     }
     func decode(_ t: Bool.Type) throws -> Bool { guard let n = v as? NSNumber, n.isBool else { throw r.mismatch(t, v, trail, nil) }; return n.boolValue }
@@ -178,4 +190,26 @@ struct PlistKeyed<Key: CodingKey>: KeyedDecodingContainerProtocol {
     func nestedUnkeyedContainer(forKey k: Key) throws -> any UnkeyedDecodingContainer { try PlistUnkeyed(r, try at(k), trail, k) }
     func superDecoder() throws -> any Decoder { r.like(all["super"] ?? "$null", CodingTrail(IndexKey(name: "super"), trail)) }
     func superDecoder(forKey k: Key) throws -> any Decoder { r.like(all[k.stringValue] ?? "$null", CodingTrail(k, trail)) }
+}
+
+/// An app's own value as the dictionary that an NSUserActivity carries, and back. What nothing was written of stands there as an NSNull.
+@_spi(Modules) public func _dictionary(of v: some Encodable) throws -> [String: Any]? {
+    let w = PlistWriting(PropertyListEncoder(), nil)
+    w.inMemory = true
+    func told(_ v: Any) -> Any {
+        if let l = v as? PlistList { return l.all.map(told) }
+        if let d = v as? PlistDict { return d.all.mapValues(told) }
+        return PlistReading.isNull(v) ? NSNull() : v
+    }
+    return (try w.part(v, nil, nil)).map(told) as? [String: Any]
+}
+@_spi(Modules) public func _value<T: Decodable>(_ type: T.Type, in d: [AnyHashable: Any]) throws -> T {
+    func told(_ v: Any) -> Any {
+        if let d = v as? [String: Any] { return d.mapValues(told) }
+        if let l = v as? [Any] { return l.map(told) }
+        return v is NSNull ? "$null" : v
+    }
+    let all: Any = (d as? [String: Any]).map(told) ?? d, r = PlistReading(PropertyListDecoder(), all, nil)
+    r.inMemory = true; r.xml = false
+    return try r.decode(type, all, nil, nil)
 }

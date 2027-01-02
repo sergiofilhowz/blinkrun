@@ -186,6 +186,8 @@ extension FormatStyle {
 }
 extension Measurement.FormatStyle where UnitType == UnitInformationStorage {
     public struct ByteCount: Foundation.FormatStyle, Sendable {
+        public typealias Style = ByteCountFormatStyle.Style
+        public typealias Units = ByteCountFormatStyle.Units
         var held: ByteCountFormatStyle
         public var style: ByteCountFormatStyle.Style { get { held.style } set { held.style = newValue } }
         public var allowedUnits: ByteCountFormatStyle.Units { get { held.allowedUnits } set { held.allowedUnits = newValue } }

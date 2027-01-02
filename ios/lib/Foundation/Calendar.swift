@@ -859,7 +859,10 @@ public struct DateComponents: Hashable, Codable, CustomStringConvertible, Custom
     public var debugDescription: String { description }
 }
 
-open class NSDateComponents: NSObject, NSCopying, @unchecked Sendable {
+open class NSDateComponents: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    public required init?(coder c: NSCoder) { unready("NSDateComponents from an archive") }
+    open func encode(with c: NSCoder) { unready("NSDateComponents in an archive") as Void }
+    public class var supportsSecureCoding: Bool { true }
     var held: DateComponents
     public override init() { held = DateComponents() }
     init(_ c: DateComponents) { held = c }
@@ -893,7 +896,10 @@ open class NSDateComponents: NSObject, NSCopying, @unchecked Sendable {
 public let NSDateComponentUndefined = Int.max
 extension DateComponents: ObjectBridged { public func _bridgeToObjectiveC() -> NSDateComponents { NSDateComponents(self) }; public static func from(_ o: NSDateComponents) -> DateComponents? { o.held } }
 
-open class NSCalendar: NSObject, NSCopying, @unchecked Sendable {
+open class NSCalendar: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    public required init?(coder c: NSCoder) { unready("a calendar from an archive") }
+    open func encode(with c: NSCoder) { unready("a calendar in an archive") as Void }
+    public class var supportsSecureCoding: Bool { true }
     var held: Calendar
     init(_ c: Calendar) { held = c }
     public init?(calendarIdentifier: Identifier) {

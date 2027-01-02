@@ -102,14 +102,16 @@ extension UICalendarSelectionWeekOfYearDelegate { public func week(ofYearSelecti
         public static func `default`(color: UIColor? = nil, size: DecorationSize = .medium) -> Self { Self.init(.dot, color, size) }
         public static func image(_ i: UIImage?, color: UIColor? = nil, size: DecorationSize = .medium) -> Self { Self.init(i.map(Kind.image) ?? .dot, color, size) }
         public static func customView(_ p: @escaping () -> UIView) -> Self { Self.init(.view, nil, .medium, p) }
-        /// Dots and symbols of Apple's are as large as letters of 11 points.
-        func write(into list: DisplayList, at p: CGPoint, _ tint: UIColor, _ t: UITraitCollection, _ scale: CGFloat) {
+        /// A picture is as large as it is, and a symbol that says how large it is to be.
+        var isOfItsSize: Bool { if case .image(let i) = kind { i.symbolName == nil || (i.symbolConfiguration?.pointSize ?? 0) > 0 } else { false } }
+        /// Dots and symbols of Apple's are as large as the smallest letters.
+        func write(into list: DisplayList, at p: CGPoint, _ tint: UIColor, _ t: UITraitCollection, _ scale: CGFloat, _ points: CGFloat) {
             let ink = Looks.ink(color ?? .systemFill, t)
             switch kind {
-            case .dot: let d: CGFloat = size == .small ? 6.43 : size == .large ? 10.61 : 8.21; list.fill(.ellipse(CGRect(x: p.x - d / 2, y: p.y - d / 2, width: d, height: d)), .color(ink))
+            case .dot: let d = (size == .small ? 6.43 : size == .large ? 10.61 : 8.21) * points / 11; list.fill(.ellipse(CGRect(x: p.x - d / 2, y: p.y - d / 2, width: d, height: d)), .color(ink))
             case .image(let i):
-                let high: CGFloat = size == .small ? 10 : size == .large ? 14 : 12
-                if let n = i.symbolName { Looks.symbol(n, 11, .regular, size == .small ? .small : size == .large ? .large : .medium, at: p, ink, into: list, scale: scale) } else { let k = high / max(1, i.size.height); i.write(into: list, in: CGRect(x: p.x - i.size.width * k / 2, y: p.y - high / 2, width: i.size.width * k, height: high), tint: ink) }
+                if let n = i.symbolName, !isOfItsSize { Looks.symbol(n, points, .regular, size == .small ? .small : size == .large ? .large : .medium, at: p, ink, into: list, scale: scale) }
+                else { i.write(into: list, in: CGRect(x: p.x - i.size.width / 2, y: p.y - i.size.height / 2, width: i.size.width, height: i.size.height), tint: ink) }
             default: break
             }
         }
@@ -127,7 +129,11 @@ extension UICalendarSelectionWeekOfYearDelegate { public func week(ofYearSelecti
     open var availableDateRange = DateInterval(start: .distantPast, end: .distantFuture) { didSet { seen = min(max(seen, availableDateRange.start), availableDateRange.end); renew() } }
     open var wantsDateDecorations = true { didSet { renew(); setNeedsLayout() } }
     open var visibleDateComponents: DateComponents { get { parts(seen, [.calendar, .era, .year, .month]) } set { setVisibleDateComponents(newValue, animated: false) } }
-    open func setVisibleDateComponents(_ d: DateComponents, animated: Bool) { if let to = own.date(from: d) { seen = min(max(to, availableDateRange.start), availableDateRange.end); renew() } }
+    open func setVisibleDateComponents(_ d: DateComponents, animated: Bool) { guard let to = own.date(from: d) else { return }
+        if animated { layoutIfNeeded() }
+        seen = min(max(to, availableDateRange.start), availableDateRange.end)
+        if animated { page.show(animated: true) } else { renew() }
+    }
     open func reloadDecorations(forDateComponents: [DateComponents], animated: Bool) { renew() }
     /// Made again, once, when it is laid out: a delegate is asked about each day.
     func renew() { stale = true; setNeedsLayout() }
@@ -148,7 +154,8 @@ extension UICalendarSelectionWeekOfYearDelegate { public func week(ofYearSelecti
     override open var part: AskedPart? { layoutIfNeeded(); return AskedPart(.other, page.shells) }
 }
 extension UICalendarView: Days {
-    var own: Calendar { var c = calendar; if let timeZone { c.timeZone = timeZone }; c.locale = locale; return c }
+    /// Another language doesn't change the day that its weeks begin with, nor which is the first of a year.
+    var own: Calendar { var c = calendar; if let timeZone { c.timeZone = timeZone }; c.locale = locale; (c.firstWeekday, c.minimumDaysInFirstWeek) = (calendar.firstWeekday, calendar.minimumDaysInFirstWeek); return c }
     var from: Date? { availableDateRange.start == .distantPast ? nil : availableDateRange.start }
     var until: Date? { availableDateRange.end == .distantFuture ? nil : availableDateRange.end }
     var lookedAt: Date { seen }
@@ -161,6 +168,7 @@ extension UICalendarView: Days {
     func has(_ d: Date) -> Bool { selectionBehavior?.has(parts(d)) ?? true }
     func isPicked(_ d: Date) -> Bool { selectionBehavior?.isPicked(d, own) ?? false }
     func picks(_ d: Date) { selectionBehavior?.picks(parts(d), own) }
+    var showsWeeks: Bool { selectionBehavior is UICalendarSelectionWeekOfYear }
     var hasMarks: Bool { wantsDateDecorations && delegate != nil }
     func mark(_ d: Date) -> Decoration? { delegate?.calendarView(self, decorationFor: parts(d)) }
     func turned(to m: Date) { let was = parts(seen, [.calendar, .era, .year, .month]); seen = m; delegate?.calendarView(self, didChangeVisibleDateComponentsFrom: was) }

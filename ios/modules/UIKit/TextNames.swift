@@ -90,8 +90,10 @@ extension NSAttributedString {
     }
 }
 extension AttributedString {
-    public struct AdaptiveImageGlyph: Hashable, Sendable {
+    public struct AdaptiveImageGlyph: Hashable, Codable, Sendable {
         let own: NSAdaptiveImageGlyph
+        public init(from d: any Decoder) throws { unready("an AdaptiveImageGlyph from an archive or JSON") }
+        public func encode(to e: any Encoder) throws { unready("an AdaptiveImageGlyph in an archive or JSON") }
         public init(_ g: NSAdaptiveImageGlyph) { own = g }
         public init(imageContent: Data) { own = NSAdaptiveImageGlyph(imageContent: imageContent) }
         public var imageContent: Data { own.imageContent }
@@ -113,7 +115,7 @@ extension [NSAttributedString.Key: Any] {
     func hasTrait(_ t: UIFontDescriptor.SymbolicTraits) -> Bool { face.fontDescriptor.symbolicTraits.contains(t) }
     func withTrait(_ t: UIFontDescriptor.SymbolicTraits, _ on: Bool) -> Self {
         let f = face, d = f.fontDescriptor
-        return with(.font, d.withSymbolicTraits(on ? d.symbolicTraits.union(t) : d.symbolicTraits.subtracting(t)).map { UIFont(descriptor: $0, size: f.pointSize) } ?? f)
+        return with(.font, (f.isSystem ? d.own(signs: (on ? d.symbolicTraits.union(t) : d.symbolicTraits.subtracting(t)).rawValue, turning: t.rawValue) : d.withSymbolicTraits(on ? d.symbolicTraits.union(t) : d.symbolicTraits.subtracting(t))).map { UIFont(descriptor: $0, size: f.pointSize) } ?? f)
     }
     var isUnderlined: Bool { (self[.underlineStyle] as? Int ?? 0) != 0 }
     func underlined(_ on: Bool) -> Self { with(.underlineStyle, on ? 1 : 0) }

@@ -300,14 +300,14 @@ public typealias CFPlugInInstanceGetInterfaceFunction = @convention(c) (CFPlugIn
 public typealias CFPlugIn = CFBundle
 public final class CFPlugInInstance: @unchecked Sendable { private init() {} }
 private final class Makers: @unchecked Sendable {
-    nonisolated(unsafe) static var all: [CFUUID: CFPlugInFactoryFunction] = [:], kinds: [CFUUID: [CFUUID]] = [:]
+    nonisolated(unsafe) static var all: [CFUUID: CFPlugInFactoryFunction] = [:], kinds: [CFUUID: [CFUUID]] = [:], lazy: Set<CFPlugIn> = []
     static let lock = NSLock()
 }
 public func CFPlugInCreate(_ allocator: CFAllocator!, _ plugInURL: CFURL!) -> CFPlugIn! { CFBundleCreate(allocator, plugInURL) }
 public func CFPlugInGetBundle(_ plugIn: CFPlugIn!) -> CFBundle! { plugIn }
 public func CFBundleGetPlugIn(_ bundle: CFBundle!) -> CFPlugIn! { bundle.own.infoDictionary?["CFPlugInFactories"] == nil && bundle.own.infoDictionary?["CFPlugInDynamicRegistration"] == nil ? nil : bundle }
-public func CFPlugInSetLoadOnDemand(_ plugIn: CFPlugIn!, _ flag: Bool) {}
-public func CFPlugInIsLoadOnDemand(_ plugIn: CFPlugIn!) -> Bool { false }
+public func CFPlugInSetLoadOnDemand(_ plugIn: CFPlugIn!, _ flag: Bool) { Makers.lock.withLock { if flag { Makers.lazy.insert(plugIn) } else { Makers.lazy.remove(plugIn) } } }
+public func CFPlugInIsLoadOnDemand(_ plugIn: CFPlugIn!) -> Bool { Makers.lock.withLock { Makers.lazy.contains(plugIn) } }
 public func CFPlugInRegisterFactoryFunction(_ factoryUUID: CFUUID!, _ func: CFPlugInFactoryFunction!) -> Bool { Makers.lock.withLock { if Makers.all[factoryUUID] != nil { return false }; Makers.all[factoryUUID] = `func`; return true } }
 public func CFPlugInRegisterFactoryFunctionByName(_ factoryUUID: CFUUID!, _ plugIn: CFPlugIn!, _ functionName: CFString!) -> Bool { symbol(functionName).map { CFPlugInRegisterFactoryFunction(factoryUUID, unsafeBitCast($0, to: CFPlugInFactoryFunction.self)) } ?? false }
 public func CFPlugInUnregisterFactory(_ factoryUUID: CFUUID!) -> Bool { Makers.lock.withLock { Makers.all.removeValue(forKey: factoryUUID) != nil } }

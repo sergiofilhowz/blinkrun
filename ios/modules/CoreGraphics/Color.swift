@@ -64,7 +64,7 @@ public final class CGColorSpace: CustomStringConvertible, Hashable, @unchecked S
         return Data(p) as CFData
     }
     /// What its own numbers are held between, if they are at all.
-    public var isHDR: Bool { let n = name as String? ?? ""; return n.hasSuffix("PQ") || n.hasSuffix("HLG") }
+    public func isHDR() -> Bool { let n = name as String? ?? ""; return n.hasSuffix("PQ") || n.hasSuffix("HLG") }
     public var isWideGamutRGB: Bool { let n = name as String? ?? ""; return ["P3", "2020", "2100", "Adobe", "ROMM", "ACES", "Extended"].contains { n.contains($0) } && model == .rgb }
     public var supportsOutput: Bool { model != .indexed && model != .pattern }
     /// The same as a file of PDF says it.
@@ -94,9 +94,9 @@ public func CGColorSpaceCreateDeviceGray() -> CGColorSpace { CGColorSpace("kCGCo
 public func CGColorSpaceCreateDeviceCMYK() -> CGColorSpace { CGColorSpace("kCGColorSpaceDeviceCMYK", 4) }
 
 public func CGColorSpaceUsesExtendedRange(_ s: CGColorSpace) -> Bool { s.isExtended }
-public func CGColorSpaceUsesITUR_2100TF(_ s: CGColorSpace) -> Bool { s.isHDR }
-public func CGColorSpaceIsPQBased(_ s: CGColorSpace) -> Bool { s.isHDR && (s.name as String?)?.hasSuffix("PQ") == true }
-public func CGColorSpaceIsHLGBased(_ s: CGColorSpace) -> Bool { s.isHDR && (s.name as String?)?.hasSuffix("HLG") == true }
+public func CGColorSpaceUsesITUR_2100TF(_ s: CGColorSpace) -> Bool { s.isHDR() }
+public func CGColorSpaceIsPQBased(_ s: CGColorSpace) -> Bool { s.isHDR() && (s.name as String?)?.hasSuffix("PQ") == true }
+public func CGColorSpaceIsHLGBased(_ s: CGColorSpace) -> Bool { s.isHDR() && (s.name as String?)?.hasSuffix("HLG") == true }
 /// How much brighter than white the brightest of a picture may be: 1000 candelas beside the 203 of paper.
 nonisolated(unsafe) public var kCGDefaultHDRImageContentHeadroom: Float = 1000 / 203
 
@@ -256,7 +256,7 @@ public final class CGColor: Hashable, CustomStringConvertible, @unchecked Sendab
             switch colorSpace!.model {
             case .rgb:
                 if let l = colorSpace!.lights { let v = (0..<3).map { l.light(c[$0]) }; return l.isOurs ? v : Lights.times(l.to, v) }
-                guard colorSpace!.isHDR, let l = Lights(name.contains("P3") ? "DisplayP3" : name.contains("709") ? "SRGB" : "ITUR_2020") else { break }
+                guard colorSpace!.isHDR(), let l = Lights(name.contains("P3") ? "DisplayP3" : name.contains("709") ? "SRGB" : "ITUR_2020") else { break }
                 return Lights.times(l.to, name.hasSuffix("PQ") ? c[0..<3].map(Lights.pq) : Lights.hlg(Array(c[0..<3])))
             case .lab:
                 let m = (c[0] + 16) / 116

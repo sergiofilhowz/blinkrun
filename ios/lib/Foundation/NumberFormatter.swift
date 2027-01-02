@@ -45,15 +45,10 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
     open class func setDefaultFormatterBehavior(_ b: Behavior) {}
     open var textAttributesForNegativeValues, textAttributesForPositiveValues, textAttributesForZero, textAttributesForNil, textAttributesForNotANumber, textAttributesForPositiveInfinity, textAttributesForNegativeInfinity: [String: Any]?
     /// How many digits stand before the first group at least, `1000` and `10.000` where it is two: what the language has, if nothing is said
-    open var minimumGroupingDigits: Int { get { leastGrouped ?? Int(locale.held.symbols[8]) ?? 1 } set { leastGrouped = newValue } }
+    open var minimumGroupingDigits: Int { get { leastGrouped.flatMap { $0 > 0 ? $0 : nil } ?? Int(locale.held.symbols[8]) ?? 1 } set { leastGrouped = newValue } }
     private var leastGrouped: Int?
-    /// The number with what its kind looks like
-    open override func attributedString(for v: Any, withDefaultAttributes a: [NSAttributedString.Key: Any]? = nil) -> NSAttributedString? {
-        let n = v as? NSNumber ?? boxed(v) as? NSNumber, x = n?.doubleValue
-        let own = v is NSNull ? textAttributesForNil : x.flatMap { $0.isNaN ? textAttributesForNotANumber : $0.isInfinite ? $0 > 0 ? textAttributesForPositiveInfinity : textAttributesForNegativeInfinity : $0 == 0 ? textAttributesForZero : $0 > 0 ? textAttributesForPositiveValues : textAttributesForNegativeValues }
-        guard let s = v is NSNull ? nilSymbol : string(for: v) else { return nil }
-        return NSAttributedString(string: s, attributes: (a ?? [:]).merging((own ?? [:]).map { (NSAttributedString.Key($0), $1) }) { $1 })
-    }
+    /// On an iPhone nothing comes of it, whatever the looks above are: only a Mac's cells draw them.
+    open override func attributedString(for v: Any, withDefaultAttributes a: [NSAttributedString.Key: Any]? = nil) -> NSAttributedString? { nil }
 
     // MARK: What the style says
 

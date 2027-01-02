@@ -3,7 +3,7 @@ import Native
 // Core Foundation's messages of HTTP: built by hand, or read out of bytes as they come; and how one says who is there. All of it as
 // Apple's answers, what it takes for a message included. Only the order of the fields isn't the same: there it is one of hashes.
 
-public final class CFHTTPMessage: _CFKind, @unchecked Sendable {
+public final class CFHTTPMessage: _CFKind, _CFAlone, @unchecked Sendable {
     public var _cfType: CFTypeID { CFHTTPMessageGetTypeID() }
     fileprivate let isRequest: Bool
     fileprivate var version: String?, method: String?, target: String?, url: URL?, code = 200, line = ""
@@ -159,13 +159,13 @@ public let kCFHTTPAuthenticationUsername = "kCFHTTPAuthenticationUsername" as CF
 
 /// What a server that refused asks for. Apple's knows it only of an answer that it loaded itself, by streams that aren't here: one that was
 /// read by hand has no address, and who is there can't be said to it.
-public final class CFHTTPAuthentication: _CFKind, @unchecked Sendable {
+public final class CFHTTPAuthentication: _CFKind, _CFAlone, @unchecked Sendable {
     public var _cfType: CFTypeID { CFHTTPAuthenticationGetTypeID() }
     fileprivate let isProxy: Bool, asks: Bool
     fileprivate init(_ m: CFHTTPMessage) { isProxy = m.code == 407; asks = m.field(isProxy ? "Proxy-Authenticate" : "WWW-Authenticate") != nil }
 }
 private func refuse(_ a: CFHTTPAuthentication, _ e: UnsafeMutablePointer<CFStreamError>?) -> Bool {
-    e?.pointee = CFStreamError(domain: kCFStreamErrorDomainHTTP, error: a.asks ? CFStreamErrorHTTPAuthentication.typeUnsupported.rawValue : -1)
+    e?.pointee = CFStreamError(domain: CFIndex(kCFStreamErrorDomainHTTP), error: a.asks ? CFStreamErrorHTTPAuthentication.typeUnsupported.rawValue : -1)
     return false
 }
 public func CFHTTPAuthenticationGetTypeID() -> CFTypeID { 79 }

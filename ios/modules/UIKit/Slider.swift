@@ -10,7 +10,7 @@ import CoreGraphics
     public private(set) var part: CGFloat = 0
     /// Somewhere else, and still going: somebody has it, or it goes by itself.
     public var told: (CGFloat) -> Void = { _ in }, begins: () -> Void = {}, rests: () -> Void = {}
-    private var width: CGFloat = 1, start: CGFloat = 0, from: CGFloat = 0, at: CGFloat = 0, time: TimeInterval = 0, last: CGFloat = 0, before: CGFloat = 0, slides: Timer?
+    private var width: CGFloat = 1, start: CGFloat = 0, from: CGFloat = 0, at: CGFloat = 0, time: TimeInterval = 0, speeds: [CGFloat] = [0, 0, 0], slides: Timer?
     public private(set) var goes = false
     private var tells = false
     public init() {}
@@ -22,11 +22,12 @@ import CoreGraphics
 
     public func down(_ x: CGFloat, _ t: TimeInterval, part: CGFloat, width: CGFloat) {
         stops()
-        (self.part, self.width, start, from, at, time, last, before, goes, tells) = (part, max(1, width), part, x, x, t, 0, 0, false, false)
+        (self.part, self.width, start, from, at, time, speeds, goes, tells) = (part, max(1, width), part, x, x, t, [0, 0, 0], false, false)
     }
     public func move(_ x: CGFloat, _ t: TimeInterval) {
         guard t - time > 0.004 else { at = x; return }
-        (before, last, at, time) = (last, (x - at) / (t - time), x, t)
+        // A finger that was still went on its way no sooner than a picture ago.
+        (speeds, at, time) = ([speeds[1], speeds[2], (x - at) / min(t - time, 1 / 60)], x, t)
         let far = x - from
         if !goes, abs(far) < 10 { return }
         // The step that takes it over ten points moves nothing yet.
@@ -39,10 +40,10 @@ import CoreGraphics
         if p != part { part = p; told(p) }
     }
     /// It goes on as a spring of 0.4 seconds does that isn't to go too far, to where its speed would take it in a tenth of
-    /// one. That speed is of the last two steps, however long the finger has rested since.
+    /// one. That speed is of the last steps, the one before the last two most of all, however long the finger has rested since.
     public func up(_ t: TimeInterval) {
         guard tells else { return rests() }
-        let speed = 0.79 * before + 0.21 * last, left = speed / 10, k = 5 * CGFloat.pi
+        let speed = 0.65 * speeds[0] + 0.16 * speeds[2], left = speed / 10, k = 5 * CGFloat.pi
         guard abs(left) > 0.25 else { return rests() }
         let began = CACurrentMediaTime(), from = part, width = width
         let one = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] one in

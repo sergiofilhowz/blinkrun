@@ -137,6 +137,8 @@ import CoreGraphics
     open func insertSubview(_ view: UIView, at: Int) {
         if view.superview === self { subviews.removeAll { $0 === view } } else { view.removeFromSuperview() }
         let new = view.superview !== self, at = min(at, subviews.count)
+        let window = new && view.inWindow == nil ? window : nil
+        if let window { view.goes(to: window) }
         if new { view.willMove(toSuperview: self) }
         let above = subviews[at...].first?.layer
         subviews.insert(view, at: at)
@@ -147,10 +149,7 @@ import CoreGraphics
         if view.usesRules || type(of: view).requiresConstraintBasedLayout { useRules() }
         if new, view.hadRules { view.setNeedsUpdateConstraints(); if hadRules { setNeedsUpdateConstraints() } }
         if new {
-            let comes = window != nil && view.inWindow == nil, again = view.wasSeen
-            if comes { view.controller?.moved(in: true); view.traitsMayHaveChanged(); if again { view.tintColorDidChange() } }
-            view.enter(window)
-            if comes, view.controller == nil { view.hearsOfEdges() }
+            if let window { let again = view.wasSeen; view.enter(window); if again { view.tintTurned() }; if view.controller == nil { view.hearsOfEdges() } }
             didAddSubview(view)
             view.didMoveToSuperview()
             setNeedsLayout()
@@ -164,6 +163,8 @@ import CoreGraphics
     open func removeFromSuperview() {
         guard let from = superview else { return }
         willMove(toSuperview: nil)
+        // It stays as it was there.
+        if inWindow != nil { around = from.traitCollection }
         from.willRemoveSubview(self)
         untie()
         if let first = window?.first, first === self || (first as? UIView)?.isDescendant(of: self) == true { first.resignFirstResponder() }
@@ -171,16 +172,20 @@ import CoreGraphics
         layer.removeFromSuperlayer()
         layer.isWrittenAbove = false
         superview = nil
-        enter(nil)
+        if inWindow != nil { goes(to: nil); enter(nil) }
         didMoveToSuperview()
         from.setNeedsLayout()
     }
-    private func enter(_ new: UIWindow?) {
-        guard inWindow !== new else { return }
+    /// All of them hear that they will be in another window, before any of them is, or hears anything else: measured.
+    private func goes(to new: UIWindow?) {
         controller?.moved(in: new != nil)
         willMove(toWindow: new)
+        for one in subviews { one.goes(to: new) }
+    }
+    private func enter(_ new: UIWindow?) {
+        guard inWindow !== new else { return }
         inWindow = new
-        if new != nil { if controller != nil { hearsOfEdges() }; Stamps.press(self) }
+        if new != nil { traitsMayHaveChanged(deep: false); if controller != nil { hearsOfEdges() }; Stamps.press(self) }
         for one in subviews { one.enter(new) }
         // One that comes back is there as it is; a new one waits for its layout.
         if new != nil, wasSeen { controller?.appears() }
@@ -214,7 +219,7 @@ import CoreGraphics
     final var givenTint: UIColor? { ownTint }
     open var tintColor: UIColor! {
         get { guard UIView.someGrey else { return ownTint ?? superview?.tintColor ?? Catalogue.accent ?? .systemBlue }; return tintAdjustmentMode == .dimmed ? saidTint.greyed : saidTint }
-        set { ownTint = newValue; tintColorDidChange() }
+        set { ownTint = newValue; tintTurned() }
     }
     private var saidTint: UIColor { ownTint ?? superview?.saidTint ?? Catalogue.accent ?? .systemBlue }
     /// Whether anything ever had a tint that is grey, or says that it has none
@@ -227,8 +232,9 @@ import CoreGraphics
     }
     /// An alert or a sheet is over it.
     final var isGreyed = false { didSet { if isGreyed != oldValue { UIView.someGrey = true; if ownMode == .automatic { modeChanged() } } } }
-    private func modeChanged() { let was = UIView.tellsAll; UIView.tellsAll = true; tintColorDidChange(); UIView.tellsAll = was }
-    open func tintColorDidChange() { for one in subviews where UIView.tellsAll ? one.ownMode == .automatic : one.ownTint == nil { one.tintColorDidChange() } }
+    private func modeChanged() { let was = UIView.tellsAll; UIView.tellsAll = true; tintTurned(); UIView.tellsAll = was }
+    open func tintColorDidChange() { for one in subviews where UIView.tellsAll ? one.ownMode == .automatic : one.ownTint == nil { one.tintTurned() } }
+    final func tintTurned() { seen { tintColorDidChange() } }
     open var contentMode = ContentMode.scaleToFill { didSet { if contentMode != oldValue { layer.contentsGravity = contentMode.gravity } } }
     open var clearsContextBeforeDrawing = true, tag = 0
     open var semanticContentAttribute = UISemanticContentAttribute.unspecified { didSet { if semanticContentAttribute != oldValue { goesTheOtherWay() } } }
@@ -265,7 +271,17 @@ import CoreGraphics
         layer.layoutIfNeeded()
         // It is a picture of the screen. Where the context isn't as sharp as that, it is made larger or smaller as any other picture.
         let sharp = window?.screen.scale ?? UIScreen.main.scale
-        if abs(hypot(ctx.ctm.a, ctx.ctm.b) * rect.width / bounds.width - sharp) > 0.001 { UIImage(cgImage: picture(scale: sharp), scale: sharp, orientation: .up).draw(in: rect); return true }
+        if abs(hypot(ctx.ctm.a, ctx.ctm.b) * rect.width / bounds.width - sharp) > 0.001 {
+            let k = CGSize(width: rect.width / bounds.width, height: rect.height / bounds.height), seen = ctx.boundingBoxOfClipPath.intersection(rect)
+            guard !seen.isEmpty else { return true }
+            // No more of it is painted than is let through, and as far around that as glass and blurs draw from.
+            let room = seen.insetBy(dx: -128 * k.width, dy: -128 * k.height).intersection(rect)
+            func px(_ x: CGFloat, _ k: CGFloat, _ way: FloatingPointRoundingRule) -> CGFloat { (x / k * sharp).rounded(way) / sharp }
+            let a = CGPoint(x: px(room.minX - rect.minX, k.width, .down), y: px(room.minY - rect.minY, k.height, .down)), b = CGPoint(x: px(room.maxX - rect.minX, k.width, .up), y: px(room.maxY - rect.minY, k.height, .up))
+            let part = CGRect(x: a.x, y: a.y, width: min(b.x, bounds.width) - a.x, height: min(b.y, bounds.height) - a.y)
+            UIImage(cgImage: picture(scale: sharp, part: part), scale: sharp, orientation: .up).draw(in: CGRect(x: rect.minX + part.minX * k.width, y: rect.minY + part.minY * k.height, width: part.width * k.width, height: part.height * k.height))
+            return true
+        }
         let list = DisplayList(), k = CGSize(width: rect.width / bounds.width, height: rect.height / bounds.height)
         list.transform(CGAffineTransform(a: k.width, b: 0, c: 0, d: k.height, tx: rect.minX - bounds.minX * k.width, ty: rect.minY - bounds.minY * k.height))
         list.clip(.rect(bounds))
@@ -283,8 +299,9 @@ import CoreGraphics
     // MARK: Layout
     open func setNeedsLayout() { layer.setNeedsLayout() }
     /// What a window does for each picture
-    func passes() { layer.layoutIfNeeded(); for _ in 0..<4 where Ties.again { Ties.again = false; layer.layoutIfNeeded() } }
+    func passes() { Self.tellTraits(); layer.layoutIfNeeded(); for _ in 0..<4 where Ties.again || Self.tellTraits() { Ties.again = false; layer.layoutIfNeeded() } }
     open func layoutIfNeeded() {
+        Self.tellTraits()
         bringRules()
         // What ties it may be another by now, and then the views around it are to be laid out first.
         if tied != nil || !translatesAutoresizingMaskIntoConstraints {
@@ -301,6 +318,7 @@ import CoreGraphics
         guard layer === self.layer else { return }
         seen {
             beginsTurn()
+            layer.answersLayout()
             guard looksAtModels else { return lays() }
             hears(.layout, { $0.setNeedsLayout() }, lays)
         }
@@ -334,7 +352,7 @@ import CoreGraphics
     open func updateProperties() {}
     open func setNeedsUpdateProperties() { saysProperties = true; layer.isDue = true }
     /// Those around come before those in them.
-    open func updatePropertiesIfNeeded() { if saysProperties { bringOwnProperties() }; for v in subviews { v.updatePropertiesIfNeeded() } }
+    open func updatePropertiesIfNeeded() { Self.tellTraits(); if saysProperties { bringOwnProperties() }; for v in subviews { v.updatePropertiesIfNeeded() } }
     private func bringOwnProperties() {
         saysProperties = false
         if looksAtModels { seen { hears(.properties, { $0.setNeedsUpdateProperties() }) { controller?.updateProperties(); updateProperties() } } }
@@ -381,7 +399,7 @@ import CoreGraphics
         needRules()
     }
     private func needRules() { wantsRules = true; var v = superview; while let up = v, !up.wantsRules { up.wantsRules = true; v = up.superview }; Frame.ask() }
-    open func updateConstraintsIfNeeded() { bringRules() }
+    open func updateConstraintsIfNeeded() { Self.tellTraits(); bringRules() }
     /// Those in it say theirs first.
     func bringRules() {
         guard asksRules || wantsRules else { return }
@@ -392,15 +410,17 @@ import CoreGraphics
         asksRules = false
         if uses { wantsRules = false }
         for v in subviews { v.bringRules(uses) }
-        if saysRules, asked || uses { (saysRules, asked, hadRules) = (false, false, true); hears(.rules, { $0.setNeedsUpdateConstraints() }) { if let controller { controller.updateViewConstraints() } else { updateConstraints() } } }
+        if saysRules, asked || uses { (saysRules, asked, hadRules) = (false, false, true); seen { hears(.rules, { $0.setNeedsUpdateConstraints() }) { if let controller { controller.updateViewConstraints() } else { updateConstraints() } } } }
     }
     /// What of it stands in line with others, without its shadow and the like
     open var alignmentRectInsets: UIEdgeInsets { .zero }
     open func alignmentRect(forFrame r: CGRect) -> CGRect { r.inset(by: alignmentRectInsets) }
     open func frame(forAlignmentRect r: CGRect) -> CGRect { let e = alignmentRectInsets; return r.inset(by: UIEdgeInsets(top: -e.top, left: -e.left, bottom: -e.bottom, right: -e.right)) }
     /// Who has its first and its last line of words
-    open var forFirstBaselineLayout: UIView { self }
-    open var forLastBaselineLayout: UIView { self }
+    open var forFirstBaselineLayout: UIView { forLastBaselineLayout }
+    open var forLastBaselineLayout: UIView { forBaselineLayout() }
+    /// What was asked before there were two of them
+    open func forBaselineLayout() -> UIView { self }
     /// Where that line is: at a part of its height, and so much further down. `wide`: how wide words are that break.
     /// Whether it has words, whose line others can go by
     var hasLine: Bool { false }
@@ -437,8 +457,8 @@ import CoreGraphics
         let n = Ties(self, fit: (size, withHorizontalFittingPriority.rawValue, verticalFittingPriority.rawValue)).fitting, k = max(1, traitCollection.displayScale)
         return CGSize(width: (n.width * k - 0.001).rounded(.up) / k, height: (n.height * k - 0.001).rounded(.up) / k)
     }
-    open func setContentHuggingPriority(_ p: UILayoutPriority, for axis: NSLayoutConstraint.Axis) { needTied().hugs[axis.rawValue] = p; superview?.tiesChanged() }
-    open func setContentCompressionResistancePriority(_ p: UILayoutPriority, for axis: NSLayoutConstraint.Axis) { needTied().resists[axis.rawValue] = p; superview?.tiesChanged() }
+    open func setContentHuggingPriority(_ p: UILayoutPriority, for axis: NSLayoutConstraint.Axis) { if tied?.hugs[axis.rawValue] != p { needTied().hugs[axis.rawValue] = p; superview?.tiesChanged() } }
+    open func setContentCompressionResistancePriority(_ p: UILayoutPriority, for axis: NSLayoutConstraint.Axis) { if tied?.resists[axis.rawValue] != p { needTied().resists[axis.rawValue] = p; superview?.tiesChanged() } }
     open func contentHuggingPriority(for axis: NSLayoutConstraint.Axis) -> UILayoutPriority { tied?.hugs[axis.rawValue] ?? usualHug }
     open func contentCompressionResistancePriority(for axis: NSLayoutConstraint.Axis) -> UILayoutPriority { tied?.resists[axis.rawValue] ?? usualResistance }
     /// Before somebody says something else
@@ -553,17 +573,25 @@ import CoreGraphics
         for one in subviews.reversed() { if let hit = one.hitTest(one.layer.reach == .going ? one.convert(p, from: self) : p.applying(one.layer.asShown().toSuper.inverted()), with: event) { return hit } }
         return self
     }
-    open private(set) var gestureRecognizers: [UIGestureRecognizer]?
+    private(set) var hands: [UIGestureRecognizer]?
+    open var gestureRecognizers: [UIGestureRecognizer]? {
+        get { hands }
+        set { for g in hands ?? [] where newValue?.contains(where: { $0 === g }) != true { removeGestureRecognizer(g) }; for g in newValue ?? [] where g.on !== self { addGestureRecognizer(g) } }
+    }
     /// The finger that moved so far is for something that lies in it, and nothing around that goes with it.
     @_spi(Modules) open func isOthers(_ d: CGPoint) -> Bool { false }
     /// Before the others, which it is told of a finger before.
-    func insertGestureRecognizer(_ g: UIGestureRecognizer) { gestureRecognizers = [g] + (gestureRecognizers ?? []); g.on = self }
-    open func addGestureRecognizer(_ g: UIGestureRecognizer) { g.view?.removeGestureRecognizer(g); gestureRecognizers = (gestureRecognizers ?? []) + [g]; g.on = self }
-    open func removeGestureRecognizer(_ g: UIGestureRecognizer) { gestureRecognizers?.removeAll { $0 === g }; if g.on === self { g.on = nil } }
+    func insertGestureRecognizer(_ g: UIGestureRecognizer) { hands = [g] + (hands ?? []); g.on = self }
+    open func addGestureRecognizer(_ g: UIGestureRecognizer) { g.view?.removeGestureRecognizer(g); hands = (hands ?? []) + [g]; g.on = self }
+    open func removeGestureRecognizer(_ g: UIGestureRecognizer) { hands?.removeAll { $0 === g }; if g.on === self { g.on = nil } }
     open func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { true }
-    open var interactions: [any UIInteraction] = []
-    open func addInteraction(_ i: any UIInteraction) { i.willMove(to: self); interactions.append(i); i.didMove(to: self) }
-    open func removeInteraction(_ i: any UIInteraction) { i.willMove(to: nil); interactions.removeAll { $0 === i }; i.didMove(to: nil) }
+    private var does: [any UIInteraction] = []
+    open var interactions: [any UIInteraction] {
+        get { does }
+        set { for i in does where !newValue.contains(where: { $0 === i }) { removeInteraction(i) }; for i in newValue where !does.contains(where: { $0 === i }) { addInteraction(i) } }
+    }
+    open func addInteraction(_ i: any UIInteraction) { i.willMove(to: self); does.append(i); i.didMove(to: self) }
+    open func removeInteraction(_ i: any UIInteraction) { i.willMove(to: nil); does.removeAll { $0 === i }; i.didMove(to: nil) }
     open var canBecomeFocused: Bool { false }
     open var isFocused: Bool { false }
     open var focusEffect: UIFocusEffect?
@@ -574,19 +602,68 @@ import CoreGraphics
     open func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {}
 
     // MARK: Traits
-    open var overrideUserInterfaceStyle = UIUserInterfaceStyle.unspecified { didSet { if oldValue != overrideUserInterfaceStyle { traitsMayHaveChanged() } } }
-    open lazy var traitOverrides: any UITraitOverrides = TraitChanges { [weak self] in self?.traitsMayHaveChanged() }
+    open var overrideUserInterfaceStyle = UIUserInterfaceStyle.unspecified { didSet { if oldValue != overrideUserInterfaceStyle { traitsTurn() } } }
+    private final var overrides: TraitChanges?
+    open var traitOverrides: any UITraitOverrides {
+        get { overrides ?? { let o = TraitChanges { [weak self] in self?.traitsTurn() }; overrides = o; return o }() }
+        set { overrides = newValue as? TraitChanges }
+    }
     open var traitCollection: UITraitCollection {
-        let from = controller?.givenTraits ?? (superview ?? madeFor)?.traitCollection ?? (self as? UIWindow)?.windowScene?.traitCollection ?? UIScreen.main.traitCollection
-        let own = traitOverrides as! TraitChanges, limits = rare?.least != nil || rare?.most != nil
-        guard overrideUserInterfaceStyle != .unspecified || !own.all.isEmpty || surroundings != nil || limits else { return from }
-        return from.modifyingTraits { t in
-            if let s = surroundings { t.userInterfaceStyle = s.style; t[UITraitLayoutDirection.self] = s.way }
-            for one in own.all.values { one(&t) }
+        if waits { return lastTraits ?? outer }
+        let from = controller?.givenTraits ?? outer, limits = rare?.least != nil || rare?.most != nil
+        guard overrideUserInterfaceStyle != .unspecified || overrides?.all.isEmpty == false || limits else { return from }
+        if let mixed, mixed.of === from { return mixed.to }
+        let to = from.modifyingTraits { t in
+            for one in overrides?.all.values ?? [:].values { one(&t) }
             if overrideUserInterfaceStyle != .unspecified { t.userInterfaceStyle = overrideUserInterfaceStyle }
             if limits { let s = t.preferredContentSizeCategory; if let least = rare?.least, s < least { t.preferredContentSizeCategory = least } else if let most = rare?.most, most < s { t.preferredContentSizeCategory = most } }
         }
+        mixed = (from, to)
+        return to
     }
+    /// What that gives, for as long as what is around it is the same
+    private final var mixed: (of: UITraitCollection, to: UITraitCollection)?
+    /// What is around it. One that is in nothing is as the place that it was in last, or as the controller whose view was being made when it was: measured.
+    final var outer: UITraitCollection {
+        let from = (superview ?? madeFor)?.traitCollection ?? (self as? UIWindow).map { $0.windowScene?.traitCollection ?? UIScreen.main.traitCollection } ?? around ?? UIScreen.main.traitCollection
+        guard let s = surroundings else { return from }
+        if let m = s.mixed, m.of === from { return m.to }
+        let to = from.modifyingTraits { t in t.userInterfaceStyle = s.style; t[UITraitLayoutDirection.self] = s.way == .rightToLeft ? .rightToLeft : .leftToRight }
+        s.mixed = (from, to)
+        return to
+    }
+    private final var around = UIView.cradle
+    /// What a controller is like whose view is being made, or a list that is asked for a row
+    private static var cradle: UITraitCollection?
+    static func cradled<T>(_ t: UITraitCollection, _ current: UITraitCollection? = nil, _ f: () -> T) -> T {
+        let was = cradle
+        cradle = t === UIScreen.main.traitCollection ? nil : t
+        defer { cradle = was }
+        return (current ?? t).asCurrent(f)
+    }
+    /// Something else was said of it. It is told so, and is so, from before the next layout on, whatever is said until then: measured.
+    private final var waits = false
+    private static var turning: [UIView] = [], after: [() -> Void] = []
+    final func traitsTurn() {
+        mixed = nil
+        guard !waits else { return }
+        let new = self is UIWindow ? traitCollection : nil
+        waits = true
+        Self.turning.append(self)
+        Frame.ask()
+        if let w = self as? UIWindow, let new, lastTraits?.isEqual(new) != true, let then = w.turns(new, hasDyes: new.hasDifferentColorAppearance(comparedTo: lastTraits)) { Self.after.append(then) }
+    }
+    /// Tells all that wait, those around first.
+    @discardableResult static func tellTraits() -> Bool {
+        guard !turning.isEmpty else { return false }
+        let all = turning.map { v in (v, sequence(first: v, next: \.superview).reduce(0) { n, _ in n + 1 }) }.sorted { $0.1 < $1.1 }, then = after
+        (turning, after) = ([], [])
+        for (v, _) in all where v.waits { v.traitsMayHaveChanged() }
+        then.forEach { $0() }
+        return true
+    }
+    /// The system's own views say it of what they are made of, and that is so at once.
+    final func has(_ say: (inout any UITraitOverrides) -> Void) { say(&traitOverrides); mixed = nil; traitsMayHaveChanged() }
     /// What a row is made for, and is as, before it is in it
     var madeFor: UIView? { nil }
     /// A row of something takes what that is like as it is made, and so its size for that.
@@ -594,34 +671,43 @@ import CoreGraphics
     /// What few views have: ViewMore.swift
     final var rare: Rare?
     /// Where it is in SwiftUI's tree other colours may hold, or words may go the other way, than in the view it is in.
-    @_spi(Modules) public struct Surroundings: Equatable {
-        let style: UIUserInterfaceStyle, way: UITraitEnvironmentLayoutDirection
-        public init(_ s: UIUserInterfaceStyle, _ w: UITraitEnvironmentLayoutDirection) { (style, way) = (s, w) }
+    @_spi(Modules) public final class Surroundings {
+        let style: UIUserInterfaceStyle, way: UIUserInterfaceLayoutDirection
+        fileprivate var mixed: (of: UITraitCollection, to: UITraitCollection)?
+        public init(_ s: UIUserInterfaceStyle, _ w: UIUserInterfaceLayoutDirection) { (style, way) = (s, w) }
     }
-    @_spi(Modules) public final var surroundings: Surroundings? { didSet { if oldValue != surroundings { traitsMayHaveChanged(); setNeedsDisplay() } } }
-    private var lastTraits: UITraitCollection?, watches: [TraitWatch] = []
+    @_spi(Modules) public final var surroundings: Surroundings? { didSet { if oldValue?.style != surroundings?.style || oldValue?.way != surroundings?.way { traitsMayHaveChanged(); setNeedsDisplay() } } }
+    /// What it was like when it was told last
+    private final var lastTraits: UITraitCollection?
+    private var watches: [TraitWatch] = []
     func watch(_ w: TraitWatch) { watches.append(w) }
     func unwatch(_ r: any UITraitChangeRegistration) { watches.removeAll { $0 === r as AnyObject } }
     private var isUnderWindow: Bool { var v = self; while let up = v.superview { v = up }; return v is UIWindow && v !== self }
-    func traitsMayHaveChanged() {
-        let was = lastTraits, now = traitCollection, first = was == nil
-        lastTraits = now
-        if let was, was !== now { Stamps.turned(self); if was.layoutDirection != now.layoutDirection { goesTheOtherWay() } }
+    final func traitsMayHaveChanged() { traitsMayHaveChanged(deep: true) }
+    /// It alone, or all in it too
+    func traitsMayHaveChanged(deep: Bool) {
+        waits = false
+        let was = lastTraits, now = traitCollection, first = was == nil, turns = was.map { $0 !== now && !$0.isEqual(now) } ?? false
+        let isSomewhere = !first || madeFor != nil || self is UIWindow || isUnderWindow
+        if isSomewhere { lastTraits = now }
+        if turns, let was {
+            Stamps.turned(self)
+            if was.layoutDirection != now.layoutDirection { goesTheOtherWay() }
+            // An app's own may have looked at them in any of these.
+            if wantsEdges { setNeedsUpdateProperties(); setNeedsLayout(); setNeedsDisplay() }
+        }
         // One that was made before it was anywhere has the colours of nowhere.
-        if was !== now, backgroundColor != nil { grounds() }
-        // Measured: one that comes to where it is seen for the first time hears of it too, as if it had been like the screen.
-        if let was = was ?? (isUnderWindow ? UIScreen.main.traitCollection : nil), was !== now || first {
+        if turns || first, backgroundColor != nil { grounds() }
+        // Measured: one that comes to where it is seen for the first time hears of it too, as if it had been as it was made.
+        if let was = was ?? (isUnderWindow ? around ?? UIScreen.main.traitCollection : nil), turns || first {
+            controller?.traitsTurned(first: first)
             now.performAsCurrent {
-                controller?.traitCollectionDidChange(was)
                 traitCollectionDidChange(was)
-                let changed = { (w: TraitWatch) in w.traits.contains { self.differs($0, was, now) } }
-                for one in watches where changed(one) { one.told(self, was) }
-                if let controller { for one in controller.watches where changed(one) { one.told(controller, was) } }
+                for one in watches where one.traits.contains(where: { now.says($0, otherThan: was) }) { one.told(self, was) }
             }
         }
-        for one in subviews { one.traitsMayHaveChanged() }
+        if deep { for one in subviews { one.traitsMayHaveChanged() } }
     }
-    private func differs<T: UITraitDefinition>(_ t: T.Type, _ a: UITraitCollection, _ b: UITraitCollection) -> Bool { (a[t] as? AnyHashable) != (b[t] as? AnyHashable) }
     open func traitCollectionDidChange(_ previous: UITraitCollection?) {}
 
     /// What moves only when its layer is told so by `Motion`.
@@ -760,7 +846,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     /// Moves that are on, and the symbol that goes as another one comes: SymbolEffects.swift
     var moving: SymbolMoving?, swap: (old: UIImage, way: SymbolSwap)?
     open override func tintColorDidChange() { super.tintColorDidChange(); setNeedsDisplay() }
-    override func traitsMayHaveChanged() { super.traitsMayHaveChanged(); if adjustsImageSizeForAccessibilityContentSizeCategory { changed() } }
+    override func traitsMayHaveChanged(deep: Bool) { super.traitsMayHaveChanged(deep: deep); if adjustsImageSizeForAccessibilityContentSizeCategory { changed() } }
     public init(image: UIImage? = nil) { super.init(frame: CGRect(origin: .zero, size: image?.size ?? .zero)); self.image = image; isUserInteractionEnabled = false; if image?.images != nil { run() } }
     public convenience init(image: UIImage?, highlightedImage h: UIImage?) { self.init(image: image); highlightedImage = h }
     open var adjustsImageSizeForAccessibilityContentSizeCategory = false { didSet { if adjustsImageSizeForAccessibilityContentSizeCategory != oldValue { changed() } } }
@@ -799,10 +885,10 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     private var now: UIImage? { runs.flatMap { r in frames.map { $0[min($0.count - 1, Int(((Frame.time - r.at) / lasts).truncatingRemainder(dividingBy: 1) * Double($0.count) + 1e-6))] } } }
     public override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
-    private var shown: UIImage? { if animationImages != nil, let now { return now }; let i = isHighlighted ? highlightedImage ?? image : image; return preferredSymbolConfiguration.flatMap { c in i?.symbolName == nil ? nil : i?.applyingSymbolConfiguration(c) } ?? (adjustsImageSizeForAccessibilityContentSizeCategory ? i?.grown(traitCollection) : i) }
+    private var shown: UIImage? { if animationImages != nil, let now { return now }; let i = isHighlighted ? highlightedImage ?? image : image; return preferredSymbolConfiguration.flatMap { c in i?.symbolName == nil ? nil : i?.shown(by: c) } ?? (adjustsImageSizeForAccessibilityContentSizeCategory ? i?.grown(traitCollection) : i) }
     /// All of what it shows, with what of a symbol is over and under the letters
     var whole: CGSize { shown?.size ?? .zero }
-    open override func sizeThatFits(_ size: CGSize) -> CGSize { (shown ?? animationImages?.first)?.size ?? super.sizeThatFits(size) }
+    open override func sizeThatFits(_ size: CGSize) -> CGSize { (shown ?? animationImages?.first)?.size ?? .zero }
     /// It is lined up by what its picture is lined up by: a symbol's badge and what of it is over or under the capitals of its line stay out of that.
     open override var alignmentRectInsets: UIEdgeInsets { shown?.alignmentRectInsets ?? .zero }
     open override var intrinsicContentSize: CGSize { (shown ?? animationImages?.first).map { i in let s = i.size, e = i.alignmentRectInsets; return CGSize(width: s.width - e.left - e.right, height: s.height - e.top - e.bottom) } ?? super.intrinsicContentSize }
@@ -827,26 +913,54 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
 @_foreign public nonisolated enum UIBaselineAdjustment: Int, Sendable { case alignBaselines, alignCenters, none }
 @_foreign public nonisolated enum UILabelVibrancy: Int, Sendable { case none, automatic }
 @MainActor @preconcurrency open class UILabel: UIView {
-    public override init(frame: CGRect) { super.init(frame: frame) }
-    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
+    /// It lets fingers through to what is behind it until an app says otherwise.
+    public override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false }
+    public required init?(coder: NSCoder) { super.init(coder: coder); if coder.nib != nil { isUserInteractionEnabled = false }; coder.nib?.read(self) }
     /// One of them is there: words that an app gave a look of their own, or plain ones.
     private var plain: String?, rich: NSAttributedString?
     var isRich: Bool { rich != nil }
     open var text: String? { get { rich?.string ?? plain } set { guard rich != nil || newValue != plain else { return }; remembers(); (plain, rich) = (newValue, nil); resized() } }
-    open var attributedText: NSAttributedString? { get { rich ?? plain.map { NSAttributedString(string: $0, attributes: [.font: font as Any, .foregroundColor: textColor as Any]) } } set { remembers(); (plain, rich) = (nil, newValue); resized() } }
+    open var attributedText: NSAttributedString? { get { rich ?? plain.map { NSAttributedString(string: $0, attributes: [.font: font as Any, .foregroundColor: textColor as Any]) } } set { remembers(); (plain, rich) = (nil, newValue); taking { takes() }; resized() } }
+    /// Its own look is what its words say of their first letter, and stays so for plain ones after them.
+    private func takes() {
+        guard let rich, rich.length > 0 else { return }
+        let a = rich.attributes(at: 0, effectiveRange: nil)
+        if let f = a[.font] as? UIFont { font = f }
+        if let c = a[.foregroundColor] as? UIColor { textColor = c }
+        if let p = a[.paragraphStyle] as? NSParagraphStyle { (textAlignment, lineBreakMode) = (p.alignment, p.lineBreakMode) }
+    }
+    private var isTaking = false
+    private func taking(_ body: () -> Void) { let was = isTaking; isTaking = true; body(); isTaking = was }
+    /// What is said of the label once it has words with a look of their own holds for all of them.
+    private func holds(_ key: NSAttributedString.Key, _ value: Any?) {
+        guard !isTaking, let rich, rich.length > 0 else { return }
+        let m = NSMutableAttributedString(attributedString: rich), all = NSRange(location: 0, length: m.length)
+        if let value { m.addAttribute(key, value: value, range: all) } else { m.removeAttribute(key, range: all) }
+        self.rich = m
+    }
+    private func holds(_ change: (NSMutableParagraphStyle) -> Void) {
+        guard !isTaking, let rich, rich.length > 0 else { return }
+        let m = NSMutableAttributedString(attributedString: rich)
+        rich.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: rich.length)) { p, r, _ in
+            let p = (p as? NSParagraphStyle ?? style).mutableCopy() as! NSMutableParagraphStyle
+            change(p)
+            m.addAttribute(.paragraphStyle, value: p, range: r)
+        }
+        self.rich = m
+    }
     /// How it was, for a transition that is added once it is another.
     private func remembers() {
         layer.changes { [self, old = (plain, rich, font, textColor)] in
             let new = (plain, rich, font, textColor)
-            (plain, rich, font, textColor) = old
-            return { (self.plain, self.rich, self.font, self.textColor) = new }
+            taking { (plain, rich, font, textColor) = old }
+            return { self.taking { (self.plain, self.rich, self.font, self.textColor) = new } }
         }
     }
-    open var font: UIFont! = .systemFont(ofSize: 17) { willSet { remembers() } didSet { resized() } }
-    open var textColor: UIColor! = .label { willSet { remembers() } didSet { if !CALayer.isQuiet { setNeedsDisplay() } } }
-    open var textAlignment = NSTextAlignment.natural { didSet { setNeedsDisplay() } }
+    open var font: UIFont! = .systemFont(ofSize: 17) { willSet { remembers() } didSet { holds(.font, font); resized() } }
+    open var textColor: UIColor! = .label { willSet { remembers() } didSet { holds(.foregroundColor, textColor); if !CALayer.isQuiet { setNeedsDisplay() } } }
+    open var textAlignment = NSTextAlignment.natural { didSet { holds { $0.alignment = textAlignment }; setNeedsDisplay() } }
     open var numberOfLines = 1 { didSet { resized() } }
-    open var lineBreakMode = NSLineBreakMode.byTruncatingTail { didSet { setNeedsDisplay() } }
+    open var lineBreakMode = NSLineBreakMode.byTruncatingTail { didSet { holds { $0.lineBreakMode = lineBreakMode }; setNeedsDisplay() } }
     open var adjustsFontSizeToFitWidth = false { didSet { setNeedsDisplay() } }
     open var minimumScaleFactor: CGFloat = 0 { didSet { setNeedsDisplay() } }
     /// Words run past in a focused button of a television alone.
@@ -857,8 +971,16 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     open var lineBreakStrategy: NSParagraphStyle.LineBreakStrategy = .standard { didSet { resized() } }
     /// Takes the size again that its font has for its text style, whenever people want their words in another.
     open var adjustsFontForContentSizeCategory = false { didSet { grow() } }
-    private func grow() { if adjustsFontForContentSizeCategory, let f = font?.again(traitCollection) { font = f } }
-    override func traitsMayHaveChanged() { super.traitsMayHaveChanged(); grow() }
+    private func grow() { 
+        guard adjustsFontForContentSizeCategory else { return }
+        if let rich, rich.length > 0 {
+            let m = NSMutableAttributedString(attributedString: rich)
+            rich.enumerateAttribute(.font, in: NSRange(location: 0, length: rich.length)) { f, r, _ in if let f = (f as? UIFont)?.again(traitCollection) { m.addAttribute(.font, value: f, range: r) } }
+            if !m.isEqual(to: rich) { self.rich = m }
+        }
+        if let f = font?.again(traitCollection) { taking { font = f } }
+    }
+    override func traitsMayHaveChanged(deep: Bool) { super.traitsMayHaveChanged(deep: deep); grow() }
     /// On a phone nothing shows what was cut off, since no pointer rests on it.
     open var showsExpansionTextWhenTruncated = false
     open var preferredVibrancy = UILabelVibrancy.none
@@ -1034,6 +1156,8 @@ extension UIFont {
     public required init?(coder: NSCoder) { style = .regular; super.init(coder: coder) }
     public init(style: Style = .regular) { self.style = style; super.init() }
     override func twin() -> UIVisualEffect { let g = UIGlassEffect(style: style); (g.tintColor, g.isInteractive) = (tintColor, isInteractive); return g }
+    open override func isEqual(_ o: Any?) -> Bool { (o as? UIGlassEffect).map { $0.style == style && $0.tintColor == tintColor && $0.isInteractive == isInteractive } ?? false }
+    open override var hash: Int { style.rawValue }
     override func draw(into list: DisplayList, _ s: Outline, _ t: UITraitCollection) { Looks.glass(into: list, s, clear: style == .clear, tint: tintColor?.resolvedColor(with: t).cgColor, dark: t.userInterfaceStyle == .dark) }
 }
 @_foreign public nonisolated enum UIVibrancyEffectStyle: Int, Sendable { case label, secondaryLabel, tertiaryLabel, quaternaryLabel, fill, secondaryFill, tertiaryFill, separator }

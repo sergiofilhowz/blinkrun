@@ -217,6 +217,13 @@ open nonisolated class PDFDocument: NSObject, NSCopying, @unchecked Sendable {
     open var string: String? { read(); return pageCount == 0 ? nil : (0..<pageCount).map { let s = page(at: $0)!.string ?? ""; return s.isEmpty || $0 == pageCount - 1 ? s : s + "\n" }.joined() }
     open var selectionForEntireDocument: PDFSelection? { let s = PDFSelection(document: self); for i in 0..<pageCount { let p = page(at: i)!; if p.numberOfCharacters > 0 { s.take(p, NSRange(location: 0, length: p.numberOfCharacters)) } }; return s.isEmpty ? nil : s }
     open func selection(from a: PDFPage, at p: CGPoint, to b: PDFPage, at q: CGPoint) -> PDFSelection? { guard let i = a.words.caret(p), let j = b.words.caret(q) else { return nil }; return select(a, i, b, j) }
+    /// Whole words or lines, from that of the one place to that of the other.
+    open func selection(from a: PDFPage, at p: CGPoint, to b: PDFPage, at q: CGPoint, with g: PDFSelectionGranularity) -> PDFSelection? {
+        guard g != .character else { return selection(from: a, at: p, to: b, at: q) }
+        func part(_ w: PDFWords, _ p: CGPoint) -> NSRange? { w.nearest(p).flatMap { g == .word ? w.word($0) : w.line($0) } }
+        guard let i = part(a.words, p), let j = part(b.words, q) else { return nil }
+        return (index(for: a), i.location) <= (index(for: b), j.location) ? select(a, i.location, b, NSMaxRange(j)) : select(b, j.location, a, NSMaxRange(i))
+    }
     open func selection(from a: PDFPage, atCharacterIndex i: Int, to b: PDFPage, atCharacterIndex j: Int) -> PDFSelection? {
         guard var i = a.words.place(ofLetter: i), var j = b.words.place(ofLetter: j) else { return nil }
         if (index(for: a), i) <= (index(for: b), j) { j += 1 } else { i += 1 }

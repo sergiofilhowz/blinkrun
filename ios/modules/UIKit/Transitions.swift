@@ -271,7 +271,7 @@ private final class Cover: NSObject, UIViewControllerAnimatedTransitioning {
 
 // MARK: Who says where what is presented stands
 
-@MainActor @preconcurrency open class UIPresentationController: NSObject, UIContentContainer {
+@MainActor @preconcurrency open class UIPresentationController: NSObject, UIContentContainer, UITraitEnvironment, UITraitChangeObservable, UIFocusEnvironment {
     private weak var shown: UIViewController?
     private weak var over: UIViewController?
     public var presentedViewController: UIViewController { shown ?? UIViewController() }
@@ -281,7 +281,8 @@ private final class Cover: NSObject, UIViewControllerAnimatedTransitioning {
     /// What is behind it in place of the system's own ground
     open var backgroundEffect: UIVisualEffect? { didSet { shown?.stage?.setNeedsLayout() } }
     open var containerView: UIView? { room ?? shown?.stage ?? shown?.viewIfLoaded?.superview }
-    open var presentedView: UIView? { shown?.viewIfLoaded }
+    /// What moves when it comes: of a sheet that is what its view is in.
+    open var presentedView: UIView? { shown?.stage.flatMap { $0.way == .sheet ? $0.plate : nil } ?? shown?.viewIfLoaded }
     /// The style that it was made by
     final var told: UIModalPresentationStyle?
     open var presentationStyle: UIModalPresentationStyle { told ?? shown?.modalPresentationStyle ?? .none }
@@ -298,8 +299,27 @@ private final class Cover: NSObject, UIViewControllerAnimatedTransitioning {
     open func dismissalTransitionWillBegin() {}
     open func dismissalTransitionDidEnd(_ completed: Bool) {}
     open var overrideTraitCollection: UITraitCollection? { didSet { if let shown { shown.presented(as: overrideTraitCollection) } } }
-    open lazy var traitOverrides: any UITraitOverrides = TraitChanges { [weak self] in if let self { shown?.presented(by: self.traitOverrides as? TraitChanges) } }
-    open var traitCollection: UITraitCollection { containerView?.traitCollection ?? over?.traitCollection ?? UIScreen.main.traitCollection }
+    open lazy var traitOverrides: any UITraitOverrides = TraitChanges { [weak self] in if let self { saysTraits = true; shown?.presented(by: self.traitOverrides as? TraitChanges) } }
+    private var saysTraits = false
+    open var traitCollection: UITraitCollection {
+        let from = containerView?.traitCollection ?? over?.traitCollection ?? UIScreen.main.traitCollection
+        guard saysTraits, let all = (traitOverrides as? TraitChanges)?.all, !all.isEmpty else { return from }
+        return from.modifyingTraits { t in for one in all.values { one(&t) } }
+    }
+    private lazy var hearers = TraitHearers(traitCollection)
+    func watch(_ w: TraitWatch) { hearers.add(w) }
+    func unwatch(_ r: any UITraitChangeRegistration) { hearers.remove(r) }
+    open func traitCollectionDidChange(_ previous: UITraitCollection?) {}
+    /// Who it shows has been told.
+    final func hears() { hearers.tell(self, traitCollection) }
+
+    open var preferredFocusEnvironments: [any UIFocusEnvironment] { shown.map { [$0] } ?? [] }
+    open var parentFocusEnvironment: (any UIFocusEnvironment)? { containerView?.superview }
+    open var focusItemContainer: (any UIFocusItemContainer)? { containerView }
+    open func setNeedsFocusUpdate() {}
+    open func updateFocusIfNeeded() {}
+    open func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool { true }
+    open func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {}
     open var preferredContentSize: CGSize { shown?.preferredContentSize ?? .zero }
     open func preferredContentSizeDidChange(forChildContentContainer c: any UIContentContainer) {}
     open func systemLayoutFittingSizeDidChange(forChildContentContainer c: any UIContentContainer) {}

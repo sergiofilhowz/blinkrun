@@ -169,16 +169,16 @@ Foundation Progress.isPausable: for who draws a button; pause() works without it
 Foundation NSMetadataQuery.*: a search of iCloud's files, which finds none without an account
 Foundation NSFileVersion.removeOtherVersionsOfItem(): other versions come from iCloud, and there are none
 Foundation NSXPCConnection.*: nothing of it is used before resume(), which says unready
-Foundation NSExtensionContext.cancelRequest(): who asked an extension hears of it; nobody asks here
+Foundation NSBundleResourceRequest.loadingPriority: which of two comes first over the network; here all of them lie in the app
+Foundation NSBundleResourceRequest.endAccessingResources(): what nobody needs may go when a phone is full, which it never is here
+Foundation CFBundle.CFBundleUnloadExecutable(): the code of a bundle stays as long as the app
+Foundation CFPlugInInstance.CFPlugInAddInstanceForFactory(): counted for who unloads a plug-in, and none is unloaded
+Foundation CFPlugInInstance.CFPlugInRemoveInstanceForFactory(): counted for who unloads a plug-in, and none is unloaded
 Foundation ProcessInfo.endActivity(): the system may stop the app again, which it never does in a test
 Foundation ProcessInfo.disableSuddenTermination(): a Mac's way to end apps at once
 Foundation ProcessInfo.enableSuddenTermination(): a Mac's way to end apps at once
 Foundation ProcessInfo.disableAutomaticTermination(): a Mac's way to end apps without windows
 Foundation ProcessInfo.enableAutomaticTermination(): a Mac's way to end apps without windows
-Foundation NSURL.removeCachedResourceValue(): values are read from the file each time
-Foundation NSURL.removeAllCachedResourceValues(): values are read from the file each time
-Foundation URL.removeCachedResourceValue(): values are read from the file each time
-Foundation URL.removeAllCachedResourceValues(): values are read from the file each time
 
 # For an account that nobody has here: `performRequests` says so and fails as on a phone without one.
 AuthenticationServices ASAuthorizationOpenIDRequest.requestedScopes: what the account would tell
@@ -472,3 +472,4 @@ CloudKit CKSyncEngine.cancelOperations(): none goes on for longer than it takes 
 # The search of the whole phone.
 CoreSpotlight CSUserQuery.prepareProtectionClasses(): the index is in memory and always ready
 CoreSpotlight CSUserQuery.userEngaged(): the phone learns from it what to show first another time; here the order is that of the words
+UIKit UIInputView.allowsSelfSizing: a bar over the keys that has a height of its own keeps that, whether this is said or not

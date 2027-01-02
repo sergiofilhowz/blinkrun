@@ -32,7 +32,7 @@ pub fn (m: mut Maker)->convert(v: Val, to: u32) Val {
         if m->same_form(held, inner) {
             return v.as_type(to)
         }
-        if m.w.unwrapped(held) == 0 && m.w.unwrapped(inner) != 0 {
+        if !m.passing && m.w.unwrapped(held) == 0 && m.w.unwrapped(inner) != 0 {
             // `T?` to `T??`
             return m->some(m->convert(v, inner))
         }
@@ -212,13 +212,33 @@ fn (m: mut Maker)->convert_function(v: Val, to: u32) Val {
     if from_c {
         return m->holding(m->instance(Key.for_type(Ik.Convert, v.type, to)), v, to)
     }
-    if m->same_calls(v.type, to) {
+    let place: u32 = m.place_lost(v, to)
+    if place == 0 && m->same_calls(v.type, to) {
         return v.as_type(to)
     }
     // A closure that calls it
     let one: Val = m->solid(v)
-    let key: Key = Key.for_type(Ik.Convert, v.type, to)
-    return m->holding(m->instance(key), one, to)
+    let id: u32 = m->instance(Key.for_type(Ik.Convert, v.type, to))
+    if place == m.w.main_actor() && place != 0 {
+        m.actors_of->put(m.entries[usize(id)], 1)
+    } else if place != 0 {
+        m->keep_shared(m.entries[usize(id)], place)
+    }
+    return m->holding(id, one, to)
+}
+
+// The global actor that a function belongs to by its type and not by that which it goes to, where
+// it is to know it itself; or 0. A closure is asked when it becomes a value.
+fn (m: Maker).place_lost(v: Val, to: u32) u32 {
+    let erased: u32 = lang::FUN_ERASED
+    if (
+        v.form == Vf.Closure
+        || (m.w.types.at(to).a & erased) == 0
+        || (m.w.types.at(v.type).a & erased) != 0
+    ) {
+        return 0
+    }
+    return m.w.actor_in(v.type)
 }
 
 // A function value: code, and one value that it holds.
@@ -389,6 +409,9 @@ fn (m: mut Maker)->converter(a: u32, b: u32) Val {
 fn (m: mut Maker)->make_by_one(v: Val, to: u32) Val {
     let decl: u32 = m.decl_of(to)
     for one in m.w->members_of(decl, lang::W_INIT) {
+        if m.w.module_of(one) != m.w.module_of(decl) {
+            continue
+        }
         let type: u32 = m.w->type_of(one)
         let d: lang::Decl = m.w.decl(one)
         if d.count == 1 && m.w.params[usize(d.info)].label == 0 {
@@ -634,6 +657,19 @@ fn (m: mut Maker)->cast_meta(v: Val, to: u32) Val {
         if m.kind_of(to) == lang::Kd.Any && m.w.types.at(to).count == 0 {
             return m->some(m->convert(v, to))
         }
+        if m.is_any_object(m.w.types.at(v.type).a) && m.is_of_all_objects(to) {
+            // An `AnyClass`: which one it is has to be asked.
+            return m->ask_cast(m->loaded(m->convert(v, lang::T_ANY)), to)
+        }
+        if m->is_class_object(v.type, to) {
+            // A class is an object too.
+            let error: u32 = m.w->error_class()
+            let module: u32 = m.w.module_of(m.decl_of(error))
+            let decl: u32 = m.w->global_named(module, lang::W_X_CLASS_OBJECT)
+            let whole: u32 = m.w.types->make(lang::Kd.Meta, lang::T_ANY, [])
+            let r: Request = Request.of(decl, m->empty_pack(), 0, m.mark())
+            return m->some(m->call(r, vals([m->convert(v, whole)]), Val.nothing(lang::T_VOID)))
+        }
         return m->nil(out)
     }
     // Whether the type conforms is asked of the runtime, which knows the type.
@@ -658,6 +694,27 @@ fn (m: mut Maker)->cast_meta(v: Val, to: u32) Val {
         return home
     }
     return Val.words(out, [got.v[0]])
+}
+
+// Whether it is `any NSObjectProtocol`
+fn (m: Maker).is_of_all_objects(type: u32) bool {
+    let t: lang::Ty = m.w.types.at(type)
+    return (
+        t.kind == lang::Kd.Any
+        && t.count == 2
+        && m.w.decl(m.w.types.part(type, 0)).name == lang::W_BIG_NSOBJECT_PROTOCOL
+    )
+}
+
+// Whether it is that, and `meta` the type of a class that has it
+fn (m: mut Maker)->is_class_object(meta: u32, to: u32) bool {
+    let type: u32 = m.w.types.at(meta).a
+    return (
+        m.is_of_all_objects(to)
+        && m.is_class(type)
+        && m.w->error_class() != 0
+        && m.w->satisfies(type, m.w.types.part(to, 0), lang::NO_GENERICS)
+    )
 }
 
 // From a type that is known to be all there is to it.

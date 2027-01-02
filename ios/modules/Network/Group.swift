@@ -37,6 +37,12 @@ public final class NWConnectionGroup: CustomDebugStringConvertible, @unchecked S
         public var path: NWPath? { group == nil ? nil : NWPathMonitor.network }
         fileprivate weak var group: NWConnectionGroup?
         fileprivate var from: _Address?
+        /// What a context of C is
+        public convenience init(nw: nw_content_context_t) {
+            let c = (nw as! CContext).v
+            self.init(identifier: c.identifier, expiration: c.expirationMilliseconds, priority: c.relativePriority, isFinal: c.isFinal, antecedent: c.antecedent, metadata: c.protocolMetadata)
+            if let m = c as? Message { (remoteEndpoint, localEndpoint, group, from) = (m.remoteEndpoint, m.localEndpoint, m.group, m.from) }
+        }
         public func reply(content: Data?, message: Message = .default) { if let group, let from { group.put(Out(content, from) { _ in }) } }
         public func extractConnection() -> NWConnection? { from.flatMap { group?.apart($0) } }
         public func metadata(definition d: NWProtocolDefinition) -> NWProtocolMetadata? { protocolMetadata(definition: d) }

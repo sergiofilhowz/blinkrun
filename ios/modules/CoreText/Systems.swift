@@ -6,6 +6,8 @@ import Foundation
 extension CTFontDescriptor {
     /// What the font is for: letters of a weight, or a style of text.
     public static let usage: NSString = "NSCTFontUIUsageAttribute"
+    /// The size of text that the phone's owner chose, for which a style's font was asked: the fourth is the usual.
+    public static let category: NSString = "NSCTFontSizeCategoryAttribute"
     /// Among the traits: letters that are round, have serifs or are all as wide as each other.
     public static let design: NSString = "NSCTFontUIFontDesignTrait"
     /// A weight of letters: what a name says of it, what a style says, what stands for it in a usage.
@@ -22,8 +24,22 @@ extension CTFontDescriptor {
     }
     var traits: [NSString: Any] { attributes[kCTFontTraitsAttribute] as? [NSString: Any] ?? [:] }
     var use: String? { attributes[Self.usage] as? String }
+    /// What it is for without what its name says of the letters, which may be the bold ones of a style and those that lean:
+    /// "UICTFontTextStyleEmphasizedItalicBody", "CTFontLightItalicUsage", "CTFontEmphasizedObliqueUsage".
+    private var said: (base: String, isBold: Bool, leans: Bool)? {
+        guard let use else { return nil }
+        guard use.hasPrefix(Self.styles) else {
+            let base = use.replacingOccurrences(of: "Italic", with: "").replacingOccurrences(of: "Oblique", with: "")
+            return (base == "CTFontUsage" ? "CTFontRegularUsage" : base, false, base != use)
+        }
+        var rest = use.dropFirst(17)
+        let isBold = rest.hasPrefix("Emphasized"); if isBold { rest = rest.dropFirst(10) }
+        let leans = rest.hasPrefix("Italic"); if leans { rest = rest.dropFirst(6) }
+        return (Self.styles + rest, isBold, leans)
+    }
+    private static let styles = "UICTFontTextStyle"
     /// The style of text that it is for
-    var style: String? { guard let use, use.hasPrefix("UICTFontTextStyle") else { return nil }; return String(use.dropFirst(17)) }
+    public var style: String? { guard let base = said?.base, base.hasPrefix(Self.styles) else { return nil }; return String(base.dropFirst(17)) }
     /// Which of them it is. Nil when it is a font that has a name.
     var foundOwn: (design: CTFont.System, weight: CGFloat)? {
         func of(_ names: [(String, CTFont.System)], _ n: String) -> (CTFont.System, CGFloat)? {
@@ -35,7 +51,7 @@ extension CTFontDescriptor {
         let designs: [(String, CTFont.System)] = [("Rounded", .rounded), ("Monospaced", .mono), ("Serif", .serif), ("", .usual)], all = designs.map { (".AppleSystemUIFont" + $0.0, $0.1) }
         if let name { return of(all, name) }
         if let family { return all.first { $0.0 == family }.map { ($0.1, 0) } }
-        guard let use else { return nil }
+        guard let use = said?.base else { return nil }
         let w = Self.weights.first { $0.usage == use }?.weight ?? (use == "CTFontEmphasizedUsage" || use == "UICTFontTextStyleHeadline" ? Self.weights[5].weight : use.hasPrefix("UICTFontTextStyleExtraLargeTitle") ? Self.weights[6].weight : 0)
         if let m = of([("CTFontSystemUIMonospaced", .mono)], use.replacingOccurrences(of: "Monospaced", with: "Monospaced-")) { return m }
         return ((traits[Self.design] as? String).flatMap { d in designs.first { !$0.0.isEmpty && d.hasSuffix($0.0) }?.1 } ?? .usual, w)
@@ -50,40 +66,47 @@ extension CTFontDescriptor {
         return CTFontDescriptor(a)
     }
     /// The large titles: their bold letters are bolder than those of other words.
-    private var isLarge: Bool { ["UICTFontTextStyleTitle0", "UICTFontTextStyleTitle1", "UICTFontTextStyleTitle2"].contains(use) }
+    private var isLarge: Bool { ["Title0", "Title1", "Title2"].contains(style) }
     /// How heavy its letters are: as it says itself, or as its use has it. Those that are lighter than usual or a little heavier have no
     /// bold ones, and who asks for letters that lean and not for bold ones gets usual ones.
     var ownWeight: CGFloat {
-        let told = number(traits[kCTFontWeightTrait]).map { CGFloat($0) }, w = told ?? own?.weight ?? 0
+        let told = number(traits[kCTFontWeightTrait]).map { CGFloat($0) }, usual = own?.weight ?? 0, w = told ?? (usual == 0 && said?.isBold == true ? isLarge ? 0.4 : 0.3 : usual)
         guard let s = number(traits[kCTFontSymbolicTrait]) else { return w }
-        return Int(s) & 2 != 0 ? w == 0 ? isLarge ? 0.4 : 0.3 : w : told == nil && style == nil && w >= 0.3 ? 0 : w
+        return Int(s) & 2 != 0 ? w == 0 ? isLarge ? 0.4 : 0.3 : w : told == nil && style == nil && w >= 0.3 && said?.leans != true ? 0 : w
     }
     /// How wide they are, 0 for the usual ones. Only the plain letters have others.
     var ownWidth: CGFloat { own?.design == .usual ? max(-0.3, min(0.3, number(traits[kCTFontWidthTrait]).map { CGFloat($0) } ?? 0)) : 0 }
     var ownSigns: UInt32 {
         let w = ownWidth, d = own?.design
-        return (ownWeight >= 0.3 ? 2 : 0) | UInt32(number(traits[kCTFontSymbolicTrait]) ?? 0) & 1 | (w < 0 ? 64 : w > 0 ? 32 : 0) | (d == .mono ? 1 << 10 | 1 << 14 : d == .rounded ? 1 << 14 : 0)
+        return (ownWeight >= 0.3 ? 2 : 0) | (said?.leans == true ? 1 : UInt32(number(traits[kCTFontSymbolicTrait]) ?? 0) & 1) | (w < 0 ? 64 : w > 0 ? 32 : 0) | (d == .mono ? 1 << 10 | 1 << 14 : d == .rounded ? 1 << 14 : 0)
     }
-    /// The same with other traits. Few styles of text have narrow letters, and they are others then.
-    func own(signs s: UInt32) -> CTFontDescriptor {
+    /// What bold letters of it are for, and those that lean. Light and medium ones have no bold ones, and the plain ones of those that are heavier are the usual.
+    private func use(bold: Bool, leans: Bool, alike: Bool) -> String? {
+        guard let said, let own else { return nil }
+        let i = leans ? "Italic" : "", one = Self.weights[Self.near(own.weight)]
+        if let style { return Self.styles + (bold ? "Emphasized" : "") + (style == "Title0" ? "" : i) + style }
+        if own.design == .mono { return "CTFontSystemUIMonospaced" + (bold && one.weight == 0 ? "Semibold" : !bold && one.weight >= 0.3 ? "Regular" : one.name) + i }
+        let isUsual = one.weight == 0 || said.base == "CTFontEmphasizedUsage" || one.weight >= 0.3 && (!bold || !alike)
+        return isUsual ? "CTFont" + (bold ? "Emphasized" : leans ? "" : "Regular") + (leans ? "Oblique" : "") + "Usage" : said.base.replacingOccurrences(of: "Usage", with: i + "Usage")
+    }
+    /// The same with other traits. Few styles of text have narrow letters, and they are others then. A view of text that turns one of them on or off, and
+    /// says which, leaves a style's letters as bold as the style has them, and has no heavier ones than bold.
+    public func own(signs s: UInt32, turning: UInt32? = nil) -> CTFontDescriptor {
         if s & 1 << 10 != 0, own?.design != .mono {
-            var a = CTFontDescriptor.system(use == "UICTFontTextStyleHeadline" ? 0.23 : ownWeight, mono: true).attributes
+            var a = CTFontDescriptor.system(style == "Headline" ? 0.23 : ownWeight, mono: true).attributes
             if let z = size { a[kCTFontSizeAttribute] = z }
             return CTFontDescriptor(a)
         }
         // The plain one, bold or leaning, is the one that an app gets by asking for that, so that words which come back to it are as those beside them.
-        if s & ~3 == 0, traits.keys.allSatisfy({ $0 == kCTFontSymbolicTrait }), attributes.keys.allSatisfy({ [Self.usage, kCTFontSizeAttribute, kCTFontTraitsAttribute].contains($0) }), ["CTFontRegularUsage", "CTFontEmphasizedUsage", "CTFontObliqueUsage"].contains(use ?? "") {
-            let d = CTFontDescriptor(attributes.filter { $0.key != kCTFontTraitsAttribute }).adding([Self.usage: s & 2 != 0 ? "CTFontEmphasizedUsage" : s & 1 != 0 ? "CTFontObliqueUsage" : "CTFontRegularUsage"])
-            return s & 1 == 0 ? d : d.adding([kCTFontTraitsAttribute: [kCTFontSymbolicTrait: s] as [NSString: Any]])
-        }
-        // So is one of a style of text: bold and then no more, it is the one that it was.
-        if traits.keys.allSatisfy({ $0 == kCTFontSymbolicTrait }) {
-            let plain = CTFontDescriptor(attributes.filter { $0.key != kCTFontTraitsAttribute })
-            if plain.ownSigns == s { return plain }
+        if s & ~3 == ownSigns & ~3, traits[kCTFontWeightTrait] == nil, traits[kCTFontWidthTrait] == nil, let u = use(bold: turning == 1 && style != nil ? said?.isBold == true : s & 2 != 0, leans: s & 1 != 0, alike: turning == nil) {
+            var (a, t) = (attributes, traits)
+            t[kCTFontSymbolicTrait] = u.hasSuffix("ObliqueUsage") || s & 1 != 0 && style == "Title0" ? UInt32(1) : nil
+            (a[Self.usage], a[kCTFontTraitsAttribute]) = (u, t.isEmpty ? nil : t)
+            return CTFontDescriptor(a)
         }
         var t = traits
         t[kCTFontSymbolicTrait] = s
-        if s & 64 != 0, let (w, size) = ["UICTFontTextStyleTitle1": (0.4, 40), "UICTFontTextStyleTitle2": (0.4, 28), "UICTFontTextStyleTitle3": (0.3, 16), "UICTFontTextStyleHeadline": (0.3, 17), "UICTFontTextStyleBody": (0, 17)][use ?? ""] as (CGFloat, CGFloat)? {
+        if s & 64 != 0, let (w, size) = ["Title1": (0.4, 40), "Title2": (0.4, 28), "Title3": (0.3, 16), "Headline": (0.3, 17), "Body": (0, 17)][style ?? ""] as (CGFloat, CGFloat)? {
             (t[kCTFontWeightTrait], t[kCTFontWidthTrait]) = (w, -0.1)
             return adding([kCTFontTraitsAttribute: t, kCTFontSizeAttribute: size])
         }
@@ -102,7 +125,7 @@ extension CTFont {
             return (".NewYork-" + one.name + (leans ? "Italic" : ""), ".AppleSystemUIFontSerif", ".New York " + one.name + i, one.style + i)
         case .rounded, .mono:
             let one = all[CTFontDescriptor.near(system == .mono ? max(-0.4, min(0.56, w)) : w)], family = ".AppleSystemUIFont" + (system == .mono ? "Monospaced" : "Rounded")
-            return (family + "-" + one.name, family, family + "-" + one.name, one.style)
+            return (family + "-" + one.name + (leans && system == .mono ? "Italic" : ""), family, family + "-" + one.name + (leans && system == .mono ? " Italic" : ""), one.style + (leans && system == .mono ? " Italic" : ""))
         }
     }
     /// How large the letters of a style of text are in the usual size, and how far from each other its lines are.

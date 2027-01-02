@@ -125,7 +125,8 @@ final class MenuStage: UIView {
     /// Where it is to be, if that doesn't follow from what it comes from.
     private var corner: CGPoint?
     private var panels: [MenuPanel] = [], cells: MenuCells?
-    var row: CGRect { cells?.frame ?? .zero }
+    /// What the words are in is less wide than their glass: measured.
+    var row: CGRect { cells.map { var r = $0.frame; r.size.width -= 8; return r } ?? .zero }
     /// Whether the row is wished over what it is for, or under it, where there is room.
     var over: Bool?
     var lift: ((DisplayList, CGFloat) -> Void)? { didSet { setNeedsDisplay(); setNeedsLayout() } }
@@ -173,6 +174,8 @@ final class MenuStage: UIView {
     required init?(coder: NSCoder) { unready() }
     /// Not the row of words over what somebody has chosen
     var isWhole: Bool { cells == nil }
+    /// Whether it leaves nothing else to a finger and to who asks for elements. One out of a bar over the keys stands among those.
+    var isAlone: Bool { isWhole && superview !== Keyboard.window }
     /// The rows of the one on top are the cells of a list as high as the screen.
     override var part: AskedPart? {
         if let cells { return AskedPart(.other, cells.asked) }
@@ -326,7 +329,7 @@ final class MenuStage: UIView {
         return CGRect(x: max(16, min(bounds.width - 16 - w, ((from.midX - w / 2) * 3 + 1e-4).rounded() / 3)), y: max(a.minY + 16, min(a.maxY - 16 - h, ((from.midY - h / 2) * 3 + 1e-4).rounded() / 3)), width: w, height: h)
     }
     private func larger(_ r: CGRect) -> CGSize { let k = min(1 + min(0.15, 26 / max(1, r.width, r.height)), max(0.1, (bounds.width - 32) / max(1, r.width))); return CGSize(width: (r.width * k * 3 - 1e-3).rounded(.up) / 3, height: (r.height * k * 3 - 1e-3).rounded(.up) / 3) }
-    private var room: CGRect { let safe = window?.safeAreaInsets ?? .zero; return CGRect(x: 0, y: safe.top, width: bounds.width, height: min(bounds.maxY - safe.bottom, Keyboard.top(in: window)) - safe.top) }
+    private var room: CGRect { let safe = window?.safeAreaInsets ?? .zero; return CGRect(x: 0, y: safe.top, width: bounds.width, height: max(min(bounds.maxY - safe.bottom, Keyboard.top(in: window)), window === Keyboard.window ? from.maxY : 0) - safe.top) }
     private func place() {
         let safe = window?.safeAreaInsets ?? .zero, all = room
         if let cells { return cells.place(from, in: all, wished: over) }
@@ -410,7 +413,7 @@ final class MenuStage: UIView {
         if let a = e as? UIAction { a.from = who; a.handler(a) }
         if let c = e as? SystemCommand { c.goes() }
         // From who the menu is of, if nobody that has the focus does it.
-        if let c = e as? UICommand, let action = c.action { UIApplication.shared.sendAction(action, to: window?.first?.target(forAction: action, withSender: c) ?? (who as? UIResponder)?.target(forAction: action, withSender: c), from: c, for: nil) }
+        if let c = e as? UICommand { let action = c.action; UIApplication.shared.sendAction(action, to: window?.first?.target(forAction: action, withSender: c) ?? (who as? UIResponder)?.target(forAction: action, withSender: c), from: c, for: nil) }
     }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard let lift else { return }
@@ -1081,7 +1084,12 @@ private final class MenuCell: UIControl {
     override var standsFor: NSObject? { own }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (own.title, nil, isEnabled ? .button : [.button, .notEnabled]) }
     var asked: NSObject {
-        let r = CGRect(x: 16, y: 13, width: bounds.width - 32, height: bounds.height - 26), words = own.title.isEmpty ? [] : [AskedPiece(self, .staticText, own.title, r)]
+        let r = CGRect(x: 16, y: 13, width: bounds.width - 32, height: bounds.height - 26)
+        var words = own.title.isEmpty ? [] : [AskedPiece(self, .staticText, own.title, r)]
+        // The one that pastes is the system's own button, whose picture is there without a width.
+        if !words.isEmpty, (own as? UICommand)?.action == Selector("paste:"), let i = UIImage(systemName: "document.on.clipboard") {
+            words.insert(AskedPiece(self, .image, i.accessibilityLabel, name: i.accessibilityIdentifier, CGRect(x: 16, y: bounds.midY - 32 / 3.0, width: 0, height: 64 / 3.0)), at: 0)
+        }
         return AskedPiece(self, .menuItem, own.title, bounds, in: words.isEmpty || !Asked.isDeep ? words : [AskedPiece(self, .other, r, in: words)], enabled: isEnabled)
     }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {

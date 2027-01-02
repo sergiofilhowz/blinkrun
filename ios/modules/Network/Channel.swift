@@ -206,6 +206,22 @@ extension NetworkChannel where ApplicationProtocol == WebSocket {
 
 // MARK: A connection
 
+extension NetworkChannel {
+    fileprivate func onPath(_ f: @escaping @Sendable (NWPath) async -> Void) { inner.pathUpdateHandler = { [weak self] p in self?.news.tell { await f(p) } } }
+    fileprivate func onViability(_ f: @escaping @Sendable (Bool) async -> Void) {
+        // That it is when it begins is no news.
+        nonisolated(unsafe) var was = true
+        inner.viabilityUpdateHandler = { [weak self] b in guard let self, b != was else { return }; was = b; news.tell { await f(b) } }
+    }
+    fileprivate func onBetterPath(_ f: @escaping @Sendable (Bool) async -> Void) { inner.betterPathUpdateHandler = { [weak self] b in self?.news.tell { await f(b) } } }
+}
+/// For a stream of one that has many, which is a channel and no connection
+extension NetworkChannel where ApplicationProtocol == QUICStream {
+    @available(iOS 27.0, *) @discardableResult public func onPathUpdate(_ handler: @escaping @isolated(any) @Sendable (NetworkChannel, NWPath) -> Void) -> Self { onPath { [weak self] p in if let self { await handler(self, p) } }; return self }
+    @available(iOS 27.0, *) @discardableResult public func onViabilityUpdate(_ handler: @escaping @isolated(any) @Sendable (NetworkChannel, Bool) -> Void) -> Self { onViability { [weak self] b in if let self { await handler(self, b) } }; return self }
+    @available(iOS 27.0, *) @discardableResult public func onBetterPathUpdate(_ handler: @escaping @isolated(any) @Sendable (NetworkChannel, Bool) -> Void) -> Self { onBetterPath { [weak self] b in if let self { await handler(self, b) } }; return self }
+}
+
 /// What a connection can be made to
 public protocol Connectable { var _endpoint: NWEndpoint { get } }
 public struct UnexpectedEndpointType: Error { public let endpoint: NWEndpoint; public init(endpoint e: NWEndpoint) { endpoint = e } }
@@ -215,6 +231,8 @@ public final class NetworkConnection<ApplicationProtocol: NetworkProtocolOptions
     public var currentPath: NWPath? { inner.currentPath }
     public var localEndpoint: NWEndpoint? { currentPath?.localEndpoint }
     public var remoteEndpoint: NWEndpoint? { currentPath?.remoteEndpoint ?? inner.endpoint }
+    /// Whoever asks something of it starts it as well; once it runs, this does nothing.
+    @discardableResult public func start() -> Self { begin(); return self }
     public func tryNextEndpoint() { inner.cancelCurrentEndpoint() }
     @discardableResult public func onStateUpdate(_ handler: @escaping @isolated(any) @Sendable (NetworkConnection<ApplicationProtocol>, NetworkChannel<ApplicationProtocol>.State) -> Void) -> Self {
         heard = { [weak self] s in guard let self else { return }; news.tell { await handler(self, s) } }
@@ -236,23 +254,23 @@ extension NetworkConnection where ApplicationProtocol: MultiplexProtocol {
 }
 extension NetworkConnection {
     @discardableResult public func onPathUpdate(_ handler: @escaping @isolated(any) @Sendable (NetworkConnection<ApplicationProtocol>, NWPath) -> Void) -> Self {
-        inner.pathUpdateHandler = { [weak self] p in guard let self else { return }; news.tell { await handler(self, p) } }
+        onPath { [weak self] p in if let self { await handler(self, p) } }
         return self
     }
     @discardableResult public func onViabilityUpdate(_ handler: @escaping @isolated(any) @Sendable (NetworkConnection<ApplicationProtocol>, Bool) -> Void) -> Self {
-        // That it is when it begins is no news.
-        nonisolated(unsafe) var was = true
-        inner.viabilityUpdateHandler = { [weak self] b in guard let self, b != was else { return }; was = b; news.tell { await handler(self, b) } }
+        onViability { [weak self] b in if let self { await handler(self, b) } }
         return self
     }
     @discardableResult public func onBetterPathUpdate(_ handler: @escaping @isolated(any) @Sendable (NetworkConnection<ApplicationProtocol>, Bool) -> Void) -> Self {
-        inner.betterPathUpdateHandler = { [weak self] b in guard let self else { return }; news.tell { await handler(self, b) } }
+        onBetterPath { [weak self] b in if let self { await handler(self, b) } }
         return self
     }
 }
-private func during<P: OneToOneProtocol>(_ c: NetworkConnection<P>, _ handler: (NetworkConnection<P>) async throws -> Void) async throws { defer { c.inner.cancel() }; try await handler(c) }
+private func during<P>(_ c: NetworkConnection<P>, _ handler: (NetworkConnection<P>) async throws -> Void) async throws { defer { c.inner.cancel() }; try await handler(c) }
 public nonisolated(nonsending) func withNetworkConnection<ApplicationProtocol: OneToOneProtocol>(to endpoint: NWEndpoint, @ProtocolStackBuilder<ApplicationProtocol> using builder: () -> ApplicationProtocol, _ handler: (NetworkConnection<ApplicationProtocol>) async throws -> Void) async throws { try await during(NetworkConnection(to: endpoint, using: builder), handler) }
 public nonisolated(nonsending) func withNetworkConnection<ApplicationProtocol: OneToOneProtocol>(to endpoint: NWEndpoint, using builder: NWParametersBuilder<ApplicationProtocol>, _ handler: (NetworkConnection<ApplicationProtocol>) async throws -> Void) async throws { try await during(NetworkConnection(to: endpoint, using: builder), handler) }
+public nonisolated(nonsending) func withNetworkConnection<ApplicationProtocol: MultiplexProtocol>(to endpoint: NWEndpoint, @ProtocolStackBuilder<ApplicationProtocol> using builder: () -> ApplicationProtocol, _ handler: (NetworkConnection<ApplicationProtocol>) async throws -> Void) async throws { try await during(NetworkConnection(to: endpoint, using: builder), handler) }
+public nonisolated(nonsending) func withNetworkConnection<ApplicationProtocol: MultiplexProtocol>(to endpoint: NWEndpoint, using builder: NWParametersBuilder<ApplicationProtocol>, _ handler: (NetworkConnection<ApplicationProtocol>) async throws -> Void) async throws { try await during(NetworkConnection(to: endpoint, using: builder), handler) }
 
 // MARK: A listener
 
@@ -263,7 +281,7 @@ public struct BonjourListenerProvider: ListenerProvider {
 }
 extension ListenerProvider where Self == BonjourListenerProvider { public static func bonjour(name: String? = nil, type: String, domain: String? = nil, txtRecord: NWTXTRecord? = nil) -> BonjourListenerProvider { .init(name: name, type: type, domain: domain, txtRecord: txtRecord) } }
 
-public final class NetworkListener<ApplicationProtocol: NetworkProtocolOptions>: @unchecked Sendable {
+public final class NetworkListener<ApplicationProtocol: NetworkProtocolOptions>: CustomDebugStringConvertible, @unchecked Sendable {
     public enum State: Equatable, Sendable { case setup, waiting(NWError), ready, failed(NWError), cancelled }
     public enum ServiceRegistrationChange: Sendable { case add(NWEndpoint), remove(NWEndpoint) }
     public typealias StateUpdateHandler = @isolated(any) @Sendable (NetworkListener<ApplicationProtocol>, NetworkListener<ApplicationProtocol>.State) -> Void
@@ -274,6 +292,7 @@ public final class NetworkListener<ApplicationProtocol: NetworkProtocolOptions>:
     public convenience init(for provider: (any ListenerProvider)? = nil, @ProtocolStackBuilder<ApplicationProtocol> using builder: () -> ApplicationProtocol) throws { let p = NWParameters(); builder()._stack.put(on: p); try self.init(p, provider) }
     public convenience init(for provider: (any ListenerProvider)? = nil, using builder: NWParametersBuilder<ApplicationProtocol>) throws { try self.init(builder.whole, provider) }
     deinit { inner.cancel() }
+    public var debugDescription: String { inner.debugDescription }
     /// There is one when it is known.
     public var port: NWEndpoint.Port? { inner.port == .any ? nil : inner.port }
     public var service: NWListener.Service? { get { inner.service } set { inner.service = newValue } }
@@ -334,7 +353,7 @@ public struct Bonjour: BrowserProvider {
 }
 extension BrowserProvider where Self == Bonjour { public static func bonjour(_ type: String, domain: String? = nil, includeTxtRecord: Bool = false) -> Bonjour { Bonjour(type: type, domain: domain, tells: includeTxtRecord) } }
 
-public final class NetworkBrowser<Provider: BrowserProvider>: @unchecked Sendable {
+public final class NetworkBrowser<Provider: BrowserProvider>: CustomDebugStringConvertible, @unchecked Sendable {
     public enum State: Equatable, Sendable { case setup, waiting(NWError), ready, failed(NWError), cancelled }
     public enum RunResult<T> { case `continue`, finish(T) }
     public typealias StateUpdateHandler = @isolated(any) @Sendable (NetworkBrowser<Provider>, NetworkBrowser<Provider>.State) -> Void
@@ -342,6 +361,7 @@ public final class NetworkBrowser<Provider: BrowserProvider>: @unchecked Sendabl
     private var ran = false, heard: StateUpdateHandler?
     public init(for p: Provider, using parameters: NWParameters? = nil) { (provider, inner) = (p, NWBrowser(for: p._descriptor, using: parameters ?? NWParameters())) }
     deinit { inner.cancel() }
+    public var debugDescription: String { inner.debugDescription }
     @discardableResult public func onStateUpdate(_ handler: @escaping @isolated(any) @Sendable (NetworkBrowser<Provider>, NetworkBrowser<Provider>.State) -> Void) -> Self { heard = handler; return self }
     public func run<Return>(_ handler: @escaping @isolated(any) @Sendable ([Provider.Endpoint]) async throws -> NetworkBrowser<Provider>.RunResult<Return>) async throws -> Return {
         if ran { throw NWError.posix(.EINVAL) }

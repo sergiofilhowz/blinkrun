@@ -14,8 +14,8 @@ extension Scrolls {
         }
         return box.isUnderHour() ? box : nil
     }
-    /// The page's colour for a veil: the list's own, or what the views around have. A colour that lies behind in SwiftUI isn't a view's.
-    var veilGround: CGColor { (self as? ListNode)?.ground.map { Looks.ink($0, env.traits) } ?? scroll?.veilGround ?? CGColor(gray: env.colorScheme == .dark ? 0 : 1, alpha: 1) }
+    /// What a veil takes the page's colour from: the list's own, or what lies behind it.
+    var veilGround: VeilGround { (self as? ListNode)?.ground.map { VeilGround(Looks.ink($0, env.traits)) } ?? scroll?.veilGround ?? VeilGround(CGColor(gray: env.colorScheme == .dark ? 0 : 1, alpha: 1)) }
     /// Has `r` in view, or at `anchor` of it: at once, or along an animation. `along`: the only way it goes, if it is but one.
     func show(_ r: CGRect, _ anchor: UnitPoint?, with a: Animation? = nil, along: Axis? = nil) {
         guard let v = scroll, var to = spot(r, anchor) else { return }
@@ -102,6 +102,7 @@ final class HostingScrollView: UIScrollView {
     /// How high a row of the bar is that goes once the title has gone, for a field to take its place: nothing comes to rest within it
     var row: CGFloat = 0
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        super.paint(layer, into: list, scale: scale)
         guard let host = node?.host else { return }
         kept.write(into: list, scale, seen: clipsToBounds ? bounds : nil, host, self) { top?.write($0) }
     }
@@ -506,7 +507,7 @@ extension Node {
         }
         return r.isNull ? nil : (own, v, r, late != nil || it.ups().prefix { $0 === it || $0 === own || !($0 is any Scrolls) }.contains { $0 is any Lazy }, late != nil)
     }
-    func scrollTo(_ id: AnyHashable, _ anchor: UnitPoint?, with a: Animation? = nil, again: Int = 4, far: Bool = false) {
+    func scrollTo(_ id: AnyHashable, _ anchor: UnitPoint?, with a: Animation? = nil, again: Int = 4, far was: Bool? = nil) {
         if again > 0, named(id) == nil, uncovers(id) {
             host?.unplaced()
             host?.settled { [weak self] in self?.scrollTo(id, anchor, with: a, again: again - 1) }
@@ -525,12 +526,15 @@ extension Node {
             return p.view.glides(as: a, to: { [weak self] in self?.place(of: id).flatMap { $0.own.spot($0.at, anchor) } }) { [weak self] in self?.scrollTo(id, anchor) }
         }
         // Nothing in sight has to stay there, and where it goes is what those before it say.
-        var at = p.at
-        if p.lazy, let h = host, let n = named(id), let stack = (n.late?.box.node ?? n.node).ups().lazy.compactMap({ $0 as? any Averaging }).first, stack.lazyBox?.canvas?.view === p.view { at.origin[stack.lazyAxis] -= stack.stands(h, far: far || p.late) }
+        var at = p.at, far = was ?? false
+        if p.lazy, let h = host, let n = named(id), let stack = (n.late?.box.node ?? n.node).ups().lazy.compactMap({ $0 as? any Averaging }).first, stack.lazyBox?.canvas?.view === p.view {
+            far = was ?? stack.leapsFar(from: p.view, to: at)
+            at.origin[stack.lazyAxis] -= stack.stands(h, far: far)
+        }
         let was = p.view.contentOffset
         p.own.show(at, anchor)
         // Those that come into sight on the way are as long as they are, which moves it: it goes there again.
-        if again > 0, p.late || p.view.contentOffset != was, p.lazy { host?.unplaced(); host?.settled { [weak self] in self?.scrollTo(id, anchor, again: again - 1, far: far || p.late) } }
+        if again > 0, p.late || p.view.contentOffset != was, p.lazy { host?.unplaced(); host?.settled { [weak self] in self?.scrollTo(id, anchor, again: again - 1, far: far) } }
     }
 }
 @MainActor protocol Told: Node { var toldName: String { get }; var toldValues: [Any] { get }; /* how often it was said anew */ var toldTurn: Int { get } }

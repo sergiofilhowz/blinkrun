@@ -45,9 +45,11 @@ public struct PDFAnnotationTextIconType: NamedText, Hashable, Sendable {
 @_foreign public enum PDFWidgetControlType: Int, Sendable { case unknownControl = -1, pushButtonControl, radioButtonControl, checkBoxControl }
 @_foreign public enum PDFBorderStyle: Int, Sendable { case solid, dashed, beveled, inset, underline }
 
-open nonisolated class PDFBorder: NSObject, NSCopying, @unchecked Sendable {
+open nonisolated class PDFBorder: NSObject, NSCopying, NSCoding, @unchecked Sendable {
     public var style = PDFBorderStyle.solid, lineWidth: CGFloat = 1, dashPattern: [Any]?
     public override init() { super.init() }
+    public required init?(coder c: NSCoder) { (style, lineWidth, dashPattern) = (PDFBorderStyle(rawValue: c.decodeInteger(forKey: "style")) ?? .solid, CGFloat(c.decodeDouble(forKey: "lineWidth")), c.decodeObject(forKey: "dashPattern") as? [Any]); super.init() }
+    open func encode(with c: NSCoder) { c.encode(style.rawValue, forKey: "style"); c.encode(Double(lineWidth), forKey: "lineWidth"); c.encode(dashPattern, forKey: "dashPattern") }
     open func copy(with: NSZone? = nil) -> Any { let b = PDFBorder(); (b.style, b.lineWidth, b.dashPattern) = (style, lineWidth, dashPattern); return b }
     var dashes: [CGFloat] { style == .dashed ? (dashPattern ?? [3]).compactMap { ($0 as? NSNumber).map { CGFloat($0.doubleValue) } } : [] }
     public var borderKeyValues: [AnyHashable: Any] { ["/S": "/" + Self.letters[style.rawValue], "/W": lineWidth] }
@@ -104,7 +106,7 @@ open nonisolated class PDFAnnotation: NSObject, NSCopying, @unchecked Sendable {
 
     // MARK: By key
 
-    private static func bare(_ s: String) -> String { s.hasPrefix("/") ? String(s.dropFirst()) : s }
+    static func bare(_ s: String) -> String { s.hasPrefix("/") ? String(s.dropFirst()) : s }
     private static func key(_ k: AnyHashable) -> String { bare((k.base as? PDFAnnotationKey)?.rawValue ?? "\(k)") }
     private static let names: Set<String> = ["Subtype", "AS", "FT", "H", "Name"], texts: Set<String> = ["Contents", "NM", "T", "TU", "TM", "DA", "M", "URI", "CA", "RC", "AC"]
     private func thing(_ v: Any, _ k: String) -> PDFThing? {
@@ -113,6 +115,7 @@ open nonisolated class PDFAnnotation: NSObject, NSCopying, @unchecked Sendable {
         case let c as UIColor: Self.say(c)
         case let d as Date: PDFFile.date(d)
         case let b as PDFBorder: b.thing
+        case let a as PDFAppearanceCharacteristics: a.thing
         case let s as PDFAnnotationSubtype: .name(Self.bare(s.rawValue))
         case let s as PDFAnnotationWidgetSubtype: .name(Self.bare(s.rawValue))
         case let s as PDFAnnotationHighlightingMode: .name(Self.bare(s.rawValue))
@@ -195,7 +198,7 @@ open nonisolated class PDFAnnotation: NSObject, NSCopying, @unchecked Sendable {
     open lazy var shouldDisplay = !flag(2) && !flag(6)
     open lazy var shouldPrint = flag(3)
     open var border: PDFBorder? { get { PDFBorder.read(dict) } set { dict.all["Border"] = nil; put(newValue?.thing, "BS") } }
-    private static func say(_ c: UIColor) -> PDFThing { var (r, g, b, a) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0)); c.getRed(&r, green: &g, blue: &b, alpha: &a); return .numbers(a < 1 ? [r, g, b, a] : [r, g, b]) }
+    static func say(_ c: UIColor) -> PDFThing { var (r, g, b, a) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0)); c.getRed(&r, green: &g, blue: &b, alpha: &a); return .numbers(a < 1 ? [r, g, b, a] : [r, g, b]) }
     private func color(_ k: String, in d: PDFDict? = nil) -> UIColor? {
         guard let n = (d ?? dict).numbers(k) else { return nil }
         return switch n.count {
@@ -257,7 +260,7 @@ open nonisolated class PDFAnnotation: NSObject, NSCopying, @unchecked Sendable {
     private func line(_ k: Int, _ p: CGPoint) { var l = dict.numbers("L") ?? [bounds.minX, bounds.minY, bounds.minX, bounds.minY]; if l.count != 4 { l = [0, 0, 0, 0] }; (l[k], l[k + 1]) = (p.x + bounds.minX, p.y + bounds.minY); put(.numbers(l), "L") }
     open var startPoint: CGPoint { get { line(0) } set { line(0, newValue) } }
     open var endPoint: CGPoint { get { line(2) } set { line(2, newValue) } }
-    private static let ends = ["None", "Square", "Circle", "Diamond", "OpenArrow", "ClosedArrow"]
+    static let ends = ["None", "Square", "Circle", "Diamond", "OpenArrow", "ClosedArrow"]
     private func end(_ k: Int) -> PDFLineStyle { let l = dict.list("LE") ?? []; return l.indices.contains(k) ? Self.ends.firstIndex(of: l[k].name ?? "").flatMap { PDFLineStyle(rawValue: $0) } ?? .none : .none }
     private func end(_ k: Int, _ s: PDFLineStyle) { var l = [end(0), end(1)]; l[k] = s; put(.list(PDFList(l.map { .name(Self.ends[$0.rawValue]) })), "LE") }
     open var startLineStyle: PDFLineStyle { get { end(0) } set { end(0, newValue) } }

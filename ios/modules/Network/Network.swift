@@ -52,10 +52,31 @@ public enum NWEndpoint: Hashable, Sendable, CustomDebugStringConvertible {
         public static let any: Self = 0, ssh: Self = 22, smtp: Self = 25, http: Self = 80, pop: Self = 110, imap: Self = 143, https: Self = 443, imaps: Self = 993, socks: Self = 1080
         public var debugDescription: String { "\(rawValue)" }
     }
-    case hostPort(host: Host, port: Port), service(name: String, type: String, domain: String, interface: NWInterface?), unix(path: String), url(URL)
+    case hostPort(host: Host, port: Port), service(name: String, type: String, domain: String, interface: NWInterface?), unix(path: String), url(URL), opaque(nw_endpoint_t)
+    /// What an endpoint of C is
+    var plain: NWEndpoint { if case .opaque(let e) = self { (e as! CEndpoint).v.plain } else { self } }
+    public static func == (a: NWEndpoint, b: NWEndpoint) -> Bool {
+        switch (a, b) {
+        case (.hostPort(let h, let p), .hostPort(let k, let q)): h == k && p == q
+        case (.service(let n, let t, let d, let i), .service(let m, let u, let e, let j)): n == m && t == u && d == e && i == j
+        case (.unix(let p), .unix(let q)): p == q
+        case (.url(let u), .url(let v)): u == v
+        case (.opaque, .opaque): a.plain == b.plain
+        default: false
+        }
+    }
+    public func hash(into h: inout Hasher) {
+        switch self {
+        case .hostPort(let n, let p): h.combine(0); h.combine(n); h.combine(p)
+        case .service(let n, let t, let d, let i): h.combine(1); h.combine(n); h.combine(t); h.combine(d); h.combine(i)
+        case .unix(let p): h.combine(2); h.combine(p)
+        case .url(let u): h.combine(3); h.combine(u)
+        case .opaque: h.combine(4); h.combine(plain)
+        }
+    }
     /// The same place at another port; what hasn't one stays as it is.
     @available(iOS 26.4, *) public init?(copying e: NWEndpoint, newPort p: Port) {
-        switch e {
+        switch e.plain {
         case .hostPort(let h, _): self = .hostPort(host: h, port: p)
         case .url(let u) where u.host != nil: var c = URLComponents(url: u, resolvingAgainstBaseURL: true)!; c.port = Int(p.rawValue); self = .url(c.url!)
         default: self = e
@@ -63,7 +84,7 @@ public enum NWEndpoint: Hashable, Sendable, CustomDebugStringConvertible {
     }
     /// An endpoint only says where something is; what is said of a service comes with a browser's result.
     public var txtRecord: NWTXTRecord? { nil }
-    public var interface: NWInterface? { switch self { case .hostPort(let h, _): h.interface; case .service(_, _, _, let i): i; default: nil } }
+    public var interface: NWInterface? { switch plain { case .hostPort(let h, _): h.interface; case .service(_, _, _, let i): i; default: nil } }
     /// As names are written for the net: with a `\` before what isn't plain in the name of the service, and a dot at the end of a domain
     private static func named(_ n: String, _ t: String, _ d: String) -> String {
         let name = n.utf8.map { b in b == 46 || b == 92 ? "\\" + String(UnicodeScalar(b)) : b > 32 ? String(decoding: [b], as: UTF8.self) : "\\" + String(format: "%03d", b) }.joined()
@@ -76,6 +97,7 @@ public enum NWEndpoint: Hashable, Sendable, CustomDebugStringConvertible {
         case .service(let n, let t, let d, let i): NWEndpoint.named(n, t, d) + (i.map { "%\($0)" } ?? "")
         case .unix(let p): p
         case .url(let u): u.absoluteString
+        case .opaque: plain.debugDescription
         }
     }
 }
@@ -131,7 +153,7 @@ public struct NWPath: Hashable, Sendable, CustomDebugStringConvertible {
     public static func == (a: NWPath, b: NWPath) -> Bool { a.status == b.status && a.availableInterfaces == b.availableInterfaces && a.isExpensive == b.isExpensive && a.isConstrained == b.isConstrained && a.localEndpoint == b.localEndpoint && a.remoteEndpoint == b.remoteEndpoint }
     public func hash(into h: inout Hasher) { h.combine(status); h.combine(availableInterfaces); h.combine(remoteEndpoint) }
 }
-public final class NWPathMonitor: AsyncSequence, @unchecked Sendable {
+public final class NWPathMonitor: AsyncSequence, CustomDebugStringConvertible, @unchecked Sendable {
     /// The network of the simulated phone: on Wi-Fi, until a test says otherwise; none where the program was begun without one.
     nonisolated(unsafe) private static var now = NWPath(status: _isOffline ? .unsatisfied : .satisfied), all: [ObjectIdentifier: NWPathMonitor] = [:]
     public static var network: NWPath {
@@ -145,6 +167,7 @@ public final class NWPathMonitor: AsyncSequence, @unchecked Sendable {
     public init() {}
     public init(requiredInterfaceType t: NWInterface.InterfaceType) { wanted = t }
     public init(prohibitedInterfaceTypes t: [NWInterface.InterfaceType]) { refused = t }
+    public var debugDescription: String { "[NWPathMonitor \(currentPath)]" }
     private func seen(_ p: NWPath) -> NWPath {
         guard p.status == .satisfied, let t = p.availableInterfaces.first?.type else { return p }
         if let wanted, wanted != t { return p.but("Interface type \(wanted) is required by parameters") }
@@ -240,6 +263,7 @@ public class NWProtocolWebSocket: NWProtocol {
     public enum CloseCode: Equatable, Sendable {
         public enum Defined: UInt16, Sendable { case normalClosure = 1000, goingAway, protocolError, unsupportedData, noStatusReceived = 1005, abnormalClosure, invalidFramePayloadData, policyViolation, messageTooBig, mandatoryExtension, internalServerError, tlsHandshake = 1015 }
         case protocolCode(Defined), applicationCode(UInt16), privateCode(UInt16)
+        public init(rawValue n: UInt16) throws { self.init(n) }
         init(_ n: UInt16) { self = Defined(rawValue: n).map { .protocolCode($0) } ?? (n < 4000 ? .applicationCode(n) : .privateCode(n)) }
         var number: UInt16 { switch self { case .protocolCode(let k): k.rawValue; case .applicationCode(let k), .privateCode(let k): k } }
     }
@@ -268,15 +292,18 @@ public class NWProtocolWebSocket: NWProtocol {
         deinit { if let (q, h) = pong { q.async { h(.posix(.ECANCELED)) } } }
     }
 }
-public class NWParameters: CustomDebugStringConvertible, @unchecked Sendable {
-    public class ProtocolStack: @unchecked Sendable { public var applicationProtocols: [NWProtocolOptions] = [], transportProtocol: NWProtocolOptions?; public let internetProtocol: NWProtocolOptions? = NWProtocolIP.Options() }
+public class NWParameters: NWParametersProvider, CustomDebugStringConvertible, @unchecked Sendable {
+    public class ProtocolStack: @unchecked Sendable { public var applicationProtocols: [NWProtocolOptions] = [], transportProtocol: NWProtocolOptions?, internetProtocol: NWProtocolOptions? = NWProtocolIP.Options() }
     public enum ServiceClass: Sendable { case bestEffort, background, interactiveVideo, interactiveVoice, responsiveData, signaling }
     public enum MultipathServiceType: Sendable { case disabled, handover, interactive, aggregate }
     public enum ExpiredDNSBehavior: Sendable { case systemDefault, allow, prohibit, persistent }
     public enum Attribution: Sendable { case developer, user }
     /// What belongs together for who watches: nothing of one connection is kept for another here, whichever this is.
     public class PrivacyContext: CustomDebugStringConvertible, @unchecked Sendable {
-        public enum ResolverConfiguration: Sendable { case https(URL, serverAddresses: [NWEndpoint]), tls(NWEndpoint, serverAddresses: [NWEndpoint]) }
+        public enum ResolverConfiguration: Sendable, CustomDebugStringConvertible {
+            case https(URL, serverAddresses: [NWEndpoint]), tls(NWEndpoint, serverAddresses: [NWEndpoint])
+            public var debugDescription: String { switch self { case .https(let u, let a): "https: \(u), \(a)"; case .tls(let e, let a): "tls: \(e), \(a)" } }
+        }
         public static let `default` = PrivacyContext(description: "Default Context")
         public let debugDescription: String
         public init(description d: String) { debugDescription = d }

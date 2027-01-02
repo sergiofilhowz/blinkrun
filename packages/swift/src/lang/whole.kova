@@ -76,6 +76,7 @@ pub fn (w: mut Program)->check_modules(modules: []u32) usize {
             break
         }
     }
+    w->check_promises(modules)
     w->check_endless(modules)
     w->check_crossings()
     w->check_vows(modules)
@@ -95,12 +96,13 @@ fn (w: mut Program)->check_inner(id: u32) usize {
         w->check(id)
         return 1
     }
-    let first: u32 = u32(w.decls.len())
     w->open(id)
     w->check_owed_by(id)
     w->check_override(id)
     var count: usize = 0
-    for one in first..<u32(w.decls.len()) {
+    // They may be there since the function used one of them.
+    let all: Nominal = w.nominals[usize(d.info)].clone()
+    for one in all.first..<all.last {
         if w.decl(one).kind.is_type() {
             w->open(one)
         }

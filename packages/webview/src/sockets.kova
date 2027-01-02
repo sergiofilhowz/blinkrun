@@ -29,19 +29,18 @@ fn (e: mut Engine)->open_socket(
         e->deliver(view, web::IoEvent.SocketFailed{ id: id })
         return
     }
-    if !e.guards.lets(target) {
-        e->deliver(view, web::IoEvent.Failed{ id: id, text: INSECURE })
-        return
-    }
-    if e.is_cut_off(target) {
-        e->deliver(view, web::IoEvent.Failed{ id: id, text: "net::ERR_INTERNET_DISCONNECTED" })
-        return
-    }
     let waits = Unsure.Socket{
         view: view,
         id: id,
         address: address.clone(),
         protocols: protocols.clone(),
+    }
+    if !e->may_leave(store, view, target, waits.clone()) {
+        return
+    }
+    if e.is_cut_off(target) {
+        e->deliver(view, web::IoEvent.Failed{ id: id, text: "net::ERR_INTERNET_DISCONNECTED" })
+        return
     }
     if e->asks_trust(store, view, target, own waits) {
         return

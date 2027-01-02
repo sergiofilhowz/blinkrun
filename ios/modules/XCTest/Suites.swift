@@ -6,14 +6,14 @@ import Native
 
 /// The tests of a class, as the compiler writes them down.
 @MainActor @preconcurrency public struct XCTSuite {
-    public enum Way { case now(@MainActor (XCTestCase) throws -> Void), later(@MainActor (XCTestCase) async throws -> Void) }
+    public enum Way { case now(@MainActor (XCTestCase) throws -> Void), later(@concurrent (XCTestCase) async throws -> Void) }
     public let name: String, kind: XCTestCase.Type
     var tests: [(name: String, way: Way)] = []
     public var isEmpty: Bool { tests.isEmpty }
     let file: String
     public init(_ n: String, _ k: XCTestCase.Type, _ f: String = #filePath) { (name, kind, file) = (n, k, f) }
     public mutating func add(_ n: String, _ f: @escaping @MainActor (XCTestCase) throws -> Void) { tests.append((n, .now(f))) }
-    public mutating func add(later n: String, _ f: @escaping @MainActor (XCTestCase) async throws -> Void) { tests.append((n, .later(f))) }
+    public mutating func add(later n: String, _ f: @escaping @concurrent (XCTestCase) async throws -> Void) { tests.append((n, .later(f))) }
     public var group: _TestGroup { var g = _TestGroup(name); g.suite = self; g.suite!.tests.sort { $0.name < $1.name }; return g }
 }
 /// Tests that go together, a class of XCTest's or a suite of Swift Testing's. Each of the latter says by itself what became of it,
@@ -130,7 +130,8 @@ private struct Thrown: Error { let error: any Error, line: String }
         _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 1))
     }
 }
-@MainActor private func finish(_ f: @escaping @MainActor () async throws -> Void) throws { try finish(isGiven: false) { done in Task { @MainActor in do { try await f(); done(nil) } catch { done(error) } } } }
+/// What is `async` and of no actor is begun off the main thread, also where it stays with who calls it: this one waits here.
+@MainActor private func finish(_ f: @escaping @concurrent () async throws -> Void) throws { try finish(isGiven: false) { done in Task { @concurrent in do { try await f(); done(nil) } catch { done(error) } } } }
 
 /// What belongs to the main actor, from wherever something went wrong: a failure is heard on the thread that has it, which may be one that the main one waits for.
 /// Threads take turns here, so nobody else is at it meanwhile.
@@ -254,7 +255,7 @@ final class Going: @unchecked Sendable {
         if let before { skip(before) } else if !isOver {
             switch Tests.way(test) {
             case .now(let f): if let e = part({ try f(test) }) as? XCTSkip { skip(e) }
-            case .later(let f): wasLater = true; if let e = part(later: true, { try finish { try await f(test) } }) as? XCTSkip { skip(e) }
+            case .later(let f): wasLater = true; if let e = part(later: true, { try finish { @concurrent in try await f(test) } }) as? XCTSkip { skip(e) }
             case nil: break
             }
             let left = test.open.filter { !$0.isAwaited }

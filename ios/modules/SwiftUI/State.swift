@@ -299,7 +299,7 @@ extension EnvironmentValues {
     public var accessibilityPlayAnimatedImages: Bool { self[own: settings].animated ?? true }
     public var accessibilityShowButtonShapes: Bool { now { $0.buttonShapesEnabled } }
     /// Somebody who helps is on.
-    public var accessibilityEnabled: Bool { get { self[own: settings].helped ?? now { $0.isVoiceOverRunning || $0.isSwitchControlRunning } } set { self[own: settings].helped = newValue } }
+    public var accessibilityEnabled: Bool { get { self[own: settings].helped ?? now { $0.isVoiceOverRunning || $0.isSwitchControlRunning || AccessibilitySettings.isApplicationAccessibilityEnabled } } set { self[own: settings].helped = newValue } }
     public var accessibilityPrefersCrossFadeTransitions: Bool { get { self[own: settings].fades ?? now { $0.isReduceMotionEnabled && $0.prefersCrossFadeTransitions } } set { self[own: settings].fades = newValue } }
     public var accessibilityShowBorders: Bool { AccessibilitySettings.showBordersEnabled }
     public var accessibilityReduceHighlightingEffects: Bool { AccessibilitySettings.isReduceHighlightingEffectsEnabled }
@@ -371,7 +371,7 @@ final class FocusCell<V: Hashable> {
     let named: UserDefaults?
     var given: UserDefaults?
     private let read: (UserDefaults) -> Value, write: (UserDefaults, Value) -> Void
-    private init(_ s: UserDefaults?, _ r: @escaping (UserDefaults) -> Value, _ w: @escaping (UserDefaults, Value) -> Void) { (named, read, write) = (s, r, w) }
+    @_spi(Modules) public init(_ s: UserDefaults?, _ r: @escaping (UserDefaults) -> Value, _ w: @escaping (UserDefaults, Value) -> Void) { (named, read, write) = (s, r, w) }
     var store: UserDefaults { named ?? given ?? .standard }
     /// Reads it anew each time.
     var reader: () -> Value { { [store, read] in read(store) } }

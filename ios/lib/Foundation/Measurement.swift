@@ -1,5 +1,8 @@
 open class UnitConverter: NSObject, @unchecked Sendable { open func baseUnitValue(fromValue v: Double) -> Double { v }; open func value(fromBaseUnitValue v: Double) -> Double { v } }
-open class UnitConverterLinear: UnitConverter, @unchecked Sendable {
+open class UnitConverterLinear: UnitConverter, NSSecureCoding, @unchecked Sendable {
+    public required init?(coder c: NSCoder) { unready("a converter of units from an archive") }
+    open func encode(with c: NSCoder) { unready("a converter of units in an archive") as Void }
+    public class var supportsSecureCoding: Bool { true }
     public let coefficient: Double, constant: Double
     public init(coefficient: Double, constant: Double = 0) { (self.coefficient, self.constant) = (coefficient, constant) }
     open override func baseUnitValue(fromValue v: Double) -> Double { v * coefficient + constant }
@@ -16,7 +19,10 @@ final class UnitConverterReciprocal: UnitConverter, @unchecked Sendable {
     override func isEqual(_ o: Any?) -> Bool { (o as? UnitConverterReciprocal)?.of == of }
     override var hash: Int { of.hashValue }
 }
-open class Unit: NSObject, NSCopying, @unchecked Sendable {
+open class Unit: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    public required init?(coder c: NSCoder) { unready("a unit from an archive") }
+    open func encode(with c: NSCoder) { unready("a unit in an archive") as Void }
+    public class var supportsSecureCoding: Bool { true }
     public let symbol: String
     public init(symbol: String) { self.symbol = symbol }
     open func copy(with zone: NSZone? = nil) -> Any { self }
@@ -29,6 +35,7 @@ open class Dimension: Unit, @unchecked Sendable {
     private(set) var name: String?
     /// Said of those that Foundation has, whether a language has a word for them or not.
     private(set) var known = false
+    public required init?(coder c: NSCoder) { unready("a unit from an archive") }
     public init(symbol: String, converter: UnitConverter) { self.converter = converter; super.init(symbol: symbol) }
     public override init(symbol: String) { converter = UnitConverter(); super.init(symbol: symbol) }
     open class func baseUnit() -> Self { fatalError("*** You must override baseUnit in your class \(self) to define its base unit.") }

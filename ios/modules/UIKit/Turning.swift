@@ -80,13 +80,14 @@ extension Phone {
     }
     /// While it is announced that the phone turns: how it was.
     fileprivate(set) static var wasLying: Bool?
+    /// And which way it stood, for as long as controllers are told
+    fileprivate(set) static var from: UIInterfaceOrientation?
     private static func turn(to new: UIInterfaceOrientation, _ animated: Bool) {
         let old = Phone.way
         guard new != old else { return }
         PageFinger.stop()
-        func tells(_ n: Notification.Name, _ o: UIInterfaceOrientation) { NotificationCenter.default.post(name: n, object: UIApplication.shared, userInfo: [UIApplication.statusBarOrientationUserInfoKey: o.rawValue]) }
-        tells(UIApplication.willChangeStatusBarOrientationNotification, new)
-        defer { tells(UIApplication.didChangeStatusBarOrientationNotification, old) }
+        // The notifications of before are told by nobody any more: measured.
+        defer { NotificationCenter.default.post(name: UIApplication.hasTurned, object: nil) }
         let quarter = old.isLandscape != new.isLandscape, windows = UIWindow.seen, was = UIScreen.main.bounds
         Phone.way = new
         let screen = UIScreen.main.bounds, side: CGFloat = new == .landscapeRight || old == .landscapeLeft ? 1 : -1
@@ -99,8 +100,9 @@ extension Phone {
             }
             // Everybody has the traits of before until they are told that they changed.
             if quarter { wasLying = old.isLandscape }
+            from = old
             each { $0.viewWillTransition(to: $0.viewIfLoaded?.superview === w || $0 === w.rootViewController ? size : $0.viewIfLoaded?.bounds.size ?? size, with: moves) }
-            wasLying = nil
+            (wasLying, from) = (nil, nil)
             func changes() {
                 if quarter { UITraitCollection.current = UIScreen.main.traitCollection; w.traitsMayHaveChanged() }
                 if w.frame == was { w.frame = screen }
@@ -115,7 +117,18 @@ extension Phone {
     }
 }
 
+@_spi(Modules) extension UIApplication { /// For the other modules: the app stands another way now.
+    public nonisolated static let hasTurned = Notification.Name("_hasTurned") }
 extension UIWindow {
+    /// Something else is said of how all in it look. Its controllers hear of that beforehand, and what they want done along with it is done once everybody has heard: measured.
+    func turns(_ new: UITraitCollection, hasDyes: Bool) -> (() -> Void)? {
+        guard rootViewController != nil else { return nil }
+        let moves = Coordinator(self, lasts: 0)
+        var at = rootViewController
+        while let c = at { c.willTransition(to: new, with: moves); at = c.over }
+        if hasDyes { tintTurned() }
+        return { moves.goesAlong(); moves.ends() }
+    }
     /// The controller that is over all others
     var topmost: UIViewController? { var at = rootViewController; while let c = at?.over { at = c }; return at }
 }
@@ -145,8 +158,27 @@ extension UIWindow {
 }
 extension UIViewControllerTransitionCoordinator {
     @discardableResult public func animate(alongsideTransition a: ((any UIViewControllerTransitionCoordinatorContext) -> Void)?) -> Bool { animate(alongsideTransition: a, completion: nil) }
+    @discardableResult public func animateAlongsideTransition(in v: UIView?, animation a: ((any UIViewControllerTransitionCoordinatorContext) -> Void)?) -> Bool { animateAlongsideTransition(in: v, animation: a, completion: nil) }
 }
 
+/// A finger that takes away what is presented. What is said to go along stands on the same part of the way.
+@MainActor final class Taking {
+    private final class Hand: Meter, @unchecked Sendable {
+        weak var of: Taking?
+        override var part: Double { MainActor.assumeIsolated { Double(of?.share() ?? 1) } }
+        override var isMoving: Bool { MainActor.assumeIsolated { of?.isOver == false } }
+    }
+    let share: () -> CGFloat
+    private let hand = Hand()
+    private var isOver = false
+    /// Whether it goes, once the finger has let go
+    var goes: Bool?
+    /// What says that it is away
+    var told: () -> Void = {}
+    init(_ s: @escaping () -> CGFloat) { share = s; hand.of = self }
+    func moves(_ f: () -> Void) { Motion(0.506, 0, .curveLinear, meter: hand).run(f, nil) }
+    func ends() { isOver = true; hand.ends(at: goes == true ? 1 : 0) }
+}
 /// What a controller is given while its window turns, or while one takes the place of another.
 final class Coordinator: NSObject, UIViewControllerTransitionCoordinator {
     private weak var place: UIView?
@@ -155,22 +187,22 @@ final class Coordinator: NSObject, UIViewControllerTransitionCoordinator {
     private var along: [(any UIViewControllerTransitionCoordinatorContext) -> Void] = [], after: [(any UIViewControllerTransitionCoordinatorContext) -> Void] = [], changes: [(any UIViewControllerTransitionCoordinatorContext) -> Void] = []
     private var isOver = false
     /// A finger does it, and how fast that was when it let go
-    private let pull: PagePull?
+    private let pull: PagePull?, taking: Taking?
     private var speed: CGFloat = 1
     private(set) var transitionDuration: TimeInterval
     let targetTransform: CGAffineTransform, isAnimated: Bool
-    init(_ v: UIView, lasts: TimeInterval, turn: CGAffineTransform = .identity, _ animated: Bool = true, from: UIViewController? = nil, to: UIViewController? = nil, pull: PagePull? = nil, style: UIModalPresentationStyle = .none, after old: Coordinator? = nil) {
+    init(_ v: UIView, lasts: TimeInterval, turn: CGAffineTransform = .identity, _ animated: Bool = true, from: UIViewController? = nil, to: UIViewController? = nil, pull: PagePull? = nil, taking: Taking? = nil, style: UIModalPresentationStyle = .none, after old: Coordinator? = nil) {
         presentationStyle = style == .automatic ? .formSheet : style
         // What was said before anything moved goes along with what comes in its place.
         if let old, !old.isOver { (along, after) = (old.along, old.after) }
-        (place, transitionDuration, targetTransform, isAnimated, self.from, self.to, self.pull) = (v, animated ? lasts : 0, turn, animated, from, to, pull)
+        (place, transitionDuration, targetTransform, isAnimated, self.from, self.to, self.pull, self.taking) = (v, animated ? lasts : 0, turn, animated, from, to, pull, taking)
     }
-    var initiallyInteractive: Bool { pull != nil }
+    var initiallyInteractive: Bool { pull != nil || taking != nil }
     /// It says so once it is over, and no sooner.
     var isInterruptible: Bool { isOver }
-    var isInteractive: Bool { pull.map { $0.goes == nil } ?? false }
-    var isCancelled: Bool { pull?.goes == false }
-    var percentComplete: CGFloat { pull?.share ?? 0 }
+    var isInteractive: Bool { pull.map { $0.goes == nil } ?? taking.map { $0.goes == nil } ?? false }
+    var isCancelled: Bool { pull?.goes == false || taking?.goes == false }
+    var percentComplete: CGFloat { pull?.share ?? taking?.share() ?? 0 }
     var completionVelocity: CGFloat { speed }
     var completionCurve: UIView.AnimationCurve { UIView.AnimationCurve(rawValue: 7)! }
     var containerView: UIView { place ?? UIView() }
@@ -186,6 +218,8 @@ final class Coordinator: NSObject, UIViewControllerTransitionCoordinator {
     /// The finger has let go.
     func letsGo(_ v: CGFloat) { speed = v; let all = changes; changes = []; for f in all { f(self) } }
     func goesAlong() { let all = along; along = []; for f in all { f(self) } }
+    /// With a finger that has it
+    func goesAlong(with t: Taking) { if !along.isEmpty { t.moves(goesAlong) } }
     /// As a sheet goes, or a question; without a motion once all is laid out.
     func goesAlong(with s: Swing?) {
         if let s { transitionDuration = s.lasts }

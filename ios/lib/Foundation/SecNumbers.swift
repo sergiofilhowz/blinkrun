@@ -157,7 +157,7 @@ nonisolated(unsafe) public let kSecPolicyAppleSSLClient = "1.2.840.113635.100.1.
 nonisolated(unsafe) public let kSecTrustQWACValidation = "TrustQWACValidation" as CFString
 /// Why the certificate of a site's owner doesn't stand for the one of its TLS. UNMEASURED: the numbers and the domain's word.
 @available(iOS 27.2, *) @_foreign public enum SecQWACTLSBindingError: CFIndex, Sendable { case unavailable = 1, malformed, signature, certificate, expired, profile, notBound }
-nonisolated(unsafe) public let kSecQWACTLSBindingErrorDomain = "kSecQWACTLSBindingErrorDomain" as CFString
+@available(iOS 27.3, *) nonisolated(unsafe) public let kSecQWACTLSBindingErrorDomain = "kSecQWACTLSBindingErrorDomain" as CFString
 /// What the headers ask about who they are for
 public var SEC_OS_IPHONE: Int32 { 1 }
 public var SEC_OS_OSX: Int32 { 0 }

@@ -193,7 +193,7 @@ import XCTest
     /// Where a finger gets hold of it, or nil where something else is over it.
     func hit(_ s: Seen) -> CGPoint? { isBoard && Self.isHome ? Home.hit(s) : words("hit \(s.at)").flatMap { $0.count == 2 ? CGPoint(x: $0[0], y: $0[1]) : nil } }
     func reveal(_ s: Seen) -> Bool { !(isBoard && Self.isHome) && words("show \(s.at)") == [1] }
-    func part(of s: Seen) -> CGFloat? { words("part \(s.at)")?.first.map { CGFloat($0) } }
+    func part(of s: Seen) -> CGFloat? { words("part \(s.at)")?.first.map { CGFloat(Float($0)) } }
     func slide(_ s: Seen, to: CGFloat) {
         guard let from = part(of: s) else { return }
         // Its finger goes from 7.33 points off one end to as far off the other, and doesn't wait there.

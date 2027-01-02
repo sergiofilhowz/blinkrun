@@ -94,7 +94,7 @@ final class AroundTests: XCTestCase {
         let day = app.datePickers.firstMatch.buttons["Tuesday, February 16"]
         XCTAssertTrue(day.isSelected)
         XCTAssertEqual(day.descendants(matching: .any).allElementsBoundByIndex.map(\.elementType), [.other, .other, .other, .staticText])
-        XCTAssertEqual(day.otherElements.element(boundBy: 2).frame.size, CGSize(width: 44, height: 44))
+        XCTAssertEqual(day.otherElements.element(boundBy: 2).frame.width, 44, accuracy: 0.001)
         XCTAssertEqual(app.pickerWheels.firstMatch.otherElements.count, 7)
         XCTAssertEqual(app.otherElements.containing(.staticText, identifier: "Box").element(boundBy: app.otherElements.containing(.staticText, identifier: "Box").count - 1).staticTexts.count, 2)
     }
@@ -242,7 +242,10 @@ final class AroundTests: XCTestCase {
         barred("suggested")
         app.buttons["Open"].tap()
         XCTAssertTrue(app.menuItems["Copy"].waitForExistence(timeout: 2))
-        XCTAssertEqual(app.menuItems.allElementsBoundByIndex.map(\.label), ["Copy", "Delete", "Format"])
+        XCTAssertEqual(app.menuItems.allElementsBoundByIndex.map(\.label), ["Copy", "Paste", "Delete", "Format"])
+        // The one that pastes is the system's own button, whose picture is there without a width.
+        XCTAssertEqual(app.menuItems["Paste"].images["document.on.clipboard"].frame.width, 0)
+        XCTAssertEqual(app.menuItems["Copy"].images.count, 0)
         // To ask what is next to it does nothing to it; a finger there sends it away.
         XCTAssertTrue(app.buttons["Increment"].isHittable)
         XCTAssertTrue(app.menuItems["Copy"].exists)

@@ -5,7 +5,7 @@ import Foundation
 
 @_foreign public enum CTRubyAlignment: UInt8, Sendable { case auto, start, center, end, distributeLetter, distributeSpace, lineEdge, invalid = 255 }
 @_foreign public enum CTRubyOverhang: UInt8, Sendable { case auto, start, end, none, invalid = 255 }
-@_foreign public enum CTRubyPosition: UInt8, Sendable { case before, after, interCharacter, inline }
+@_foreign public enum CTRubyPosition: UInt8, Sendable { case before, after, interCharacter, inline, count }
 public final class CTRubyAnnotation: _CTKind, @unchecked Sendable {
     public var _cfType: CFTypeID { 303 }
     let alignment: CTRubyAlignment, overhang: CTRubyOverhang, factor: CGFloat

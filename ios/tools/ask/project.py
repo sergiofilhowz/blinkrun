@@ -37,8 +37,8 @@ def finish(q, out, more=False):
     """Takes away what only was there to get along with each other, but for how each case went if there's `more` to come. Gives the cases that have no answer, and writes down how each went."""
     went = {}
     notes = os.path.join(out, "asked.cases")
-    if os.path.exists(notes):
-        for l in read(notes).splitlines():
+    if os.path.exists(notes) or q.launches() and not more and not os.path.exists(os.path.join(out, "cases.txt")):  # it may come here twice
+        for l in read(notes).splitlines() if os.path.exists(notes) else ():
             went[l.split(":")[0]] = l
         seen = {}
         for f in os.listdir(out):
@@ -63,14 +63,14 @@ def owner(f, cases):
 def join(old, new, again):
     """The answers to the cases that were asked again, in `new`, get the rest from the `old` answer."""
     notes = lambda d: dict((l.split(":")[0], l) for l in read(os.path.join(d, "cases.txt")).splitlines()) if os.path.exists(os.path.join(d, "cases.txt")) else {}
-    had, got = notes(old), notes(new)
+    had, got = notes(old), {c: l for c, l in notes(new).items() if c in again}
     all = list(had) + [c for c in got if c not in had]
     for f in sorted(os.listdir(old)):
         to, at = os.path.join(new, f), os.path.join(old, f)
         whose = owner(f, all + again)
         if f in ("tests.txt", "log.txt", "crash.txt") and os.path.exists(to):
             write(to, read(at) + "\n--- asked again: %s\n\n" % ", ".join(again) + read(to))
-        elif whose not in again and f not in ("cases.txt", "failed.txt") and not os.path.exists(to):
+        elif whose not in again and (f != "cases.txt" or not got) and f != "failed.txt" and not os.path.exists(to):
             shutil.move(at, to)
     if all and not (os.path.exists(os.path.join(new, "failed.txt")) and not got):  # it didn't even compile
         now = dict(had, **got)

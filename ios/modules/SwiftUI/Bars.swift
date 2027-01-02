@@ -146,7 +146,7 @@ final class Knows: Doing {
     }
     /// The field to search in stands where the title does, once that is gone.
     var climbs: Bool { !isSought && !hidden && seek?.ask.place == .middle }
-    var title: String?, mode: NavigationBarItem.TitleDisplayMode?, hidden = false, noBack = false, noBottom = false, items: [Item] = []
+    var title: String?, mode: NavigationBarItem.TitleDisplayMode?, /* a large title stands in the row of the buttons */ inRow = false, hidden = false, noBack = false, noBottom = false, items: [Item] = []
     init(under n: Node?) { if let n { look(n); size = n.firstScroll.flatMap { $0.axes_.contains(.vertical) ? $0.env.textSize : nil } } }
     /// How large the text is of what scrolls under the bar: a large title is as large, whatever the rest of the bar goes by.
     var size: UITraitCollection?
@@ -175,7 +175,7 @@ final class Knows: Doing {
         case "toolbarRole": if leads == nil { leads = (v[0] as? ToolbarRole)?.leads }
         case "toolbarTitleAlignment": if aligned == nil, let a = v[0] as? ToolbarTitleAlignment, a != .automatic { aligned = a }
         case "searchPresentationToolbarBehavior": if keeps == nil { keeps = (v[0] as? SearchPresentationToolbarBehavior)?.keeps }
-        case "navigationBarTitleDisplayMode": if mode == nil { mode = v[0] as? NavigationBarItem.TitleDisplayMode }
+        case "navigationBarTitleDisplayMode": if mode == nil { (mode, inRow) = (v[0] as? NavigationBarItem.TitleDisplayMode, v.count > 1 && v[1] as? Bool == true) }
         case "toolbarMinimizationBehavior": if goes == nil { goes = v[0] as? ToolbarMinimizationBehavior }
         case "toolbarMinimizationRestoration": if returns == nil { returns = v[0] as? ToolbarMinimizationRestoration }
         case "toolbarMinimizationSafeAreaAdjustment": if frees == nil { frees = v[0] as? ToolbarMinimizationSafeAreaAdjustment }
@@ -669,7 +669,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
         e.dress(forBar: .leading)
         // It is called by the screen that it leads to.
         let to = Notes(under: deep > 1 ? over[deep - 2].node : root).title.flatMap { $0.isEmpty ? nil : $0 } ?? String(system: "Back")
-        back_ = grow(back_, Button(action: { [weak self] in self?.back() }) { Image(systemName: "chevron.backward") }.accessibilityLabel(Text(verbatim: to)).accessibilityIdentifier("BackButton"), e, self)
+        back_ = grow(back_, Button(action: { [weak self] in self?.back() }) { Image(systemName: "chevron.backward").fontWeight(.semibold) }.accessibilityLabel(Text(verbatim: to)).accessibilityIdentifier("BackButton"), e, self)
     }
     /// The title, if it can be touched.
     private func title() {
@@ -720,10 +720,12 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
     }
     private func isLarge(_ i: Int, _ n: Notes) -> Bool {
         // A phone on its side has no room for it.
-        if env.verticalSizeClass == .compact { return false }
+        if env.verticalSizeClass == .compact || isInRow(i, n) { return false }
         // A screen without a title leaves no room for one, unless its app says that it is large. The first does if something stands in the middle of its bar.
         return (n.title != nil || i == 0 && n.items.contains { $0.at == .principal || $0.at == .title || $0.at == .largeTitle } || n.mode == .large) && leans(i, n)
     }
+    /// Its large title stands in the row of the buttons: beside one that leads back it is under that, as others are.
+    private func isInRow(_ i: Int, _ n: Notes) -> Bool { n.inRow && n.title != nil && !n.isSought && (i == 0 || n.noBack) && env.verticalSizeClass != .compact }
     private func leans(_ i: Int, _ n: Notes) -> Bool { switch n.mode { case .large?: true; case .inline?: false; default: i == 0 || heads[i - 1].leans } }
     /// The view for a value, by what the screens so far say of its kind.
     private func destination(_ v: AnyHashable) -> (any View)? {
@@ -790,7 +792,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
         let notes = notes(deep, top), i = deep
         // Something was said since the screen was made.
         if i < heads.count, head(i, notes) != heads[i] { changed() }
-        let s = ScreenBox(top?.boxes ?? [], back: i > 0 && !notes.noBack ? back_?.boxes.first : nil, notes, called: called?.boxes.first, more: crowd?.boxes.first, room: host?.view.bounds.width ?? 0, large: i < heads.count && heads[i].large, self)
+        let s = ScreenBox(top?.boxes ?? [], back: i > 0 && !notes.noBack ? back_?.boxes.first : nil, notes, called: called?.boxes.first, more: crowd?.boxes.first, room: host?.view.bounds.width ?? 0, large: i < heads.count && heads[i].large, inRow: isInRow(i, notes), self)
         // Who has no room any more is in a menu from then on.
         if s.spilled != spilled { spilled = s.spilled; changed() }
         (s.isColumn, s.isNext) = (view?.columns != nil, i > 0 && over[i - 1].id.base is Column)
@@ -846,8 +848,16 @@ final class TitleBox: Box, Drawn {
     /// `said`: what the app said of all such words
     /// Whether its lines are whole pixels where they stand; else they are told of as the pixels around them.
     private let isEven: Bool
-    init(_ w: String, _ f: UIFont, _ s: ColorScheme? = nil, said: [NSAttributedString.Key: Any] = [:], ink: UIColor = .label, even: Bool? = nil, _ n: Node) { (words, font, scheme, looks, self.ink) = (w, said[.font] as? UIFont ?? f, s, said, ink); isEven = even ?? (font.pointSize > 17); super.init(n) }
+    /// How much smaller it gets where it has no room
+    private let least: CGFloat
+    init(_ w: String, _ f: UIFont, _ s: ColorScheme? = nil, said: [NSAttributedString.Key: Any] = [:], ink: UIColor = .label, even: Bool? = nil, least: CGFloat = 1, _ n: Node) { (words, font, scheme, looks, self.ink, self.least) = (w, said[.font] as? UIFont ?? f, s, said, ink, least); isEven = even ?? (font.pointSize > 17); super.init(n) }
     private var string: NSAttributedString { NSAttributedString(string: words, attributes: looks.merging([.font: font]) { a, _ in a }) }
+    /// In letters that are as large as they can be there
+    private func string(in width: CGFloat) -> NSAttributedString {
+        let s = string, all = least < 1 ? s.lines(width: .infinity, atMost: 1, font: font).size.width : 0
+        guard all > width + 0.34 else { return s }
+        return NSAttributedString(string: words, attributes: looks.merging([.font: font.withSize(font.pointSize * max(least, width / all))]) { _, b in b })
+    }
     override func measure(_ p: ProposedViewSize) -> CGSize {
         func up(_ v: CGFloat) -> CGFloat { (v * 3 - 0.001).rounded(.up) / 3 }
         let s = string.lines(width: p.width ?? .infinity, atMost: 1, font: font).size
@@ -855,7 +865,7 @@ final class TitleBox: Box, Drawn {
         let isCut = p.width.map { string.lines(width: .infinity, atMost: 1, font: font).size.width > $0 + 0.34 } == true
         return CGSize(width: isCut ? p.width! : up(s.width), height: up(s.height) + (isEven ? 0 : 1 / 3))
     }
-    func look(_ pen: Pen) { let s = string, l = s.lines(width: frame.width + 0.5, atMost: 1, font: font); s.write(l, at: CGPoint(x: pen.snap(frame.minX), y: pen.snap(frame.minY + (frame.height - l.size.height) / 2)), font: font, color: Looks.ink(ink, env.lit(scheme).traits), into: pen.list) }
+    func look(_ pen: Pen) { let s = string(in: frame.width), l = s.lines(width: frame.width + 0.5, atMost: 1, font: font); s.write(l, at: CGPoint(x: pen.snap(frame.minX), y: pen.snap(frame.minY + (frame.height - l.size.height) / 2)), font: font, color: Looks.ink(ink, env.lit(scheme).traits), into: pen.list) }
 }
 
 /// A screen and the bars around it.
@@ -876,7 +886,9 @@ final class ScreenBox: Box, Drawn {
     private static func look(_ b: Box, _ pen: Pen) { if let t = b as? TitleBox { t.look(pen) } else { b.write(pen) } }
     private let title: TitleBox?, big: Box?, called: Box?, /* an item of the app in the place of the title */ isItem: Bool, name: String?, middle: [Box], more: CGFloat,
         /// What is under the title, and under the large one: words, or a view of the app's own
-        line: Box?, bigLine: Box?, shows: Bool, large: Bool
+        line: Box?, bigLine: Box?, shows: Bool, large: Bool,
+        /// The large title stands in the row of the buttons, and those are all at the far end.
+        inRow: Bool
     private let leads: Bool, climbs: Bool, slides: Slides?
     /// How much of the bar is gone: with what scrolls under it, or for who sees it while it goes on by itself.
     private var up: CGFloat {
@@ -908,7 +920,7 @@ final class ScreenBox: Box, Drawn {
     private var isFlat: Bool { isPulled || seek.map { $0.at == .under && !$0.on } == true && (large || climbs) && gone < (climbs ? Self.high + (large ? tall : 0) : 36) }
     /// The size of the text that a large title goes by
     private let letters: UITraitCollection
-    init(_ own: [Box], back: Box?, _ notes: Notes, called: Box? = nil, more: Box? = nil, room: CGFloat = 0, large: Bool, keys: Bool = false, _ n: Node) {
+    init(_ own: [Box], back: Box?, _ notes: Notes, called: Box? = nil, more: Box? = nil, room: CGFloat = 0, large: Bool, inRow: Bool = false, keys: Bool = false, _ n: Node) {
         let letters = notes.size ?? n.env.textSize
         self.letters = letters
         more_ = more
@@ -925,18 +937,18 @@ final class ScreenBox: Box, Drawn {
         // While one searches there is nothing else.
         let sought = seek?.on == true
         func at(_ all: ToolbarItemPlacement.Own...) -> [(bare: Bool, flush: Bool, at: ToolbarItemPlacement.Own, boxes: [Box], parts: Bool)] { items.filter { all.contains($0.at) } }
-        middle = at(.principal).flatMap(\.boxes)
         shows = !notes.hidden && !sought && (notes.title != nil || back != nil || seek.map { $0.at != .bottom } == true || !at(.leading, .cancel, .trailing, .confirm, .automatic, .principal, .pinned, .more, .last).isEmpty)
-        self.large = large && shows
+        middle = shows ? at(.principal).flatMap(\.boxes) : []
+        (self.large, self.inRow) = (large && shows, inRow && shows)
         // What an app puts where a title is goes before the words that it said.
         let item = at(.title).flatMap(\.boxes).first, called = item ?? called
         isItem = item != nil
         (self.called, name) = (shows && middle.isEmpty ? called : nil, shows || seek?.on == true ? notes.title : nil)
         title = shows && middle.isEmpty && called == nil && !notes.noTitle ? notes.title.map { TitleBox($0, .own(.headline, .semibold, size: n.env.barWords - (notes.hasUnder ? 2 : 0)), notes.scheme, said: UINavigationBar.words(large: false), even: notes.hasUnder ? false : nil, n) } : nil
-        big = large && shows ? at(.largeTitle).flatMap(\.boxes).first ?? notes.title.map { TitleBox($0, .own(.largeTitle, .bold, size: BarSize.title(letters, full: true)), notes.scheme, said: UINavigationBar.words(large: true), n) } : nil
+        big = (large || inRow) && shows ? at(.largeTitle).flatMap(\.boxes).first ?? notes.title.map { TitleBox($0, .own(.largeTitle, .bold, size: BarSize.title(letters, full: true) * (inRow && notes.hasUnder ? 22 / 34 : 1)), notes.scheme, said: UINavigationBar.words(large: true), least: inRow ? 0.6 : 1, n) } : nil
         let wide = at(.largeSubtitle).flatMap(\.boxes).first, small = at(.subtitle).flatMap(\.boxes).first, text = notes.under
         line = shows && middle.isEmpty && !notes.noTitle ? small ?? text.map { TitleBox($0, .own(.caption1, size: BarSize.under(n.env.textSize)), notes.scheme, ink: .secondaryLabel, even: false, n) } : nil
-        bigLine = large && shows ? wide ?? text.map { TitleBox($0, .own(.caption2, .medium, size: BarSize.more(letters, full: true)), notes.scheme, ink: .secondaryLabel, even: true, n) } : nil
+        bigLine = (large || inRow) && shows ? wide ?? text.map { TitleBox($0, .own(.caption2, .medium, size: BarSize.more(letters, full: true)), notes.scheme, ink: .secondaryLabel, even: true, n) } : nil
         self.more = bigLine == nil ? 0 : notes.more(letters)
         super.init(n)
         func pieces(_ all: [(bare: Bool, flush: Bool, at: ToolbarItemPlacement.Own, boxes: [Box], parts: Bool)]) -> [Piece] {
@@ -973,6 +985,7 @@ final class ScreenBox: Box, Drawn {
                 } while isOver(trail, dots: true)
             }
             fits = room
+            if inRow { (lead, trail) = ([], lead + trail) }
         }
         if let seek, sought || seek.at != .bottom { lone = [seek.field] + (seek.end.map { [$0] } ?? []) }
         if !notes.noBottom, !sought {
@@ -1029,10 +1042,10 @@ final class ScreenBox: Box, Drawn {
         let isGone = up > Self.high - 0.5, lead = isGone ? [] : lead, trail = isGone ? [] : trail
         // A drawer that isn't all open isn't told of, and what is beside a row of tabs is told of there.
         let isShut = isPulled && -gone < Self.high - 0.5
-        let low = low.compactMap { $0 }, extra = isShut || isApart && Asked.isDeep ? [] : lone.filter { l in !low.contains { $0 === l } }, under = extra.filter { $0.frame.minY > frame.midY }, over = extra.filter { $0.frame.minY <= frame.midY }, up = lead + trail + over, has = shows || !up.isEmpty || seek?.scopes != nil, isBig = big != nil && gone < tall - 10
+        let low = low.compactMap { $0 }, extra = isShut || isApart && Asked.isDeep ? [] : lone.filter { l in !low.contains { $0 === l } }, under = extra.filter { $0.frame.minY > frame.midY }, over = extra.filter { $0.frame.minY <= frame.midY }, up = lead + trail + over, has = shows || !up.isEmpty || seek?.scopes != nil, isBig = big != nil && isHigh
         let r = CGRect(x: span.minX, y: frame.minY + over_, width: span.width, height: (seek?.on == true ? 0 : Self.high) + (isBig ? tall : 0) + (over.isEmpty ? 0 : Self.high) + scoped)
         // What stands in the middle is one thing among the buttons. A large title that says nothing is there all the same, and its bar has the name of its class.
-        let mid = isGone ? [] : middle.flatMap { $0.spoken() }, center = mid.count < 2 ? mid : [piece(name?.isEmpty == false ? .staticText : .other, name?.isEmpty == false ? name : nil, at: mid.reduce(.null) { $0.union(($1 as? Voiced)?.more?.frame ?? $1.accessibilityFrame) }, in: inOne(mid))], bare = big == nil && title == nil && large && shows && gone < tall - 10
+        let mid = isGone ? [] : middle.flatMap { $0.spoken() }, center = mid.count < 2 ? mid : [piece(name?.isEmpty == false ? .staticText : .other, name?.isEmpty == false ? name : nil, at: mid.reduce(.null) { $0.union(($1 as? Voiced)?.more?.frame ?? $1.accessibilityFrame) }, in: inOne(mid))], bare = big == nil && title == nil && large && shows && isHigh
         let blank = bare ? [piece(.staticText, " ", at: seen(CGRect(x: frame.minX + 16, y: r.minY + 57.667, width: 7.333, height: 40.667)))] : []
         // Who begins farther to the left is first. A view of the app's own under a large title is in a piece as wide as the bar.
         var named = isGone ? [] : (isBig ? big : title ?? called)?.spoken() ?? []
@@ -1040,7 +1053,7 @@ final class ScreenBox: Box, Drawn {
         else if !isBig, !isGone, let line, let t = title ?? called { named = line.frame.minX < t.frame.minX - 0.34 ? line.spoken() + named : named + line.spoken() }
         if Asked.isDeep, let v = own.first?.node?.firstScroll?.scroll as? HostingScrollView {
             v.isFieldFree = big != nil && seek?.at == .under && seek?.on == false
-            v.isUnderFree = holdsSearch && !isSought || shows && lead.isEmpty && trail.isEmpty && middle.isEmpty && seek?.on != true && (big == nil ? title == nil && called == nil : gone < tall - 10)
+            v.isUnderFree = holdsSearch && !isSought || shows && lead.isEmpty && trail.isEmpty && middle.isEmpty && seek?.on != true && (big == nil ? title == nil && called == nil : isHigh)
         }
         let all = own.flatMap { $0.spoken() }.dotsLast
         guard has else { return (all, nil, said(low + under, low: true)) }
@@ -1076,7 +1089,10 @@ final class ScreenBox: Box, Drawn {
     private var side: CGFloat { lies ? 38 : 16 }
     static func tall(_ e: EnvironmentValues) -> CGFloat { BarSize.large(e.textSize, full: true) }
     /// How high the large title is, with what is under it
-    private var tall: CGFloat { BarSize.large(letters, full: true) + more }
+    private var tall: CGFloat { inRow ? 0 : BarSize.large(letters, full: true) + more }
+    /// Whether the title is the small one, and, for who touches it or asks, whether the large one is still there. That in the row goes with the first step.
+    private var isSmall: Bool { inRow ? gone > 0.5 : gone >= tall }
+    private var isHigh: Bool { inRow ? !isSmall : gone < tall - 10 }
     static let high: CGFloat = 54
 
     override func place(_ g: Ground) {
@@ -1147,7 +1163,11 @@ final class ScreenBox: Box, Drawn {
             one.put(CGPoint(x: middle(s.width), y: top), p, g, by: self)
             if let line, let below { line.put(CGPoint(x: middle(below.width), y: top + first), p, g, by: self) }
         }
-        if let big { let p = ProposedViewSize(width: frame.width - 32, height: nil); big.put(CGPoint(x: frame.minX + 16, y: y + Self.high + (bigLine == nil ? BarSize.lead(letters, full: true) : bigLine is TitleBox ? BarSize.leadOfTwo(letters, full: true) : 11.5)), p, g, by: self)
+        if let big, inRow {
+            let p = ProposedViewSize(width: max(0, right - x), height: nil), s = big.size(p), below = bigLine?.size(p), top = ((y + 22 - (s.height + (below?.height ?? 0)) / 2) * 3).rounded() / 3
+            big.put(CGPoint(x: x, y: top), p, g, by: self)
+            if let bigLine { bigLine.put(CGPoint(x: x, y: top + s.height - 1 / 3), p, g, by: self) }
+        } else if let big { let p = ProposedViewSize(width: frame.width - 32, height: nil); big.put(CGPoint(x: frame.minX + 16, y: y + Self.high + (bigLine == nil ? BarSize.lead(letters, full: true) : bigLine is TitleBox ? BarSize.leadOfTwo(letters, full: true) : 11.5)), p, g, by: self)
             if let bigLine { let s = bigLine.size(p); bigLine.put(CGPoint(x: bigLine is TitleBox ? frame.minX + 16 : frame.midX - s.width / 2, y: big.frame.minY + BarSize.moreTop(letters, full: true)), p, g, by: self) }
         }
         func lay(field f: Piece, _ r: CGRect) {
@@ -1218,7 +1238,7 @@ final class ScreenBox: Box, Drawn {
         return v.contentOffset.y + v.contentInset.top - ((v as? HostingScrollView)?.drawer ?? 0)
     }
     /// A drawer that isn't all open has nothing to touch.
-    override func hides(_ b: Box) -> Bool { up > Self.high / 2 && (b === title || b === called || b === line || middle.contains { $0 === b } || (lead + trail).contains { $0.cells.contains { $0 === b } }) || (b === title || b === called || b === line) && big != nil && gone < tall - 10 || (b === big || b === bigLine) && gone >= tall - 10 || isPulled && b === seek?.field.cells[0] && -gone < Self.high - 0.5 }
+    override func hides(_ b: Box) -> Bool { up > Self.high / 2 && (b === title || b === called || b === line || middle.contains { $0 === b } || (lead + trail).contains { $0.cells.contains { $0 === b } }) || (b === title || b === called || b === line) && big != nil && isHigh || (b === big || b === bigLine) && !isHigh || isPulled && b === seek?.field.cells[0] && -gone < Self.high - 0.5 }
     /// The screen without its buttons, and each piece of those.
     func picture(_ scale: CGFloat) -> (DisplayList, PageTurn.Buttons) { (drawn(scale) { page($0) }, parts(scale)) }
     private func parts(_ scale: CGFloat) -> PageTurn.Buttons { pieces.map { p in PageTurn.Button(at: p.frame, plate: drawn(scale) { buttons([p], $0, signs: false) }, sign: drawn(scale) { buttons([p], $0, plates: false) }) } }
@@ -1234,7 +1254,7 @@ final class ScreenBox: Box, Drawn {
     func leftover(_ scale: CGFloat) -> DisplayList {
         drawn(scale) { pen in
             if isSought { if let end = seek?.end { buttons([end], pen) }; return }
-            if let big, gone < tall { pen.list.save(); pen.list.transform(CGAffineTransform(translationX: 0, y: -pen.snap(rises))); Self.look(big, pen); bigLine?.write(pen); pen.list.restore() } else { title?.look(pen); line?.write(pen) }
+            if let big, !isSmall { pen.list.save(); pen.list.transform(CGAffineTransform(translationX: 0, y: inRow ? 0 : -pen.snap(rises))); Self.look(big, pen); bigLine?.write(pen); pen.list.restore() } else { title?.look(pen); line?.write(pen) }
         }
     }
     /// How far the title goes with what is under it: it stays as the drawer opens.
@@ -1250,7 +1270,7 @@ final class ScreenBox: Box, Drawn {
     private func head(_ pen: Pen) {
         (node as? any Turns)?.rest?.look(into: pen.list)
         let e = env, dark = e.colorScheme == .dark, gone = pen.snap(gone), list = pen.list, up = up, bar = frame.minY + over_ + Self.high - up, edge = bar + (seek?.at == .under ? Self.high : 0) + scoped
-        let hand: (small: CGFloat, large: CGFloat) = big == nil ? (1, 0) : (node as? any Turns)?.handover(of: own.first?.node).at(gone >= tall, moves: Box.isDrawn && canvas?.view.window != nil && UIView.areAnimationsEnabled) ?? (gone >= tall ? (1, 0) : (0, 1))
+        let hand: (small: CGFloat, large: CGFloat) = big == nil ? (1, 0) : (node as? any Turns)?.handover(of: own.first?.node).at(isSmall, moves: Box.isDrawn && canvas?.view.window != nil && UIView.areAnimationsEnabled) ?? (isSmall ? (1, 0) : (0, 1))
         if shows {
             // A hard edge is there before anything has gone under it.
             let edges = own.first?.node?.firstScroll?.env.edges[.top], isHard = edges == .hard && !large, stuck = PinBox.stuck(in: own.first?.node?.firstScroll, by: self)
@@ -1260,15 +1280,15 @@ final class ScreenBox: Box, Drawn {
             // It ends under the header that stays there, and lies over a large title as long as that is there too.
             func veil() {
                 guard said == nil, share > 0 || isHard, ground == nil, !Box.goesOn(own, edge) else { return }
-                let dark = scheme.map { $0 == .dark } ?? dark, top = canvas?.view.bounds.minY ?? 0, r = CGRect(x: span.minX, y: top, width: span.width, height: max(edge, stuck.map { pen.snap($0.ends) } ?? edge) - top), safe = canvas?.view.window?.safeAreaInsets.top ?? 0, color = own.first?.node?.firstScroll?.veilGround ?? CGColor(gray: dark ? 0 : 1, alpha: 1)
+                let dark = scheme.map { $0 == .dark } ?? dark, top = canvas?.view.bounds.minY ?? 0, r = CGRect(x: span.minX, y: top, width: span.width, height: max(edge, stuck.map { pen.snap($0.ends) } ?? edge) - top), safe = canvas?.view.window?.safeAreaInsets.top ?? 0, color = own.first?.node?.firstScroll?.veilGround ?? VeilGround(CGColor(gray: dark ? 0 : 1, alpha: 1))
                 switch edges { case .hidden: break; case .soft: list.softened(under: r, dark: dark, by: .bar, ground: color, safe: safe); default: list.scrolled(under: r, isHard ? 1 : share, dark: dark, ground: color, safe: safe, scale: pen.scale) }
             }
             if stuck == nil { veil() }
             if let big, hand.large > 0 {
                 if hand.large < 1 { list.layer(opacity: hand.large) } else { list.save() }
                 // Under a ground of its own it is nowhere else. Without one it goes on under the buttons.
-                if gone > 0, said != nil || ground != nil { list.clip(.rect(CGRect(x: frame.minX, y: bar, width: frame.width, height: tall))) }
-                list.transform(CGAffineTransform(translationX: 0, y: -pen.snap(rises)))
+                if gone > 0, !inRow, said != nil || ground != nil { list.clip(.rect(CGRect(x: frame.minX, y: bar, width: frame.width, height: tall))) }
+                if !inRow { list.transform(CGAffineTransform(translationX: 0, y: -pen.snap(rises))) }
                 Self.look(big, pen)
                 bigLine?.write(pen)
                 list.restore()
@@ -1384,7 +1404,7 @@ extension ScrollNode.ScrollBox {
     func fades(_ pen: Pen, isAlone: Bool = false) {
         guard isUnderHour(isAlone: isAlone), let w = view.window else { return }
         let r = view.convert(view.bounds, to: canvas?.view), dark = env.colorScheme == .dark, top = w.safeAreaInsets.top, stuck = PinBox.stuck(in: node as? any Scrolls, by: self)
-        let under = CGRect(x: r.minX, y: r.minY, width: r.width, height: stuck.map { pen.snap($0.ends) - r.minY } ?? top), ground = (node as? ScrollNode)?.veilGround ?? view.veilGround
+        let under = CGRect(x: r.minX, y: r.minY, width: r.width, height: stuck.map { pen.snap($0.ends) - r.minY } ?? max(0, top - view.convert(view.bounds, to: w).minY)), ground = (node as? ScrollNode)?.veilGround ?? view.veilGround
         switch env.edges[.top] {
         case .hidden: break
         case .hard: pen.list.scrolled(under: under, 1, dark: dark, ground: ground, safe: top, scale: pen.scale)
@@ -1394,11 +1414,7 @@ extension ScrollNode.ScrollBox {
         stuck?.write(pen)
     }
     func isUnderHour(isAlone: Bool = false) -> Bool {
-        guard let w = view.window, view.contentOffset.y + view.contentInset.top > 0.5, view.showsUnderHour, isAlone || view.contentInset.top <= w.safeAreaInsets.top + 0.5 else { return false }
-        return view.convert(view.bounds, to: w).minY < 0.5 && w.safeAreaInsets.top > 0
+        guard let w = view.window, isAlone || view.contentInset.top <= w.safeAreaInsets.top + 0.5 else { return false }
+        return view.isUnderHour
     }
-}
-extension UIScrollView {
-    /// One that scrolls up and down.
-    var showsUnderHour: Bool { contentSize.height + contentInset.top + contentInset.bottom > bounds.height + 0.5 }
 }

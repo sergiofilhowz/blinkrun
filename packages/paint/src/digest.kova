@@ -218,6 +218,8 @@ fn (d: mut Digest)->filters(all: []gfx::Filter) {
             }
             gfx::Filter.ToLinear => d->number(7)
             gfx::Filter.FromLinear => d->number(8)
+            gfx::Filter.WithAlpha => d->number(30)
+            gfx::Filter.WithoutAlpha => d->number(31)
             gfx::Filter.Table => {
                 d->number(9)
                 for table in [f.r, f.g, f.b, f.a] {

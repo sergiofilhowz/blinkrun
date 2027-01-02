@@ -39,8 +39,8 @@ public final class NSFileCoordinator: NSObject {
     /// Who presents the files lets go of them first, then they are ours, and who presents them hears what became of them.
     func go(_ claims: [Claim], _ error: AutoreleasingUnsafeMutablePointer<NSError?>?, _ body: ([URL]) -> Void) {
         let asked = Asked()
-        for c in claims { ask(c, asked) }
-        asked.group.wait()
+        if !isOver { for c in claims { ask(c, asked) }; asked.group.wait() }
+        if isOver { asked.wrong = CocoaError(.userCancelled) }
         if let e = asked.wrong { error?.pointee = e as NSError; asked.all.forEach { $0() }; return }
         var urls: [URL] = [], left: [URL] = []
         func next(_ i: Int) {
@@ -59,9 +59,9 @@ public final class NSFileCoordinator: NSObject {
             let was = was[i], now = Files.stat(c.url.path)
             guard was != now else { continue }
             // Who was told that it goes, or came with it from elsewhere, hears nothing more.
-            if now != nil, o.isDisjoint(with: [.forDeleting, .forReplacing]) { tells(c.url, #selector(NSFilePresenter.presentedItemDidChange), of: had[i]) { $0.presentedItemDidChange() } }
-            let appeared = was == nil
-            tells(c.url, appeared ? #selector(NSFilePresenter.presentedSubitemDidAppear(at:)) : #selector(NSFilePresenter.presentedSubitemDidChange(at:)), of: had[i], inside: true) { appeared ? $0.presentedSubitemDidAppear(at: c.url) : $0.presentedSubitemDidChange(at: c.url) }
+            if let now, o.isDisjoint(with: [.forDeleting, .forReplacing]) || o.contains(.forReplacing) && was?[2] == now[2] { tells(c.url, #selector(NSFilePresenter.presentedItemDidChange), of: had[i]) { $0.presentedItemDidChange() } }
+            // (A folder's hears of a file that is new or gone as of one that changed.)
+            tells(c.url, #selector(NSFilePresenter.presentedSubitemDidChange(at:)), of: had[i], inside: true) { $0.presentedSubitemDidChange(at: c.url) }
         }
         asked.all.forEach { $0() }
     }
@@ -81,9 +81,8 @@ public final class NSFileCoordinator: NSObject {
                 if c.writes != nil, Self.has(p, #selector(NSFilePresenter.relinquishPresentedItem(toWriter:))) { steps.append { p.relinquishPresentedItem(toWriter: back($0)) } }
                 if c.reads?.contains(.withoutChanges) == false || c.writes?.contains(.forMerging) == true, Self.has(p, #selector(NSFilePresenter.savePresentedItemChanges(completionHandler:))) { steps.append { next in p.savePresentedItemChanges { asked.went($0); next() } } }
             }
-            if let o = c.writes, !o.isDisjoint(with: [.forDeleting, .forReplacing]) {
-                if inside { if Self.has(p, #selector(NSFilePresenter.accommodatePresentedSubitemDeletion(at:completionHandler:))) { steps.append { next in p.accommodatePresentedSubitemDeletion(at: c.url) { asked.went($0); next() } } } }
-                else if Self.has(p, #selector(NSFilePresenter.accommodatePresentedItemDeletion(completionHandler:))) { steps.append { next in p.accommodatePresentedItemDeletion { asked.went($0); next() } } }
+            if !inside, let o = c.writes, !o.isDisjoint(with: [.forDeleting, .forReplacing]) {
+                if Self.has(p, #selector(NSFilePresenter.accommodatePresentedItemDeletion(completionHandler:))) { steps.append { next in p.accommodatePresentedItemDeletion { asked.went($0); next() } } }
             }
             guard !steps.isEmpty else { continue }
             asked.group.enter()
@@ -109,7 +108,9 @@ public final class NSFileCoordinator: NSObject {
             purpose = newValue
         }
     }
-    public func cancel() {}
+    private var isOver = false
+    /// From then on it gives nobody a file.
+    public func cancel() { isOver = true }
     public func item(at a: URL, willMoveTo b: URL) {}
     public func item(at a: URL, didMoveTo b: URL) {
         tells(a, #selector(NSFilePresenter.presentedSubitem(at:didMoveTo:)), inside: true) { $0.presentedSubitem(at: a, didMoveTo: b) }
@@ -229,6 +230,14 @@ open class NSUserActivity: NSObject, @unchecked Sendable {
     open func getContinuationStreams(completionHandler f: @escaping @Sendable (InputStream?, OutputStream?, (any Error)?) -> Void) { f(nil, nil, CocoaError(.userActivityConnectionUnavailable)) }
     open class func deleteSavedUserActivities(withPersistentIdentifiers i: [PersistentIdentifier], completionHandler f: @escaping () -> Void) { DispatchQueue.global().async(execute: f) }
     open class func deleteAllSavedUserActivities(completionHandler f: @escaping () -> Void) { DispatchQueue.global().async(execute: f) }
+}
+/// As what one window gives another that is dragged out of it
+extension NSUserActivity: NSItemProviderReading, NSItemProviderWriting {
+    public static var readableTypeIdentifiersForItemProvider: [String] { [kind] }
+    public static var writableTypeIdentifiersForItemProvider: [String] { [kind] }
+    private static let kind = "com.apple.uikit.useractivity"
+    public func loadData(withTypeIdentifier t: String, forItemProviderCompletionHandler f: @escaping @Sendable (Data?, (any Error)?) -> Void) -> Progress? { unready("an NSUserActivity as what is dragged or copied") }
+    public static func object(withItemProviderData d: Data, typeIdentifier t: String) throws -> Self { unready("an NSUserActivity from what was dragged or copied") }
 }
 public protocol NSUserActivityDelegate: NSObjectProtocol {
     func userActivityWillSave(_ a: NSUserActivity)

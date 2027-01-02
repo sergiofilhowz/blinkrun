@@ -23,7 +23,7 @@ extension PersistentModel {
         var all = m.written.map { Schema.PropertyMetadata(name: $0.name, keypath: $0.path, defaultValue: $0.first, metadata: $0.said.first) }
         // What belongs to none of them is under a path that is always there.
         func add(_ name: String, _ p: any SchemaProperty) { all.append(Schema.PropertyMetadata(name: "SwiftData.Schema.\(name)", keypath: \Schema.encodingVersion, metadata: p)) }
-        if !m.index.isEmpty { add("Index", Schema.Index<Self>(all: m.index.map { i in let p = i.paths.map { $0 as! PartialKeyPath<Self> }; return i.kind == "rtree" ? .rtree(p) : .binary(p) })) }
+        if !m.index.isEmpty { add("Index", Schema.Index<Self>(all: m.index.map { i in let p = i.paths.map { $0 as! PartialKeyPath<Self> }; return i.kind == "r-tree" ? .rtree(p) : .binary(p) })) }
         if !m.unique.isEmpty { add("Unique", Schema.Unique<Self>(all: m.unique.map { $0.map { $0 as! PartialKeyPath<Self> } })) }
         return all
     }
@@ -45,7 +45,7 @@ extension Optional: RelationshipCollection where Wrapped: RelationshipCollection
 public protocol BackingData<Model> {
     associatedtype Model: PersistentModel
     init(for: Model.Type)
-    var persistentModelID: PersistentIdentifier? { get }
+    var persistentModelID: PersistentIdentifier? { get set }
     func getValue<V: Decodable>(forKey: KeyPath<Model, V>) -> V
     mutating func setValue<V: Encodable>(forKey: KeyPath<Model, V>, to: V)
     var metadata: Any { get }
@@ -58,11 +58,16 @@ public protocol BackingData<Model> {
     mutating func setValue<V: PersistentModel>(forKey: KeyPath<Model, V?>, to: V?)
     mutating func setValue<V: RelationshipCollection, O: PersistentModel>(forKey: KeyPath<Model, V>, to: V) where V.PersistentElement == O
 }
-final class _KKMDBackingData<Model: PersistentModel>: BackingData {
-    let object: _Object
+final class _KKMDBackingData<Model: PersistentModel>: BackingData, CustomReflectable {
+    private(set) var object: _Object
+    /// Apple's has parts of these names, by which apps get to what is below.
+    var customMirror: Mirror { Mirror(self, children: ["_managedObject": object, "_nsContext": object.managedObjectContext as Any], displayStyle: .class) }
     init(_ o: _Object) { object = o }
     init(for t: Model.Type) { object = _Object(Model._$model, nil); Model._$start(object) }
-    var persistentModelID: PersistentIdentifier? { PersistentIdentifier(object.objectID) }
+    var persistentModelID: PersistentIdentifier? {
+        get { PersistentIdentifier(object.objectID) }
+        set { if newValue != PersistentIdentifier(object.objectID) { unready("another identifier for the values of a model") } }
+    }
     private var model: Model { object.model as! Model }
     var metadata: Any { Model.schemaMetadata }
     func getValue<V: Decodable>(forKey k: KeyPath<Model, V>) -> V { model[keyPath: k] }

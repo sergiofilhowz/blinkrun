@@ -650,6 +650,38 @@ fn (l: Lift).up(y: f32) f32 {
     return l.to_small + (y - l.small) * (l.to_tall - l.to_small) / (l.tall - l.small)
 }
 
+// What CoreText writes for a colon between digits, whose middle is where that of a capital is. No
+// text has this one.
+const RAISED: String = "\u{FDD0}"
+// How high the capitals are of every font of an iPhone's system.
+const CAPITAL: f32 = 0.7046
+
+fn (f: mut Fonts)->raised(set: gfx::FontSet, fitting: Fitting) Letter {
+    let colon: Letter = f->letter(set, fitting, ":")
+    var out = Letter{
+        path: colon.path.clone(),
+        advance: colon.advance,
+        pictures: colon.pictures,
+        missing: colon.missing,
+        placed: colon.placed,
+    }
+    var high: f32 = CAPITAL * KEPT_SIZE
+    var lean: f32 = 0.0
+    match fitting {
+        Fitting.Leaning => lean = LEAN
+        Fitting.Placed => {
+            if fitting.at.leans {
+                lean = LEAN
+            }
+        }
+        _ => high = -ink_of(f->letter(set, fitting, "H").path).top
+    }
+    let ink: raster::Rect = ink_of(out.path)
+    let up: f32 = (ink.top + ink.bottom + high) / 2.0
+    move_shape(mut out.path, raster::Matrix.translation(lean * up, -up))
+    return out
+}
+
 // Letters are few, but words that are drawn as one are not.
 const MOST_LETTERS: usize = 4096
 
@@ -659,6 +691,12 @@ fn (f: mut Fonts)->letter(set: gfx::FontSet, fitting: Fitting, text: String) Let
         if f.letters.len() >= MOST_LETTERS {
             f.letters->clear()
         }
+        if text == RAISED {
+            let high: Letter = f->raised(set, fitting)
+            f.letters->put(key.clone(), own high)
+        }
+    }
+    if f.letters.get(key) == null {
         var runs = List<gfx::GlyphRun>.new()
         let options = gfx::TextOptions{ rtl: is_leftward(text), .. }
         f.system->shape(set, KEPT_SIZE, text, options, mut runs)

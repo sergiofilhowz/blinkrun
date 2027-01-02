@@ -60,7 +60,7 @@ import CoreGraphics
             let far = abs(line.x + lines.caret(i, in: line) - p.x)
             if far < best.far { best = (far, i) }
             guard i < line.range.upperBound else { break }
-            i = max(i + 1, NSMaxRange(whole.rangeOfComposedCharacterSequence(at: i)))
+            i = max(i + 1, NSMaxRange(whole.letter(at: i)))
         }
         return best.at
     }

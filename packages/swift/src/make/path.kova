@@ -113,7 +113,12 @@ fn (m: Maker).path_arguments(node: u32) List<[2]u32> {
         return out
     }
     if n.c != 0 {
-        for one in m.w.p.tree.items(m.w.node(n.c).b) {
+        let whole: lang::Node = m.w.node(n.c)
+        var list: u32 = whole.b
+        if whole.kind == lang::Nk.PathIndex {
+            list = whole.a
+        }
+        for one in m.w.p.tree.items(list) {
             out->push([n.c, one])
         }
         return out
@@ -180,6 +185,11 @@ fn (m: Maker).goes_to_autoclosure(part: u32, label: u32) bool {
 
 // Works out what stands in the brackets of a path that is made now.
 fn (m: mut Maker)->keep_indexes(node: u32) {
+    let of: u32 = m.w.node(node).c
+    if of != 0 && m.w.node(of).kind == lang::Nk.PathIndex {
+        // A path within another has what that one keeps.
+        return
+    }
     for arg in m.path_arguments(node) {
         let decl: u32 = m->kept_index(arg[0], arg[1])
         if decl == 0 {
@@ -312,7 +322,12 @@ fn (m: mut Maker)->said_parts(parts: []Part) Val {
             }
         }
         var argument: Val = m->nil(none)
-        if p.kind == lang::Nk.PathIndex && p.found {
+        if p.found && p.pick.how == lang::HOW_DYNAMIC {
+            // The member that it is asked for
+            let r: Request = m->path_request(p)
+            let of: Val = m->solid(m->dynamic_argument(p.node, m.member_name(p.node), r))
+            argument = m->owed(m->take(m->some(m->convert(of, hashable))))
+        } else if p.kind == lang::Nk.PathIndex && p.found {
             let r: Request = m->path_request(p)
             let list: u32 = m.in_brackets(p)
             for i, one in m->arguments(r, list, 0, p.node) {
@@ -696,7 +711,8 @@ fn (m: mut Maker)->dynamic_argument(node: u32, name: u32, r: Request) Val {
     let type: u32 = m.w.types.param(whole, 0)
     if m.kind_of(type) == lang::Kd.Nominal && m.w.types.at(type).count == 2 {
         var path: u32 = node
-        if m.w.node(node).kind == lang::Nk.Index {
+        let kind: lang::Nk = m.w.node(node).kind
+        if kind == lang::Nk.Index || kind == lang::Nk.PathIndex {
             path = m->path_to(node)
         }
         return m->key_path(path, m.w.node(path), m.names_of(node), type)

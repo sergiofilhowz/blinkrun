@@ -47,7 +47,7 @@ import CoreGraphics
     private func begins() {
         alwaysBounceVertical = true
         if backgroundColor == nil { backgroundColor = style == .plain ? .systemBackground : .systemGroupedBackground }
-        traitOverrides.listEnvironment = style == .plain ? .plain : style == .grouped ? .grouped : .insetGrouped
+        has { $0.listEnvironment = style == .plain ? .plain : style == .grouped ? .grouped : .insetGrouped }
         _ = (sides, carrier)
     }
     public override convenience init(frame: CGRect) { self.init(frame: frame, style: .plain) }
@@ -113,7 +113,7 @@ import CoreGraphics
     open var cellLayoutMarginsFollowReadableWidth = false, selfSizingInvalidation = SelfSizingInvalidation.enabled
     open var remembersLastFocusedIndexPath = false, selectionFollowsFocus = false, allowsFocus = false, allowsFocusDuringEditing = false
     open var backgroundView: UIView? { didSet { guard backgroundView !== oldValue else { return }; oldValue?.removeFromSuperview(); if let backgroundView { insertSubview(backgroundView, at: 0); setNeedsLayout() } } }
-    open var tableHeaderView: UIView? { didSet { swap(oldValue, tableHeaderView); if !isPlain, (oldValue == nil) != (tableHeaderView == nil) { renew() } } }
+    open var tableHeaderView: UIView? { didSet { swap(oldValue, tableHeaderView); if !isPlain, (oldValue?.frame.height ?? 0 > 0) != (tableHeaderView?.frame.height ?? 0 > 0) { renew() } } }
     open var tableFooterView: UIView? { didSet { swap(oldValue, tableFooterView) } }
     private func swap(_ old: UIView?, _ new: UIView?) { if old !== new { old?.removeFromSuperview() }; if let new { addSubview(new) }; sure = 0; setNeedsLayout() }
     open var sectionIndexMinimumDisplayRowCount = 0 { didSet { setNeedsLayout() } }
@@ -143,7 +143,7 @@ import CoreGraphics
         if hall!.frame != r { UIView.performWithoutAnimation { hall!.frame = r } }
     }
     /// Under a large title, or a view of the app's, there is room enough over the first section.
-    private var hasRoom: Bool { isUnderLarge || tableHeaderView != nil }
+    private var hasRoom: Bool { isUnderLarge || (tableHeaderView?.frame.height ?? 0) > 0 }
     private static let row: CGFloat = 52
     /// What is thought of rows that nobody has seen.
     private var guess: CGFloat {
@@ -156,8 +156,9 @@ import CoreGraphics
         let n = max(0, source?.tableView(self, numberOfRowsInSection: s) ?? 0), each = guess
         // Measured: what it knew of the rows before all was asked again is what it thinks of them now.
         var p = Part(rows: past.flatMap { $0.indices.contains(s) && $0[s].each == each ? $0[s].moved(count: n) { $0 < n ? $0 : nil } : nil } ?? Heights(n, each: each))
-        p.title = source?.tableView(self, titleForHeaderInSection: s)
-        p.under = source?.tableView(self, titleForFooterInSection: s)
+        // No words are no title.
+        func title(_ t: String?) -> String? { t?.isEmpty == false ? t : nil }
+        (p.title, p.under) = (title(source?.tableView(self, titleForHeaderInSection: s)), title(source?.tableView(self, titleForFooterInSection: s)))
         dress(&p, s)
         if let own = still?[s].highs, !toldSays.has("tableView:heightForRowAt:") { for (r, h) in own.enumerated() where r < p.rows.count { if let h { p.rows.set(r, h) } } }
         // An app that wants no guesses is asked for every row.
@@ -171,12 +172,13 @@ import CoreGraphics
     func dress(_ p: inout Part, _ s: Int) {
         p.asksHead = toldSays.has("tableView:viewForHeaderInSection:")
         p.asksFoot = toldSays.has("tableView:viewForFooterInSection:")
-        let h = toldSays.has("tableView:heightForHeaderInSection:") ? told!.tableView(self, heightForHeaderInSection: s) : usual(sectionHeaderHeight)
-        let f = toldSays.has("tableView:heightForFooterInSection:") ? told!.tableView(self, heightForFooterInSection: s) : usual(sectionFooterHeight)
+        // What an app says of the height counts where there is a title, or where a view is asked for. Measured.
+        let h = (p.title != nil || p.asksHead) && toldSays.has("tableView:heightForHeaderInSection:") ? told!.tableView(self, heightForHeaderInSection: s) : usual(sectionHeaderHeight)
+        let f = (p.under != nil || p.asksFoot) && toldSays.has("tableView:heightForFooterInSection:") ? told!.tableView(self, heightForFooterInSection: s) : usual(sectionFooterHeight)
         (p.headIsSure, p.footIsSure, p.gap) = (true, true, 0)
         if h >= 0 { p.head = p.title != nil || p.asksHead || !isPlain ? h : 0 }
         // How many lines a title has is seen when it is.
-        else if p.title != nil { (p.head, p.headIsSure) = (isPlain ? 28 : line(.headline) + (s == 0 ? hasRoom ? 53 / 3.0 : 35 : p.under != nil ? 25 : 53 / 3.0), isPlain) }
+        else if p.title != nil { (p.head, p.headIsSure) = (isPlain ? 28 : line(.headline) + over(s, p), isPlain) }
         else if p.asksHead { (p.head, p.headIsSure) = (isPlain ? 28 : 53 / 3.0, false) }
         else if isPlain { p.head = 0 }
         else if s == 0 { (p.head, p.gap) = (0, hasRoom ? 0 : 35) } else { p.head = 53 / 3.0 }
@@ -187,13 +189,15 @@ import CoreGraphics
         else if p.asksFoot { (p.foot, p.footIsSure) = (isPlain ? 28 : 52 / 3.0, false) }
         else { p.foot = isPlain ? 0 : 52 / 3.0 }
     }
+    /// What is free over and under the words of a header: more over the first, but for one under a large title
+    private func over(_ s: Int, _ p: Part) -> CGFloat { s == 0 ? isUnderLarge ? 53 / 3 : 35 : p.under != nil ? 25 : 53 / 3 }
     private func line(_ s: UIFont.TextStyle) -> CGFloat { (UIFont.preferredFont(forTextStyle: s, compatibleWith: traitCollection).lineHeight * 3).rounded(.up) / 3 }
     /// What an app says of a row; nil where the row itself knows.
     private func height(_ i: IndexPath) -> CGFloat? {
         let h = toldSays.has("tableView:heightForRowAt:") ? told!.tableView(self, heightForRowAt: i) : still?[i.section].highs[i.row] ?? rowHeight
         return h >= 0 ? h : nil
     }
-    func known() { if parts == nil { let n = source.map { max(0, $0.numberOfSections(in: self)) } ?? 0; parts = (0..<n).map(read); (sure, past) = (0, nil); (laidWidth, wasFree) = (bounds.width, free) } }
+    func known() { if parts == nil { let n = source.map { max(0, $0.numberOfSections(in: self)) } ?? 1; parts = (0..<n).map(read); (sure, past) = (0, nil); (laidWidth, wasFree) = (bounds.width, free) } }
     /// All that is said of heights is asked again.
     private func renew() {
         guard parts != nil else { return }
@@ -229,7 +233,7 @@ import CoreGraphics
     open func rect(forSection s: Int) -> CGRect { known(); guard parts!.indices.contains(s) else { return .zero }; line(); let skip = isPlain ? 0 : parts![s].gap; return CGRect(x: 0, y: parts![s].top + skip, width: bounds.width, height: parts![s].high - skip) }
     /// A header or footer that was only guessed is made to be measured, once somebody asks where it is.
     private func measure(_ s: Int, head: Bool) {
-        guard head ? !parts![s].headIsSure : !parts![s].footIsSure, bounds.width > 0 else { return }
+        guard head ? !parts![s].headIsSure : !parts![s].footIsSure else { return }
         let old = head ? heads[s] : feet[s]
         guard let v = old ?? face(s, head: head) else { return }
         if head { parts![s].headIsSure = true } else { parts![s].footIsSure = true }
@@ -340,7 +344,7 @@ import CoreGraphics
             guard let source else { fatalError("a table without a data source has no cells") }
             let was = Self.asking
             Self.asking = self
-            c = source.tableView(self, cellForRowAt: i)
+            c = UIView.cradled(traitCollection) { source.tableView(self, cellForRowAt: i) }
             Self.asking = was
             c.table = self
             if semanticContentAttribute != .unspecified, c.semanticContentAttribute == .unspecified { c.semanticContentAttribute = semanticContentAttribute }
@@ -538,12 +542,13 @@ import CoreGraphics
         defer { isFacingDown = false }
         UIView.performWithoutAnimation {
             v = head ? parts![s].asksHead ? told?.tableView(self, viewForHeaderInSection: s) : nil : parts![s].asksFoot ? told?.tableView(self, viewForFooterInSection: s) : nil
-            if v == nil, let t = head ? parts![s].title : parts![s].under {
+            // A plain table has one without words where an app has no view to give.
+            if v == nil, let t = (head ? parts![s].title : parts![s].under) ?? (isPlain ? "" : nil) {
                 let h = UITableViewHeaderFooterView(reuseIdentifier: nil)
                 h.table = self
                 h.settle()
                 (h.isFoot, h.isOwn) = (!head, true)
-                h.textLabel?.text = t
+                if !t.isEmpty { h.textLabel?.text = t }
                 v = h
             }
             if let h = v as? UITableViewHeaderFooterView { h.table = self; h.settle(); h.isFoot = !head }
@@ -552,9 +557,12 @@ import CoreGraphics
     }
     /// How high it says it is, if it does: one of an app's by what it ties in it, one of the table's by its words.
     private func fit(_ v: UIView, _ s: Int) -> CGFloat? {
-        if let h = v as? UITableViewHeaderFooterView, h.isOwn { return h.words(bounds.width) + (h.isFoot ? 43 / 3.0 : s == 0 ? hasRoom ? 53 / 3.0 : 35 : parts![s].under != nil ? 25 : 53 / 3.0) }
+        let h = v as? UITableViewHeaderFooterView
+        if let h, h.hasWords { return isPlain ? nil : h.words(bounds.width) + (h.isFoot ? 43 / 3 : over(s, parts![s])) }
         let t = v.systemLayoutSizeFitting(CGSize(width: bounds.width, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
-        return t > 0 ? snap(t) : nil
+        // That a view has a frame says nothing of how high it wants to be.
+        if h == nil, t == v.bounds.height, v.constraints.isEmpty, v.intrinsicContentSize.height < 0, !(v is UIStackView) { return nil }
+        return t > 0 ? snap(t) : h == nil || isPlain ? nil : 52 / 3
     }
     private func head(_ s: Int) -> Bool {
         line()
@@ -722,9 +730,9 @@ import CoreGraphics
         if edits, let s = c.signPlace, !allowsMultipleSelectionDuringEditing, c.sign != .none, s.insetBy(dx: -14, dy: -16).contains(convert(p, to: c)) { sign = i; return }
         guard picks, c.sign == .none || edits else { return }
         (down, downAt) = (i, contentOffset)
-        waits?.invalidate()
-        // A finger that scrolls doesn't light the row that it started on.
-        let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self, let i = self.down else { return }; if self.toldSays.has("tableView:contextMenuConfigurationForRowAt:point:") { self.menus.touched(i, at: p) } else if self.toldSays.has("tableView:shouldShowMenuForRowAt:") { self.menus.old = i }; self.light() } }
+        // The table has kept a finger that scrolls to itself: this one rests. Its menu is asked for a little later.
+        light()
+        let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self else { return }; if self.toldSays.has("tableView:contextMenuConfigurationForRowAt:point:") { self.menus.touched(i, at: p) } else if self.toldSays.has("tableView:shouldShowMenuForRowAt:") { self.menus.old = i } } }
         waits = w
         RunLoop.main.add(w, forMode: .common)
     }
@@ -734,7 +742,6 @@ import CoreGraphics
     private weak var shuts: Aside?
     private func putBack() -> Bool { guard let a = shuts else { return false }; shuts = nil; sides.shut(a); return true }
     private func light() {
-        waits?.invalidate(); waits = nil
         guard let i = down, !isLit else { return }
         guard told?.tableView(self, shouldHighlightRowAt: i) != false else { down = nil; return }
         isLit = true
@@ -754,14 +761,15 @@ import CoreGraphics
     open override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) {
         if putBack() { return }
         if let i = sign { sign = nil; return pressed(i) }
-        guard down != nil else { return super.touchesEnded(t, with: e) }
-        light()
-        guard let i = down else { return }
+        let i = down
         dim(animated: false)
+        guard let i else { return super.touchesEnded(t, with: e) }
         // Rows that went from under the finger, as a bar went that it tapped away, aren't chosen.
         if contentOffset == downAt { choose(i) }
     }
     open override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { _ = putBack(); sign = nil; dim(animated: true) }
+    /// The row goes dark as soon as somebody wants its finger, whatever comes of that.
+    open override func touchesShouldCancel(in v: UIView) -> Bool { if down != nil { dim(animated: true) }; return super.touchesShouldCancel(in: v) }
     /// The sign at the start of an edited row
     private func pressed(_ i: IndexPath) {
         guard let c = cells[i] else { return }
@@ -814,7 +822,7 @@ import CoreGraphics
             ready[i] = c
             measure(i)
             ready[i] = nil
-            UIView.performWithoutAnimation { c.frame = CGRect(origin: .zero, size: place(i).size); c.isLast = style == .insetGrouped && i.row == parts![i.section].rows.count - 1; c.layoutIfNeeded() }
+            UIView.performWithoutAnimation { c.frame = CGRect(origin: .zero, size: place(i).size); c.isLast = style == .insetGrouped && i.row == parts![i.section].rows.count - 1; c.setNeedsLayout(); c.layoutIfNeeded() }
             out[i] = FarRow(c, i, self)
             put(away: c)
         }

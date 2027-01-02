@@ -71,6 +71,8 @@ import CoreGraphics
     public convenience override init() { self.init(style: .stacked) }
     open func configureWithDefault(for s: Style) {}
     public let normal = UITabBarItemStateAppearance(), selected = UITabBarItemStateAppearance(), disabled = UITabBarItemStateAppearance(), focused = UITabBarItemStateAppearance()
+    open override func isEqual(_ o: Any?) -> Bool { (o as? UITabBarItemAppearance).map { $0 === self || $0.says(as: self) } ?? false }
+    open override var hash: Int { 1 }
     func take(_ o: UITabBarItemAppearance) { normal.take(o.normal); selected.take(o.selected); disabled.take(o.disabled); focused.take(o.focused) }
     var copied: UITabBarItemAppearance { copy(with: nil) as! UITabBarItemAppearance }
 }
@@ -361,7 +363,7 @@ extension UITabBarControllerDelegate {
     /// Its field has the keys as soon as somebody chooses it, and who cancels is back at the tab before.
     open var automaticallyActivatesSearch = false { didSet { if automaticallyActivatesSearch != oldValue { tabBarController?.placed() } } }
     /// It is pinned: the last one in the bar.
-    public init(title: String = String(system: "Search", as: "tab"), image: UIImage? = UIImage(systemName: "magnifyingglass"), identifier: String = "com.apple.UIKit.Search", viewControllerProvider: @escaping (UITab) -> UIViewController) { super.init(title: title, image: image, identifier: identifier, viewControllerProvider: viewControllerProvider); preferredPlacement = .pinned }
+    public override init(title: String = String(system: "Search", as: "tab"), image: UIImage? = UIImage(systemName: "magnifyingglass"), identifier: String = "com.apple.UIKit.Search", viewControllerProvider: ((UITab) -> UIViewController)? = nil) { super.init(title: title, image: image, identifier: identifier, viewControllerProvider: viewControllerProvider); preferredPlacement = .pinned }
 }
 
 @MainActor @preconcurrency open class UITabBarController: UIViewController, UITabBarDelegate {

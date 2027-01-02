@@ -14,7 +14,7 @@ public struct GraphicsContext: @unchecked Sendable {
         public static let xor = Self(own: .xor), plusDarker = Self(own: .plusDarker), plusLighter = Self(own: .plusLighter)
     }
     public struct Shading: Sendable {
-        indirect enum Own: Sendable { case backdrop, foreground, color(Color), style(any ShapeStyle), palette([Shading]), linear(Gradient, CGPoint, CGPoint, GradientOptions), radial(Gradient, CGPoint, CGFloat, CGFloat, GradientOptions), conic(Gradient, CGPoint, Angle, GradientOptions), circles(AnyGradient, CGPoint, CGFloat, CGPoint, CGFloat, GradientOptions), tiled(Image, CGPoint, CGRect, CGFloat) }
+        indirect enum Own: Sendable { case backdrop, foreground, color(Color), style(any ShapeStyle), palette([Shading]), linear(Gradient, CGPoint, CGPoint, GradientOptions), radial(any ShapeStyle, CGPoint, CGFloat, CGPoint, CGFloat, GradientOptions), conic(Gradient, CGPoint, Angle, GradientOptions), tiled(Image, CGPoint, CGRect, CGFloat) }
         let own: Own
         public static let foreground = Self(own: .foreground), backdrop = Self(own: .backdrop)
         public static func color(_ c: Color) -> Self { Self(own: .color(c)) }
@@ -23,8 +23,8 @@ public struct GraphicsContext: @unchecked Sendable {
         public static func style<S: ShapeStyle>(_ s: S) -> Self { Self(own: .style(s)) }
         public static func palette(_ all: [Self]) -> Self { Self(own: .palette(all)) }
         public static func linearGradient(_ g: Gradient, startPoint a: CGPoint, endPoint b: CGPoint, options: GradientOptions = []) -> Self { Self(own: .linear(g, a, b, options)) }
-        public static func radialGradient(_ g: Gradient, center: CGPoint, startRadius a: CGFloat, endRadius b: CGFloat, options: GradientOptions = []) -> Self { Self(own: .radial(g, center, a, b, options)) }
-        public static func radialGradient(_ g: AnyGradient, startCenter c: CGPoint, startRadius a: CGFloat, endCenter d: CGPoint, endRadius b: CGFloat, options: GradientOptions = []) -> Self { Self(own: .circles(g, c, a, d, b, options)) }
+        public static func radialGradient(_ g: Gradient, center: CGPoint, startRadius a: CGFloat, endRadius b: CGFloat, options: GradientOptions = []) -> Self { Self(own: .radial(g, center, a, center, b, options)) }
+        public static func radialGradient(_ g: AnyGradient, startCenter c: CGPoint, startRadius a: CGFloat, endCenter d: CGPoint, endRadius b: CGFloat, options: GradientOptions = []) -> Self { Self(own: .radial(g, c, a, d, b, options)) }
         public static func meshGradient(_ m: MeshGradient) -> Self { style(m) }
         public static func conicGradient(_ g: Gradient, center: CGPoint, angle: Angle = .zero, options: GradientOptions = []) -> Self { Self(own: .conic(g, center, angle, options)) }
         public static func tiledImage(_ i: Image, origin: CGPoint = .zero, sourceRect: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1), scale: CGFloat = 1) -> Self { Self(own: .tiled(i, origin, sourceRect, scale)) }
@@ -55,6 +55,9 @@ public struct GraphicsContext: @unchecked Sendable {
             return f
         }
         public static func colorMatrix(_ m: ColorMatrix) -> Self { colors([m.r1, m.r2, m.r3, m.r4, m.r5, m.g1, m.g2, m.g3, m.g4, m.g5, m.b1, m.b2, m.b3, m.b4, m.b5, m.a1, m.a2, m.a3, m.a4, m.a5].map { CGFloat($0) }) }
+        public static func colorMatrix(_ m: ColorMatrix, isPremultiplied: Bool) -> Self { let plain = colorMatrix(m); return isPremultiplied ? Self { [.withAlpha] + plain.parts($0) + [.withoutAlpha] } : plain }
+        /// The colour, wherever something is and as far as it is there.
+        public static func alphaMultiply(_ c: Color) -> Self { Self { e in let c = c.resolve(in: e); return [.colors([0, 0, 0, 0, CGFloat(c.red), 0, 0, 0, 0, CGFloat(c.green), 0, 0, 0, 0, CGFloat(c.blue), 0, 0, 0, CGFloat(c.opacity), 0])] } }
         public static func hueRotation(_ a: Angle) -> Self { Self { _ in [.hue(CGFloat(a.radians))] } }
         public static func saturation(_ v: Double) -> Self { Self { _ in [.saturation(CGFloat(v))] } }
         public static func brightness(_ v: Double) -> Self { let b = CGFloat(v); return colors([1, 0, 0, 0, b, 0, 1, 0, 0, b, 0, 0, 1, 0, b, 0, 0, 0, 1, 0]) }
@@ -74,7 +77,7 @@ public struct GraphicsContext: @unchecked Sendable {
         let own: Text, env: EnvironmentValues
         public var shading = Shading.foreground
         private func lines(_ s: CGSize) -> TextLines { drawn(in: s).1 }
-        func drawn(in s: CGSize) -> (NSAttributedString, TextLines) { MainActor.assumeIsolated { let t = own.attributed(env); return (t, t.lines(width: s.width.isFinite ? s.width : .infinity, atMost: env.lineLimit ?? 0, font: env.words)) } }
+        func drawn(in s: CGSize) -> (NSAttributedString, TextLines) { MainActor.assumeIsolated { let t = own.attributed(env).inOneColour; return (t, t.lines(width: s.width.isFinite ? s.width : .infinity, atMost: env.lineLimit ?? 0, font: env.words)) } }
         /// Where its words are, for whoever draws them: the words, their lines, where these begin, and the room of it all
         @MainActor func place<R>(_ r: CGRect?, _ at: CGPoint, _ anchor: UnitPoint, _ f: (NSAttributedString, TextLines, CGPoint, CGRect) -> R) -> R {
             let size = r?.size ?? CGSize(width: CGFloat.infinity, height: .infinity), all = measure(in: size), from = r?.origin ?? CGPoint(x: at.x - all.width * anchor.x, y: at.y - all.height * anchor.y), (text, laid) = drawn(in: size)
@@ -84,7 +87,13 @@ public struct GraphicsContext: @unchecked Sendable {
         public func firstBaseline(in s: CGSize) -> CGFloat { lines(s).lines.first?.baseline ?? 0 }
         public func lastBaseline(in s: CGSize) -> CGFloat { lines(s).lines.last?.baseline ?? 0 }
     }
-    public struct ResolvedImage { let own: Image, env: EnvironmentValues; public var shading: Shading?; public var size: CGSize { own.natural(env) }; public var baseline: CGFloat { size.height } }
+    public struct ResolvedImage {
+        let own: Image, env: EnvironmentValues
+        public var shading: Shading?
+        public var size: CGSize { own.natural(env) }
+        /// From the top
+        public var baseline: CGFloat { let high = size.height, s = own.sign(env); return s.map { high - $0.baseline(env.symbolLook) + $0.free(env.symbolLook).bottom } ?? high }
+    }
     /// A view among the canvas's symbols, as it is drawn by itself.
     public struct ResolvedSymbol { let list: DisplayList; public let size: CGSize }
     @MainActor final class Book {
@@ -172,7 +181,8 @@ public struct GraphicsContext: @unchecked Sendable {
     /// The one that is added last comes first.
     public mutating func addFilter(_ f: Filter, options: FilterOptions = []) { filters.insert(options.contains(.linearColor) ? f.inLight : f, at: 0) }
     public func resolve(_ t: Text) -> ResolvedText { ResolvedText(own: t, env: environment) }
-    public func resolve(_ i: Image) -> ResolvedImage { ResolvedImage(own: i, env: environment) }
+    /// A symbol is only as large as what is painted of it, and fills what it is drawn in with that.
+    public func resolve(_ i: Image) -> ResolvedImage { ResolvedImage(own: i.symbolName != nil && !i.stretches ? i.resizable() : i, env: environment) }
     public func resolve(_ s: Shading) -> Shading { s }
     public func resolveSymbol<ID: Hashable>(id: ID) -> ResolvedSymbol? { MainActor.assumeIsolated { book?.find(id) } }
     public func fill(_ p: Path, with s: Shading, style: FillStyle = FillStyle()) { add(.fill(p, s, style)) }

@@ -233,7 +233,7 @@ open class CKQuery: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     public func copy(with: NSZone? = nil) -> Any { let q = CKQuery(recordType: recordType, predicate: predicate); q.sortDescriptors = sortDescriptors; return q }
     open override var description: String { _said("CKQuery", "recordType=\(recordType), predicate=\(predicate)") }
 }
-open class CKLocationSortDescriptor: NSSortDescriptor, @unchecked Sendable { public let relativeLocation: CLLocation; public init(key: String, relativeLocation: CLLocation) { self.relativeLocation = relativeLocation; super.init(key: key, ascending: true, selector: nil) }; public required init?(coder: NSCoder) { unready("CKLocationSortDescriptor in an archive") } }
+open class CKLocationSortDescriptor: NSSortDescriptor, @unchecked Sendable { public let relativeLocation: CLLocation; public init(key: String, relativeLocation: CLLocation) { self.relativeLocation = relativeLocation; super.init(key: key, ascending: true, selector: nil) }; public required init(coder: NSCoder) { unready("CKLocationSortDescriptor in an archive") } }
 public final class CKServerChangeToken: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable { private override init() {}; public static var supportsSecureCoding: Bool { true }; public func encode(with: NSCoder) {}; public init?(coder: NSCoder) { nil }; public func copy(with: NSZone? = nil) -> Any { self } }
 
 // MARK: Who is told of changes
@@ -300,22 +300,22 @@ open class CKQuerySubscription: CKSubscription, @unchecked Sendable {
     open var zoneID: CKRecordZone.ID?
     public init(recordType: CKRecord.RecordType, predicate: NSPredicate, subscriptionID: ID = UUID().uuidString, options: Options = []) { (self.recordType, self.predicate, querySubscriptionOptions) = (recordType, predicate, options); super.init(subscriptionID, .query) }
     public override func encode(with c: NSCoder) { super.encode(with: c); c.encode(recordType, forKey: "RecordType"); c.encode(predicate, forKey: "Predicate"); c.encode(Int(querySubscriptionOptions.rawValue), forKey: "Options"); c.encode(zoneID, forKey: "ZoneID") }
-    public required init?(coder c: NSCoder) {
-        guard let p = c.decodeObject(forKey: "Predicate") as? NSPredicate else { return nil }
+    public required init(coder c: NSCoder) {
+        guard let p = c.decodeObject(forKey: "Predicate") as? NSPredicate else { fatalError("no condition in the archive of a subscription") }
         (recordType, predicate, querySubscriptionOptions) = (c.decodeObject(of: NSString.self, forKey: "RecordType") as String?, p, Options(rawValue: UInt(c.decodeInteger(forKey: "Options"))))
-        super.init(coder: c)
+        super.init(coder: c)!
         zoneID = c.decodeObject(of: CKRecordZone.ID.self, forKey: "ZoneID")
     }
     open override var description: String { _said("CKQuerySubscription", "; Query Subscription: recordType=\(recordType ?? "(null)"), predicate=\(predicate), subscriptionOptions=\(querySubscriptionOptions.rawValue), subscriptionID=\(subscriptionID), zoneID=\(zoneID.map { "\($0)" } ?? "(null)")") }
 }
 open class CKRecordZoneSubscription: CKSubscription, @unchecked Sendable { public let zoneID: CKRecordZone.ID; open var recordType: CKRecord.RecordType?; public init(zoneID: CKRecordZone.ID, subscriptionID: ID = UUID().uuidString) { self.zoneID = zoneID; super.init(subscriptionID, .recordZone) }
     public override func encode(with c: NSCoder) { super.encode(with: c); c.encode(zoneID, forKey: "ZoneID"); c.encode(recordType, forKey: "RecordType") }
-    public required init?(coder c: NSCoder) { guard let z = c.decodeObject(of: CKRecordZone.ID.self, forKey: "ZoneID") else { return nil }; zoneID = z; super.init(coder: c); recordType = c.decodeObject(of: NSString.self, forKey: "RecordType") as String? }
+    public required init(coder c: NSCoder) { guard let z = c.decodeObject(of: CKRecordZone.ID.self, forKey: "ZoneID") else { fatalError("no subscription in the archive") }; zoneID = z; super.init(coder: c)!; recordType = c.decodeObject(of: NSString.self, forKey: "RecordType") as String? }
     open override var description: String { _said("CKRecordZoneSubscription", "; RecordZone Subscription: zoneID=\(zoneID), recordType=\(recordType ?? "(null)"), subscriptionID=\(subscriptionID)") }
 }
 open class CKDatabaseSubscription: CKSubscription, @unchecked Sendable { open var recordType: CKRecord.RecordType?; public init(subscriptionID: ID = UUID().uuidString) { super.init(subscriptionID, .database) }
     public override func encode(with c: NSCoder) { super.encode(with: c); c.encode(recordType, forKey: "RecordType") }
-    public required init?(coder c: NSCoder) { super.init(coder: c); recordType = c.decodeObject(of: NSString.self, forKey: "RecordType") as String? }
+    public required init(coder c: NSCoder) { super.init(coder: c)!; recordType = c.decodeObject(of: NSString.self, forKey: "RecordType") as String? }
     open override var description: String { _said("CKDatabaseSubscription", "; Database Subscription: recordType=\(recordType ?? "(null)"), subscriptionID=\(subscriptionID)") }
 }
 /// What came by push. None does here; one that a test hands over is read.

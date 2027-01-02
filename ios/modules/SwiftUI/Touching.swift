@@ -380,24 +380,30 @@ extension Box {
         feel = { switch f.follow($0) { case .waiting: .waiting; case .changed: f.sure ? .on : .waiting; case .ended: .done; case .failed: .failed } }
         (stop, wants, drags, pairs, taps, free) = ({ f.stop() }, { f.wants }, { f.drags($0) }, f.pairs, f.taps, !alone)
     }
-    init(press p: any Pressed, _ b: Box, row: Bool = false) {
+    /// How long what scrolls keeps a finger to itself before what is in it shows that it is pressed
+    static let late = 0.15
+    init(press p: any Pressed, _ b: Box, row: Bool = false, late: Bool = false) {
         (box, alone, press, self.row) = (b, true, p, row)
-        var lies = false
+        var lies = false, waits = late
         feel = { at in
             // Where the button is now: it may have moved from under the finger, or be gone.
             let own = p.boxes.first ?? b, room = row ? sequence(first: own, next: \.over).first { $0 is RowBox } ?? own : own
             let near = p.host?.shows(p) != false && room.frame.insetBy(dx: -40, dy: -40).contains(at.at)
+            if waits, at.time.timeIntervalSince(at.began) > Self.late - 0.001, at.phase == .moved || at.phase == .waited { waits = false; if at.phase == .waited { p.press(lies) } }
             switch at.phase {
-            case .down: p.lift.at = at.at; p.press(near); lies = near; return .waiting
-            case .moved: p.press(near); lies = near; return .waiting
-            case .up: p.press(false); if near { p.fire(); return .done }; return .failed
+            case .down: p.lift.at = at.at; if !waits { p.press(near) }; lies = near; return .waiting
+            case .moved: if !waits { p.press(near) }; lies = near; return .waiting
+            case .up:
+                // One that was too quick for that does what it is for, and shows the press after it.
+                if waits, near { p.fire(); p.press(true); DispatchQueue.main.async { p.press(false) }; return .done }
+                p.press(false); if near { p.fire(); return .done }; return .failed
             case .cancelled: p.press(false); return .failed
             case .waited:
                 guard p.opensMenu, lies, at.time.timeIntervalSince(at.began) > Menus.rest - 0.001 else { return .waiting }
                 p.press(false); p.fire(); return .done
             }
         }
-        (stop, wants) = ({ p.press(false) }, { p.opensMenu && lies ? Menus.rest : nil })
+        (stop, wants) = ({ p.press(false) }, { waits ? Self.late : p.opensMenu && lies ? Menus.rest : nil })
     }
 }
 @MainActor private func chooser(_ g: some Gesture, _ b: Box) -> Rival { Rival(g, b, alone: true) }
@@ -422,8 +428,8 @@ extension Box {
     func second(_ p: CGPoint?) { two = p.flatMap { at in two.map { (at, $0.start) } } }
     /// Somebody here drags with it, and wants it for himself.
     func drags(_ far: CGFloat) -> Bool { rivals.contains { $0.alone && ($0.state == .waiting || $0.state == .on) && $0.drags(far) } }
-    /// `row`: of a list, that the finger is on.
-    init(_ box: Box, _ p: CGPoint, _ h: Host, row: RowBox? = nil, _ now: Date = Date()) {
+    /// `row`: of a list, that the finger is on. `late`: in what scrolls, which keeps a finger to itself for a moment.
+    init(_ box: Box, _ p: CGPoint, _ h: Host, row: RowBox? = nil, late: Bool = false, _ now: Date = Date()) {
         (start, last, host) = (p, p, h)
         var high: [Rival] = [], usual: [Rival] = []
         // One button has a finger: the innermost. One that is off has it too, and does nothing: the button that holds it isn't pressed.
@@ -448,7 +454,7 @@ extension Box {
                 if !menus, let open = (row!.node as? ListNode)?.menuOpens(row) { menu(row!, open) }
                 inRow = false
             }
-            if !kept, let q = b as? PressBox, !(inRow && q.isRow), let n = q.pressed { if q.env.isEnabled, !n.isOff { usual.append(Rival(press: n, q)) }; kept = !q.env.isEnabled || !n.isOff }
+            if !kept, let q = b as? PressBox, !(inRow && q.isRow), let n = q.pressed { if q.env.isEnabled, !n.isOff { usual.append(Rival(press: n, q, late: late)) }; kept = !q.env.isEnabled || !n.isOff }
             // A link among the words opens by itself.
             if let t = b as? TextBox, t.env.isEnabled, let l = t.links.first(where: { $0.rects.contains { $0.contains(p) } }) { usual.append(Rival(TapGesture().onEnded { t.env.openURL(l.to) }, t, alone: true)) }
             if let t = b as? TextBox, t.isChoosable { for g in t.choosing { usual.append(chooser(g, t)) } }
@@ -480,7 +486,7 @@ extension Box {
                 usual.append(rival(LongPressGesture(minimumDuration: 0.5).onEnded { [open = m.values[0] as! @MainActor () -> Void] _ in open() }, ""))
             case "onLongPressGesture":
                 let f = m.values[2] as! () -> Void, pressing = m.values[3] as? (Bool) -> Void
-                var off = false, on = false
+                var off = false, on = false, waits = late
                 let r = rival(LongPressGesture(minimumDuration: m.values[0] as! Double, maximumDistance: m.values[1] as! CGFloat, inputKinds: m.values.last as? GestureInputKinds ?? .all).onEnded { _ in f() }, "")
                 // It is pressed for as long as the finger is down, also when it was long enough, or went too far.
                 let stop = r.stop, feel = r.feel, wants = r.wants
@@ -488,13 +494,13 @@ extension Box {
                     let lifts = p.phase == .up || p.phase == .cancelled
                     if off { return lifts ? .failed : .waiting }
                     // Nobody has to be sure for that.
-                    if !on, p.phase == .down { on = true; pressing?(true) }
+                    if !on, !waits && p.phase == .down || waits && (lifts || p.time.timeIntervalSince(p.began) > Rival.late - 0.001) { on = true; waits = false; pressing?(true) }
                     let s = feel(p)
                     guard s == .failed, !lifts else { return s }
                     off = true
                     return .waiting
                 }
-                r.wants = { off ? nil : wants() }
+                r.wants = { off ? nil : waits ? min(Rival.late, wants() ?? Rival.late) : wants() }
                 r.after = { if on { on = false; pressing?(false) } }
                 r.stop = { [weak r] in stop(); r?.after?() }
                 usual.append(r)
@@ -633,7 +639,7 @@ extension Host {
             Touching.kind = f.type
             let row = ((v as? HostingScrollView)?.node as? ListNode)?.rows.first { $0.frame.contains(p) && (!$0.buttons.isEmpty || $0.menu != nil || $0.isOpen || ($0.node as? ListNode)?.meant($0) != nil) }
             guard let b = top.hit(p).flatMap({ beside(p, f, $0, top) ?? $0 }) ?? beside(p, f, nil, top) ?? row ?? empty(p, v) else { continue }
-            let with = fingers.values.first { $0.joins(p, b) }, t = Touching(b, p, self, row: row, now)
+            let with = fingers.values.first { $0.joins(p, b) }, t = Touching(b, p, self, row: row, late: (v as? UIScrollView)?.isScrollEnabled == true, now)
             if let with { seconds[id] = with; joined.append(with); t.isSecond() }
             // The second tap of two goes on with those that wait for it.
             for one in held { t.takes(one) }

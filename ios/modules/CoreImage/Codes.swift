@@ -7,12 +7,21 @@ private func fields(_ dark: [[Bool]]) -> CIImage {
     let h = dark.count, w = dark.first?.count ?? 0
     return CIImage(Box(0, 0, w, h)) { b, _ in let p = Piece(b); for y in b.y0..<b.y1 { let r = dark[h - 1 - y], t = p.row(y); for x in 0..<p.width { t[x] = r[b.x0 + x] ? Four(0, 0, 0, 1) : Four(repeating: 1) } }; return p }.samplingNearest()
 }
+private func bordered(_ q: QR) -> CIImage {
+    let empty = [Bool](repeating: false, count: q.size + 2)
+    return fields([empty] + q.dark.map { [false] + $0 + [false] } + [empty])
+}
 
 let codes: [String: Maker] = [
     "QRCodeGenerator": { g in
         guard let d = g.f["inputMessage"] as? Data, let level = "LMQH".firstIndex(of: (g.f["inputCorrectionLevel"] as? String)?.first ?? "M"), let q = QR([UInt8](d), level: "LMQH".distance(from: "LMQH".startIndex, to: level)) else { return nil }
-        let empty = [Bool](repeating: false, count: q.size + 2)
-        return fields([empty] + q.dark.map { [false] + $0 + [false] } + [empty])
+        return bordered(q)
+    },
+    "BarcodeGenerator": { g in
+        guard let d = g.f["inputBarcodeDescriptor"] else { return nil }
+        guard let d = d as? CIQRCodeDescriptor else { unready("a code from a \(type(of: d))") }
+        guard let level = [CIQRCodeDescriptor.ErrorCorrectionLevel.levelL, .levelM, .levelQ, .levelH].firstIndex(of: d.errorCorrectionLevel), let q = QR(holding: [UInt8](d.errorCorrectedPayload), d.symbolVersion, level: level, mask: Int(d.maskPattern)) else { return nil }
+        return bordered(q)
     },
     "Code128BarcodeGenerator": { g in
         guard let d = g.f["inputMessage"] as? Data, let bars = bars128([UInt8](d)) else { return nil }
@@ -65,6 +74,17 @@ struct QR {
         for m in 0..<8 { var t = self; t.turn(m); t.say(m, level); let n = t.cost; if n < least { (best, least) = (m, n) } }
         turn(best)
         say(best, level)
+    }
+    /// What somebody read in one: all its bytes as they are, and which pattern lay over it.
+    init?(holding bytes: [UInt8], _ v: Int, level: Int, mask: Int) {
+        guard bytes.count == QR.room(v) - QR.more[level][v - 1] * QR.blocks[level][v - 1] else { return nil }
+        size = 17 + 4 * v
+        dark = [[Bool]](repeating: [Bool](repeating: false, count: size), count: size)
+        fixed = dark
+        frame(v)
+        fill(QR.mixed(bytes, v, level))
+        turn(mask)
+        say(mask, level)
     }
     /// The message in the fewest bits: numbers, capitals and bytes are written in ways of their own.
     private static func packed(_ m: [UInt8], _ v: Int) -> [Bool] {

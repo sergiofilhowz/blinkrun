@@ -44,6 +44,7 @@ private extension UIButton.ButtonType {
         get { look?.said }
         set {
             guard let newValue else { if let look { look.gone(); self.look = nil; changed(); setNeedsDisplay() }; return }
+            if let look, !isStale, look.said.looks(like: newValue) { return }
             if let look { look.said = newValue } else { look = ButtonLook(self, newValue); label.removeFromSuperview(); shown.removeFromSuperview() }
             if !isUpdating { isStale = true }
             changed()
@@ -62,8 +63,8 @@ private extension UIButton.ButtonType {
     open var role = Role.normal { didSet { if look != nil { setNeedsUpdateConfiguration() } } }
     open var changesSelectionAsPrimaryAction = false { didSet { if look != nil { changed() } } }
     private var textSize: UIContentSizeCategory?
-    override func traitsMayHaveChanged() {
-        super.traitsMayHaveChanged()
+    override func traitsMayHaveChanged(deep: Bool) {
+        super.traitsMayHaveChanged(deep: deep)
         guard look != nil else { return }
         let now = traitCollection.preferredContentSizeCategory
         if now != textSize { let first = textSize == nil && now == .large; textSize = now; if !first { setNeedsUpdateConfiguration(); invalidateIntrinsicContentSize() } }
@@ -80,9 +81,9 @@ private extension UIButton.ButtonType {
     open override func didMoveToSuperview() { super.didMoveToSuperview(); if superview != nil, look != nil { update() } }
     open var subtitleLabel: UILabel? { look?.more }
     // How a button stands that no configuration was given
-    open var contentEdgeInsets = UIEdgeInsets.zero { didSet { changed() } }
-    open var titleEdgeInsets = UIEdgeInsets.zero { didSet { placed = nil; setNeedsLayout() } }
-    open var imageEdgeInsets = UIEdgeInsets.zero { didSet { placed = nil; setNeedsLayout() } }
+    open var contentEdgeInsets = UIEdgeInsets.zero { didSet { if contentEdgeInsets != oldValue { changed() } } }
+    open var titleEdgeInsets = UIEdgeInsets.zero { didSet { if titleEdgeInsets != oldValue { placed = nil; setNeedsLayout() } } }
+    open var imageEdgeInsets = UIEdgeInsets.zero { didSet { if imageEdgeInsets != oldValue { placed = nil; setNeedsLayout() } } }
     open var adjustsImageWhenHighlighted = true { didSet { setNeedsLayout(); setNeedsDisplay() } }
     open var adjustsImageWhenDisabled = true { didSet { setNeedsLayout(); setNeedsDisplay() } }
     open var showsTouchWhenHighlighted = false, reversesTitleShadowWhenHighlighted = false
@@ -129,19 +130,20 @@ private extension UIButton.ButtonType {
         changed()
     }
     private func changed() { carry(); placed = nil; if let look { isStale = isStale || !isUpdating; look.changed(); setNeedsDisplay() }; setNeedsLayout(); invalidateIntrinsicContentSize() }
-    open func setTitle(_ t: String?, for s: State) { titles[s] = t; changed() }
-    open func setAttributedTitle(_ t: NSAttributedString?, for s: State) { words[s] = t; changed() }
-    open func setImage(_ i: UIImage?, for s: State) { images[s] = i; changed() }
+    // A button of an app's may say all of these in each of its layouts: what is so already asks for none.
+    open func setTitle(_ t: String?, for s: State) { if titles[s] != t { titles[s] = t; changed() } }
+    open func setAttributedTitle(_ t: NSAttributedString?, for s: State) { if words[s] != t { words[s] = t.map { $0.copy() as! NSAttributedString }; changed() } }
+    open func setImage(_ i: UIImage?, for s: State) { if images[s] != i { images[s] = i; changed() } }
     open func setBackgroundImage(_ i: UIImage?, for s: State) { grounds[s] = i; setNeedsDisplay() }
-    open func setTitleColor(_ c: UIColor?, for s: State) { colors[s] = c; changed() }
+    open func setTitleColor(_ c: UIColor?, for s: State) { if colors[s] != c { colors[s] = c; changed() } }
     open func title(for s: State) -> String? { titles[s] ?? titles[.normal] }
     open func attributedTitle(for s: State) -> NSAttributedString? { words[s] ?? words[.normal] }
     open func image(for s: State) -> UIImage? { images[s] ?? images[.normal] }
     open func titleColor(for s: State) -> UIColor? { colors[s] ?? colors[.normal] ?? (buttonType == .custom ? .white : tintColor) }
     open func backgroundImage(for s: State) -> UIImage? { grounds[s] ?? grounds[.normal] }
-    open func setTitleShadowColor(_ c: UIColor?, for s: State) { shades[s] = c; changed() }
+    open func setTitleShadowColor(_ c: UIColor?, for s: State) { if shades[s] != c { shades[s] = c; changed() } }
     open func titleShadowColor(for s: State) -> UIColor? { shades[s] ?? shades[.normal] }
-    open func setPreferredSymbolConfiguration(_ c: UIImage.SymbolConfiguration?, forImageIn s: State) { sizes[s] = c; changed() }
+    open func setPreferredSymbolConfiguration(_ c: UIImage.SymbolConfiguration?, forImageIn s: State) { if sizes[s] != c { sizes[s] = c; changed() } }
     open func preferredSymbolConfigurationForImage(in s: State) -> UIImage.SymbolConfiguration? { sizes[s] ?? sizes[.normal] }
     open var currentPreferredSymbolConfiguration: UIImage.SymbolConfiguration? { preferredSymbolConfigurationForImage(in: state) }
     open var currentAttributedTitle: NSAttributedString? { attributedTitle(for: state) }
@@ -170,10 +172,13 @@ private extension UIButton.ButtonType {
         titleLabel.textColor = isPicked && colors[state] == nil ? .systemBackground : currentTitleColor
         titleLabel.shadowColor = currentTitleShadowColor
         titleLabel.alpha = isPicked ? 1 : pale
-        // The system's button shows a symbol large, unless the app said of its scale.
-        func large(_ i: UIImage) -> UIImage { (i.renderingMode == .automatic ? i.withRenderingMode(.alwaysTemplate) : i).inLarge }
-        let sized = currentPreferredSymbolConfiguration.flatMap { c in currentImage?.symbolName == nil ? nil : currentImage?.applyingSymbolConfiguration(c) }, image = system ? currentImage?.seen(traitCollection) : currentImage
-        imageView.image = system ? (sized ?? image).map(large) : sized ?? image
+        // The system's button prefers a symbol large, unless the app prefers something: what that leaves out is as usual.
+        let wish = system ? currentPreferredSymbolConfiguration?.inOneWay ?? UIImage.SymbolConfiguration(scale: .large) : currentPreferredSymbolConfiguration
+        imageView.image = currentImage.map { i in
+            var i = system ? i.seen(traitCollection) : i
+            if system, i.renderingMode == .automatic { i = i.withRenderingMode(.alwaysTemplate) }
+            return wish.map { i.shown(by: $0) } ?? i
+        }
         if adjustsImageSizeForAccessibilityContentSizeCategory { imageView.image = imageView.image?.grown(traitCollection) }
         imageView.tintColor = isPicked ? .systemBackground : system && !isEnabled ? .tertiaryLabel : tintColor
         imageView.alpha = isPicked ? 1 : fades ? 0.5 : pale
@@ -193,6 +198,12 @@ private extension UIButton.ButtonType {
         if l.adjustsFontSizeToFitWidth, room > 0 { return l.shrunk(CGSize(width: room, height: max(1, bounds.height))) }
         let cut = l.numberOfLines == 1 ? CGSize(width: l.cut(to: room), height: all.height) : whole(l.sizeThatFits(CGSize(width: room, height: 0)))
         return CGSize(width: max(0, min(room, cut.width.rounded(.up))), height: cut.height)
+    }
+    /// Measured: for words with looks of their own a button is as high as their lines are, to the next px, though its label has whole points.
+    private var linesHigh: CGFloat? {
+        guard let a = attributedTitle(for: state), a.length > 0 else { return nil }
+        let px = max(1, traitCollection.displayScale), all = CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+        return (a.boundingRect(with: all, options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil).height * px).rounded() / px
     }
     private var picture: CGSize { shown.superview == nil ? .zero : shown.image!.size }
     open func backgroundRect(forBounds b: CGRect) -> CGRect { b }
@@ -235,7 +246,7 @@ private extension UIButton.ButtonType {
         if let look { return look.places(nil).size }
         dress()
         // Words alone have some room over them and under them, beside a picture they have none, nor over one.
-        let i = picture, t = title(), e = contentEdgeInsets, font = label.font!, line = t.height > 0 ? t.height : font.lineHeight.rounded(.up), ground = currentBackgroundImage?.size ?? .zero
+        let i = picture, t = title(), e = contentEdgeInsets, font = label.font!, line = t.height > 0 ? linesHigh ?? t.height : font.lineHeight.rounded(.up), ground = currentBackgroundImage?.size ?? .zero
         var s = CGSize(width: i.width + t.width, height: line)
         if i.width > 0 {
             // A symbol stands on the line that the words stand on, whether there are any or not.
@@ -355,7 +366,7 @@ private extension UIButton.ButtonType {
         switch style { case .white, .whiteLarge: color = .white; case .gray: color = .gray; default: break }
     }
     public override init(frame: CGRect) { super.init(frame: frame) }
-    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
+    public required init(coder: NSCoder) { super.init(coder: coder)!; coder.nib?.read(self) }
     open override var intrinsicContentSize: CGSize { let s: CGFloat = side ?? (isLarge ? 37 : 20); return CGSize(width: s, height: s) }
     /// How large it is where that isn't for its style to say, which goes on saying what its strokes are like
     var side: CGFloat? { didSet { if side != oldValue { invalidateIntrinsicContentSize(); setNeedsDisplay() } } }

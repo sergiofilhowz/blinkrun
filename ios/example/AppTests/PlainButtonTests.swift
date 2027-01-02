@@ -53,6 +53,31 @@ import XCTest
         b.setBackgroundImage(square(10, 5), for: .normal)
         XCTAssertEqual(b.intrinsicContentSize, CGSize(width: 35, height: 22))
     }
+    /// What a symbol says of its size goes before what the button prefers, and a system button prefers large ones unless the app says what it does.
+    func testHowLargeASymbolIs() {
+        func star(_ own: UIImage.SymbolConfiguration?) -> UIImage { UIImage(systemName: "star.fill", withConfiguration: own)! }
+        func wide(_ own: UIImage.SymbolConfiguration?, _ wish: UIImage.SymbolConfiguration?) -> CGFloat { let b = UIButton(type: .system); b.setImage(star(own), for: .normal); b.setPreferredSymbolConfiguration(wish, forImageIn: .normal); return b.intrinsicContentSize.width }
+        func seen(_ own: UIImage.SymbolConfiguration?, _ wish: UIImage.SymbolConfiguration?) -> CGFloat { let v = UIImageView(image: star(own)); v.preferredSymbolConfiguration = wish; return v.intrinsicContentSize.width }
+        let bold = UIImage.SymbolConfiguration(pointSize: 30, weight: .bold), twenty = UIImage.SymbolConfiguration(pointSize: 20), title = UIImage.SymbolConfiguration(textStyle: .title1)
+        for (a, b) in [(wide(nil, nil), 28), (wide(twenty, nil), 32.667), (wide(twenty, bold), 26.667), (wide(.init(scale: .medium), nil), 22), (wide(nil, .unspecified), 22), (wide(title, .init(weight: .bold)), 37.333)] as [(CGFloat, CGFloat)] { XCTAssertEqual(a, b, accuracy: 0.01) }
+        for (a, b) in [(seen(nil, nil), 22), (seen(twenty, bold), 26.667), (seen(bold, twenty), 39.667), (seen(.init(scale: .large), .init(scale: .small)), 28)] as [(CGFloat, CGFloat)] { XCTAssertEqual(a, b, accuracy: 0.01) }
+    }
+    /// A capsule around a picture alone is round.
+    func testACapsuleAroundAPicture() {
+        func size(_ c: UIButton.Configuration, _ i: UIImage?, _ how: (inout UIButton.Configuration) -> Void = { _ in }) -> CGSize { var c = c; c.image = i; how(&c); return UIButton(configuration: c).intrinsicContentSize }
+        func same(_ a: CGSize, _ w: CGFloat, _ h: CGFloat, line: UInt = #line) { XCTAssertEqual(a.width, w, accuracy: 0.01, line: line); XCTAssertEqual(a.height, h, accuracy: 0.01, line: line) }
+        let star = UIImage(systemName: "star.fill")
+        same(size(.glass(), star), 34.333, 34.333)
+        same(size(.filled(), star), 52, 34.333)
+        same(size(.filled(), star) { $0.cornerStyle = .capsule }, 34.333, 34.333)
+        same(size(.glass(), star) { $0.cornerStyle = .medium }, 52, 34.333)
+        same(size(.glass(), star) { $0.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 30, bottom: 10, trailing: 20) }, 40.333, 40.333)
+        // About another picture it goes around its insets.
+        same(size(.glass(), square(20, 10)), 44, 44)
+        same(size(.filled(), square(20, 10)), 44, 24)
+        // A tall symbol stays inside.
+        same(size(.plain(), star) { $0.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 30, weight: .bold) }, 75, 51)
+    }
     func testWhereThePartsStand() {
         let size = CGSize(width: 200, height: 60), b = button(.custom, "Title", square(20, 20), size)
         assert(b.titleLabel!.frame, 92.667, 19, 35, 22)

@@ -70,6 +70,11 @@ extension UIButton {
         public static func clearGlass() -> Self { Self(.clearGlass) }
         public static func prominentClearGlass() -> Self { Self(.loudClearGlass) }
 
+        /// Nothing would look otherwise with that one. Of what an app's own functions make of it nobody knows.
+        func looks(like b: Self) -> Bool {
+            self == b && titleLineBreakMode == b.titleLineBreakMode && subtitleLineBreakMode == b.subtitleLineBreakMode && preferredSymbolConfigurationForImage == b.preferredSymbolConfigurationForImage && showsActivityIndicator == b.showsActivityIndicator && indicator == b.indicator && macIdiomStyle == b.macIdiomStyle
+                && ![self, b].contains { $0.titleTextAttributesTransformer != nil || $0.subtitleTextAttributesTransformer != nil || $0.imageColorTransformer != nil || $0.activityIndicatorColorTransformer != nil || $0.indicatorColorTransformer != nil }
+        }
         public static func == (a: Self, b: Self) -> Bool {
             a.look == b.look && a.attributedTitle == b.attributedTitle && a.attributedSubtitle == b.attributedSubtitle && a.image === b.image && a.background == b.background && a.cornerStyle == b.cornerStyle && a.buttonSize == b.buttonSize && a.contentInsets == b.contentInsets
                 && a.imagePlacement == b.imagePlacement && a.imagePadding == b.imagePadding && a.imageReservation == b.imageReservation && a.symbolContentTransition === b.symbolContentTransition && a.titlePadding == b.titlePadding && a.titleAlignment == b.titleAlignment && a.baseForegroundColor == b.baseForegroundColor && a.baseBackgroundColor == b.baseBackgroundColor
@@ -187,8 +192,7 @@ extension UIButton.Configuration {
         let next = i.map { i -> UIImage in
             guard i.symbolName != nil else { return i }
             let t = i.renderingMode == .automatic ? i.withRenderingMode(.alwaysTemplate) : i
-            let own = t.symbolLook == Symbol.Look() ? t.with(look: Symbol.Look(size: big.pointSize, scale: .large)) : t
-            return c.preferredSymbolConfigurationForImage.flatMap { own.applyingSymbolConfiguration($0) } ?? own
+            return t.shown(by: UIImage.SymbolConfiguration(pointSize: big.pointSize, scale: .large).applying(c.preferredSymbolConfigurationForImage))
         }
         if let t = c.symbolContentTransition, let next, next.symbolName != nil, let was = picture.image?.symbolName, was != next.symbolName, picture.window != nil { t.go(picture, next) } else if picture.image !== next { picture.image = next }
         picture.tintColor = c.imageColorTransformer?(ink) ?? ink
@@ -211,8 +215,8 @@ extension UIButton.Configuration {
     /// Where each part is in a room, or in as much as it needs.
     func places(_ room: CGSize?, wide most: CGFloat = .infinity) -> Places {
         dress()
-        let c = seen, e = c.room(button.traitCollection), px = max(1, button.traitCollection.displayScale)
-        var p = Places()
+        let c = seen, px = max(1, button.traitCollection.displayScale)
+        var p = Places(), e = c.room(button.traitCollection)
         let edge = c.imagePlacement, beside = !edge.contains(.top) && !edge.contains(.bottom), has = picture.superview != nil || spinner != nil
         let a = around, line = (c.titleFont(button.traitCollection).lineHeight * px).rounded(.up) / px, full = spinner != nil ? CGSize(width: line, height: line) : has ? picture.image!.size : .zero, own = CGSize(width: full.width, height: full.height - a.top - a.bottom)
         let least = has && c.imageReservation > 0 ? picture.image?.symbolName == nil ? c.imageReservation : UIFontMetrics.default.scaledValue(for: c.imageReservation, compatibleWith: button.traitCollection) : 0
@@ -224,6 +228,14 @@ extension UIButton.Configuration {
         let t = size(words), m = size(more), between = t.height > 0 && m.height > 0 ? c.titlePadding : 0
         let text = CGSize(width: max(t.width, m.width), height: t.height + between + m.height)
         let inner = beside ? CGSize(width: part.width + gap + text.width, height: max(part.height, text.height)) : CGSize(width: max(part.width, text.width), height: part.height + gap + text.height)
+        // A tall symbol doesn't stand out of it over the line that it goes with.
+        if beside, has { e.top = max(e.top, a.top - (inner.height - own.height) / 2) }
+        // A capsule with nothing but a picture in it is round: about a symbol as high as its line, unless that is wider, and about other pictures as large as they and their insets want.
+        if c.cornerStyle == .capsule, has, text == .zero, signRoom == 0 {
+            let high = inner.height + e.top + e.bottom, isSymbol = spinner == nil && picture.image?.symbolName != nil, side = isSymbol ? max(high, inner.width) : max(high, inner.width + e.leading + e.trailing)
+            (e.leading, e.trailing) = ((side - inner.width) / 2, (side - inner.width) / 2)
+            if !isSymbol { e.top += (side - high) / 2; e.bottom += (side - high) / 2 }
+        }
         p.size = CGSize(width: inner.width + signRoom + e.leading + e.trailing, height: inner.height + e.top + e.bottom)
         let all = room ?? p.size
         let flip = button.effectiveUserInterfaceLayoutDirection == .rightToLeft

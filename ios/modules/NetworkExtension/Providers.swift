@@ -13,11 +13,23 @@ open class NEProvider: NSObject, @unchecked Sendable {
 
 // MARK: Tunnels
 
-open class NEFlowMetaData: NSObject, @unchecked Sendable { override init() {}; open var sourceAppUniqueIdentifier: Data { Data() }; open var sourceAppSigningIdentifier: String { "" } }
-open class NEPacket: NSObject, @unchecked Sendable {
+/// What the system says of a flow. Nobody here ever gets one, and so none is written down either.
+open class _OfFlow: NSObject, NSSecureCoding, NSCopying, @unchecked Sendable {
+    override init() {}
+    public required init?(coder c: NSCoder) { unready("\(type(of: self)) out of an archive") }
+    open class var supportsSecureCoding: Bool { true }
+    open func encode(with c: NSCoder) { unready("\(type(of: self)) in an archive") }
+    open func copy(with z: NSZone? = nil) -> Any { self }
+}
+open class NEFlowMetaData: _OfFlow, @unchecked Sendable { open var sourceAppUniqueIdentifier: Data { Data() }; open var sourceAppSigningIdentifier: String { "" } }
+open class NEPacket: NSObject, NSSecureCoding, NSCopying, @unchecked Sendable {
     public let data: Data, protocolFamily: sa_family_t
     public init(data d: Data, protocolFamily f: sa_family_t) { (data, protocolFamily) = (d, f) }
     open var metadata: NEFlowMetaData? { nil }
+    public required init?(coder c: NSCoder) { (data, protocolFamily) = (c.decodeObject(of: NSData.self, forKey: "data") as Data? ?? Data(), sa_family_t(truncatingIfNeeded: c.decodeInteger(forKey: "protocolFamily"))) }
+    open class var supportsSecureCoding: Bool { true }
+    open func encode(with c: NSCoder) { c.encode(data as NSData, forKey: "data"); c.encode(Int(protocolFamily), forKey: "protocolFamily") }
+    open func copy(with z: NSZone? = nil) -> Any { self }
 }
 open class NEPacketTunnelFlow: NSObject, @unchecked Sendable {
     override init() {}
@@ -93,9 +105,8 @@ open class NEDNSProxyProvider: NEProvider, @unchecked Sendable {
 
 // MARK: Filters
 
-open class NEFilterFlow: NSObject, @unchecked Sendable {
+open class NEFilterFlow: _OfFlow, @unchecked Sendable {
     public let identifier = UUID()
-    override init() {}
     open var url: URL? { nil }
     open var direction: NETrafficDirection { .any }
     open var sourceAppUniqueIdentifier: Data? { nil }
@@ -141,9 +152,8 @@ open class NEFilterControlVerdict: NEFilterNewFlowVerdict, @unchecked Sendable {
     open class func drop(withUpdateRules u: Bool) -> NEFilterControlVerdict { .init(["verdict": "drop", "update": u]) }
     open class func updateRules() -> NEFilterControlVerdict { .init(["verdict": "update"]) }
 }
-open class NEFilterReport: NSObject, @unchecked Sendable {
+open class NEFilterReport: _OfFlow, @unchecked Sendable {
     @_foreign("NEFilterReportEvent") public enum Event: Int, Sendable { case newFlow = 1, dataDecision, flowClosed; @available(iOS, unavailable) case statistics }
-    override init() {}
     open var flow: NEFilterFlow? { nil }
     open var action: NEFilterAction { .invalid }
     open var event: Event { .newFlow }

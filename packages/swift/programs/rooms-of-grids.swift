@@ -1,4 +1,5 @@
 // Who of the columns of a grid gets what the others leave
+// All as the phone answered, but for one sign: `turned` begins with `a -0.0` there, and with `a 0.0` here.
 import SwiftUI
 import UIKit
 

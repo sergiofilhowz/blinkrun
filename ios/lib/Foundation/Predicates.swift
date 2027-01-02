@@ -14,6 +14,10 @@ open class NSExpression: NSObject, NSCopying, NSSecureCoding, @unchecked Sendabl
     public init(_ o: _Own) { _own = o; super.init() }
     public convenience init(forConstantValue v: Any?) { self.init(.constant(v)) }
     public convenience init(forKeyPath p: String) { self.init(.path(nil, p)) }
+    public convenience init<Root, Value>(forKeyPath p: KeyPath<Root, Value>) {
+        guard let text = p._kvcKeyPathString else { fatalError("Could not extract a String from KeyPath \(p)") }
+        self.init(forKeyPath: text)
+    }
     public convenience init(forVariable v: String) { self.init(.variable(v)) }
     public convenience init(forAggregate all: [Any]) { self.init(.list(all.map { $0 as? NSExpression ?? NSExpression(forConstantValue: $0) })) }
     public convenience init(block: @escaping (Any?, [Any], NSMutableDictionary?) -> Any, arguments: [NSExpression]?) { self.init(.block(block, arguments)) }
@@ -43,7 +47,7 @@ open class NSExpression: NSObject, NSCopying, NSSecureCoding, @unchecked Sendabl
     public convenience init(forMinusSet a: NSExpression, with b: NSExpression) { self.init(.sets("MINUS", a, b)) }
 
     open var expressionType: ExpressionType {
-        switch _own { case .constant: .constantValue; case .object: .evaluatedObject; case .variable: .variable; case .path(let of, _): of.map { $0.expressionType == ._word } ?? false ? .function : .keyPath; case .list: .aggregate; case .block: .block; case .sub: .subquery; case .either: .conditional; case .any: .anyKey; case .word: ._word; case .sets(let n, _, _): n == "UNION" ? .unionSet : n == "MINUS" ? .minusSet : .intersectSet; default: .function }
+        switch _own { case .constant: .constantValue; case .object: .evaluatedObject; case .variable: .variable; case .path(let of, _): of.map { $0.expressionType == ._word || $0.expressionType == .variable } ?? false ? .function : .keyPath; case .list: .aggregate; case .block: .block; case .sub: .subquery; case .either: .conditional; case .any: .anyKey; case .word: ._word; case .sets(let n, _, _): n == "UNION" ? .unionSet : n == "MINUS" ? .minusSet : .intersectSet; default: .function }
     }
     open var constantValue: Any? { if case .constant(let v) = _own { return v }; return nil }
     /// Words of the language itself: a key that is one of them is written with a `#`.
@@ -214,7 +218,7 @@ open class NSExpression: NSObject, NSCopying, NSSecureCoding, @unchecked Sendabl
         // Apple's puts a space after the name of what is called.
         case .called("FUNCTION", let with) where with.count > 2: return "FUNCTION(\(with[0]), \(with[1]) , \(with.dropFirst(2).map(\.description).joined(separator: ", ")))"
         case .called("FETCH", let with) where with.count == 3 && with[2].constantValue is Bool: return "FETCH(\(with[0]), \(with[1]), \(with[2].constantValue as! Bool ? "YES" : "NO"))"
-        case .called(let name, let with): return "\(name)(\(with.map(\.description).joined(separator: ", ")))"
+        case .called(let name, let with): return "\(name)\(with.isEmpty || name.contains(":") ? "" : ":")(\(with.map(\.description).joined(separator: ", ")))"
         case .block: return "BLOCK"
         case .sub(let of, let v, let p): return "SUBQUERY(\(of), $\(v), \(p.predicateFormat))"
         case .either(let p, let a, let b): return "TERNARY(\(p.predicateFormat), \(a), \(b))"
@@ -486,8 +490,23 @@ struct _Judge {
         if options.contains(.diacriticInsensitive) { s = s.folding(options: .diacriticInsensitive, locale: nil) }
         return options.contains(.caseInsensitive) ? s.lowercased() : s
     }
+    private var ways: String.CompareOptions {
+        var o: String.CompareOptions = options.contains(.caseInsensitive) ? .caseInsensitive : []
+        if options.contains(.diacriticInsensitive) { o.insert(.diacriticInsensitive) }
+        return o
+    }
+    /// Whether one is in the other, as NSString finds it
+    private func has(_ a: Any?, _ b: Any?, _ o: String.CompareOptions = []) -> Bool {
+        guard let x = a as? String ?? (a as? NSNumber)?.stringValue, let y = b as? String ?? (b as? NSNumber)?.stringValue, !y.isEmpty else { return false }
+        return x.find(y, ways.union(o), from: x.startIndex, to: x.endIndex, loose: true) != nil
+    }
     private func order(_ a: Any?, _ b: Any?) -> Int? {
-        if let x = a as? String, let y = b as? String { let (x, y) = (text(x)!, text(y)!); return x == y ? 0 : x < y ? -1 : 1 }
+        if let x = a as? String, let y = b as? String {
+            // Every letter as it is written; and where neither case nor marks count, full width doesn't either.
+            if options.isDisjoint(with: [.caseInsensitive, .diacriticInsensitive]) { if x.utf8.elementsEqual(y.utf8) { return 0 } else { return x < y ? -1 : 1 } }
+            if ways.rawValue.nonzeroBitCount == 2 { let (x, y) = (folded(x, ways.union(.widthInsensitive)).unmarked, folded(y, ways.union(.widthInsensitive)).unmarked); return x == y ? 0 : x < y ? -1 : 1 }
+            let (x, y) = (text(x)!, text(y)!); return x == y ? 0 : x < y ? -1 : 1
+        }
         if let x = a as? Date, let y = b as? Date { return x == y ? 0 : x < y ? -1 : 1 }
         if a is NSNumber || b is NSNumber, let x = Self.number(a), let y = Self.number(b) { return x == y ? 0 : x < y ? -1 : 1 }
         return nil
@@ -510,16 +529,15 @@ struct _Judge {
         case .between: return Self.list(b).map { $0.count == 2 && (order(a, $0[0]) ?? -1) >= 0 && (order(a, $0[1]) ?? 1) <= 0 } ?? false
         case .in:
             if let all = Self.list(b) { return all.contains { same(a, $0) } }
-            guard let x = text(a), let y = text(b) else { return false }
-            return !x.isEmpty && y.contains(x)
+            return has(b, a)
         case .contains:
             if let all = Self.list(a) { return all.contains { same($0, b) } }
-            guard let x = text(a), let y = text(b) else { return false }
-            return !y.isEmpty && x.contains(y)
-        case .beginsWith: if let x = text(a), let y = text(b) { return !y.isEmpty && x.hasPrefix(y) }; return false
-        case .endsWith: if let x = text(a), let y = text(b) { return !y.isEmpty && x.hasSuffix(y) }; return false
+            return has(a, b)
+        case .beginsWith: return has(a, b, .anchored)
+        case .endsWith: return has(a, b, [.anchored, .backwards])
         case .like, .matches:
-            guard let x = a as? String, var p = b as? String else { return false }
+            guard var x = a as? String, var p = b as? String else { return false }
+            if how == .like, ways.rawValue.nonzeroBitCount == 2 { (x, p) = (folded(x, ways).precomposedStringWithCompatibilityMapping, folded(p, ways).precomposedStringWithCompatibilityMapping) }
             if how == .like { p = p.map { $0 == "*" ? "(?s:.*)" : $0 == "?" ? "(?s:.)" : NSRegularExpression.escapedPattern(for: String($0)) }.joined() }
             let s = options.contains(.diacriticInsensitive) ? x.folding(options: .diacriticInsensitive, locale: nil) : x
             guard let r = try? NSRegularExpression(pattern: "(?:\(p))\\z", options: options.contains(.caseInsensitive) ? .caseInsensitive : []) else { fatalError("Can't do regex matching, reason: (Can't open pattern \(p))") }

@@ -87,6 +87,7 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
     /// Which of the system's it is: what it becomes in a state, and in which kind of list.
     private enum Role { case cell, value, side, head, sideHead, foot }
     private var role = Role.cell
+    fileprivate var style: String { switch role { case .cell: textToSecondaryTextVerticalPadding == 0 ? "Subtitle Cell" : "Cell"; case .value: "Value Cell"; case .side: "Sidebar Cell"; case .head: "Header"; case .sideHead: "Sidebar Header"; case .foot: "Footer" } }
     /// How high a row is at least that shows it
     func least(_ t: UITraitCollection) -> CGFloat { switch role { case .cell, .value: let s = RowSizes(t); return s.isLarge ? 0 : s.one; case .side, .sideHead: return 44; case .head, .foot: return 0 } }
     /// How high a picture is that stands in the first line of large words: that goes by the phone, and not by where the words are.
@@ -266,7 +267,7 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
         if words.clipsToBounds != (over > 0) { words.clipsToBounds = over > 0 }
         (picture.frame, words.frame, more.frame) = (snap(p.image), snap(text), snap(p.more))
     }
-    override func traitsMayHaveChanged() { super.traitsMayHaveChanged(); if words.superview != nil, size != traitCollection.preferredContentSizeCategory { show() } }
+    override func traitsMayHaveChanged(deep: Bool) { super.traitsMayHaveChanged(deep: deep); if words.superview != nil, size != traitCollection.preferredContentSizeCategory { show() } }
     open override func layoutMarginsDidChange() { super.layoutMarginsDidChange(); setNeedsLayout() }
     /// No lower than a row of its kind, with all that isn't clear of it
     private func tall(_ width: CGFloat) -> CGFloat { max(own.least(traitCollection), places(width).high) }
@@ -309,6 +310,8 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
     public var strokeColor: UIColor?, strokeColorTransformer: UIConfigurationColorTransformer?, strokeWidth: CGFloat = 0, strokeOutset: CGFloat = 0, shadowProperties = UIShadowProperties()
     private enum Role { case none, cell, plain, grouped, head, side, button }
     private var role = Role.none
+    fileprivate var style: String { switch role { case .none: "Custom"; case .cell: "List Cell"; case .plain: "List Plain Cell"; case .grouped: "List Grouped Cell"; case .head: "List Header Footer"; case .side: "List Sidebar Cell"; case .button: "Button" } }
+    fileprivate var isColored: Bool { backgroundColor != usual }
     /// The colour it has as long as an app gives it none.
     private var usual: UIColor?
     private init(_ r: Role, _ c: UIColor?, corner: CGFloat = 0) { (role, backgroundColor, usual, cornerRadius) = (r, c, c, corner) }
@@ -389,3 +392,56 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
         if strokeWidth > 0 { let o = strokeOutset - strokeWidth / 2, edge = r.insetBy(dx: -o, dy: -o); list.stroke(shape(edge, max(0, n + o)), .color(Looks.ink(resolvedStrokeColor(for: v.tintColor), t)), ListLine(strokeWidth)) }
     }
 }
+
+// MARK: As they are printed
+
+/// Words of an app are shown by their ends only, as in all that an iPhone writes down.
+private func hidden(_ s: String) -> String { let n = s.count; return "'\(n > 1 ? "\(s.first!)...\(s.last!)" : s)' (length = \(n))" }
+private func short(_ x: CGFloat) -> String { String(format: "%g", Double(x)) }
+private func short(_ e: NSDirectionalEdgeInsets) -> String { "{" + [e.top, e.leading, e.bottom, e.trailing].map { short($0) }.joined(separator: ", ") + "}" }
+/// `name = value` of what there is, one after the other
+private func said(_ kind: String, _ h: Int, _ all: [String?]) -> String { "<\(kind): 0x\(String(UInt(bitPattern: h) & 0xffff_ffff_fff0, radix: 16)); " + all.compactMap { $0 }.joined(separator: "; ") + ">" }
+
+extension UIViewConfigurationState: @preconcurrency CustomStringConvertible {
+    public var description: String { said("UIViewConfigurationState", hashValue, ["traitCollection = \(traitCollection)", isDisabled ? "Disabled" : nil, isHighlighted ? "Highlighted" : nil, isSelected ? "Selected" : nil, isFocused ? "Focused" : nil, isPinned ? "Pinned" : nil]) }
+}
+extension UICellConfigurationState: @preconcurrency CustomStringConvertible {
+    public var description: String {
+        said("UICellConfigurationState", hashValue, ["traitCollection = \(traitCollection)", isDisabled ? "Disabled" : nil, isHighlighted ? "Highlighted" : nil, isSelected ? "Selected" : nil, isFocused ? "Focused" : nil, isPinned ? "Pinned" : nil,
+            isEditing ? "Editing" : nil, isExpanded ? "Expanded" : nil, isSwiped ? "Swiped" : nil, isReordering ? "Reordering" : nil])
+    }
+}
+extension UIListContentConfiguration: @preconcurrency CustomStringConvertible {
+    public var description: String {
+        said("UIListContentConfiguration", hashValue, [image.map { "image = \($0)" }, (text ?? attributedText?.string).map { "text = " + hidden($0) }, (secondaryText ?? secondaryAttributedText?.string).map { "secondaryText = " + hidden($0) }, "Base Style = \(style)",
+            "directionalLayoutMargins = " + short(directionalLayoutMargins), "axesPreservingSuperviewLayoutMargins = [\([axesPreservingSuperviewLayoutMargins.contains(.horizontal) ? "Horizontal" : nil, axesPreservingSuperviewLayoutMargins.contains(.vertical) ? "Vertical" : nil].compactMap { $0 }.joined(separator: ", "))]",
+            "imageToTextPadding = " + short(imageToTextPadding), "textToSecondaryTextVerticalPadding = " + short(textToSecondaryTextVerticalPadding)])
+    }
+}
+extension UIShadowProperties: @preconcurrency CustomStringConvertible { public var description: String { "UIShadowProperties(color = \(color);; opacity = \(opacity); radius = \(radius); offset = \(offset))" } }
+extension UIBackgroundConfiguration: @preconcurrency CustomStringConvertible {
+    public var description: String {
+        said("UIBackgroundConfiguration", hashValue, ["Base Style = \(style)", customView.map { "customView = \($0)" }, cornerRadius != 0 ? "cornerRadius = " + short(cornerRadius) : nil, backgroundInsets != .zero ? "backgroundInsets = " + short(backgroundInsets) : nil,
+            isColored ? backgroundColor.map { "backgroundColor = \($0)" } : nil, visualEffect.map { "visualEffect = \($0)" }, image.map { "image = \($0)" }, strokeColor.map { "strokeColor = \($0)" }, strokeWidth != 0 ? "strokeWidth = " + short(strokeWidth) : nil, strokeOutset != 0 ? "strokeOutset = " + short(strokeOutset) : nil])
+    }
+}
+extension UIListSeparatorConfiguration: CustomStringConvertible {
+    public var description: String {
+        func way(_ v: Visibility) -> String { switch v { case .automatic: "auto"; case .visible: "visible"; case .hidden: "hidden" } }
+        func far(_ x: CGFloat) -> String { x == Self.automaticInsets.leading ? "auto" : short(x) }
+        return "<UIListSeparatorConfiguration 0x\(String(UInt(bitPattern: hashValue) & 0xffff_ffff_fff0, radix: 16)) visibility: {top: \(way(topSeparatorVisibility)), bottom: \(way(bottomSeparatorVisibility))}, bottom insets: {l: \(far(bottomSeparatorInsets.leading)), t: \(far(bottomSeparatorInsets.trailing))}>"
+    }
+}
+extension UICornerRadius: CustomStringConvertible {
+    fileprivate var words: String { least.map { ".containerConcentric(minimumRadius: \($0))" } ?? ".fixed(radius: \(fixed))" }
+    public var description: String { "UICornerRadius" + words }
+}
+extension UICornerConfiguration: CustomStringConvertible {
+    public var description: String {
+        // Ours go round: an iPhone's are the upper ones and then the lower.
+        let all = zip(["topLeftRadius", "topRightRadius", "bottomLeftRadius", "bottomRightRadius"], [0, 1, 3, 2]).map { k, i in "\(k): " + (each.isEmpty ? ".capsule" : each[i].words) }
+        return "UICornerConfiguration(" + all.joined(separator: ", ") + ")"
+    }
+}
+extension UICornerCurve: CustomStringConvertible { public var description: String { switch self { case .automatic: "automatic"; case .circular: "circular"; case .continuous: "continuous" } } }
+extension UIShape: CustomStringConvertible { public var description: String { "UIShape." + words } }

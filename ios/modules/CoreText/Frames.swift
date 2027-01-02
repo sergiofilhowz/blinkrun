@@ -12,7 +12,7 @@ enum LineEnds {
     public var alignment = CTTextAlignment.natural, wrap = CTLineBreakMode.byWordWrapping, isLeftward = false
     public var first: CGFloat = 0, head: CGFloat = 0, tail: CGFloat = 0, multiple: CGFloat = 0, least: CGFloat = 0, most: CGFloat = 0, spacing: CGFloat = 0, after: CGFloat = 0, before: CGFloat = 0
     /// Between which sizes the room is that a font wants under a line
-    public var leastLead: CGFloat = 0, mostLead = CGFloat.infinity
+    public var leastLead = -CGFloat.infinity, mostLead = CGFloat.infinity, moreLead: CGFloat = 0
     /// Where tabs lead to, with how much of the words after one stands before it: nothing, half of them or all. After the last they are so far apart.
     public var tabs: [(at: CGFloat, part: CGFloat)] = (1...12).map { (CGFloat($0) * 28, 0) }, every: CGFloat = 0
     public init() {}
@@ -46,10 +46,11 @@ extension CTParagraphStyle: ParagraphSaying {
         l.wrap = settings[.lineBreakMode]?.first.flatMap { CTLineBreakMode(rawValue: $0) } ?? .byWordWrapping
         l.isLeftward = settings[.baseWritingDirection]?.first == 1
         (l.first, l.head, l.tail, l.multiple) = (number(.firstLineHeadIndent), number(.headIndent), number(.tailIndent), number(.lineHeightMultiple))
-        (l.least, l.most, l.spacing, l.after, l.before) = (number(.minimumLineHeight), number(.maximumLineHeight), number(.lineSpacing) + number(.lineSpacingAdjustment), number(.paragraphSpacing), number(.paragraphSpacingBefore))
-        l.leastLead = number(.minimumLineSpacing)
+        (l.least, l.most, l.spacing, l.after, l.before) = (number(.minimumLineHeight), number(.maximumLineHeight), number(._lineSpacing), number(.paragraphSpacing), number(.paragraphSpacingBefore))
+        l.moreLead = number(.lineSpacingAdjustment)
+        if settings[.minimumLineSpacing] != nil { l.leastLead = number(.minimumLineSpacing) }
         if settings[.maximumLineSpacing] != nil { l.mostLead = number(.maximumLineSpacing) }
-        if let d = settings[.lineBoundsOptions], d.contains(where: { $0 != 0 }) { unready("how a paragraph of Core Text has its lines measured (lineBoundsOptions)") as Void }
+        if let d = settings[.lineBoundsOptions], (d.first ?? 0) & ~UInt8(CTLineBoundsOptions([.excludeTypographicLeading, .useGlyphPathBounds, .useOpticalBounds]).rawValue) != 0 { unready("how a paragraph of Core Text has its lines measured (lineBoundsOptions)") as Void }
         if let stops { l.tabs = stops.map { (CGFloat($0.location), ParagraphLook.part($0.alignment)) } }
         l.every = number(.defaultTabInterval)
         return l
@@ -394,7 +395,7 @@ public final class CTFrame: _CTKind, @unchecked Sendable {
             at += count
             fresh = LineEnds.ends(units[at - 1])
             if !fresh, !isLast { row!.next += 1; continue }
-            y += up + down + lead + look.spacing
+            y += up + down + lead
             row = nil
             if fresh { y += look.after }
         }
@@ -404,7 +405,7 @@ public final class CTFrame: _CTKind, @unchecked Sendable {
     private static func height(_ l: CTLine, _ look: ParagraphLook) -> (up: CGFloat, down: CGFloat) { let h = heights(l, look); return (h.up, h.down) }
     /// A line's parts over and under its foot in whole points, the room after it, and how far its letters hang down.
     private static func heights(_ l: CTLine, _ look: ParagraphLook) -> (up: CGFloat, down: CGFloat, lead: CGFloat, hang: CGFloat) {
-        let low = l.heights.down, lead = min(max(l.heights.lead.rounded(), look.leastLead), look.mostLead)
+        let low = l.heights.down, lead = min(max(l.heights.lead.rounded() + (look.spacing != 0 ? look.spacing : look.moreLead), look.leastLead), look.mostLead)
         var up = l.high.rounded(), down = low.rounded(), hang = low
         if look.multiple > 0 { up += (up + down) * (look.multiple - 1) }
         // What is missing or too much goes to both sides alike.

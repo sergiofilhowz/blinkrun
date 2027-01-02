@@ -20,7 +20,7 @@ final class Stage: UIView {
         plate.layer.masksToBounds = true
         plate.layer.cornerCurve = .continuous
         // What is over something else is a little lighter in the dark.
-        plate.traitOverrides.userInterfaceLevel = .elevated
+        plate.has { $0.userInterfaceLevel = .elevated }
         plate.addSubview(c.view)
         plate.addSubview(grabber)
         if way == .sheet { addGestureRecognizer(Pulls(self)) }
@@ -205,14 +205,30 @@ final class Stage: UIView {
         guard way == .sheet, !fills, let how = shown?.sheet else { return false }
         return d < 0 ? how.prefersScrollingExpandsWhenScrolledToEdge && held < (heights.last?.high ?? 0) - 0.5 : s.contentOffset.y <= s.ends.y.lowerBound + 0.5
     }
-    fileprivate func taken() -> CGFloat { moving?.invalidate(); (moving, goal) = (nil, nil); reach = held; return held }
+    fileprivate func taken() -> CGFloat { if taking?.goes == false { settled() }; moving?.invalidate(); (moving, goal, mayGo) = (nil, nil, nil); reach = held; return held }
+    /// A finger takes it away; and whether it may, which is asked as soon as it comes below where it may stand.
+    private var taking: Taking?, mayGo: Bool?, wasGone: CGFloat = 0, wish: CGFloat = 0
+    /// How much of its way out is behind it
+    private var gone: CGFloat { goes ? wasGone + (1 - wasGone) * (swing?.part ?? 1) : 1 - rest }
+    private func asksToGo() {
+        guard mayGo == nil, panel == nil, let c = shown, !c.isModalInPresentation, let how = c.presentationController else { return }
+        mayGo = how.delegate?.presentationControllerShouldDismiss(how) != false
+        guard mayGo == true else { return }
+        let t = Taking { [weak self] in self?.gone ?? 1 }
+        how.delegate?.presentationControllerWillDismiss(how)
+        if c.isTaken(t) { taking = t }
+    }
+    /// It is back where it may stand.
+    private func settled() { guard let t = taking, t.goes == false, let c = shown else { return }; taking = nil; c.standsAgain(t) }
     /// Past where it may stand it gives way less and less; above all of the screen there is nothing.
     fileprivate func pulled(to up: CGFloat) {
         func band(_ x: CGFloat, _ room: CGFloat) -> CGFloat { room * (1 - 1 / (0.55 * x / room + 1)) }
         // On its way out there may be nobody in it any more, while the finger is still there.
         let all = heights
         guard let low = all.first?.high, let top = all.last?.high else { return }
-        reach = up > top ? (top < full ? top + band(up - top, top / 2) : top) : up < low && shown?.isModalInPresentation == true ? low - band(low - up, 200) : up
+        if up < low - 0.01 { asksToGo() }
+        wish = up
+        reach = up > top ? (top < full ? top + band(up - top, top / 2) : top) : up < low && (shown?.isModalInPresentation == true || mayGo == false) ? low - band(low - up, 200) : up
         place()
     }
     /// How large a sheet is that stands off the edges, of what it is laid out as.
@@ -222,30 +238,35 @@ final class Stage: UIView {
     /// The finger left it at a speed, in points a second down. It goes to the height that is nearest to where it would be a
     /// tenth of a second later, or away: that is a height of 0. From a thousand points a second on, it goes to the next one.
     fileprivate func left(_ speed: CGFloat) {
-        guard let c = shown, let how = c.presentationController, let now = reach else { return }
-        let all = heights, soon = now - speed * 0.1
+        guard let c = shown, let how = c.presentationController, reach != nil else { return }
+        // Where it may not go it is held back, and goes by where the finger is all the same.
+        let all = heights, now = wish, soon = now - speed * 0.1
         let next = speed > 1000 ? all.last { $0.high < now - 0.5 } : speed < -1000 ? all.first { $0.high > now + 0.5 } ?? all.last : all.min { abs($0.high - soon) < abs($1.high - soon) }
         if speed > 1000 ? next == nil : soon < (next?.high ?? 0) && soon < all[0].high / 2 {
-            if !c.isModalInPresentation, how.delegate?.presentationControllerShouldDismiss(how) != false {
-                guard panel != nil else { return sendAway(c, how, push: Double(speed / max(1, now))) }
+            if !c.isModalInPresentation, mayGo != false, how.delegate?.presentationControllerShouldDismiss(how) != false {
+                guard panel != nil else { return sendAway(c, how, push: Double(speed / max(1, now)), speed) }
                 // The delegate doesn't hear of this.
                 push = Double(speed / max(1, now))
                 c.presentingViewController?.dismiss(animated: true) { c.leftByHand() }
                 return
             }
+            stand((next ?? all[0]).at, speed, says: panel == nil)
             how.delegate?.presentationControllerDidAttemptToDismiss(how)
+            return
         }
-        stand((next ?? all[0]).at, speed)
+        stand((next ?? all[0]).at, speed, says: taking != nil)
     }
-    private func stand(_ d: UISheetPresentationController.Detent, _ speed: CGFloat = 0) {
+    /// `says`: who was about to go hears of his height in any case: measured.
+    private func stand(_ d: UISheetPresentationController.Detent, _ speed: CGFloat = 0, says: Bool = false) {
         guard let how = shown?.sheet else { return }
         let was = how.now?.identifier
         isLifted = false
         how.selectedDetentIdentifier = d.identifier
+        if was != d.identifier { how.chose?(d.identifier) }
+        if was != d.identifier || says { (how.delegate as? any UISheetPresentationControllerDelegate)?.sheetPresentationControllerDidChangeSelectedDetentIdentifier(how) }
+        if let t = taking, t.goes == nil { shown?.staysAfterAll(t, speed) }
         finds(speed)
-        guard was != d.identifier else { return }
-        how.chose?(d.identifier)
-        (how.delegate as? any UISheetPresentationControllerDelegate)?.sheetPresentationControllerDidChangeSelectedDetentIdentifier(how)
+        if moving == nil { settled() }
     }
     /// The app gave it other heights, or chose another of them.
     func resized() {
@@ -265,7 +286,7 @@ final class Stage: UIView {
             MainActor.assumeIsolated {
                 guard let self, self.moving === t else { return t.invalidate() }
                 let age = Frame.time - began
-                if age >= 0.506 { t.invalidate(); (self.reach, self.goal, self.moving) = (nil, nil, nil) } else {
+                if age >= 0.506 { t.invalidate(); (self.reach, self.goal, self.moving) = (nil, nil, nil); defer { self.settled() } } else {
                     let away: Double = a + (v + w * a) * age
                     self.reach = to + CGFloat(away * exp(-w * age))
                 }
@@ -277,8 +298,13 @@ final class Stage: UIView {
     }
     /// How much of it is still there, as a finger takes it away.
     private var rest: CGFloat { guard way == .sheet, let reach, let low = heights.first?.high, low > 0 else { return 1 }; return max(0, min(1, reach / low)) }
-    private func sendAway(_ c: UIViewController, _ how: UIPresentationController, push: Double = 0) {
+    private func sendAway(_ c: UIViewController, _ how: UIPresentationController, push: Double = 0, _ speed: CGFloat = 0) {
         self.push = push
+        if let t = taking, t.goes == nil {
+            wasGone = gone
+            c.leftByHand()
+            return c.goesOn(t, speed) { how.delegate?.presentationControllerDidDismiss(how) }
+        }
         how.delegate?.presentationControllerWillDismiss(how)
         let late = panel != nil
         if !late { c.leftByHand() }
@@ -517,6 +543,10 @@ final class Panel: UIView {
     override func kept(of all: UIEdgeInsets) -> UIEdgeInsets { safe }
     /// The room that it leaves over a bar.
     var overBar: CGFloat = 0
+    // What is next to a question is the whole screen to an app that looks at what its view is in, and a sheet has the finger that pulls it: for who listens there for taps beside an alert, or lets nobody pull.
+    private var stage: Stage? { superview as? Stage }
+    override func addGestureRecognizer(_ g: UIGestureRecognizer) { if let stage, stage.way == .question { stage.addGestureRecognizer(g) } else { super.addGestureRecognizer(g) } }
+    override var gestureRecognizers: [UIGestureRecognizer]? { get { stage.map { (hands ?? []) + ($0.hands ?? []) } ?? hands } set { super.gestureRecognizers = newValue } }
 }
 extension UIView {
     /// How much lower the bar of a view begins that is at the top of a sheet.

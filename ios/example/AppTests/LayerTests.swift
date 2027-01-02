@@ -75,11 +75,11 @@ import XCTest
         (turns.fromValue, turns.toValue) = (over(0.6), over(0))
         let t = try at(0.25, turns).transform, to = over(0.45)
         for (a, b) in [(t.m11, to.m11), (t.m12, to.m12), (t.m21, to.m21), (t.m22, to.m22), (t.m33, to.m33)] { XCTAssertEqual(a, b, accuracy: 1e-4) }
-        // By jumps along a path it is only ever at the points of it.
+        // By jumps along a path it is only ever where a piece of it begins.
         let way = CGMutablePath(), jumps = CAKeyframeAnimation(keyPath: "position")
         way.move(to: CGPoint(x: 10, y: 10)); way.addLine(to: CGPoint(x: 50, y: 10)); way.addLine(to: CGPoint(x: 50, y: 90))
         (jumps.path, jumps.keyTimes, jumps.calculationMode) = (way, [0, 0.4, 0.8], .discrete)
-        for (when, where_) in [(0.1, CGPoint(x: 10, y: 10)), (0.39, CGPoint(x: 10, y: 10)), (0.6, CGPoint(x: 50, y: 10)), (0.9, CGPoint(x: 50, y: 90))] { XCTAssertEqual(try at(when, jumps).position, where_, "at \(when)") }
+        for (when, where_) in [(0.1, CGPoint(x: 10, y: 10)), (0.39, CGPoint(x: 10, y: 10)), (0.6, CGPoint(x: 50, y: 10)), (0.9, CGPoint(x: 50, y: 10))] { XCTAssertEqual(try at(when, jumps).position, where_, "at \(when)") }
     }
 
     func testAReplicatorShowsWhatItHasManyTimes() {
@@ -559,6 +559,79 @@ import XCTest
         check(p, 20, 20, [0, 0, 255])
         check(p, 5, 5, [255, 255, 255])
         check(p, 70, 70, [255, 255, 255])
+    }
+
+    /// A number that is made a transform goes round as often as it says, which two transforms wouldn't.
+    func testANumberIsMadeATransform() {
+        let w = UIWindow.ofThePhone(CGRect(x: 0, y: 0, width: 100, height: 100))
+        w.isHidden = false
+        func at(_ name: CAValueFunctionName, _ from: Any, _ to: Any) -> CATransform3D {
+            let l = CALayer(), a = CABasicAnimation(keyPath: "transform")
+            (a.valueFunction, a.fromValue, a.toValue, a.duration) = (CAValueFunction(name: name), from, to, 4)
+            a.beginTime = 1e-9
+            (l.speed, l.timeOffset) = (0, 1)
+            l.add(a, forKey: nil)
+            w.layer.addSublayer(l)
+            CATransaction.flush()
+            return l.presentation()?.transform ?? l.transform
+        }
+        let round = at(.rotateZ, 0, 3 * Double.pi)
+        XCTAssertEqual(round.m11, cos(0.75 * .pi), accuracy: 1e-4)
+        XCTAssertEqual(round.m12, sin(0.75 * .pi), accuracy: 1e-4)
+        let big = at(.scale, [1, 1, 1], [5, 3, 1])
+        XCTAssertEqual(big.m11, 2, accuracy: 1e-4)
+        XCTAssertEqual(big.m22, 1.5, accuracy: 1e-4)
+        XCTAssertEqual(at(.translateX, 0, 40).m41, 10, accuracy: 1e-4)
+        XCTAssertNil(CAValueFunction(name: CAValueFunctionName(rawValue: "none")))
+    }
+    func testATransactionKnowsItsValuesByName() {
+        CATransaction.begin()
+        CATransaction.setValue(true, forKey: kCATransactionDisableActions)
+        CATransaction.setValue(3, forKey: kCATransactionAnimationDuration)
+        XCTAssertTrue(CATransaction.disableActions())
+        XCTAssertEqual(CATransaction.animationDuration(), 3)
+        CATransaction.setAnimationDuration(2)
+        XCTAssertEqual(CATransaction.value(forKey: kCATransactionAnimationDuration) as? Double, 2)
+        XCTAssertNil(CATransaction.completionBlock())
+        CATransaction.commit()
+    }
+    func testLayersAndAnimationsComeBackFromAnArchive() throws {
+        func back<T: NSObject & NSSecureCoding>(_ v: T) throws -> T { try XCTUnwrap(NSKeyedUnarchiver.unarchivedObject(ofClass: T.self, from: NSKeyedArchiver.archivedData(withRootObject: v, requiringSecureCoding: false))) }
+        let all = CALayer(), shape = CAShapeLayer()
+        (all.frame, all.backgroundColor) = (CGRect(x: 1, y: 2, width: 30, height: 40), UIColor.blue.cgColor)
+        (shape.path, shape.fillColor, shape.lineCap, shape.transform) = (CGPath(ellipseIn: CGRect(x: 0, y: 0, width: 10, height: 20), transform: nil), nil, .round, CATransform3DMakeRotation(1, 0, 0, 1))
+        all.addSublayer(shape)
+        let new = try back(all), inside = try XCTUnwrap(new.sublayers?.first as? CAShapeLayer)
+        XCTAssertEqual(new.frame, all.frame)
+        XCTAssertEqual(new.backgroundColor, all.backgroundColor)
+        XCTAssertEqual(inside.path?.boundingBoxOfPath, CGRect(x: 0, y: 0, width: 10, height: 20))
+        XCTAssertNil(inside.fillColor)
+        XCTAssertEqual(inside.lineCap, .round)
+        XCTAssertEqual(inside.transform.m11, cos(1), accuracy: 1e-6)
+        let group = CAAnimationGroup(), color = CABasicAnimation(keyPath: "backgroundColor"), way = CAKeyframeAnimation(keyPath: "position")
+        (color.toValue, color.duration, color.timingFunction) = (UIColor.green.cgColor, 2, CAMediaTimingFunction(name: .easeIn))
+        (way.values, way.calculationMode, way.fillMode) = ([CGPoint(x: 1, y: 2), CGPoint(x: 3, y: 4)], .paced, .both)
+        group.animations = [color, way]
+        let old = try XCTUnwrap(back(group).animations)
+        XCTAssertEqual((old[0] as? CABasicAnimation)?.keyPath, "backgroundColor")
+        XCTAssertEqual(old[0].duration, 2)
+        XCTAssertEqual(old[0].timingFunction, CAMediaTimingFunction(name: .easeIn))
+        XCTAssertEqual((old[1] as? CAKeyframeAnimation)?.values?.count, 2)
+        XCTAssertEqual(old[1].fillMode, .both)
+    }
+    /// The delegate hears of it before its layer is drawn.
+    func testALayerSaysThatItWillBeDrawn() {
+        final class Who: NSObject, CALayerDelegate {
+            var said: [String] = []
+            func layerWillDraw(_ layer: CALayer) { said.append("will") }
+            func draw(_ layer: CALayer, in ctx: CGContext) { said.append("draw") }
+        }
+        let who = Who(), l = CALayer()
+        l.frame = CGRect(x: 0, y: 0, width: 10, height: 10)
+        l.delegate = who
+        l.setNeedsDisplay()
+        l.displayIfNeeded()
+        XCTAssertEqual(who.said, ["will", "draw"])
     }
 
     func testAGradientInAContextIsOfTheOldScreens() {
