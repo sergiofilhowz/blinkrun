@@ -231,11 +231,11 @@ open class URLSessionTask: NSObject, NSCopying, ProgressReporting, @unchecked Se
     public static let defaultPriority: Float = 0.5, lowPriority: Float = 0.25, highPriority: Float = 0.75
     public override init() {}
     open internal(set) var taskIdentifier = 0, originalRequest: URLRequest?, currentRequest: URLRequest?, response: URLResponse?, error: (any Error)?
-    open internal(set) var countOfBytesReceived: Int64 = 0, countOfBytesSent: Int64 = 0, countOfBytesExpectedToSend: Int64 = 0, countOfBytesExpectedToReceive: Int64 = 0
+    open internal(set) dynamic var countOfBytesReceived: Int64 = 0, countOfBytesSent: Int64 = 0, countOfBytesExpectedToSend: Int64 = 0, countOfBytesExpectedToReceive: Int64 = 0
     open var countOfBytesClientExpectsToSend = NSURLSessionTransferSizeUnknown, countOfBytesClientExpectsToReceive = NSURLSessionTransferSizeUnknown
     open var earliestBeginDate: Date?, taskDescription: String?, priority = URLSessionTask.defaultPriority, prefersIncrementalDelivery = true
     open var delegate: (any URLSessionTaskDelegate)?
-    open internal(set) var state = State.suspended
+    open internal(set) dynamic var state = State.suspended
     var session: URLSession?, load: Load?, paused = 0
     private lazy var told: Progress = { let p = Progress(totalUnitCount: 100); p.kind = .file; p.cancellationHandler = { [weak self] in self?.cancel() }; p.pausingHandler = { [weak self] in self?.suspend() }; p.resumingHandler = { [weak self] in self?.resume() }; return p }()
     private var tellsProgress = false

@@ -11,7 +11,7 @@ struct All: Sequence {
     let own: [Int]
     func makeIterator() -> IndexingIterator<[Int]> { own.makeIterator() }
 }
-extension All.Iterator { mutating func second() -> Element? { _ = next(); return next() } }
+extension IndexingIterator where Elements == [Int] { mutating func second() -> Element? { _ = next(); return next() } }
 var i = All(own: [4, 5, 6]).makeIterator()
 print(i.second() ?? 0)
 

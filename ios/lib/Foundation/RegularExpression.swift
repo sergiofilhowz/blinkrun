@@ -45,11 +45,25 @@ struct UnitCounter {
 }
 
 open class NSRegularExpression: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    /// The programs that were made last: many apps make an expression anew for each text that it goes through, and a program never changes.
+    private enum Kept {
+        /// By its bytes: two strings are the same to Swift if they only look so, and a pattern means its letters as they are written.
+        private struct Key: Hashable { var pattern: [UInt8], options: RegexOptions }
+        private static let lock = NSLock()
+        nonisolated(unsafe) private static var all: [Key: RegexProgram] = [:]
+        static func program(_ p: String, _ o: RegexOptions) throws -> RegexProgram {
+            let key = Key(pattern: Array(p.utf8), options: o)
+            if let was = lock.withLock({ all[key] }) { return was }
+            let new = try RegexProgram(p, o)
+            lock.withLock { if all.count >= 256 { all = [:] }; all[key] = new }
+            return new
+        }
+    }
     public let pattern: String, options: Options
     let program: RegexProgram
     public init(pattern: String, options: Options = []) throws {
         (self.pattern, self.options) = (pattern, options)
-        do { if pattern.isEmpty { throw RegexFault(text: "nothing", at: 0) }; program = try RegexProgram(pattern, RegexOptions(rawValue: Int(options.rawValue & 127))) } catch { throw CocoaError(CocoaError.Code(rawValue: 2048), userInfo: ["NSInvalidValue": pattern]) }
+        do { if pattern.isEmpty { throw RegexFault(text: "nothing", at: 0) }; program = try Kept.program(pattern, RegexOptions(rawValue: Int(options.rawValue & 127))) } catch { throw CocoaError(CocoaError.Code(rawValue: 2048), userInfo: ["NSInvalidValue": pattern]) }
     }
     public required convenience init?(coder: NSCoder) {
         guard let p = coder.decodeObject(forKey: "NSPattern") as? String else { return nil }

@@ -361,7 +361,9 @@ extension NSTextLayoutManagerDelegate {
     open var documentRange: NSTextRange { textContentManager?.documentRange ?? NSTextRange(location: Mark(0)) }
     open func enumerateSubstrings(from l: any NSTextLocation, options: NSString.EnumerationOptions = [], using block: (String?, NSTextRange, NSTextRange?, UnsafeMutablePointer<ObjCBool>) -> Void) {
         let s = words, at = index(l), back = options.contains(.reverse)
-        s.enumerateSubstrings(in: back ? NSRange(location: 0, length: at) : NSRange(location: at, length: s.length - at), options: options) { one, r, around, stop in block(one, self.range(r), self.range(around), stop) }
+        withoutActuallyEscaping(block) { block in
+            s.enumerateSubstrings(in: back ? NSRange(location: 0, length: at) : NSRange(location: at, length: s.length - at), options: options) { one, r, around, stop in block(one, self.range(r), self.range(around), stop) }
+        }
     }
     open func textRange(for g: NSTextSelection.Granularity, enclosing l: any NSTextLocation) -> NSTextRange? { range(bounds(g, index(l))) }
     func bounds(_ g: NSTextSelection.Granularity, _ i: Int) -> NSRange {

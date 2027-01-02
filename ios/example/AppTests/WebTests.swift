@@ -168,17 +168,22 @@ import Network
         c.rect = CGRect(x: 0, y: 90, width: 20, height: 20)
         let i = try await e.web.takeSnapshot(configuration: c)
         #expect(i.size == CGSize(width: 20, height: 20))
-        func colour(_ x: Int, _ y: Int) -> [UInt8] {
+        func colour(_ x: Int, _ y: Int, of i: UIImage) -> [UInt8] {
             var dot: [UInt8] = [0, 0, 0, 0]
             let d = CGContext(data: &dot, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
             d.draw(i.cgImage!.cropping(to: CGRect(x: x, y: y, width: 1, height: 1))!, in: CGRect(x: 0, y: 0, width: 1, height: 1))
             return dot
         }
-        #expect(colour(2, 2) == [255, 0, 0, 255] && colour(2, i.cgImage!.height - 2) == [0, 0, 255, 255])
+        #expect(colour(2, 2, of: i) == [255, 0, 0, 255] && colour(2, i.cgImage!.height - 2, of: i) == [0, 0, 255, 255])
         #expect(try await e.web.find("FAR away").matchFound)
         #expect(try await e.web.evaluateJavaScript("getSelection() + ''") as? String == "far away")
         #expect(e.web.scrollView.contentOffset.y > 1000)
         #expect(!(try await e.web.find("nowhere").matchFound))
+        // A picture that is made of shapes, over a ground with a gradient.
+        await e.show("<meta name=viewport content='width=device-width'><body style='margin:0;background:linear-gradient(#00f,#00f)'><img style='display:block' src=\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'><rect width='40' height='40' fill='lime'/></svg>\">")
+        c.rect = CGRect(x: 0, y: 30, width: 20, height: 20)
+        let shapes = try await e.web.takeSnapshot(configuration: c)
+        #expect(colour(2, 2, of: shapes) == [0, 255, 0, 255] && colour(2, shapes.cgImage!.height - 2, of: shapes) == [0, 0, 255, 255])
     }
 
     /// Variables of an app's scripts are out of the page's sight, and the other way round; the document is the same for both.
@@ -480,6 +485,22 @@ import Network
         _ = watch
     }
 
+    /// A bar of progress watches the key: it goes up to 1 with each page.
+    @Test func whoWatchesHowFarAPageIs() async throws {
+        let e = Ears()
+        var seen: [(old: Double?, new: Double?, now: Double)] = []
+        let watch = e.web.observe(\.estimatedProgress, options: [.old, .new]) { w, c in MainActor.assumeIsolated { seen.append((c.oldValue, c.newValue, w.estimatedProgress)) } }
+        await e.show("<p>one")
+        for _ in 0 ..< 400 where e.web.estimatedProgress < 1 { try? await Task.sleep(for: .milliseconds(5)) }
+        #expect(seen.last?.new == 1)
+        #expect(seen.allSatisfy { $0.new == $0.now && $0.old != nil })
+        #expect(zip(seen, seen.dropFirst()).allSatisfy { $0.now <= $1.now }, "it never goes back while one page loads")
+        let n = seen.count
+        watch.invalidate()
+        await e.show("<p>two")
+        #expect(seen.count == n, "who has stopped hears nothing")
+    }
+
     /// A delegate that says of each page whether its scripts run
     final class Silent: NSObject, WKNavigationDelegate {
         var quiet = ""
@@ -607,6 +628,17 @@ import Network
                 let head = isIn ? "HTTP/1.1 200 OK" : "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"here\""
                 c.send(content: Data("\(head)\r\nContent-Type: text/html\r\nConnection: close\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)".utf8), completion: .contentProcessed { _ in c.cancel() })
             }
+        }
+    }
+    /// What the app lets fingers and elements do beyond what the page itself says
+    @Test func whatTheAppAllowsAPage() async throws {
+        let page = "<meta name=viewport content='width=device-width, maximum-scale=2'><p id=p>Words</p>"
+        for (any, fills) in [(false, false), (true, false), (false, true)] {
+            let ears = Ears { c, _ in (c.ignoresViewportScaleLimits, c.preferences.isElementFullscreenEnabled) = (any, fills) }
+            await ears.show(page)
+            for _ in 0 ..< 200 where ears.web.scrollView.maximumZoomScale == 1 { try? await Task.sleep(for: .milliseconds(5)) }
+            #expect(ears.web.scrollView.maximumZoomScale == (any ? 5 : 2))
+            #expect(try await ears.web.evaluateJavaScript("document.fullscreenEnabled === true") as? Bool == fills)
         }
     }
     final class Names: NSObject, WKNavigationDelegate {

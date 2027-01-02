@@ -56,6 +56,9 @@ public protocol SystemIntent: AppIntent {}
 public protocol DeleteIntent: SystemIntent { associatedtype Entity; var entities: [Entity] { get set } }
 public protocol ShowInAppSearchResultsIntent: SystemIntent {}
 public protocol URLRepresentableIntent: AppIntent {}
+/// What it opens, a view of the app shows: `onAppIntentExecution` hears of it, and by itself it does nothing more.
+public protocol TargetContentProvidingIntent: AppIntent {}
+extension TargetContentProvidingIntent { public func perform() async throws -> some IntentResult { IntentResultContainer<Never, Never, Never, Never>() } }
 public protocol SetValueIntent: SystemIntent { associatedtype ValueType; var value: ValueType { get set } }
 public protocol LiveActivityIntent: SystemIntent {}
 public protocol LiveActivityStartingIntent: LiveActivityIntent {}

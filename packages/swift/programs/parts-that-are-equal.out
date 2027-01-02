@@ -1,0 +1,13 @@
+whole gregorian false true false false true nil nil Optional(0) Optional(0) Optional(1)
+whole gregorian false true false false true nil nil Optional(0) Optional(0) Optional(1)
+whole gregorian false true false false true nil nil Optional(0) Optional(0) Optional(1)
+parts gregorian false true false false true nil nil Optional(0) Optional(0) Optional(1)
+parts gregorian false true false false true nil nil Optional(0) Optional(0) Optional(1)
+parts gregorian false true false false true nil nil Optional(0) Optional(0) Optional(1)
+now gregorian false true false false true nil nil Optional(0) Optional(0) Optional(1)
+now gregorian false true false false true nil nil Optional(0) Optional(0) Optional(1)
+now gregorian false true false false true nil nil Optional(0) Optional(0) Optional(1)
+false false true true true false true true false
+true false nil Optional(false) nil
+true false false
+exit 0

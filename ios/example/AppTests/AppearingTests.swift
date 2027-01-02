@@ -91,5 +91,33 @@ import XCTest
         XCTAssertNil(m.navigationBar.standardAppearance.backgroundColor)
     }
     private final class Mine: UINavigationController {}
+    private final class Row: UITableViewCell {}
+    /// The labels that a cell makes have their colour from it, which counts for more; an app's own in it take what is said.
+    func testLabelsOfACell() {
+        UILabel.appearance(whenContainedInInstancesOf: [Row.self]).textColor = .blue
+        let r = Row(style: .subtitle, reuseIdentifier: nil), l = UILabel()
+        r.textLabel?.text = "A"
+        r.contentView.addSubview(l)
+        show(r)
+        XCTAssertEqual(r.textLabel?.textColor, .label)
+        XCTAssertEqual(l.textColor, .blue)
+    }
+    /// The round border of a field is filled with its colour, up to its corners; what empties it takes a fifth of the light.
+    func testAFieldOfAColour() {
+        let f = UITextField(frame: CGRect(x: 0, y: 0, width: 100, height: 34))
+        (f.backgroundColor, f.borderStyle, f.text, f.clearButtonMode) = (.green, .roundedRect, "a", .always)
+        show(f)
+        window.layoutIfNeeded()
+        var px = [UInt8](repeating: 0, count: 300 * 102 * 4)
+        px.withUnsafeMutableBytes { b in
+            let c = CGContext(data: b.baseAddress, width: 300, height: 102, bitsPerComponent: 8, bytesPerRow: 1200, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            c.scaleBy(x: 3, y: 3)
+            f.layer.render(in: c)
+        }
+        func at(_ x: Int, _ y: Int) -> [UInt8] { Array(px[(y * 300 + x) * 4..<(y * 300 + x) * 4 + 4]) }
+        XCTAssertEqual(at(0, 0), [0, 0, 0, 0])
+        XCTAssertEqual(at(150, 20), [0, 255, 0, 255])
+        XCTAssertEqual(at(232, 51), [0, 204, 0, 255])
+    }
 }
 private extension UIView { @objc dynamic var corner: CGFloat { get { layer.cornerRadius } set { layer.cornerRadius = newValue } } }

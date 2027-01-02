@@ -17,3 +17,8 @@ for search in ["ab", ""] {
     }))
     print(found(#Predicate { land in if search.isEmpty { false } else { land.name.starts(with: search) } }))
 }
+// What is given to it may be nothing, and is asked only then.
+func among(_ names: [String]?, _ text: String?) -> [[Bool]] {
+    [found(#Predicate { land in names?.contains(land.name) == true }), found(#Predicate { land in text?.contains(land.name) ?? true })]
+}
+print(among(["abc"], "xabcx"), among(nil, nil))

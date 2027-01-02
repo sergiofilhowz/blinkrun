@@ -1,5 +1,5 @@
 import CoreGraphics
-import Foundation
+@_spi(Modules) import Foundation
 
 // A pencil, an app's measured clicks, pictures read by a reader, and a screen for a word. A phone has no pencil, so nothing ever hears of one.
 
@@ -67,11 +67,11 @@ extension UIPencilInteractionDelegate {
     open override func viewDidLoad() {
         super.viewDidLoad()
         let c = UIViewController(), n = UINavigationController(rootViewController: c)
-        c.title = "Dictionary"
+        c.title = String(system: "Dictionary")
         c.view.backgroundColor = .systemBackground
         c.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [unowned self] _ in dismiss(animated: true) })
         var none = UIContentUnavailableConfiguration.empty()
-        (none.text, none.secondaryText) = ("No Content Found", "There is no definition of “\(term)” on this phone.")
+        (none.text, none.secondaryText) = (String(system: "No Content Found"), "There is no definition of “\(term)” on this phone.")
         c.contentUnavailableConfiguration = none
         addChild(n)
         (n.view.frame, n.view.autoresizingMask) = (view.bounds, [.flexibleWidth, .flexibleHeight])
