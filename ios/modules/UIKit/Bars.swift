@@ -70,22 +70,26 @@ final class BarButton: UIControl {
     required init?(coder: NSCoder) { unready() }
     private var name: String? { item.accessibilityLabel }
     var isBack = false
-    /// What the button that leads back says beside its picture: only what a screen gives an item of its own for.
-    var place: String?
-    private var placed: (NSAttributedString, TextLines)? { place.map { let s = NSAttributedString(string: $0, attributes: [.font: font]); return (s, s.lines(font: font)) } }
+    /// What the button that leads back has beside its picture: what the screen before gives an item or words of its own for. A picture goes before words.
+    var place: (words: String?, image: UIImage?, item: UIBarButtonItem?)?
+    /// There is no room for that beside the title.
+    var isShort = false { didSet { if isShort != oldValue { setNeedsDisplay() } } }
+    private var isLong: Bool { place != nil && !isShort }
+    private var placed: (NSAttributedString, TextLines)? { isLong && place?.image == nil ? place?.words.map { let s = NSAttributedString(string: $0, attributes: [.font: font]); return (s, s.lines(font: font)) } : nil }
+    private var pictured: (size: CGSize, lined: UIEdgeInsets)? { isLong ? place?.image.map { i in i.symbolName.map { let s = Symbol($0), l = look(.medium); return (s.size(l), s.insets(l)) } ?? (i.size, i.alignmentRectInsets) } : nil }
     /// Measured: 12 points to the picture, 6 between both and 17 at the end
-    private static let before: CGFloat = 8, between: CGFloat = 6.333
+    private static let before: CGFloat = 8, between: CGFloat = 6
     override var opensMenu: Bool { item.menu != nil && item.primaryAction == nil && item.action == nil && !isBack }
     /// What its bar says of buttons as they are now, and the picture that leads back
     var looks: (() -> UIBarButtonItemAppearance?)?, sign: UIImage?
     /// What holds for it in this state: what it says itself, what an app says once of all such items, and then what its bar says
     private func said(_ s: UIControl.State) -> [NSAttributedString.Key: Any] {
         func of(_ i: UIBarItem) -> [[NSAttributedString.Key: Any]] { [i.looks[s], s == .normal ? nil : i.looks[.normal]].compactMap { $0 } }
-        let all = of(item) + ItemStamps.said(item, in: self).flatMap(of) + (looks?()?.of(s).map(\.titleTextAttributes) ?? [])
+        let item = place?.item ?? item, all = of(item) + ItemStamps.said(item, in: self).flatMap(of) + (looks?()?.of(s).map(\.titleTextAttributes) ?? [])
         return all.reduce([:]) { $0.merging($1) { a, _ in a } }
     }
     private var state_: UIControl.State { !isEnabled ? .disabled : isHighlighted ? .highlighted : .normal }
-    override var part: AskedPart? { item.customView == nil ? AskedPart(.button, [], frame: convert(isBack ? bounds.insetBy(dx: place == nil ? min(0, (bounds.width - bounds.height) / 2) : deep ? -4 : -5, dy: 0) : bounds.insetBy(dx: 0, dy: deep ? 4 : 5), to: nil), symbol: isBack ? "BackButton" : nil) : nil }
+    override var part: AskedPart? { item.customView == nil ? AskedPart(.button, [], frame: convert(isBack ? bounds.insetBy(dx: !isLong ? min(0, (bounds.width - bounds.height) / 2) : deep ? -4 : -5, dy: 0) : bounds.insetBy(dx: 0, dy: deep ? 4 : 5), to: nil), symbol: isBack ? "BackButton" : nil) : nil }
     override var standsFor: NSObject? { item.customView == nil ? item : nil }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { item.customView == nil ? (name, item.badge?.said, isEnabled ? .button : [.button, .notEnabled]) : nil }
     override var isHighlighted: Bool { didSet { if oldValue != isHighlighted { lift.press(isHighlighted); setNeedsDisplay(); superview?.setNeedsDisplay() } } }
@@ -96,9 +100,10 @@ final class BarButton: UIControl {
     /// It has a piece of glass of its own, in the tint.
     /// One that the system calls Done or Save is, but not one of a storyboard: that only is if its style says so.
     var isLoud: Bool { item.style == .done || item.style == .prominent || (item.kind == .done || item.kind == .save) && !item.isOfBoard }
-    private var font: UIFont { said(state_)[.font] as? UIFont ?? .systemFont(ofSize: BarSize.words(traitCollection), weight: isLoud ? .semibold : .medium) }
-    /// A sign is as large and as heavy as the words would be.
-    private var look: Symbol.Look { let f = said(state_)[.font] as? UIFont; return Symbol.Look(size: f?.pointSize ?? BarSize.words(traitCollection), weight: f?.weight ?? UIFont.Weight.medium.rawValue, scale: .large) }
+    private var font: UIFont { said(state_)[.font] as? UIFont ?? .systemFont(ofSize: BarSize.words(traitCollection), weight: isLoud || place?.item.map { $0.style == .done || $0.style == .prominent } == true ? .semibold : .medium) }
+    /// A sign is as large and as heavy as the words would be, and the one that leads back always semibold.
+    private var look: Symbol.Look { look(isBack ? .semibold : (said(state_)[.font] as? UIFont).map { UIFont.Weight(rawValue: $0.weight) } ?? .medium) }
+    private func look(_ w: UIFont.Weight) -> Symbol.Look { Symbol.Look(size: (said(state_)[.font] as? UIFont)?.pointSize ?? BarSize.words(traitCollection), weight: w.rawValue, scale: .large) }
     private var text: (NSAttributedString, TextLines)? { words.map { let s = NSAttributedString(string: $0, attributes: [.font: font]); return (s, s.lines(font: font)) } }
     var own: CGSize {
         if let v = item.customView {
@@ -111,6 +116,7 @@ final class BarButton: UIControl {
             let px = max(1, traitCollection.displayScale)
             return CGSize(width: (t.1.size.width * px - 0.01).rounded(.up) / px, height: t.1.size.height)
         }
+        if let p = pictured { let s = picture; return CGSize(width: Self.before + s.width + Self.between + p.size.width + 13, height: max(s.height, p.size.height)) }
         if let (_, l) = placed { let s = picture; return CGSize(width: Self.before + s.width + Self.between + (l.size.width * 3 - 0.01).rounded(.up) / 3 + 13, height: max(s.height, l.size.height)) }
         return picture
     }
@@ -130,7 +136,7 @@ final class BarButton: UIControl {
         var r = CGRect(x: ((bounds.width - s.width) / 2 * scale).rounded() / scale, y: ((bounds.height - s.height) / 2 * scale).rounded() / scale, width: s.width, height: s.height)
         // What a picture is lined up by is in the middle, and not all of it. An app's own insets only count across, and the other way round: measured.
         let beside = placed
-        if beside != nil { let p = picture; r = CGRect(x: Self.before, y: ((bounds.height - p.height) / 2 * scale).rounded() / scale, width: p.width, height: p.height) }
+        if isLong { let p = picture; r = CGRect(x: Self.before, y: ((bounds.height - p.height) / 2 * scale).rounded() / scale, width: p.width, height: p.height) }
         if text == nil, !isBack {
             let e = lined, own = item.imageInsets
             r.origin = CGPoint(x: ((bounds.width - s.width + e.left + e.right) / 2 * scale - 0.01).rounded() / scale - e.left + (own.right - own.left) / 2, y: ((bounds.height - s.height + e.top + e.bottom) / 2 * scale + 0.01).rounded() / scale - e.top)
@@ -147,7 +153,11 @@ final class BarButton: UIControl {
             else if let sign, sign.symbolName == nil || sign.symbolLook != Symbol.Look() { if turns(sign) { list.mirror(in: r) }; sign.write(into: list, in: r, tint: ink); if turns(sign) { list.mirror(in: r) } }
             else if let symbol = sign?.symbolName ?? symbol { Symbol(symbol).write(into: list, in: r, look: look, .one(.color(ink)), turned: effectiveUserInterfaceLayoutDirection == .rightToLeft, moving: item.moving) }
             else if let i = item.image { if turns(i) { list.mirror(in: r) }; i.write(into: list, in: r, tint: ink, moving: item.moving); if turns(i) { list.mirror(in: r) } }
-            if let (a, l) = beside { a.write(l, at: CGPoint(x: r.maxX + Self.between, y: ((bounds.height - l.size.height) / 2 * scale).rounded() / scale), font: font, color: ink, into: list) }
+            if let (a, l) = beside { a.write(l, at: CGPoint(x: r.maxX + Self.between, y: ((bounds.height - l.size.height) / 2 * scale).rounded() / scale), font: font, color: (self.said(state_)[.foregroundColor] as? UIColor).map { Looks.ink($0, traitCollection) } ?? ink, into: list) }
+            if let p = pictured, let i = place?.image {
+                let b = CGRect(x: r.maxX + Self.between, y: ((bounds.height - p.size.height + p.lined.top + p.lined.bottom) / 2 * scale + 0.01).rounded() / scale - p.lined.top, width: p.size.width, height: p.size.height)
+                if let n = i.symbolName { Symbol(n).write(into: list, in: b, look: look(.medium), .one(.color(ink)), turned: effectiveUserInterfaceLayoutDirection == .rightToLeft) } else { i.write(into: list, in: b, tint: ink) }
+            }
             if faint < 1 { list.restore() }
             if let b = item.badge { mark(b, into: list) }
             list.transform(CGAffineTransform(translationX: -frame.minX, y: -frame.minY))
@@ -269,6 +279,8 @@ final class BarButton: UIControl {
     private var searches: Bool { seeker?.isActive == true && seeker?.hidesNavigationBarDuringPresentation == true }
     private var inPlace: Bool { isStacked && searches || lowScopes != nil }
     private var lead: [BarPiece] = [], trail: [BarPiece] = [], dressed = false, at: CGPoint?
+    /// How much room its title has. One that is cut takes all of it.
+    private var room = CGFloat.infinity
     static var high: CGFloat { BarSize.top }
     private var big: CGFloat { BarSize.large(traitCollection) }
     private var wordSize: UIContentSizeCategory?
@@ -392,9 +404,12 @@ final class BarButton: UIControl {
         if (items?.count ?? 0) > 1, !i.hidesBackButton, lead.isEmpty || i.leftItemsSupplementBackButton {
             let own = UIBarButtonItem(image: UIImage(systemName: "chevron.backward"), style: .plain, target: nil, action: nil), b = BarButton(own, deep: true) { [weak self] in if let a = self?.topItem?.backAction { a.handler(a) } else { self?.goBack() } }
             b.sign = look(scrolled: false).back
-            b.accessibilityLabel = backItem?.backBarButtonItem?.title ?? backItem?.backButtonTitle ?? backItem?.title ?? stack.flatMap { s in let all = s.line; return all.count > 1 ? all[all.count - 2].title : nil } ?? String(system: "Back")
+            let given = backItem?.backBarButtonItem, says = given?.title.flatMap { $0.isEmpty ? nil : $0 }
+            b.accessibilityLabel = says ?? (given?.image == nil ? nil : given?.accessibilityLabel) ?? backItem?.backButtonTitle ?? backItem?.title ?? stack.flatMap { s in let all = s.line; return all.count > 1 ? all[all.count - 2].title : nil } ?? String(system: "Back")
             b.isBack = true
-            if let t = backItem?.backBarButtonItem?.title, !t.isEmpty, backItem?.backButtonDisplayMode != .minimal { b.place = t }
+            own.tintColor = given?.tintColor
+            // An item of its own shows whatever is said of how it is to lead back; mere words do only where nothing is.
+            if let given { if says != nil || given.image != nil { b.place = (says, given.image, given) } } else if let t = backItem?.backButtonTitle, !t.isEmpty, backItem?.backButtonDisplayMode == .default { b.place = (t, nil, nil) }
             lead.insert(BarPiece(cells: [b]), at: 0)
         }
         // The first is the one nearest to the edge.
@@ -421,6 +436,8 @@ final class BarButton: UIControl {
             return b
         }
         func wide(_ p: [BarPiece]) -> CGFloat { p.reduce(0) { $0 + $1.width(true) + 12 } }
+        // What the button that leads back says goes before any of the others does.
+        if let b = lead.first?.cells.first, b.place != nil { b.isShort = true }
         let shares = !gone.isEmpty || i.additionalOverflowItems != nil
         if shares { if let last = trail.indices.last, trail[last].takesMore { trail[last].cells.append(dots()) } else { trail.append(BarPiece(cells: [dots()])) } }
         guard bounds.width > 0, !shares else { return }
@@ -440,13 +457,13 @@ final class BarButton: UIControl {
         var all: [NSObject] = (lead + trail).flatMap(\.cells).map { $0.item.customView ?? $0 }
         if let (s, _, r) = asks { all.append(AskedPiece(self, .staticText, s.string, r)) }
         if inPlace {} else if let naming { all.append(naming) } else if let v = topItem?.titleView { all.append(v) } else if let hint, !(isLarge && up < tall - 10) { all.append(hint) } else if let title = (isLarge && up < tall - 10 ? topItem?.largeTitle : nil) ?? title, !title.isEmpty, at != nil || isLarge && up < tall - 10 {
-            let isBig = isLarge && up < tall - 10, s = isBig ? NSAttributedString(string: title, attributes: [.font: UIFont.own(.largeTitle, .bold, size: BarSize.title(traitCollection))]).size() : words()?.1.size ?? .zero
+            let isBig = isLarge && up < tall - 10, small = isBig ? nil : words(room)?.1.size, isCut = !isBig && words(room)?.1.truncated == true, s = isBig ? NSAttributedString(string: title, attributes: [.font: UIFont.own(.largeTitle, .bold, size: BarSize.title(traitCollection))]).size() : CGSize(width: isCut ? room : small?.width ?? 0, height: small?.height ?? 0)
             let r = isBig ? mirrored(CGRect(x: 16, y: head + (tall > big ? BarSize.leadOfTwo(traitCollection) : BarSize.lead(traitCollection)) - up, width: s.width, height: s.height)) : CGRect(origin: at ?? .zero, size: s), px = max(1, traitCollection.displayScale)
             // Whole pixels around it, as a label has
             let wide = (r.width * px).rounded(.up) / px, x = isBig || abs(r.minX * px - (r.minX * px).rounded()) < 0.01 ? r.minX : ((r.midX - wide / 2) * px + 0.01).rounded(.down) / px, top = (r.minY * px).rounded(.down) / px
             all.append(AskedPiece(self, .staticText, title, CGRect(x: x, y: top, width: wide, height: (r.maxY * px).rounded(.up) / px - top)))
-            if let l = isBig ? bigUnder : under(.infinity) {
-                let p = isBig ? CGPoint(x: 16, y: head + big - 7 - up) : CGPoint(x: (at?.x ?? 0) + (s.width - l.1.size.width) / 2, y: (at?.y ?? 0) + s.height)
+            if let l = isBig ? bigUnder : under(room) {
+                let p = isBig ? CGPoint(x: 16, y: head + big - 7 - up) : CGPoint(x: (at?.x ?? 0) + ((small?.width ?? 0) - l.1.size.width) / 2, y: (at?.y ?? 0) + s.height)
                 all.append(AskedPiece(self, .staticText, l.0.string, isBig ? mirrored(CGRect(origin: p, size: l.1.size)) : CGRect(origin: p, size: l.1.size)))
             }
         }
@@ -487,6 +504,12 @@ final class BarButton: UIControl {
         super.layoutSubviews()
         if !dressed || fitted != bounds.width { dress() }
         var x = BarSize.side, right = bounds.width - BarSize.side
+        // What leads back gives its words up before the title has less room than it wants.
+        if let b = lead.first?.cells.first, b.place != nil {
+            b.isShort = false
+            let title = topItem?.titleView.map(\.bounds.width) ?? (isLarge && !isOver ? 0 : words()?.1.size.width ?? 0)
+            b.isShort = title > right - x - (lead + trail).reduce(0) { $0 + $1.width(true) + 12 }
+        }
         for i in lead.indices { lead[i].lay(x, ask, deep: true); x = lead[i].frame.maxX + 12 }
         for i in trail.indices.reversed() { right -= trail[i].width(true); trail[i].lay(right, ask, deep: true); right -= 12 }
         func middle(_ s: CGSize) -> CGPoint { var at = topItem?.more.map { $0.style != .navigator } == true ? x : bounds.midX - s.width / 2; if at < x || at + s.width > right { at = lead.isEmpty ? max(x, right - s.width) : x }; return CGPoint(x: at, y: ask + 22 - s.height / 2) }
@@ -502,10 +525,11 @@ final class BarButton: UIControl {
         // A field of a search takes all of it, and reaches under it.
         if let b = topItem?.titleView as? UISearchBar, !inPlace { b.beside = (lead.isEmpty ? x : x - 4, trail.isEmpty ? bounds.width - right : bounds.width - right - 4); b.frame = CGRect(x: 0, y: ask, width: bounds.width, height: 64); at = nil }
         else if inPlace { at = nil } else if let naming { naming.frame = mirrored(CGRect(x: x, y: ask + 5, width: max(0, right - x), height: 34)); at = nil } else if let v = topItem?.titleView { let s = v.bounds.size == .zero ? v.sizeThatFits(CGSize(width: right - x, height: 44)) : v.bounds.size; v.frame = mirrored(CGRect(origin: middle(s), size: s)); at = nil } else if right - x >= 60, let l = words(right - x) {
+            room = right - x
             // With next to no room there is no title. Where that begins isn't measured: 54 are too few.
             // Where there is a line under it they stand as one, and a chevron stands after them.
             let u = under(right - x)?.1.size, more = hint == nil ? 0 : TitleTap.room, wide = max(hint == nil ? l.1.size.width : (l.1.size.width * 3 - 0.01).rounded(.up) / 3, u?.width ?? 0) + more, p = middle(CGSize(width: wide, height: l.1.size.height + (u?.height ?? 0)))
-            at = mirrored(CGRect(origin: CGPoint(x: p.x + (wide - more - l.1.size.width) / 2, y: p.y), size: l.1.size)).origin
+            at = mirrored(CGRect(origin: CGPoint(x: l.1.truncated ? x : p.x + (wide - more - l.1.size.width) / 2, y: p.y), size: l.1.size)).origin
             if let hint { hint.words = title ?? ""; hint.frame = mirrored(CGRect(x: p.x, y: p.y, width: wide, height: l.1.size.height)); hint.isHidden = isLarge && !isOver }
         } else { at = nil }
         for i in lead.indices { lead[i].settle(in: self) }
@@ -575,10 +599,10 @@ final class BarButton: UIControl {
         if shows { paintLarge(into: list, scale: scale) }
         if !buttons, let v = topItem?.titleView { list.save(); list.transform(CGAffineTransform(translationX: v.frame.minX, y: v.frame.minY)); v.layer.writeOwn(into: list, scale: scale); list.restore() }
         if buttons { for p in lead + trail { p.paint(self, into: list) } }
-        if let at, let (s, l, f) = words(bounds.width - 32) {
+        if let at, let (s, l, f) = words(room) {
             Handover.small(hand.small, into: list) {
                 s.write(l, at: CGPoint(x: (at.x * scale).rounded() / scale, y: (at.y * scale).rounded() / scale), font: f, color: ink, into: list)
-                if let (a, u, f) = under(bounds.width - 32) { a.write(u, at: CGPoint(x: ((at.x + (l.size.width - u.size.width) / 2) * scale).rounded() / scale, y: ((at.y + l.size.height) * scale).rounded() / scale), font: f, color: Looks.ink(.secondaryLabel, traitCollection), into: list) }
+                if let (a, u, f) = under(room) { a.write(u, at: CGPoint(x: ((at.x + (l.size.width - u.size.width) / 2) * scale).rounded() / scale, y: ((at.y + l.size.height) * scale).rounded() / scale), font: f, color: Looks.ink(.secondaryLabel, traitCollection), into: list) }
             }
         }
     }
