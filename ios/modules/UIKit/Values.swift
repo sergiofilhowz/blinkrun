@@ -588,9 +588,13 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
         public override init() { super.init() }
         public convenience init(traitCollection t: UITraitCollection) { self.init(); traitCollection = t }
         public convenience init(locale l: Locale?) { self.init(); locale = l }
-        public func applying(_ other: Configuration?) -> Self { self }
-        public func withTraitCollection(_ t: UITraitCollection?) -> Self { traitCollection = t; return self }
-        public func withLocale(_ l: Locale?) -> Self { locale = l; return self }
+        /// What the other one says, and for the rest what this one does
+        public func applying(_ other: Configuration?) -> Self { with(other?.traitCollection ?? traitCollection, other?.locale ?? locale) }
+        public func withTraitCollection(_ t: UITraitCollection?) -> Self { with(t, locale) }
+        public func withLocale(_ l: Locale?) -> Self { with(traitCollection, l) }
+        /// Another one: who has this one keeps it as it is.
+        fileprivate func with(_ t: UITraitCollection?, _ l: Locale?) -> Self { let c = twin() as! Self; (c.traitCollection, c.locale) = (t, l); return c }
+        fileprivate func twin() -> Configuration { Configuration() }
         public func copy(with zone: NSZone?) -> Any { self }
     }
     public final class SymbolConfiguration: Configuration, @unchecked Sendable {
@@ -617,14 +621,14 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
         public convenience init(colorRenderingMode m: SymbolColorRenderingMode) { self.init(pointSize: 0); if m == .gradient { unready("a symbol in gradients of its colours, UIImage.SymbolConfiguration(colorRenderingMode: .gradient)") as Void } }
         /// What of its size, weight and scale it says: 17 points aren't the same as nothing.
         var given: Int { (pointSize > 0 ? 1 : 0) | (weight == .unspecified ? 0 : 2) | (scale.rawValue < 1 ? 0 : 4) }
-        public func configurationWithoutPointSizeAndWeight() -> Self { Self.init(0, .unspecified, scale, way, isMany, draws) }
-        public func configurationWithoutWeight() -> Self { Self.init(pointSize, .unspecified, scale, way, isMany, draws) }
-        public func configurationWithoutScale() -> Self { Self.init(pointSize, weight, .default, way, isMany, draws) }
+        public func configurationWithoutPointSizeAndWeight() -> Self { Self.init(0, .unspecified, scale, way, isMany, draws).with(traitCollection, locale) }
+        public func configurationWithoutWeight() -> Self { Self.init(pointSize, .unspecified, scale, way, isMany, draws).with(traitCollection, locale) }
+        public func configurationWithoutScale() -> Self { Self.init(pointSize, weight, .default, way, isMany, draws).with(traitCollection, locale) }
+        fileprivate override func twin() -> Configuration { Self.init(pointSize, weight, scale, way, isMany, draws) }
         required init(_ p: CGFloat, _ w: SymbolWeight, _ s: SymbolScale, _ i: Way?, _ m: Bool, _ d: Bool?) { (pointSize, weight, scale) = (p, w, s); super.init(); (way, isMany, draws) = (i, m, d) }
-        /// What the other one says, and for the rest what this one does
         public override func applying(_ other: Configuration?) -> Self {
-            guard let o = other as? SymbolConfiguration else { return self }
-            return Self.init(o.pointSize > 0 ? o.pointSize : pointSize, o.weight == .unspecified ? weight : o.weight, o.scale.rawValue < 1 ? scale : o.scale, o.way ?? way, o.isMany || isMany && o.way != .plain, o.draws ?? draws)
+            guard let o = other as? SymbolConfiguration else { return super.applying(other) }
+            return Self.init(o.pointSize > 0 ? o.pointSize : pointSize, o.weight == .unspecified ? weight : o.weight, o.scale.rawValue < 1 ? scale : o.scale, o.way ?? way, o.isMany || isMany && o.way != .plain, o.draws ?? draws).with(o.traitCollection ?? traitCollection, o.locale ?? locale)
         }
         public func isEqual(to o: SymbolConfiguration?) -> Bool { o.map { $0.pointSize == pointSize && $0.weight == weight && $0.scale == scale && $0.way == way && $0.isMany == isMany && $0.draws == draws } ?? false }
         public override func isEqual(_ o: Any?) -> Bool { isEqual(to: o as? SymbolConfiguration) }

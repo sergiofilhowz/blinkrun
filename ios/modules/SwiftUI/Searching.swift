@@ -209,7 +209,7 @@ struct SearchField: View {
         HStack(spacing: 0) {
             Image(systemName: "magnifyingglass").fontWeight(.medium).imageScale(.medium).frame(width: 20.667).padding(.leading, 12).padding(.trailing, 8).accessibilityHidden(true)
             ForEach(all) { one in TokenView(own: one.view, isPicked: picked && one.id == all.last?.id) }
-            Looking(hasTokens: !all.isEmpty, field: TextField(text: text, prompt: !all.isEmpty ? Text("") : prompt ?? Text(verbatim: String(system: "Search"))) { prompt ?? Text(verbatim: String(system: "Search")) }.focused($typing)).kept("wipes", wipes)
+            Looking(hasTokens: !all.isEmpty, field: TextField(text: text, prompt: !all.isEmpty ? Text("") : prompt ?? Text(verbatim: String(system: "Search", as: "tab"))) { prompt ?? Text(verbatim: String(system: "Search", as: "tab")) }.focused($typing)).kept("wipes", wipes)
             if hasAny {
                 Button { text.wrappedValue = ""; if !all.isEmpty { picked = false; tokens?.drop(nil) } } label: { Image(systemName: "xmark.circle.fill").imageScale(.medium).frame(width: 20, height: 20).padding(.leading, 6).padding(.trailing, isUp ? 14.333 : 13.333).frame(maxHeight: .infinity) }
                     .buttonStyle(QuietButtonStyle()).accessibilityLabel(String(system: "Clear text")).accessibilityIdentifier("")

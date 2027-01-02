@@ -241,6 +241,17 @@ white
 transparent
 remove
 drag
+account
+bookmark
+clock
+download
+favorite
+numbered list
+Search, image
+Edit, button
+Share, view
+No Results, configuration
+No Results, view
 <pt
 Cancel=Cancelar
 Done=OK
@@ -475,6 +486,12 @@ white=branco
 transparent=transparente
 remove=remover
 drag=arrastar
+account=conta
+bookmark=marcador de livro
+clock=relógio
+download=baixar
+favorite=favorito
+numbered list=lista numerada
 <pt_PT
 Save=Guardar
 Search=Pesquisar
@@ -585,6 +602,12 @@ Forward=Seguinte
 Back=Recuar
 brown=castanho
 gray=cinzento
+account=conta
+bookmark=marcador
+clock=relógio
+download=descarregar
+favorite=favorito
+numbered list=lista numerada
 <es
 Cancel=Cancelar
 Done=OK
@@ -819,6 +842,13 @@ white=blanco
 transparent=transparente
 remove=eliminar
 drag=arrastrar
+account=cuenta
+bookmark=marcador
+clock=reloj
+download=descargar
+favorite=favorito
+numbered list=lista numerada
+Search, image=Búsqueda
 <es_419
 Done=Listo
 Add=Agregar
@@ -860,6 +890,13 @@ No Results for “{0}”=No hay resultados sobre “{0}”
 drag=acción de arrastrar
 Forward=Adelante
 Section index=Índice de la sección
+account=cuenta
+bookmark=marcador
+clock=reloj
+download=descargar
+favorite=favorito
+numbered list=lista numerada
+Search, image=Buscar
 <fr
 Cancel=Annuler
 Done=OK
@@ -1096,6 +1133,12 @@ white=blanc
 transparent=transparent
 remove=supprimer
 drag=faire glisser
+account=compte
+bookmark=signet
+clock=horloge
+download=télécharger
+favorite=favori
+numbered list=liste numérotée
 <de
 Cancel=Abbrechen
 Done=Fertig
@@ -1331,6 +1374,13 @@ white=weiß
 transparent=transparent
 remove=entfernen
 drag=bewegen
+account=Account
+bookmark=Lesezeichen
+clock=Uhr
+download=Download
+favorite=Favorit
+numbered list=Nummerierte Liste
+No Results, configuration=Keine Treffer
 <it
 Cancel=Annulla
 Done=Fine
@@ -1565,6 +1615,12 @@ white=bianco
 transparent=trasparente
 remove=rimuovi
 drag=trascina
+bookmark=segnalibro
+clock=orologio
+favorite=preferito
+numbered list=elenco numerato
+account=account
+download=download
 <ja
 Cancel=キャンセル
 Done=完了
@@ -1801,6 +1857,12 @@ transparent=透明
 remove=削除
 drag=ドラッグ
 , =、
+account=アカウント
+bookmark=ブックマーク
+clock=時計
+download=ダウンロード
+favorite=お気に入り
+numbered list=番号付きリスト
 <ko
 Cancel=취소
 Done=완료
@@ -2035,6 +2097,12 @@ white=흰색
 transparent=투명
 remove=제거
 drag=드래그
+account=계정
+bookmark=북마크
+clock=시계
+download=다운로드
+favorite=즐겨찾기
+numbered list=번호 목록
 <zh
 Cancel=取消
 Done=完成
@@ -2270,6 +2338,12 @@ transparent=透明
 remove=移除
 drag=拖移
 , =、
+account=账户
+bookmark=书签
+clock=时钟
+download=下载
+favorite=个人收藏
+numbered list=编号列表
 <zh_Hant
 Cancel=取消
 Done=完成
@@ -2505,6 +2579,12 @@ transparent=透明
 , =、
 remove=移除
 drag=拖移
+account=帳號
+bookmark=書籤
+clock=時鐘
+download=下載
+favorite=喜好項目
+numbered list=編號列表
 <ar
 Cancel=إلغاء
 Done=تم
@@ -2741,6 +2821,7 @@ white=أبيض
 transparent=شفاف
 remove=إزالة
 drag=سحب
+bookmark=إشارة مرجعية
 <he
 Cancel=ביטול
 Done=סיום
@@ -2977,6 +3058,7 @@ remove=הסרה
 drag=גרירה
 , =‏, 
 {0}%=‏{0}
+bookmark=סימניה
 <ru
 Cancel=Отменить
 Done=Готово
@@ -3212,6 +3294,12 @@ white=белый
 transparent=прозрачный
 remove=удалить
 drag=перетянуть
+account=учетная запись
+bookmark=закладка
+clock=часы
+download=загрузить
+favorite=избранное
+numbered list=нумерованный список
 <nl
 Cancel=Annuleer
 Done=Gereed
@@ -3446,6 +3534,12 @@ white=wit
 transparent=transparant
 remove=verwijder
 drag=sleep
+bookmark=bladwijzer
+clock=klok
+favorite=favoriet
+numbered list=genummerde lijst
+account=account
+download=download
 <tr
 Cancel=Vazgeç
 Done=Bitti
@@ -3680,6 +3774,13 @@ white=beyaz
 transparent=saydam
 remove=sil
 drag=sürükle
+account=hesap
+bookmark=yer işareti
+clock=saat
+download=indir
+favorite=favori
+numbered list=numaralı liste
+Search, tab=Arayın
 <pl
 Cancel=Anuluj
 Done=Gotowe
@@ -3914,6 +4015,13 @@ white=biały
 transparent=przezroczysty
 remove=usuń
 drag=przeciągaj
+account=konto
+bookmark=zakładka
+clock=zegar
+download=pobierz
+favorite=dodaj do ulubionych
+numbered list=lista numerowana
+Edit, button=Edytuj
 <sv
 Cancel=Avbryt
 Done=Klar
@@ -4148,6 +4256,12 @@ white=vit
 transparent=genomskinlig
 remove=ta bort
 drag=dra
+account=konto
+bookmark=bokmärke
+clock=klocka
+download=hämta
+favorite=favorit
+numbered list=numrerad lista
 <da
 Cancel=Annuller
 Done=OK
@@ -4382,6 +4496,12 @@ white=hvid
 transparent=gennemsigtig
 remove=fjern
 drag=træk
+account=konto
+bookmark=bogmærke
+clock=ur
+download=hent
+favorite=favorit
+numbered list=nummereret liste
 <no
 Cancel=Avbryt
 Done=Ferdig
@@ -4616,6 +4736,12 @@ white=hvit
 transparent=gjennomsiktig
 remove=fjern
 drag=dra
+account=konto
+bookmark=bokmerke
+clock=klokke
+download=last ned
+favorite=favoritt
+numbered list=nummerert liste
 <fi
 Cancel=Kumoa
 Done=Valmis
@@ -4850,6 +4976,13 @@ white=valkoinen
 transparent=läpinäkyvä
 remove=poista
 drag=vedä
+account=tili
+bookmark=kirjanmerkki
+clock=kello
+download=lataa
+favorite=suosikki
+numbered list=numeroitu luettelo
+Search, tab=Haku
 <cs
 Cancel=Zrušit
 Done=Hotovo
@@ -5085,6 +5218,12 @@ transparent=průhledná
 More, tab=Další
 remove=odstranit
 drag=přetáhnout
+account=účet
+bookmark=záložka
+clock=hodiny
+download=stáhnout
+favorite=oblíbené
+numbered list=číslovaný seznam
 <uk
 Cancel=Скасувати
 Done=Готово
@@ -5319,6 +5458,13 @@ white=білий
 transparent=прозорий
 remove=вилучити
 drag=тягнути
+account=обліковий запис
+bookmark=закладка
+clock=годинник
+download=викачати
+favorite=улюблені
+numbered list=нумерований список
+No Results, view=Немає збігів
 <el
 Cancel=Ακύρωση
 Done=Τέλος
@@ -5553,6 +5699,14 @@ white=λευκό
 transparent=διαφανές
 remove=αφαίρεση
 drag=μεταφορά
+account=λογαριασμός
+bookmark=σελιδοδείκτης
+clock=ρολόι
+download=λήψη
+favorite=αγαπημένο
+numbered list=λίστα με αρίθμηση
+Edit, button=Αλλαγές
+Share, view=Κοινή Χρήση
 <hi
 Cancel=रद्द करें
 Done=पूर्ण
@@ -5787,6 +5941,12 @@ white=सफ़ेद
 transparent=पारदर्शी
 remove=हटाएँ
 drag=ड्रैग करें
+account=खाता
+bookmark=बुकमार्क
+clock=घड़ी
+download=डाउनलोड करें
+favorite=पसंदीदा
+numbered list=संख्या सूची
 <th
 Cancel=ยกเลิก
 Done=เสร็จสิ้น
@@ -6021,6 +6181,12 @@ white=สีขาว
 transparent=โปร่งใส
 remove=เอาออก
 drag=ลาก
+account=บัญชี
+bookmark=ที่คั่นหน้า
+clock=นาฬิกา
+download=ดาวน์โหลด
+favorite=รายการโปรด
+numbered list=ลิสต์ขึ้นต้นด้วยเลข
 <vi
 Cancel=Hủy
 Done=Xong
@@ -6255,6 +6421,12 @@ white=trắng
 transparent=trong suốt
 remove=xóa
 drag=kéo
+account=tài khoản
+bookmark=dấu trang
+clock=đồng hồ
+download=tải về
+favorite=mục ưa thích
+numbered list=danh sách đánh số
 <id
 Cancel=Batalkan
 Done=Selesai
@@ -6489,3 +6661,9 @@ white=putih
 transparent=transparan
 remove=hapus
 drag=seret
+account=akun
+bookmark=penanda
+clock=jam
+download=unduh
+favorite=favorit
+numbered list=daftar bernomor

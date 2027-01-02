@@ -41,7 +41,7 @@ import XCTest
         // The half of the day is before the hour, or a time before its day.
         XCTAssertEqual(wheels(.dateAndTime, "ko_KR"), ["11월 14일, 화 131", "오후 57", "10 o’clock 45", "13 minutes 50"])
         XCTAssertEqual(wheels(.dateAndTime, "vi_VN").map { $0.split(separator: " ")[0] }, ["22", "13", "Thứ"])
-        XCTAssertEqual(wheels(.dateAndTime, "ar_EG").map { String($0.reversed().drop { $0 != " " }.dropFirst().reversed()) }, ["ثلاثاء, ١٤ نوفمبر", "10 o’clock", "13 minutes", "م"])
+        XCTAssertEqual(wheels(.dateAndTime, "ar_EG").map { String($0.reversed().drop { $0 != " " }.dropFirst().reversed()) }, ["ثلاثاء, ١٤ نوفمبر", "10 o’clock", "١٣ minutes", "م"])
     }
     /// One that was given a date counts how late it is there.
     func testWheelsOfATimer() {

@@ -25,7 +25,9 @@
         if n.hasPrefix("/") { return Symbol(n).title }
         guard Symbol.isKnown(n) else { return n }
         if let w = lock.withLock({ known[n] }) { return w[keyPath: which] }
-        let low = sentence(n[...]), high = low.capitalized(with: Locale(identifier: "en")), own = String(system: high), w = own == high ? (high, low) : (own, own)
+        let low = sentence(n[...]), high = low.capitalized(with: Locale(identifier: "en")), own = String(system: high, as: "image"), view = String(system: high, as: "view"), its = String(system: low)
+        // Most are known in another language as they are in a bar, a few as what a button does.
+        let w = own != high ? (view == String(system: high) ? own : view, its == low ? own : its) : its != low ? (its.capitalized(with: Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en")), its) : (high, low)
         lock.withLock { known[n] = w }
         return w[keyPath: which]
     }
