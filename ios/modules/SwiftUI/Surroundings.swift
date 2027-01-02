@@ -51,7 +51,6 @@ public struct ToolbarLabelStyle: Equatable, Sendable {
 public struct WindowToolbarFullScreenVisibility: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), visible = Self(own: 1), onHover = Self(own: 2) }
 public struct DismissBehavior: Equatable, Sendable { let own: Int; public static let interactive = Self(own: 0), destructive = Self(own: 1) }
 public struct PresentationPlacement: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), leading = Self(own: 1), trailing = Self(own: 2), center = Self(own: 3) }
-public struct HandGestureShortcut: Hashable, Sendable { let own: Int; public static let primaryAction = Self(own: 0) }
 public struct ScrollContentOffsetAdjustmentBehavior: Equatable, Sendable { let own: Int; public static var automatic: Self { Self(own: 0) }; public static var disabled: Self { Self(own: 1) } }
 public enum HorizontalDirection: Int8, CaseIterable, Sendable {
     case leading, trailing
@@ -75,8 +74,6 @@ extension View {
     public nonisolated func typeSelectEquivalent(_ k: LocalizedStringKey) -> some View { self }
     @_disfavoredOverload public nonisolated func typeSelectEquivalent(_ k: LocalizedStringResource) -> some View { self }
     @_disfavoredOverload public nonisolated func typeSelectEquivalent<S: StringProtocol>(_ s: S) -> some View { self }
-    /// Two fingers of the hand that wears a watch.
-    public nonisolated func handGestureShortcut(_ s: HandGestureShortcut, isEnabled: Bool = true) -> some View { self }
     /// A name for what measures how an app is used, on watches and in its own records.
     public nonisolated func interactionActivityTrackingTag(_ t: String) -> some View { self }
 }

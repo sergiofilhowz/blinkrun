@@ -16,7 +16,7 @@ device and a filter's `inputExtent` may be a `CGRect`, older versions of swift-s
 | [combine-schedulers](https://github.com/pointfreeco/combine-schedulers) | 1.2.2 | 24 | 24 | 0 | |
 | [CombineExt](https://github.com/CombineCommunity/CombineExt) | 1.9.0 | 196 | 196 | 0 | |
 | [CoreStore](https://github.com/JohnEstropia/CoreStore) | 9.3.0 | 126 | 125 | 1 | It makes classes at run time (`objc_registerClassPair`), which isn't there |
-| [CryptoSwift](https://github.com/krzyzanowskim/CryptoSwift) | 1.10.0 | 212 | 212 | 0 | |
+| [CryptoSwift](https://github.com/krzyzanowskim/CryptoSwift) | 1.10.0 | 212 | 212 | 0 | About one key in 150 of `testRSAExternalRepresentationPrivate` fails, as on an iPhone: the package writes a zero too many before a number, and Apple refuses such a key too |
 | [DeepDiff](https://github.com/onmyway133/DeepDiff) | 2.3.3 | 52 | 52 | 0 | |
 | [Difference](https://github.com/krzysztofzablocki/Difference) | 1.1.0 | 26 | 26 | 0 | |
 | [DifferenceKit](https://github.com/ra1028/DifferenceKit) | 1.3.0 | 40 | 40 | 0 | |

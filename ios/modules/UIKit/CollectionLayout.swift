@@ -99,6 +99,7 @@ nonisolated struct Kept: Hashable { let kind: String?, isPlate: Bool, path: Inde
     // MARK: What is old
     /// It is to be prepared again.
     var isStale = true
+    func settles() { if isStale { isStale = false; prepare() } }
     open func invalidateLayout() { let c = (type(of: self).invalidationContextClass as! UICollectionViewLayoutInvalidationContext.Type).init(); c.invalidateEverything = true; invalidateLayout(with: c) }
     open func invalidateLayout(with c: UICollectionViewLayoutInvalidationContext) {
         isStale = true

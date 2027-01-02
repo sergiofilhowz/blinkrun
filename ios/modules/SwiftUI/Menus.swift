@@ -220,7 +220,7 @@ extension Menu: Made {
             // A tap does that, and who holds it gets the menu.
             let c = content, _ = MenuReader.shown?.takes(c, n)
             apart(Button(action: primary) { label }).kept("menuHeld", { [weak n] in n?.open(c) } as @MainActor () -> Void).kept("menu")
-        } else { let c = content, _ = MenuReader.shown?.takes(c, n); apart(Button(action: { [weak n] in n?.open(c) }) { label }).kept("menu") }
+        } else { let c = content, _ = MenuReader.shown?.takes(c, n); apart(Button(action: { [weak n] in n?.open(c) }) { label }).forMenu.kept("menu") }
     }
     private func erased<S: MenuStyle>(_ s: S, _ c: MenuStyleConfiguration) -> any View { Styled(kind: "menuStyle", style: s) { $0.makeBody(configuration: c) } }
 }

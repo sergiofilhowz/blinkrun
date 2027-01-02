@@ -100,4 +100,17 @@ import XCTest
         v.frame = CGRect(x: 0, y: 0, width: 20, height: 20)
         v.layer.render(in: CGContext(data: nil, width: 20, height: 20, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!)
     }
+    /// One that wants room around its words says so where its words are measured, and all that asks for its size hears it.
+    func testALabelWithRoomAround() {
+        final class Padded: UILabel {
+            override func drawText(in r: CGRect) { super.drawText(in: r.insetBy(dx: 12, dy: 5)) }
+            override func textRect(forBounds b: CGRect, limitedToNumberOfLines n: Int) -> CGRect { super.textRect(forBounds: b.insetBy(dx: 12, dy: 5), limitedToNumberOfLines: n).insetBy(dx: -12, dy: -5) }
+        }
+        let a = UILabel(), b = Padded()
+        for l in [a, b] { l.text = "Some words that take more than a line"; l.sizeToFit() }
+        XCTAssertEqual(b.bounds.width, a.bounds.width + 24)
+        XCTAssertEqual(b.intrinsicContentSize.height, a.intrinsicContentSize.height + 10)
+        for l in [a, b] { l.numberOfLines = 0 }
+        XCTAssertEqual(b.sizeThatFits(CGSize(width: 144, height: 0)).height, a.sizeThatFits(CGSize(width: 120, height: 0)).height + 10)
+    }
 }

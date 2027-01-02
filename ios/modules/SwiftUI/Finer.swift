@@ -53,7 +53,7 @@ public struct ReorderDifference<ItemID: Hashable, CollectionID: Hashable> {
     public let sources: [ItemID], destination: Destination
 }
 extension DynamicViewContent {
-    public nonisolated func reorderable<ID: Hashable>(collectionID: ID) -> some DynamicViewContent { kept("onDrag", Offer(provider: { unready("carrying something to another place of a reorderContainer") }, preview: nil, reorders: true)) }
+    public nonisolated func reorderable<ID: Hashable>(collectionID: ID) -> some DynamicViewContent { kept("onDrag", Offer(gives: { unready("carrying something to another place of a reorderContainer") }, preview: nil, reorders: true)) }
     public nonisolated func reorderable() -> some DynamicViewContent { reorderable(collectionID: 0) }
 }
 extension View {

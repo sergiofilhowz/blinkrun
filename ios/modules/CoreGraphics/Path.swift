@@ -202,8 +202,9 @@ public final class CGMutablePath: CGPath, @unchecked Sendable {
     public func addArc(center: CGPoint, radius: CGFloat, startAngle: CGFloat, endAngle: CGFloat, clockwise: Bool, transform t: CGAffineTransform = .identity) {
         var sweep = endAngle - startAngle
         if abs(sweep) < 2 * .pi || (sweep > 0) == clockwise {
-            sweep = sweep.truncatingRemainder(dividingBy: 2 * .pi)
-            if clockwise, sweep > 0 { sweep -= 2 * .pi } else if !clockwise, sweep < 0 { sweep += 2 * .pi }
+            // Once around is a whole circle, whichever way it goes.
+            let rest = sweep.truncatingRemainder(dividingBy: 2 * .pi)
+            sweep = clockwise && sweep > 0 ? rest - 2 * .pi : !clockwise && sweep < 0 ? rest + 2 * .pi : rest
         } else { sweep = clockwise ? -2 * .pi : 2 * .pi }
         let round = CGAffineTransform(a: radius, b: 0, c: 0, d: radius, tx: center.x, ty: center.y).concatenating(t), from = CGPoint(x: cos(startAngle), y: sin(startAngle)).applying(round)
         add(steps.isEmpty ? .move(from) : .line(from))

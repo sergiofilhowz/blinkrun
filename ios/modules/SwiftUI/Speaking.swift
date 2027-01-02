@@ -49,8 +49,15 @@ final class Voiced: UIAccessibilityElement {
 }
 extension Voiced: Lettered {
     var lettering: [Lettering] { box?.lettering ?? [] }
+    /// A button is looked at as a whole, but for one that is a row.
+    var wordsAt: CGRect? {
+        guard let box, more?.kind != .button && !accessibilityTraits.contains(.button) || box.node?.inList == true else { return nil }
+        let r = box.words.reduce(CGRect.null) { $0.union($1.seen($1.frame)) }
+        return r.isNull ? nil : r
+    }
 }
 extension Box {
+    fileprivate var words: [Box] { self is TextBox ? [self] : inside.flatMap(\.words) }
     /// Of all the words in it
     fileprivate var lettering: [Lettering] {
         guard let t = self as? TextBox else { return inside.flatMap(\.lettering) }

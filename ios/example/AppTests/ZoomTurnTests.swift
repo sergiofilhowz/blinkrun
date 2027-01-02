@@ -64,4 +64,20 @@ import XCTest
             XCTAssertNil(far.view.window)
         }
     }
+    /// What lies over the other screen meanwhile may be an effect.
+    func testOverWhatIsLeftBehind() {
+        let near = Near(), far = UIViewController(), nav = UINavigationController(rootViewController: near), w = UIWindow.ofThePhone(), o = UIViewController.Transition.ZoomOptions()
+        near.view.backgroundColor = .white
+        w.rootViewController = nav
+        w.makeKeyAndVisible()
+        w.layoutIfNeeded()
+        o.dimmingVisualEffect = UIBlurEffect(style: .systemThickMaterialDark)
+        far.preferredTransition = .zoom(options: o) { _ in near.small }
+        nav.pushViewController(far, animated: true)
+        turn(0.15)
+        let p = Pixels(UIGraphicsImageRenderer(size: w.bounds.size).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: false) })
+        XCTAssertLessThan(p.at(10, 860)[0], 200)
+        turn()
+        XCTAssertNotNil(far.view.window)
+    }
 }

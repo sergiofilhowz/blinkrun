@@ -67,11 +67,23 @@ extension UIPencilInteractionDelegate {
     open override func viewDidLoad() {
         super.viewDidLoad()
         let c = UIViewController(), n = UINavigationController(rootViewController: c)
-        c.title = String(system: "Dictionary")
+        c.title = term
         c.view.backgroundColor = .systemBackground
-        c.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [unowned self] _ in dismiss(animated: true) })
+        let x = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [unowned self] _ in dismiss(animated: true) })
+        (x.accessibilityIdentifier, x.accessibilityLabel) = ("DDUIDone", "close")
+        c.navigationItem.rightBarButtonItem = x
         var none = UIContentUnavailableConfiguration.empty()
-        (none.text, none.secondaryText) = (String(system: "No Content Found"), "There is no definition of “\(term)” on this phone.")
+        none.text = String(system: "No Content Found")
+        none.textProperties.font = .systemFont(ofSize: 22, weight: .bold)
+        (none.textToButtonPadding, none.buttonToSecondaryButtonPadding, c.additionalSafeAreaInsets.top) = (13, 1, 20 / 3)
+        none.button.title = String(system: "Search Web")
+        none.buttonProperties.primaryAction = UIAction { [term] _ in
+            var u = URLComponents(string: "x-web-search://")!
+            u.query = term
+            u.url.map { UIApplication.shared.open($0) }
+        }
+        none.secondaryButton.title = String(system: "Manage Dictionaries")
+        none.secondaryButtonProperties.primaryAction = UIAction { _ in unready("the settings of dictionaries") }
         c.contentUnavailableConfiguration = none
         addChild(n)
         (n.view.frame, n.view.autoresizingMask) = (view.bounds, [.flexibleWidth, .flexibleHeight])

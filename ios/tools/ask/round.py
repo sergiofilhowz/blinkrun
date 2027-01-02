@@ -87,6 +87,9 @@ def together(*calls):
 WRITABLE = ("D5BABC67-9F52-463A-A48A-803E9C8B8C1C", "D4F0F897-7E1A-4731-B6B5-08E93F938861")
 WANTED = ((".GlobalPreferences", "AppleLocale", "en_US", ("en_US",)), (".GlobalPreferences", "AppleLanguages", ["en-US"], ("-array", "en-US")),
           ("com.apple.keyboard.preferences", "DidShowContinuousPathIntroduction", True, ("-bool", "true")))
+# Who presses the keys of a keyboard (`typeKey`) at the end of this round, all together and on the second phone, which somebody has to erase after that.
+LAST = (lambda at: read(at).split() if os.path.exists(at) else [])(os.path.join(os.path.dirname(os.path.abspath(__file__)), "last.txt"))
+LOOK = "ios-ask-fresh"  # the question that an erased phone has to answer first
 KEYBOARDS = {"ar": "ar@sw=Arabic;hw=Automatic", "he": "he_IL@sw=Hebrew;hw=Automatic", "emoji": "emoji@sw=Emoji"}
 
 
@@ -142,7 +145,11 @@ class Phone:
 
     def marked(self):
         """Once a test has pressed the keys of a keyboard (`typeKey`), the phone remembers that it has one, and from its next start on it shows none of its own."""
-        return bool(self.keeps("com.apple.keyboard.preferences", "HardwareKeyboardLastSeen"))
+        return os.path.exists(self.keyed()) or bool(self.keeps("com.apple.keyboard.preferences", "HardwareKeyboardLastSeen"))
+
+    def keyed(self):
+        """Is there from when the keys were pressed until somebody has erased the phone: what it writes down itself may take a while."""
+        return os.path.join(BUILD, "keys-" + self.letter)
 
     def defaults(self, *asked):
         """`defaults` inside the phone, several at once: each is (what, file, key, value…). What they say, or None where it isn't there."""
@@ -224,7 +231,9 @@ def phones():
             letter, udid, how, name = l.split(None, 3)
             p = Phone(letter, udid, name.strip())
             p.trial = how == "trial"
-            if p.is_ours():
+            if p.is_ours() and p.marked() and PHONES:
+                say("%s has seen a keyboard with keys and shows none of its own: it takes no part until it's erased" % letter)
+            elif p.is_ours():
                 PHONES.append(p)
             else:
                 say("there is no simulator %s (%s, %s)" % (letter, name.strip(), udid))
@@ -655,6 +664,11 @@ SYSTEMS = re.compile(r"""UIActivityViewController|ShareLink|file(Importer|Export
     |SFSafari|ASWebAuth|request\w*Authorization|requestAccess|MF(Mail|Message)Compose|QLPreview|quickLookPreview|UIPasteControl|PasteButton|springboard|InterruptionMonitor|Apple(Languages|Locale)""", re.X)
 
 
+def last(name):
+    """Whether it may press the keys of a keyboard at the end of this round."""
+    return len(PHONES) > 1 and name in LAST
+
+
 def kept(folder):
     """Why a question has to wait for more than its turn, or None."""
     at = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hold.txt")
@@ -664,6 +678,8 @@ def kept(folder):
     if any(fnmatch.fnmatch(os.path.basename(folder), h) for h in listed):
         return "hold.txt"
     said = "\n".join(read(f) for end in ("swift", "html", "htm", "js") for f in glob.glob(os.path.join(folder, "**/*." + end), recursive=True))
+    if last(os.path.basename(folder)):
+        return None
     if re.search(r"\btypeKey\b", said):
         return "it uses typeKey, after which a phone shows no keyboard of its own any more"
     if os.path.isdir(os.path.join(folder, "Project")) and "XCUIApplication" not in said:  # words for the compiler: nobody opens its app
@@ -871,9 +887,30 @@ def ready(phone, errand):
     return errand
 
 
+def proven(phone, errands):
+    """Once it has been erased a phone does nothing for others before LOOK has found en_US, 9:41 and a keyboard with its suggestions on it."""
+    new = os.path.join(BUILD, "erased-" + phone.letter)
+    if not os.path.exists(new):
+        return True
+    first = [e for e in errands.all if e[0].name == LOOK]
+    if first:
+        with errands.lock:
+            errands.all = [e for e in errands.all if e[0].name != LOOK]
+        ready(phone, (first, 0, False))
+        chunk(phone, [(q, [u for u, _ in us]) for q, us, *_ in first])
+    at = os.path.join(OUT, LOOK, "look.ask.txt")
+    good = bool(first) and os.path.exists(at) and "all as it should be" in read(at)
+    say("%s was erased, and %s" % (phone.letter, "is as it should be" if good else "isn't as it should be: it rests" if first else "nobody has asked %s of it yet: it rests" % LOOK))
+    if good:
+        os.unlink(new)
+    phone.resting = not good
+    return good
+
+
 def serve(phone, errands):
     """One phone's work. While it does one part, the apps of the next one are put on it."""
     phone.opening.join()
+    proven(phone, errands)
     phone.busy, phone.ahead, phone.wants = False, 0, phone.dark
     try:
         with ThreadPoolExecutor(1) as beside:
@@ -951,6 +988,8 @@ def work(questions):
         watching.start()
         for p in PHONES:
             p.has = set()
+        keys = [q for q in good if last(q.name)]
+        good = [q for q in good if q not in keys]
         while good and (first or passed() + 30 + min(sec for q in good for _, sec in units(q)) < SOFT + 60):
             able = [p for p in PHONES if not p.resting and not p.trial and p.falls < 3]
             time_ = sum(max(0, (soft if p is one else SOFT) + 30 - passed()) for p in able)
@@ -973,9 +1012,17 @@ def work(questions):
             good = [q for q in good if units(q)]
             if sum(len(units(q)) for q in good) == had:
                 break
+        keys = [(q, [u for u, _ in units(q)]) for q in keys if units(q)]
+        if len(keys) == len(LAST) and keys and not PHONES[1].resting and passed() + sum(expected(q) for q, _ in keys) < HARD - 90:
+            say("%s: last of all %s, which press the keys of a keyboard" % (PHONES[1].letter, ", ".join(q.name for q, _ in keys)))
+            PHONES[1].resting = True
+            write(PHONES[1].keyed(), "")
+            ready(PHONES[1], ([(q,) for q, _ in keys], 0, False))
+            PHONES[1].turn(False)
+            chunk(PHONES[1], keys)
         over.set()
         watching.join()
-        rest += good
+        rest += good + [q for q, _ in keys if units(q)]
     if urgent or others:
         one.opening.join()
         projects()

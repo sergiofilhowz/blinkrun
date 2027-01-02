@@ -143,8 +143,9 @@ class ScrollNode: OneNode, Scrolls {
         // It gives way at its ends though all of it is to be seen, unless the app wants that by its size.
         (view.alwaysBounceVertical, view.alwaysBounceHorizontal) = (a.contains(.vertical) && env.verticalScrollBounceBehavior != .basedOnSize, a.contains(.horizontal) && env.horizontalScrollBounceBehavior != .basedOnSize)
         behavior = env.told("scrollTargetBehavior")
+        if let any = behavior as? AnyScrollTargetBehavior { behavior = any.own }
         view.isPagingEnabled = behavior is PagingScrollTargetBehavior
-        view.decelerationRate = behavior is ViewAlignedScrollTargetBehavior ? .fast : .normal
+        view.decelerationRate = behavior?.properties(context: ScrollTargetBehaviorPropertiesContext(environment: env, axes: axes)).limitsScrolls == true ? .fast : .normal
         phases = (env[told: "onScrollPhaseChange"] ?? []).compactMap { ($0 as? [Any])?.first }
         wants = (env[told: "defaultScrollAnchor"] ?? []).compactMap { $0 as? [Any] }.map { ($0.count > 1 ? $0[1] as? ScrollAnchorRole : nil, $0[0] as? UnitPoint) }
         refresh = env[told: "refreshable"]?.first as? @Sendable () async -> Void

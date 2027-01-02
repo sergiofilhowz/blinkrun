@@ -351,7 +351,9 @@ extension StringProtocol {
         if a.utf8.elementsEqual(b.utf8) { return .orderedSame }
         let turkish = o.contains(.caseInsensitive) && ["tr", "az"].contains(locale.held.language ?? "") ? locale : nil
         let (i, j, over) = turkish != nil ? a.parting(b, o, turkish) : a.quickly(b, o) ?? a.parting(b, o, nil)
-        let r = over ?? _native_collate(i > 0 ? String(a.utf8.dropFirst(i))! : a, j > 0 ? String(b.utf8.dropFirst(j))! : b, locale.held.order, o.native | (o.contains(.numeric) ? 8 : 0))
+        var r = over ?? _native_collate(i > 0 ? String(a.utf8.dropFirst(i))! : a, j > 0 ? String(b.utf8.dropFirst(j))! : b, locale.held.order, o.native | (o.contains(.numeric) ? 8 : 0))
+        // The marks that count are those of scripts after Cyrillic.
+        if r == 0, over == nil, o.contains(.diacriticInsensitive), a.unicodeScalars.contains(where: { $0.value >= 0x510 }) || b.unicodeScalars.contains(where: { $0.value >= 0x510 }) { r = _native_collate(a, b, locale.held.order, o.subtracting(.diacriticInsensitive).native | (o.contains(.numeric) ? 8 : 0)) }
         let forced = o.contains(.forcedOrdering)
         if r != 0, over == nil || !forced { return r < 0 ? .orderedAscending : .orderedDescending }
         guard forced else { return .orderedSame }

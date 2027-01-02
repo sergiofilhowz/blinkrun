@@ -17,9 +17,9 @@ public struct GestureMask: OptionSet, Sendable { public let rawValue: UInt32; pu
 }
 extension GestureState where Value: ExpressibleByNilLiteral { public init() { self.init(wrappedValue: nil) }; public init(resetTransaction: Transaction) { self.init(wrappedValue: nil, resetTransaction: resetTransaction) }; public init(reset: @escaping (Value, inout Transaction) -> Void) { self.init(wrappedValue: nil, reset: reset) } }
 
-public struct TapGesture: BasicGesture, Sendable { public typealias Value = Void; public var count: Int; public nonisolated init(count: Int = 1) { self.count = count } }
-public struct SpatialTapGesture: BasicGesture { public struct Value: Equatable, Sendable { public var location: CGPoint }; let count: Int, space: any CoordinateSpaceProtocol; public nonisolated init(count: Int = 1, coordinateSpace: some CoordinateSpaceProtocol = .local) { (self.count, space) = (count, coordinateSpace) } }
-public struct LongPressGesture: BasicGesture, Sendable { public typealias Value = Bool; public var minimumDuration: Double, maximumDistance: CGFloat; public nonisolated init(minimumDuration: Double = 0.5, maximumDistance: CGFloat = 10) { (self.minimumDuration, self.maximumDistance) = (minimumDuration, maximumDistance) } }
+public struct TapGesture: BasicGesture, Sendable { public typealias Value = Void; public var count: Int; var kinds = GestureInputKinds.all; public nonisolated init(count: Int = 1) { self.count = count } }
+public struct SpatialTapGesture: BasicGesture { public struct Value: Equatable, Sendable { public var location: CGPoint }; let count: Int, space: any CoordinateSpaceProtocol; var kinds = GestureInputKinds.all; public nonisolated init(count: Int = 1, coordinateSpace: some CoordinateSpaceProtocol = .local) { (self.count, space) = (count, coordinateSpace) } }
+public struct LongPressGesture: BasicGesture, Sendable { public typealias Value = Bool; public var minimumDuration: Double, maximumDistance: CGFloat; var kinds = GestureInputKinds.all; public nonisolated init(minimumDuration: Double = 0.5, maximumDistance: CGFloat = 10) { (self.minimumDuration, self.maximumDistance) = (minimumDuration, maximumDistance) } }
 @MainActor @preconcurrency public struct DragGesture: BasicGesture {
     public struct Value: Equatable, Sendable {
         public var time: Date, location: CGPoint, startLocation: CGPoint, velocity: CGSize
@@ -29,18 +29,19 @@ public struct LongPressGesture: BasicGesture, Sendable { public typealias Value 
         public var predictedEndTranslation: CGSize { CGSize(width: predictedEndLocation.x - startLocation.x, height: predictedEndLocation.y - startLocation.y) }
     }
     public var minimumDistance: CGFloat, space: any CoordinateSpaceProtocol
+    var kinds = GestureInputKinds.all
     public nonisolated init(minimumDistance: CGFloat = 10, coordinateSpace: some CoordinateSpaceProtocol = .local) { (self.minimumDistance, space) = (minimumDistance, coordinateSpace) }
     @_disfavoredOverload public nonisolated init(minimumDistance: CGFloat = 10, coordinateSpace: CoordinateSpace) { (self.minimumDistance, space) = (minimumDistance, NamedCoordinateSpace(own: coordinateSpace)) }
 }
-public struct MagnifyGesture: BasicGesture { public struct Value: Equatable, Sendable { public var time: Date, magnification: CGFloat, velocity: CGFloat, startAnchor: UnitPoint, startLocation: CGPoint }; public var minimumScaleDelta: CGFloat; public nonisolated init(minimumScaleDelta: CGFloat = 0.01) { self.minimumScaleDelta = minimumScaleDelta } }
+public struct MagnifyGesture: BasicGesture { public struct Value: Equatable, Sendable { public var time: Date, magnification: CGFloat, velocity: CGFloat, startAnchor: UnitPoint, startLocation: CGPoint }; public var minimumScaleDelta: CGFloat; var kinds = GestureInputKinds.all; public nonisolated init(minimumScaleDelta: CGFloat = 0.01) { self.minimumScaleDelta = minimumScaleDelta } }
 public struct MagnificationGesture: BasicGesture { public typealias Value = CGFloat; public var minimumScaleDelta: CGFloat; public nonisolated init(minimumScaleDelta: CGFloat = 0.01) { self.minimumScaleDelta = minimumScaleDelta } }
-public struct RotateGesture: BasicGesture { public struct Value: Equatable, Sendable { public var time: Date, rotation: Angle, velocity: Angle, startAnchor: UnitPoint, startLocation: CGPoint }; public var minimumAngleDelta: Angle; public nonisolated init(minimumAngleDelta: Angle = .degrees(1)) { self.minimumAngleDelta = minimumAngleDelta } }
+public struct RotateGesture: BasicGesture { public struct Value: Equatable, Sendable { public var time: Date, rotation: Angle, velocity: Angle, startAnchor: UnitPoint, startLocation: CGPoint }; public var minimumAngleDelta: Angle; var kinds = GestureInputKinds.all; public nonisolated init(minimumAngleDelta: Angle = .degrees(1)) { self.minimumAngleDelta = minimumAngleDelta } }
 public struct RotationGesture: BasicGesture { public typealias Value = Angle; public var minimumAngleDelta: Angle; public nonisolated init(minimumAngleDelta: Angle = .degrees(1)) { self.minimumAngleDelta = minimumAngleDelta } }
 
 /// A gesture with what it calls.
 public struct Heard<G: Gesture>: BasicGesture { public typealias Value = G.Value; let own: G, name: String, call: Any }
 public struct MappedGesture<G: Gesture, Value>: BasicGesture { let own: G, map: (G.Value) -> Value }
-public struct GestureStateGesture<Base: Gesture, State>: BasicGesture { public typealias Value = Base.Value; let own: Base, state: GestureState<State>, change: (Base.Value, inout State, inout Transaction) -> Void }
+public struct GestureStateGesture<Base: Gesture, State>: BasicGesture { public typealias Value = Base.Value; public var base: Base, state: GestureState<State>, body: (Base.Value, inout State, inout Transaction) -> Void; public nonisolated init(base: Base, state: GestureState<State>, body: @escaping (Base.Value, inout State, inout Transaction) -> Void) { (self.base, self.state, self.body) = (base, state, body) } }
 public struct SimultaneousGesture<First: Gesture, Second: Gesture>: BasicGesture { public struct Value { public var first: First.Value?, second: Second.Value? }; public var first: First, second: Second; public nonisolated init(_ a: First, _ b: Second) { (first, second) = (a, b) } }
 public struct SequenceGesture<First: Gesture, Second: Gesture>: BasicGesture { public enum Value { case first(First.Value), second(First.Value, Second.Value?) }; public var first: First, second: Second; public nonisolated init(_ a: First, _ b: Second) { (first, second) = (a, b) } }
 extension SequenceGesture.Value: Equatable where First.Value: Equatable, Second.Value: Equatable {}
@@ -49,7 +50,7 @@ extension Gesture {
     public nonisolated func onChanged(_ f: @escaping (Value) -> Void) -> Heard<Self> where Value: Equatable { Heard(own: self, name: "onChanged", call: f) }
     public nonisolated func onEnded(_ f: @escaping (Value) -> Void) -> Heard<Self> { Heard(own: self, name: "onEnded", call: f) }
     public nonisolated func map<T>(_ f: @escaping (Value) -> T) -> MappedGesture<Self, T> { MappedGesture(own: self, map: f) }
-    public nonisolated func updating<S>(_ s: GestureState<S>, body: @escaping (Value, inout S, inout Transaction) -> Void) -> GestureStateGesture<Self, S> { GestureStateGesture(own: self, state: s, change: body) }
+    public nonisolated func updating<S>(_ s: GestureState<S>, body: @escaping (Value, inout S, inout Transaction) -> Void) -> GestureStateGesture<Self, S> { GestureStateGesture(base: self, state: s, body: body) }
     public nonisolated func simultaneously<G: Gesture>(with g: G) -> SimultaneousGesture<Self, G> { SimultaneousGesture(self, g) }
     public nonisolated func sequenced<G: Gesture>(before g: G) -> SequenceGesture<Self, G> { SequenceGesture(self, g) }
     public nonisolated func exclusively<G: Gesture>(before g: G) -> ExclusiveGesture<Self, G> { ExclusiveGesture(self, g) }
@@ -72,7 +73,6 @@ public struct KeyEquivalent: Hashable, ExpressibleByExtendedGraphemeClusterLiter
 public struct KeyboardShortcut: Hashable, Sendable { public enum Localization: Hashable, Sendable { case automatic, withoutMirroring, custom }; public var key: KeyEquivalent, modifiers: EventModifiers, localization = Localization.automatic; public init(_ k: KeyEquivalent, modifiers: EventModifiers = .command, localization: Localization = .automatic) { (key, self.modifiers, self.localization) = (k, modifiers, localization) }; public static let defaultAction = Self(.return, modifiers: []), cancelAction = Self(.escape, modifiers: []) }
 public struct KeyPress: Sendable { public struct Phases: OptionSet, Sendable, Hashable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let down = Self(rawValue: 1), `repeat` = Self(rawValue: 2), up = Self(rawValue: 4), all: Self = [.down, .repeat, .up] }; public enum Result: Sendable { case handled, ignored }; public let phase: Phases, key: KeyEquivalent, characters: String, modifiers: EventModifiers }
 public enum HoverPhase: Equatable, Sendable { case active(CGPoint), ended }
-public struct HoverEffect: Sendable { let own: Int; public static let automatic = Self(own: 0), highlight = Self(own: 1), lift = Self(own: 2) }
 public struct DefaultFocusEvaluationPriority: Sendable { let own: Int; public static let automatic = Self(own: 0), userInitiated = Self(own: 1) }
 public struct FocusInteractions: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let activate = Self(rawValue: 1), edit = Self(rawValue: 2), automatic: Self = [.activate, .edit] }
 
