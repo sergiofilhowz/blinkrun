@@ -33,6 +33,7 @@ pub struct Typefaces {
     pub given: String,
     pub sans: List<u8>,
     pub mono: List<u8>,
+    pub serifs: gfx::SerifFiles,
 }
 
 // What the thread of the pages has from the app.

@@ -146,6 +146,29 @@ import XCTest
         }
         XCTAssertEqual(wide("ก", .systemFont(ofSize: 17, weight: .light)), 10.2, accuracy: 0.02)
     }
+    /// Whatever fonts the machine has, and small ones are higher in small sizes.
+    func testLettersWithSerifsHaveThem() {
+        func ink(_ s: String, _ f: UIFont) -> [Int] {
+            let size = CGSize(width: f.pointSize * 2, height: f.pointSize * 2), format = UIGraphicsImageRendererFormat()
+            (format.scale, format.opaque) = (4, true)
+            let p = Pixels(UIGraphicsImageRenderer(size: size, format: format).image { c in
+                UIColor.white.setFill()
+                c.fill(CGRect(origin: .zero, size: size))
+                (s as NSString).draw(at: CGPoint(x: f.pointSize / 2, y: 0), withAttributes: [.font: f])
+            })
+            let rows = (0..<p.height).map { y in (0..<p.width).reduce(0) { n, x in n + (p.bytes[(y * p.width + x) * 4] < 128 ? 1 : 0) } }
+            return Array(rows.drop { $0 == 0 }.prefix { $0 > 0 })
+        }
+        func design(_ size: CGFloat, _ traits: UIFontDescriptor.SymbolicTraits = []) -> UIFont { UIFont(descriptor: UIFont.systemFont(ofSize: size).fontDescriptor.withDesign(.serif)!.withSymbolicTraits(traits)!, size: size) }
+        for f in [design(48), design(48, .traitBold), UIFont(name: "Georgia", size: 48)!, UIFont(name: "TimesNewRomanPSMT", size: 48)!, UIFont(name: "TimesNewRomanPS-BoldMT", size: 48)!, UIFont(name: "Palatino-Roman", size: 48)!] {
+            let i = ink("I", f)
+            XCTAssertGreaterThan(i[2], i[i.count / 2] * 3 / 2, f.fontName)
+            XCTAssertEqual(CGFloat(i.count) / 4, f.capHeight, accuracy: 0.6, f.fontName)
+        }
+        let plain = ink("I", .systemFont(ofSize: 48))
+        XCTAssertEqual(plain[2], plain[plain.count / 2])
+        for f in [design(11), design(17), design(48), design(48, .traitItalic), UIFont(name: "TimesNewRomanPSMT", size: 48)!] { XCTAssertEqual(CGFloat(ink("x", f).count) / 4, f.xHeight, accuracy: 0.6, "\(f.fontName) \(f.pointSize)") }
+    }
     /// The rounded font and the one with serifs have signs and Cyrillic letters of their own.
     func testSignsAndLettersOfTheOtherDesigns() {
         func font(_ design: UIFontDescriptor.SystemDesign, _ size: CGFloat, _ weight: UIFont.Weight = .regular) -> UIFont { UIFont(descriptor: UIFont.systemFont(ofSize: size, weight: weight).fontDescriptor.withDesign(design)!, size: size) }

@@ -45,6 +45,7 @@ Toolkit (http://www.openssl.org/), cryptographic software written by Eric Young 
 | Standards of the [W3C](https://www.w3.org), SVG's reference code for `feTurbulence` among them | Interfaces in `packages/web/src/idl_*.kova`, `packages/gfx/src/noise.kova` | [W3C](#w3c) |
 | Standards of the [WHATWG](https://whatwg.org), and [web-platform-tests](https://github.com/web-platform-tests/wpt), which has the interfaces of all | Interfaces in `packages/web/src/idl_*.kova`, names of characters in `packages/dom/src/html/entities.kova`, labels of encodings in `packages/charset` | [BSD-3-Clause](#whatwg-and-web-platform-tests) |
 | [Inter](https://github.com/rsms/inter), © 2020 The Inter Project Authors, and [Geist Mono](https://github.com/vercel/geist-font), © 2024 The Geist Project Authors | The letters that stand in for an iPhone's own, unchanged as Google Fonts has them: `packages/ios/fonts` | [OFL 1.1](#sil-open-font-license) |
+| [Source Serif 4](https://github.com/adobe-fonts/source-serif), © 2014 The Source Serif 4 Project Authors, and [Liberation Serif](https://github.com/liberationfonts/liberation-fonts) 2.1, © 2010 Google and © 2012 Red Hat | The letters with serifs, `Serif*.woff` and `Roman*.woff` in `packages/ios/fonts`: cut by `packages/ios/tools/serifs.py` to Latin, Greek and Cyrillic without hints, and named otherwise | [OFL 1.1](#sil-open-font-license) |
 | [Swift](https://github.com/swiftlang/swift) 6.4, © 2014-2026 Apple Inc. and the Swift project authors | The words in which the compiler refuses a program, and the rules of who may use what of an actor, which follow `lib/Sema/TypeCheckConcurrency.cpp`: `packages/swift/src/lang` | [Apache 2.0 with the Runtime Library Exception](#apache-license-20) |
 | [Node.js](https://nodejs.org) | Its modules are written anew; messages, codes and the layout of `util.inspect` are its own: `packages/play/lib/node` | [MIT](#nodejs) |
 
@@ -4195,7 +4196,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## SIL Open Font License
 
-Inter: Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter). Geist Mono: Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git).
+Inter: Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter). Geist Mono: Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git). Source Serif 4: Copyright 2014 The Source Serif 4 Project Authors (https://github.com/adobe-fonts/source-serif). Liberation Serif: Digitized data copyright (c) 2010 Google Corporation with Reserved Font Arimo, Tinos and Cousine. Copyright (c) 2012 Red Hat, Inc. with Reserved Font Name Liberation.
 
 ```text
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

@@ -156,11 +156,15 @@ fn (e: mut Engine)->take_letters(r: mut Reader) {
     }
     let sans: List<u8> = mem::replace(mut e.line.fonts.sans, List<u8>.new())
     let mono: List<u8> = mem::replace(mut e.line.fonts.mono, List<u8>.new())
+    let none = gfx::SerifFiles{ roman: List<List<u8>>.new(), serif: List<List<u8>>.new() }
+    let serifs: gfx::SerifFiles = mem::replace(mut e.line.fonts.serifs, own none)
     var widths: ?gfx::LetterWidths = null
     if e.line.fonts.given == "" {
         widths = own letters
     }
-    if e.machine.fonts != null && e.machine.fonts->be_phone(own sans, own mono, own widths) {}
+    if e.machine.fonts != null {
+        if e.machine.fonts->be_phone(own sans, own mono, own serifs, own widths) {}
+    }
 }
 
 fn (e: mut Engine)->serve(io: std::Io) {
