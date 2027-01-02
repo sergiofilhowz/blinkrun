@@ -280,6 +280,13 @@ import CoreGraphics
     open var accessibilityAttributedUserInputLabels: [NSAttributedString]! { get { hear(\.spoken) } set { say(\.spoken, newValue) } }
     open var accessibilityUserInputLabels: [String]! { get { hear(\.spoken)?.map(\.string) } set { say(\.spoken, newValue?.map(\.spoken)) } }
     open var accessibilityIgnoresInvertColors: Bool { get { heardAs?.keepsColours ?? false } set { if newValue || heardAs != nil { if heardAs == nil { heardAs = Told() }; heardAs!.keepsColours = newValue } } }
+    open var accessibilityNextTextNavigationElement: Any? { get { hear(\.after) } set { say(\.after, newValue) } }
+    open var accessibilityPreviousTextNavigationElement: Any? { get { hear(\.before) } set { say(\.before, newValue) } }
+    open var accessibilityDragSourceDescriptors: [UIAccessibilityLocationDescriptor]? { get { hear(\.picked) } set { say(\.picked, newValue) } }
+    open var accessibilityDropPointDescriptors: [UIAccessibilityLocationDescriptor]? { get { hear(\.dropped) } set { say(\.dropped, newValue) } }
+    open var accessibilityTextInputResponder: (any UITextInput)? { get { heardAs.flatMap { $0.writesAsked?() ?? $0.writes } } set { if heardAs == nil { heardAs = Told() }; heardAs!.writes = newValue } }
+    open func accessibilityZoomIn(at point: CGPoint) -> Bool { false }
+    open func accessibilityZoomOut(at point: CGPoint) -> Bool { false }
     open func accessibilityActivate() -> Bool { heardAs?.whenActed?() ?? false }
     open func accessibilityIncrement() { heardAs?.up?() }
     open func accessibilityDecrement() { heardAs?.down?() }

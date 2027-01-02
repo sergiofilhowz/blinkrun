@@ -4,6 +4,7 @@ public struct SwiftDataError: Error, Hashable, Sendable {
     enum _Error: Hashable { case backwardMigration, configurationFileNameContainsInvalidCharacters, configurationFileNameTooLong, configurationSchemaNotFoundInContainerSchema, duplicateConfiguration, historyTokenExpired, includePendingChangesWithBatchSize, invalidTransactionFetchRequest, loadIssueModelContainer, missingModelContext, modelValidationFailure, sortingPendingChangesWithIdentifiers, unknownSchema, unsupportedKeyPath, unsupportedPredicate, unsupportedSortDescriptor }
     let _error: _Error
     var _explanation: String?, _underlyingCocoaError: CocoaError?
+    public static func _refusing(_ e: _Unsupported) -> Self { Self(_error: .unsupportedPredicate, _explanation: e.why.map { "Unsupported Predicate: \($0)" }) }
     public static let backwardMigration = Self(_error: .backwardMigration), configurationFileNameContainsInvalidCharacters = Self(_error: .configurationFileNameContainsInvalidCharacters), configurationFileNameTooLong = Self(_error: .configurationFileNameTooLong)
     public static let configurationSchemaNotFoundInContainerSchema = Self(_error: .configurationSchemaNotFoundInContainerSchema), duplicateConfiguration = Self(_error: .duplicateConfiguration), historyTokenExpired = Self(_error: .historyTokenExpired)
     public static let includePendingChangesWithBatchSize = Self(_error: .includePendingChangesWithBatchSize), invalidTransactionFetchRequest = Self(_error: .invalidTransactionFetchRequest), loadIssueModelContainer = Self(_error: .loadIssueModelContainer)

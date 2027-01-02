@@ -51,7 +51,6 @@ public struct ToolbarLabelStyle: Equatable, Sendable {
 public struct WindowToolbarFullScreenVisibility: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), visible = Self(own: 1), onHover = Self(own: 2) }
 public struct DismissBehavior: Equatable, Sendable { let own: Int; public static let interactive = Self(own: 0), destructive = Self(own: 1) }
 public struct PresentationPlacement: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), leading = Self(own: 1), trailing = Self(own: 2), center = Self(own: 3) }
-public struct ScrollContentOffsetAdjustmentBehavior: Equatable, Sendable { let own: Int; public static var automatic: Self { Self(own: 0) }; public static var disabled: Self { Self(own: 1) } }
 public enum HorizontalDirection: Int8, CaseIterable, Sendable {
     case leading, trailing
     public struct Set: OptionSet, Sendable { public let rawValue: Int8; public init(rawValue: Int8) { self.rawValue = rawValue }; public init(_ d: HorizontalDirection) { rawValue = 1 << d.rawValue }; public static let leading = Self(.leading), trailing = Self(.trailing), all: Self = [.leading, .trailing] }
@@ -79,8 +78,5 @@ extension View {
 }
 extension Transaction {
     private enum Leaves: TransactionKey { static let defaultValue = DismissBehavior.interactive }
-    private enum Runs: TransactionKey { static let defaultValue = false }
     public var dismissBehavior: DismissBehavior { get { self[Leaves.self] } set { self[Leaves.self] = newValue } }
-    /// What glides goes on doing so where it is put
-    public var scrollPositionUpdatePreservesVelocity: Bool { get { self[Runs.self] } set { if newValue { unready("scrollPositionUpdatePreservesVelocity") as Void }; self[Runs.self] = newValue } }
 }

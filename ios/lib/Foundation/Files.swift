@@ -327,6 +327,8 @@ extension NSNotification.Name {
     public static let NSFileHandleDataAvailable = Self("NSFileHandleDataAvailableNotification"), NSFileHandleConnectionAccepted = Self("NSFileHandleConnectionAcceptedNotification"), NSFileHandleReadToEndOfFileCompletion = Self("NSFileHandleReadToEndOfFileCompletionNotification")
 }
 extension FileHandle {
+    /// One that stands for a file can't be kept for later.
+    public convenience init?(coder: NSCoder) { nil }
     public static let readCompletionNotification = Notification.Name("NSFileHandleReadCompletionNotification")
     /// Does it beside all else, and tells of it on the run loop of who has asked.
     private func beside(_ name: Notification.Name, _ modes: [RunLoop.Mode]?, _ work: @escaping () -> [String: Any]?) {

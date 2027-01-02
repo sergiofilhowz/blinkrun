@@ -50,8 +50,7 @@ extension UIScrollViewDelegate {
         set {
             // No zero is less than nothing.
             let old = bounds.origin, newValue = CGPoint(x: newValue.x + 0, y: newValue.y + 0)
-            bounds.origin = newValue
-            changed(\UIScrollView.contentOffset, from: old, to: newValue)
+            if newValue != old { bounds.origin = newValue }
             if newValue != old { bar?.scrolled(self); if let edges, edges.veils.count > 0 { edges.veils.allObjects.forEach { $0.goes() } }; if UITabBarController.someShrinks { TabFold.hears(self) }; bars?.place(); setNeedsLayout(); delegate?.scrollViewDidScroll(self) }
         }
     }
@@ -76,8 +75,10 @@ extension UIScrollViewDelegate {
         let to = CGPoint(x: min(max(contentOffset.x, e.x.lowerBound), e.x.upperBound), y: min(max(contentOffset.y, e.y.lowerBound), e.y.upperBound))
         if contentOffset != to { contentOffset = to }
     }
-    open var contentSize = CGSize.zero { didSet { changed(\UIScrollView.contentSize, from: oldValue, to: contentSize); bars?.place(); if contentAlignmentPoint != .zero { setNeedsLayout() } } }
-    open var contentInset = UIEdgeInsets.zero { didSet { if contentInset != oldValue { if Keyboard.place != nil { wasTouched = true }; insetsChanged() } } }
+    open var contentSize = CGSize.zero { didSet { if contentSize != oldValue { stays(contentOffset) }; bars?.place(); if contentAlignmentPoint != .zero { setNeedsLayout() } } }
+    open var contentInset = UIEdgeInsets.zero { didSet { if contentInset != oldValue { let at = contentOffset; if Keyboard.place != nil { wasTouched = true }; insetsChanged(); stays(at) } } }
+    /// Apple's sets where it is anew then, and who watches that hears of it.
+    private func stays(_ at: CGPoint) { if contentOffset == at, _isWatched(self) { changed(\UIScrollView.contentOffset, from: at, to: at) } }
     open var contentInsetAdjustmentBehavior = ContentInsetAdjustmentBehavior.automatic
     open var adjustedContentInset: UIEdgeInsets { var i = restingInset; if refreshControl?.isRefreshing == true { i.top += UIRefreshControl.room }; return i }
     /// Without the room that a refresh control takes for as long as it turns.
@@ -368,7 +369,9 @@ extension UIScrollViewDelegate {
     @_foreign public nonisolated enum ContentHorizontalAlignment: Int, Sendable { case center, left, right, fill, leading, trailing }
     private final class Told { weak var target: AnyObject?; let action: Selector, events: Event; init(_ t: AnyObject?, _ a: Selector, _ e: Event) { (target, action, events) = (t, a, e) } }
     private var told: [Told] = [], actions: [(UIAction, Event)] = []
-    open var isEnabled = true, isSelected = false, isHighlighted = false
+    open var isEnabled = true, isSelected = false
+    /// One that is off isn't.
+    open var isHighlighted = false { didSet { if isHighlighted, !isEnabled { isHighlighted = false } } }
     open var contentVerticalAlignment = ContentVerticalAlignment.center { didSet { setNeedsLayout() } }
     open var contentHorizontalAlignment = ContentHorizontalAlignment.center { didSet { setNeedsLayout() } }
     /// As it is on this side of the world

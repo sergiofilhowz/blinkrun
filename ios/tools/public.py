@@ -3,6 +3,7 @@
 
     ios/tools/public.py SwiftUI            what an iPhone has and we haven't, by the type it belongs to
     ios/tools/public.py SwiftUI --strict   also what we have only on another type that isn't above its own
+    ios/tools/public.py SwiftUI --paths    the paths of their pages, one in a line (for ios/tools/stubs.py)
 
 It reads the index and, for what seems to be missing, the page of each name: that says for which systems it is and how it is
 declared. Both are public, are asked for once, four at a time, and are kept in ~/.cache/blinkrun/docs (BLINKRUN_DOCS). Nothing of
@@ -85,7 +86,7 @@ def split(p):
         else: cur+=c
     if cur.strip(): out.append(cur)
     return out
-funcs=collections.defaultdict(list); props=collections.defaultdict(set); types=set(); conf=collections.defaultdict(set)
+funcs=collections.defaultdict(list); props=collections.defaultdict(set); types=set(); within=set(); conf=collections.defaultdict(set)
 kw=re.compile(r'\b(func|init|subscript|struct|class|enum|protocol|extension|actor|typealias|associatedtype|var|let|case|macro)\b|[{}]')
 def scan(s):
     i=0; stack=[]; depth=0; pend=None
@@ -103,12 +104,13 @@ def scan(s):
             if not k or s[max(0,m.start()-1)]=='.' : continue
             if t=='class' and k.group(1) in('func','var','let','subscript'): continue
             name=k.group(1).split('.')[-1]; types.add(name); pend=name
+            if t!='extension' and owner: within.add((owner.lower(),name.lower()))
             j=s.find('{',i); head=s[i:j if j>0 else i+200]
             if ':' in head: conf[name]|=set(re.findall(r'\w+',head.split(':',1)[1]))
             continue
         if t in('typealias','associatedtype'):
             k=re.match(r'\s*(\w+)',s[i:]); 
-            if k: types.add(k.group(1)); props[k.group(1)].add(owner)
+            if k: types.add(k.group(1)); props[k.group(1)].add(owner); within.add(((owner or '').lower(),k.group(1).lower()))
             continue
         if t in('var','let','case'):
             line=s[i:i+4000].split('\n')[0]
@@ -145,8 +147,9 @@ def scan(s):
 
 def ours():
     for d in ("modules", "lib"):
+        # What stubs.py wrote is there only to say that it isn't.
         for f in glob.glob(f"{ROOT}/{d}/**/*.swift", recursive=True):
-            if "/cases/" not in f and "/programs/" not in f: scan(strip(open(f).read()).replace("<<", "  "))
+            if "/cases/" not in f and "/programs/" not in f and not ("--paths" in sys.argv and "/Rare/" in f): scan(strip(open(f).read()).replace("<<", "  "))
 def fits(labels, ps):
     k = 0
     for l, has in ps:
@@ -175,7 +178,7 @@ def main():
     if not fetch(f"/index/{module}", index): sys.exit(f"no index of {module}")
     ours()
     low = {t.lower(): t for t in types}
-    seen, out = set(), []
+    seen, out, gone = set(), [], []
     def there(owner, all_):
         """One of ours that is on this type or above it"""
         if not strict: return bool(all_)
@@ -193,21 +196,29 @@ def main():
     def look(n, own):
         kind, path, title = n.get("type"), n.get("path") or "", n.get("title", "")
         if kind in ("struct", "class", "enum", "protocol"): own = title.split(".")[-1].split("<")[0]
-        if kind in ("struct", "class", "enum", "protocol", "typealias", "associatedtype", "method", "init", "func", "op", "subscript", "property", "case", "var", "macro") and path not in seen and not n.get("deprecated"):
+        if kind in ("struct", "class", "enum", "protocol", "typealias", "associatedtype", "method", "init", "func", "op", "subscript", "property", "case", "var", "macro") and path not in seen and not n.get("deprecated") and "/bundleresources/" not in path:
             seen.add(path)
-            owner = own or "?"
+            # An article names members of other types too: whose one is stands in its path.
+            up = path.split("/")[3:-1]
+            owner = re.sub(r"-(swift\.\w+|\w{4,5})$", "", up[-1]) if up else own or "?"
             name = re.sub(r"^((static|class|nonisolated|mutating|convenience|required|override|final|optional|weak|dynamic)\s+)+", "", title)
-            if kind in ("struct", "class", "enum", "protocol"): ok = own in types
+            if kind in ("struct", "class", "enum", "protocol"):
+                ok = own in types
+                # `Status` of one type isn't that of another, and with a type goes all that is in it.
+                if strict and "." in title.split("<")[0]: ok = any((w.lower(), own.lower()) in within for w in above(title.split("<")[0].split(".")[-2]))
+                if not ok: gone.append(path + "/")
+            elif any(path.startswith(g) for g in gone): ok = False
             elif kind in ("typealias", "associatedtype"): ok = re.sub(r"^\w+\s+", "", name.split("=")[0]).strip().split("<")[0].split(":")[0].strip().split(".")[-1] in types
             elif kind in ("property", "case", "var"):
                 m = re.match(r"(?:(?:var|let|case) )?`?(\w+)", name)
                 ok = not m or there(owner, props.get(m.group(1), set()) | {w for w, _ in funcs.get(m.group(1), [])})
             else:
                 m = re.match(r"(?:(?:func|macro) )?(init|subscript|[^\s(<]+)", name)
+                called = m.group(1).rstrip("?!").strip("`") if m else ""
                 labels = re.search(r"\(([^()]*)\)(-[\w.]+)?$", path)
                 labels = [a for a in (labels.group(1) if labels else "").split(":") if a]
-                mine = {w for w, ps in funcs.get(m.group(1).rstrip("?!"), []) if fits(labels, [(l.lower(), has) for l, has in ps])} if m else {None}
-                ok = made(owner, labels, mine) if m and m.group(1).rstrip("?!") == "init" else there(owner, mine)
+                mine = {w for w, ps in funcs.get(called, []) if fits(labels, [(l.lower(), has) for l, has in ps])} if m else {None}
+                ok = made(owner, labels, mine) if called == "init" else there(owner, mine)
             if not ok: out.append(path)
         for k in n.get("children", []): look(k, own)
     for n in json.load(open(index))["interfaceLanguages"]["swift"]: look(n, None)
@@ -220,10 +231,12 @@ def main():
         phone = next((s for s in systems or [] if s["name"] == "iOS"), None)
         if systems and (phone is None or phone.get("deprecatedAt") or phone.get("deprecated") or phone.get("unavailable")): continue
         if phone and [int(n) for n in re.findall(r"\d+", phone.get("introducedAt", "0"))] > SDK: continue
+        if "--paths" in sys.argv: print(p); continue
         said = next(("".join(t["text"] for t in q["tokens"]) for s in d.get("primaryContentSections", []) if s.get("kind") == "declarations" for q in s["declarations"] if "iOS" in (q.get("platforms") or ["iOS"])), d["metadata"].get("title", ""))
         since = (phone or {}).get("introducedAt", "?")
         by["/".join(p.split("/")[3:-1]) or "(types)"].append(f"{since:>6}  {' '.join(said.split())}")
         count += 1
+    if "--paths" in sys.argv: return
     for o in sorted(by): print("##", o); print("\n".join(by[o]))
     print(f"{module}: {len(seen)} names, {count} of iOS missing" + (f", {blind} whose page didn't come" if blind else ""))
-main()
+if __name__ == "__main__": main()

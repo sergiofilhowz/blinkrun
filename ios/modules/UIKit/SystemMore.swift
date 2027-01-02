@@ -138,10 +138,3 @@ extension UIViewController {
     public var extensionContext: NSExtensionContext? { nil }
 }
 extension UIViewController: UIStateRestoring {}
-/// What an extension of another app speaks to. An app that is opened by itself has none.
-open class NSExtensionContext: NSObject {
-    open var inputItems: [Any] { [] }
-    open func completeRequest(returningItems: [Any]?, completionHandler: ((Bool) -> Void)? = nil) { completionHandler?(false) }
-    open func cancelRequest(withError e: any Error) {}
-    open func open(_ u: URL, completionHandler: ((Bool) -> Void)? = nil) { completionHandler?(false) }
-}

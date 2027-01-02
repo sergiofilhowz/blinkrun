@@ -1,6 +1,6 @@
 bar bar 0.0 0.0 3.0 64.3, text 3.0 0.0 295.7 64.3
 equal long 39.7 0.0 260.3 64.3, short 0.0 0.0 39.7 64.3
-divided line 0.0 0.0 0.3 64.3, text 8.3 0.0 291.7 64.3
+divided line 0.0 0.0 0.3 64.3, text 8.3 0.0 292.0 64.3
 under line 0.0 20.3 46.3 2.0, text 0.0 0.0 46.3 20.3
 scrolled bar -0.0 0.0 3.0 64.3, text 3.0 0.0 295.7 64.3
 over colour 0.0 0.0 300.0 64.3, text 2.2 0.0 295.7 64.3

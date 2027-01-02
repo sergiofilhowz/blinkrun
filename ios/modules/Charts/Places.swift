@@ -11,10 +11,13 @@ struct Scale {
     /// The step of its marks when its ends are such marks: what is counted then is those around the data, not those of the scale.
     var step_: (about: Int, by: Double)?
     var calendar = Calendar.current
+    /// Bars of days that lie are read as names are: the first is at the top.
+    var sinks = false
 
     init(names: [Datum]) { var at: [Datum: Int] = [:]; for (i, n) in names.enumerated() { at[n] = i }; law = .names(names, at) }
     init(_ law: Law, _ low: Double, _ high: Double) { (self.law, self.low, self.high) = (law, low, high) }
     var isNames: Bool { if case .names = law { true } else { false } }
+    var isLinear: Bool { if case .straight = law { true } else { false } }
     var names: [Datum] { if case .names(let all, _) = law { all } else { [] } }
 
     private func bent(_ v: Double) -> Double {

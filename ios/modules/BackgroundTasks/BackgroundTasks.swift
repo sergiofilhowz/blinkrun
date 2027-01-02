@@ -35,6 +35,8 @@ open class BGTaskScheduler: NSObject, @unchecked Sendable {
         guard known.contains(r.identifier) || _BackgroundWork.named.contains(r.identifier) else { _raise(.internalInconsistencyException, "No launch handler registered for task with identifier \(r.identifier)") }
         throw Error(isPermitted(r.identifier) ? .unavailable : .notPermitted)
     }
+    open func submitTaskRequest(_ r: BGTaskRequest, completionHandler f: @escaping @Sendable ((any Swift.Error)?) -> Void) { do { try submit(r); f(nil) } catch { DispatchQueue.global().async { f(error) } } }
+    open func submitTaskRequest(_ r: BGTaskRequest) async throws { try submit(r) }
     open func cancel(taskRequestWithIdentifier: String) {}
     open func cancelAllTaskRequests() {}
     open func getPendingTaskRequests(completionHandler f: @escaping ([BGTaskRequest]) -> Void) { DispatchQueue.global().async { f([]) } }

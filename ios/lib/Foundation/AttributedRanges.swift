@@ -16,7 +16,7 @@ extension AttributedString {
     public mutating func transform<E: Error>(updating ranges: [Range<Index>], body: (inout AttributedString) throws(E) -> Void) throws(E) -> [Range<Index>]? {
         let depth = followed.count
         followed.append(ranges.map { $0.lowerBound.at..<$0.upperBound.at })
-        func back() -> [Range<Index>]? { guard followed.count > depth else { return nil }; let mine = followed[depth]; followed.removeSubrange(depth...); return mine.map { Index(at: $0.lowerBound)..<Index(at: $0.upperBound) } }
+        func back() -> [Range<Index>]? { guard followed.count > depth else { return nil }; let mine = followed[depth]; followed.removeSubrange(depth...); let now = mark; return mine.map { Index(at: $0.lowerBound, mark: now)..<Index(at: $0.upperBound, mark: now) } }
         do { try body(&self) } catch { _ = back(); throw error }
         return back()
     }
@@ -66,5 +66,6 @@ extension AttributedStringProtocol {
     public func index(beforeUnicodeScalar i: AttributedString.Index) -> AttributedString.Index { unicodeScalars.index(before: i) }
     public func index(_ i: AttributedString.Index, offsetByUnicodeScalars n: Int) -> AttributedString.Index { unicodeScalars.index(i, offsetBy: n) }
     public func index(afterRun i: AttributedString.Index) -> AttributedString.Index { let r = runs; return r[i].range.upperBound }
-    public func index(beforeRun i: AttributedString.Index) -> AttributedString.Index { let r = runs; return r[AttributedString.Index(at: Swift.max(0, i.at - 1))].range.lowerBound }
+    /// Where the one before the run of `i` begins
+    public func index(beforeRun i: AttributedString.Index) -> AttributedString.Index { let r = runs, all = characters.whole, n = i.at >= all.text.utf8.count ? r.endIndex : .init(i: all.part(i.at)); return r[r.index(before: n)].range.lowerBound }
 }

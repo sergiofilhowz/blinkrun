@@ -308,6 +308,9 @@ extension DragPicture {
     private var beats: Timer?, looked = 0.0
     private var asked: [ObjectIdentifier: Bool] = [:], visited: [any DropPlace] = [], place: (any DropPlace)?
     public private(set) var operation = UIDropOperation.cancel
+    /// Where the finger is in the window, and where the picture comes to rest, if who got it says so
+    public var finger: CGPoint { at }
+    public var seat: CGRect?
     public init(from v: UIView) { (from, window) = (v, v.window); super.init() }
 
     public func lift(at p: CGPoint) {
@@ -361,7 +364,9 @@ extension DragPicture {
         }
         operation = place?.goes(self) ?? .cancel
         figure?.says(next == nil && refused ? .forbidden : operation)
+        springs.goes(at, in: window)
     }
+    private let springs = SpringFinger()
     private func places() -> [any DropPlace] {
         var all: [any DropPlace] = [], v = window?.hitTest(at, with: nil)
         while let one = v {
@@ -379,6 +384,7 @@ extension DragPicture {
         tell(.ends(operation))
         figure?.sinks()
         place.gets(self)
+        if let seat { figure?.rests(on: seat) }
         tell(.given(operation))
         lands { place.concludes(self) }
         end()

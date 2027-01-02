@@ -1,3 +1,4 @@
+@_spi(Modules) import Accessibility
 import CoreGraphics
 
 @_foreign public nonisolated struct UIAccessibilityTraits: OptionSet, Sendable, Hashable {
@@ -20,6 +21,9 @@ final class Told {
     var elements = Word<[Any]>(), heads = Word<[Any]>(), tested = Word<[Any]>(), isHidden = Word<Bool>(), isModal = Word<Bool>(), isGroup = Word<Bool>(), answers = Word<Bool>()
     var actions = Word<[UIAccessibilityCustomAction]>(), rotors = Word<[UIAccessibilityCustomRotor]>(), frame = Word<CGRect>(), point = Word<CGPoint>(), path = Word<UIBezierPath>()
     var kind = Word<UIAccessibilityContainerType>(), language = Word<String>(), spoken = Word<[NSAttributedString]>(), context = Word<UIAccessibilityTextualContext>(), style = Word<UIAccessibilityNavigationStyle>(), opened = Word<UIAccessibility.ExpandedStatus>()
+    var after = Word<Any>(), before = Word<Any>(), picked = Word<[UIAccessibilityLocationDescriptor]>(), dropped = Word<[UIAccessibilityLocationDescriptor]>()
+    weak var writes: (any UITextInput)?
+    var writesAsked: (() -> (any UITextInput)?)?
     var keepsColours = false, whenActed: (() -> Bool)?, up: (() -> Void)?, down: (() -> Void)?, escape: (() -> Bool)?, magic: (() -> Bool)?
     private nonisolated(unsafe) static let key = UnsafeMutableRawPointer.allocate(byteCount: 1, alignment: 1)
     /// Of an object that is no responder: those keep it themselves.
@@ -77,10 +81,9 @@ extension NSObjectProtocol {
     open weak var accessibilityContainer: AnyObject?
     open var accessibilityFrameInContainerSpace = CGRect.zero
     public init(accessibilityContainer: Any) { self.accessibilityContainer = accessibilityContainer as AnyObject; super.init(); isAccessibilityElement = true }
-    private var given: CGRect?
     open override var accessibilityFrame: CGRect {
-        get { given ?? (accessibilityContainer as? UIView).flatMap { v in v.window.map { _ in v.convert(accessibilityFrameInContainerSpace, to: UIScreen.main.coordinateSpace) } } ?? accessibilityFrameInContainerSpace }
-        set { given = newValue }
+        get { hear(\.frame) ?? (accessibilityContainer as? UIView).flatMap { v in v.window.map { _ in v.convert(accessibilityFrameInContainerSpace, to: UIScreen.main.coordinateSpace) } } ?? accessibilityFrameInContainerSpace }
+        set { say(\.frame, newValue) }
     }
 }
 @MainActor @preconcurrency open class UIAccessibilityCustomAction: NSObject {
@@ -148,20 +151,9 @@ extension UIAccessibilityReadingContent { public func accessibilityAttributedCon
 extension UIColor {
     /// What somebody who hears the screen is told of it, by its hue and how light and how grey it is.
     public var accessibilityName: String {
-        var (h, s, b, a) = (CGFloat.zero, CGFloat.zero, CGFloat.zero, CGFloat.zero)
-        getHue(&h, saturation: &s, brightness: &b, alpha: &a)
-        if a == 0 { return String(system: "transparent") }
-        // How light it looks, over black: what Apple's says changes at whole parts of it, and at whole degrees of the hue.
-        var (r, g, u) = (CGFloat.zero, CGFloat.zero, CGFloat.zero)
-        getRed(&r, green: &g, blue: &u, alpha: &a)
-        let light = (0.2126 * r + 0.7152 * g + 0.0722 * u) * a + 1e-9
-        if light < 0.01 { return String(system: "black") }
-        if light > 0.9900001 { return String(system: "white") }
-        let shade = light < 0.1 ? "very dark " : light < 0.35 ? "dark " : light >= 0.9 ? "very light " : light > 0.8001 ? "light " : ""
-        if s <= 0.0501 { return String(system: shade + "gray") }
-        let much = s <= 0.2001 ? "pastel " : s < 0.8999 || light < 0.6 ? "" : light < 0.7 ? "bright " : "vibrant "
-        let names: [(CGFloat, String)] = [(10, "red"), (15, "vermilion"), (20, "red orange"), (39, light < 0.54 ? "brown" : "orange"), (43, "yellow orange"), (55, "amber"), (62, "yellow"), (70, "chartreuse"), (87, "yellow green"), (136, "green"), (154, "spring green"), (168, "blue green"), (180, "cyan"), (203, "teal"), (219, "azure"), (240, "blue"), (264, "indigo"), (288, "purple"), (309, "magenta"), (325, "pink magenta"), (330, "magenta pink"), (335, "pink"), (339, "red pink"), (344, "crimson")]
-        return String(system: shade + much + (names.first { h * 360 < $0.0 + 0.5 }?.1 ?? "red"))
+        var (r, g, b, a) = (CGFloat.zero, CGFloat.zero, CGFloat.zero, CGFloat.zero)
+        getRed(&r, green: &g, blue: &b, alpha: &a)
+        return _color(r, g, b, a)
     }
 }
 extension UIAccessibility { @_foreign("UIAccessibilityDirectTouchOptions") public nonisolated struct DirectTouchOptions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let silentOnTouch = Self(rawValue: 1), requiresActivation = Self(rawValue: 2) } }

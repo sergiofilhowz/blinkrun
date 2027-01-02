@@ -96,6 +96,7 @@ extension AVAsset: _OfURL {}
 extension _OfURL where Self: AVAsset { public init(url: URL) { self = AVURLAsset(url: url, options: nil) as! Self } }
 open class AVURLAsset: AVAsset, @unchecked Sendable {
     public let url: URL, resourceLoader = AVAssetResourceLoader()
+    open override var description: String { "<\(super.description.dropFirst().dropLast()), URL = \(url.absoluteString)>" }
     public init(url: URL, options: [String: Any]?) { self.url = url; super.init() }
     public convenience init(url: URL) { self.init(url: url, options: nil) }
     override func read() async throws -> Film { try await Film.read(FilmBytes(url, resourceLoader)) }
@@ -178,6 +179,8 @@ public final class AVCaptureDevice: NSObject, @unchecked Sendable {
     public class func requestAccess(for t: AVMediaType) async -> Bool { await withCheckedContinuation { c in requestAccess(for: t) { c.resume(returning: $0) } } }
 }
 
+extension CMTime: _Structure {}
+extension CMTimeRange: _Structure {}
 extension NSValue { public convenience init(time t: CMTime) { self.init(holding: t) }; public convenience init(timeRange r: CMTimeRange) { self.init(holding: r) }; public var timeValue: CMTime { held as? CMTime ?? .invalid }; public var timeRangeValue: CMTimeRange { held as? CMTimeRange ?? CMTimeRange(start: .invalid, duration: .invalid) }; public static func timeRange(_ r: CMTimeRange) -> NSValue { NSValue(holding: r) } }
 
 // MARK: Films piece by piece, which nobody packs or unpacks here

@@ -110,12 +110,24 @@ extension View {
     public nonisolated func lookAroundViewer(isPresented: Binding<Bool>, scene: Binding<MKLookAroundScene?>, allowsNavigation: Bool = true, showsRoadLabels: Bool = true, pointsOfInterest: PointOfInterestCategories = .all, onDismiss: (() -> Void)? = nil) -> some View { onChange(of: isPresented.wrappedValue, initial: true) { _, now in if now { unready("pictures of a street: Look Around") } } }
     public nonisolated func mapFeatureSelectionDisabled(_ f: @escaping (MapFeature) -> Bool = { _ in true }) -> some View { self }
     public nonisolated func mapFeatureSelectionAccessory(_ s: MapItemDetailSelectionAccessoryStyle? = .automatic) -> some View { self }
-    public nonisolated func mapItemDetailSheet(item: Binding<MKMapItem?>, displaysMap: Bool = false) -> some View { onChange(of: item.wrappedValue == nil) { _, none in if !none { unready("the sheet about a place of Apple's maps") } } }
+    public nonisolated func mapFeatureSelectionContent(@MapContentBuilder content: @escaping (MapFeature) -> some MapContent) -> some View { self }
+    public nonisolated func mapItemDetailSheet(isPresented p: Binding<Bool>, item: MKMapItem?, displaysMap: Bool = true) -> some View { card(p.wrappedValue) }
+    public nonisolated func mapItemDetailSheet(item: Binding<MKMapItem?>, displaysMap: Bool = true) -> some View { card(item.wrappedValue != nil) }
+    public nonisolated func mapItemDetailPopover(isPresented p: Binding<Bool>, item: MKMapItem?, displaysMap: Bool = true, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds)) -> some View { card(p.wrappedValue) }
+    public nonisolated func mapItemDetailPopover(isPresented p: Binding<Bool>, item: MKMapItem?, displaysMap: Bool = true, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdge: Edge) -> some View { card(p.wrappedValue) }
+    public nonisolated func mapItemDetailPopover(item: Binding<MKMapItem?>, displaysMap: Bool = true, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds)) -> some View { card(item.wrappedValue != nil) }
+    public nonisolated func mapItemDetailPopover(item: Binding<MKMapItem?>, displaysMap: Bool = true, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdge: Edge) -> some View { card(item.wrappedValue != nil) }
+    fileprivate nonisolated func card(_ shown: Bool) -> some View { onChange(of: shown, initial: true) { _, now in if now { unready("the card about a place of Apple's maps") } } }
 }
 /// A place that Apple's maps have by themselves: on our ground there is none.
-public struct MapFeature: Hashable, Sendable { public enum FeatureKind: Hashable, Sendable { case pointOfInterest, territory, physicalFeature }; public let kind: FeatureKind, title: String?, pointOfInterestCategory: MKPointOfInterestCategory?; public var coordinate: CLLocationCoordinate2D { kCLLocationCoordinate2DInvalid } }
+public struct MapFeature: Hashable, Sendable { public enum FeatureKind: Hashable, Sendable { case pointOfInterest, territory, physicalFeature }; public let kind: FeatureKind, title: String?, pointOfInterestCategory: MKPointOfInterestCategory?; public var backgroundColor: Color? { nil }; public var image: Image? { nil }; public var coordinate: CLLocationCoordinate2D { kCLLocationCoordinate2DInvalid } }
 public struct MapSelection<Value: Hashable>: Hashable { public let value: Value?, feature: MapFeature?; public init(_ v: Value) { (value, feature) = (v, nil) }; public init(_ f: MapFeature) { (value, feature) = (nil, f) } }
 extension MapSelection: Sendable where Value: Sendable {}
+/// A choice of the app's own that can also be a place of the map's.
+public protocol MapSelectable: Hashable { init(_ feature: MapFeature?); var feature: MapFeature? { get } }
+/// A map of ours tells of such a choice as of any other.
+public struct MapSelectableContentView<SelectionValue: MapSelectable, Content: MapContent>: View { let own: MapContentView<SelectionValue, Content>; public var body: some View { own } }
+extension MapSelection: MapSelectable { public init(_ f: MapFeature?) { (value, feature) = (nil, f) } }
 
 /// What is told of one map, whatever it was written with.
 struct MapGiven {
@@ -333,6 +345,10 @@ extension Map {
     public init(initialPosition: MapCameraPosition = .automatic, bounds: MapCameraBounds? = nil, interactionModes: MapInteractionModes = .all, scope: Namespace.ID? = nil) where Content == MapContentView<Never, EmptyMapContent> { own = MapContentView(given: MapGiven(first: initialPosition, bounds: bounds, modes: interactionModes, scope: scope)) }
     public init<V: Hashable, C: MapContent>(position: Binding<MapCameraPosition>, bounds: MapCameraBounds? = nil, interactionModes: MapInteractionModes = .all, selection: Binding<V?>, scope: Namespace.ID? = nil, @MapContentBuilder content: () -> C) where Content == MapContentView<V, C> { own = MapContentView(given: MapGiven(position: position, bounds: bounds, modes: interactionModes, scope: scope, chosen: choice(selection), content: content())) }
     public init<V: Hashable, C: MapContent>(initialPosition: MapCameraPosition = .automatic, bounds: MapCameraBounds? = nil, interactionModes: MapInteractionModes = .all, selection: Binding<V?>, scope: Namespace.ID? = nil, @MapContentBuilder content: () -> C) where Content == MapContentView<V, C> { own = MapContentView(given: MapGiven(first: initialPosition, bounds: bounds, modes: interactionModes, scope: scope, chosen: choice(selection), content: content())) }
+    public init<V: Hashable>(initialPosition: MapCameraPosition = .automatic, bounds: MapCameraBounds? = nil, interactionModes: MapInteractionModes = .all, selection: Binding<V?>, scope: Namespace.ID? = nil) where Content == MapContentView<V, EmptyMapContent> { own = MapContentView(given: MapGiven(first: initialPosition, bounds: bounds, modes: interactionModes, scope: scope, chosen: choice(selection))) }
+    public init(initialPosition: MapCameraPosition = .automatic, bounds: MapCameraBounds? = nil, interactionModes: MapInteractionModes = .all, selection: Binding<MapFeature?>, scope: Namespace.ID? = nil) where Content == MapContentView<MapFeature, EmptyMapContent> { own = MapContentView(given: MapGiven(first: initialPosition, bounds: bounds, modes: interactionModes, scope: scope, chosen: choice(selection))) }
+    public init<V: Hashable>(position: Binding<MapCameraPosition>, bounds: MapCameraBounds? = nil, interactionModes: MapInteractionModes = .all, selection: Binding<V?>, scope: Namespace.ID? = nil) where Content == MapContentView<V, EmptyMapContent> { own = MapContentView(given: MapGiven(position: position, bounds: bounds, modes: interactionModes, scope: scope, chosen: choice(selection))) }
+    public init(position: Binding<MapCameraPosition>, bounds: MapCameraBounds? = nil, interactionModes: MapInteractionModes = .all, selection: Binding<MapFeature?>, scope: Namespace.ID? = nil) where Content == MapContentView<MapFeature, EmptyMapContent> { own = MapContentView(given: MapGiven(position: position, bounds: bounds, modes: interactionModes, scope: scope, chosen: choice(selection))) }
 }
 /// A tag says what it stands for by itself, or as a `MapSelection` of it.
 private protocol AnySelection { static func of(_ v: AnyHashable) -> AnyHashable?; var bare: AnyHashable? { get } }
@@ -399,6 +415,7 @@ public struct MapScaleView: View {
     let scope: Namespace.ID?, edge: HorizontalEdge
     @Environment(\.toolsShown) private var shown
     public nonisolated init(anchorEdge: HorizontalEdge = .leading, scope: Namespace.ID? = nil) { (self.scope, edge) = (scope, anchorEdge) }
+    @_disfavoredOverload public nonisolated init(alignment a: HorizontalAlignment = .leading, scope: Namespace.ID? = nil) { self.init(anchorEdge: a == .trailing ? .trailing : .leading, scope: scope) }
     public var body: some View { MapTool(scope: scope, make: { MKScaleView(mapView: nil) }, set: { v, m in v.mapView = m; m.ears.append(.init(value: v)); v.mapMoved() }, tell: { ($0.scaleVisibility, $0.legendAlignment) = (shown == .visible ? .visible : .adaptive, edge == .leading ? .leading : .trailing) }).frame(width: 140, height: 20).layoutValue(key: ToolKind.self, value: 0) }
 }
 public struct MapUserLocationButton: View {

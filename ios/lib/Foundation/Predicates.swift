@@ -1,7 +1,7 @@
 // Conditions in words, `label BEGINSWITH 'a' AND width > %d`: read, asked of objects by the names of their properties, and written
 // down again as Apple's are.
 
-open class NSExpression: NSObject, @unchecked Sendable {
+open class NSExpression: NSObject, NSSecureCoding, @unchecked Sendable {
     @_foreign("NSExpressionType") public enum ExpressionType: UInt, Sendable { case constantValue = 0, evaluatedObject, variable, keyPath, function, unionSet, intersectSet, minusSet, _word = 11, subquery = 13, aggregate = 14, anyKey, block = 19, conditional }
     public indirect enum _Own {
         case constant(Any?), object, variable(String), path(NSExpression?, String), list([NSExpression]), sum(String, NSExpression, NSExpression), item(NSExpression, NSExpression), called(String, [NSExpression])
@@ -18,6 +18,12 @@ open class NSExpression: NSObject, @unchecked Sendable {
     public convenience init(block: @escaping (Any?, [Any], NSMutableDictionary?) -> Any, arguments: [NSExpression]?) { self.init(.block(block, arguments)) }
     public convenience init(format: String, _ with: CVarArg...) { self.init(format: format, argumentArray: with) }
     public convenience init(format: String, argumentArray: [Any]) { var r = _Reader(format, argumentArray); let e = r.sums(); r.end(); self.init(e._own) }
+    public convenience init(format: String, arguments: CVaListPointer) { self.init(format: format, argumentArray: _Reader.given(format, arguments)) }
+    /// What has nothing in it but its kind
+    public convenience init(expressionType t: ExpressionType) { switch t { case .evaluatedObject: self.init(.object); case .anyKey: self.init(.any); default: unready("NSExpression(expressionType: \(t))") } }
+    public required convenience init?(coder: NSCoder) { unready("an NSExpression from an archive") }
+    public func encode(with c: NSCoder) { unready("an NSExpression in an archive") as Void }
+    public static var supportsSecureCoding: Bool { true }
     public class func expressionForEvaluatedObject() -> NSExpression { NSExpression(.object) }
     public class func expressionForAnyKey() -> NSExpression { NSExpression(.any) }
     public convenience init(forFunction n: String, arguments: [Any]) { self.init(.called(n.hasSuffix(":") && n.filter { $0 == ":" }.count == 1 ? String(n.dropLast()) : n, arguments.map { $0 as? NSExpression ?? NSExpression(forConstantValue: $0) })) }
@@ -221,7 +227,7 @@ open class NSExpression: NSObject, @unchecked Sendable {
     open override var hash: Int { description.hash }
 }
 
-open class NSPredicate: NSObject, NSCopying, @unchecked Sendable {
+open class NSPredicate: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     // Apple's gives who reads a text one of the class that it turns out to be. Here it becomes that one, so what the classes below have is all here.
     private final let asked: ((Any?, [String: Any]?) -> Bool)?, always: Bool?
     fileprivate final let pair: (left: NSExpression, right: NSExpression, modifier: NSComparisonPredicate.Modifier, type: NSComparisonPredicate.Operator, options: NSComparisonPredicate.Options)?
@@ -235,8 +241,16 @@ open class NSPredicate: NSObject, NSCopying, @unchecked Sendable {
         r.end()
         (asked, always, pair, group) = (p.asked, p.always, p.pair, p.group)
         super.init()
-        // An object begins with its class.
-        UnsafeMutableRawPointer(Unmanaged.passUnretained(self).toOpaque()).copyMemory(from: Unmanaged.passUnretained(p).toOpaque(), byteCount: 8)
+        become(p)
+    }
+    /// An object begins with its class.
+    private final func become(_ p: NSPredicate) { UnsafeMutableRawPointer(Unmanaged.passUnretained(self).toOpaque()).copyMemory(from: Unmanaged.passUnretained(p).toOpaque(), byteCount: 8) }
+    public init?<Input: NSObject>(_ p: Predicate<Input>) {
+        var t = _Turned()
+        guard let p = try? t.predicate(p._says) else { return nil }
+        (asked, always, pair, group) = (p.asked, p.always, p.pair, p.group)
+        super.init()
+        become(p)
     }
     fileprivate init(_ p: (NSExpression, NSExpression, NSComparisonPredicate.Modifier, NSComparisonPredicate.Operator, NSComparisonPredicate.Options)?, _ g: (NSCompoundPredicate.LogicalType, [NSPredicate])?) {
         (asked, always) = (nil, nil)
@@ -245,6 +259,10 @@ open class NSPredicate: NSObject, NSCopying, @unchecked Sendable {
         super.init()
     }
     override init() { (asked, always, pair, group) = (nil, nil, nil, nil); super.init() }
+    public convenience init(format: String, arguments: CVaListPointer) { self.init(format: format, argumentArray: _Reader.given(format, arguments)) }
+    public required init?(coder: NSCoder) { unready("an NSPredicate from an archive") }
+    public func encode(with c: NSCoder) { unready("an NSPredicate in an archive") as Void }
+    public static var supportsSecureCoding: Bool { true }
     public func copy(with zone: NSZone? = nil) -> Any { self }
 
     open var predicateFormat: String { always.map { $0 ? "TRUEPREDICATE" : "FALSEPREDICATE" } ?? _says.map { "\($0)" } ?? "BLOCKPREDICATE" }
@@ -258,7 +276,6 @@ open class NSPredicate: NSObject, NSCopying, @unchecked Sendable {
     /// What a `#Predicate` says that this one was made of
     public private(set) var _says: _Asked?
     public convenience init(_says s: _Asked, _ f: @escaping (Any) throws -> Bool) { self.init { o, _ in (try? o.map(f)) ?? false }; _says = s }
-    public convenience init?<Input: NSObject>(_ p: Predicate<Input>) { self.init(_says: p._says) { try ($0 as? Input).map { try p.evaluate($0) } ?? false } }
     public final var _value: Bool? { always }
     open func allowEvaluation() {}
     open override var description: String { predicateFormat }
@@ -270,6 +287,7 @@ open class NSCompoundPredicate: NSPredicate, @unchecked Sendable {
     open var compoundPredicateType: LogicalType { group!.type }
     private final var parts: [NSPredicate] { group!.parts }
     open var subpredicates: [Any] { parts }
+    public required init?(coder: NSCoder) { super.init(coder: coder) }
     public init(type: LogicalType, subpredicates: [NSPredicate]) { super.init(nil, (type, subpredicates)) }
     public convenience init(andPredicateWithSubpredicates all: [NSPredicate]) { self.init(type: .and, subpredicates: all) }
     public convenience init(orPredicateWithSubpredicates all: [NSPredicate]) { self.init(type: .or, subpredicates: all) }
@@ -292,6 +310,115 @@ open class NSCompoundPredicate: NSPredicate, @unchecked Sendable {
         return parts.map(one).joined(separator: compoundPredicateType == .and ? " AND " : " OR ")
     }
 }
+extension NSExpression { public convenience init?<Input: NSObject, Output>(_ e: Expression<Input, Output>) { var t = _Turned(); guard let e = try? t.expression(e._says) else { return nil }; self.init(e._own) } }
+/// What a `#Predicate` says, in the older words, as Swift's own Foundation turns it. What these have no words for isn't turned at all.
+private struct _Turned {
+    struct No: Error {}
+    private enum Part { case expression(NSExpression), truth(NSPredicate) }
+    private var names: [Int: NSExpression] = [0: .expressionForEvaluatedObject()], locals = 0
+    private static func constant(_ v: Any?) -> NSExpression { NSExpression(forConstantValue: v) }
+    private static func compare(_ a: NSExpression, _ how: NSComparisonPredicate.Operator, _ b: NSExpression, _ o: NSComparisonPredicate.Options = []) -> NSPredicate { NSComparisonPredicate(leftExpression: a, rightExpression: b, modifier: .direct, type: how, options: o) }
+    private static func plain(_ v: Any?) throws -> Any? {
+        switch v.flatMap(_bareValue) {
+        case nil: return nil
+        case let r as ComparisonResult: return r.rawValue
+        case let c as Character: return String(c)
+        case let v? where v is String || v is UUID || v is Date || v is Data || v is URL || v is Decimal || v is NSNumber: return v
+        case let s as any Sequence: return try all(s)
+        case let r as any _Ranging where r._ends.from != nil && r._ends.to != nil && r._ends.closed: return [try plain(r._ends.from) ?? NSNull(), try plain(r._ends.to) ?? NSNull()]
+        default: throw No()
+        }
+    }
+    private static func all<S: Sequence>(_ s: S) throws -> [Any] { try s.map { try plain($0) ?? NSNull() } }
+
+    mutating func expression(_ a: _Asked) throws -> NSExpression { switch try part(a) { case .expression(let e): e; case .truth(let p): NSExpression(forConditional: p, trueExpression: Self.constant(true), falseExpression: Self.constant(false)) } }
+    mutating func predicate(_ a: _Asked) throws -> NSPredicate { switch try part(a) { case .expression(let e): Self.compare(e, .equalTo, Self.constant(true)); case .truth(let p): p } }
+    private func adding(_ e: NSExpression, _ p: String) -> NSExpression {
+        switch e._own { case .object: NSExpression(forKeyPath: p); case .path(let of, let n) where !n.contains("@"): NSExpression(.path(of, "\(n).\(p)")); default: NSExpression(.path(e, p)) }
+    }
+    /// A name within a closure: what goes by it, and what is said of that
+    private mutating func local(_ i: Int) -> String { locals += 1; let n = "_local_\(locals)"; names[i] = NSExpression(forVariable: n); return n }
+    private mutating func found(_ of: _Asked, _ i: Int, _ body: _Asked, not: Bool = false) throws -> NSExpression {
+        let n = local(i), from = try expression(of), p = try predicate(body)
+        return NSExpression(forSubquery: from, usingIteratorVariable: n, predicate: not ? NSCompoundPredicate(notPredicateWithSubpredicate: p) : p)
+    }
+    private mutating func bound(_ of: _Asked, _ i: Int, _ yes: _Asked) throws -> NSExpression {
+        let e = try expression(of)
+        names[i] = e
+        return NSExpression(forConditional: Self.compare(e, .notEqualTo, Self.constant(nil)), trueExpression: try expression(yes), falseExpression: Self.constant(nil))
+    }
+    private func or(_ a: NSExpression, _ b: NSExpression) -> NSExpression { NSExpression(forConditional: Self.compare(a, .notEqualTo, Self.constant(nil)), trueExpression: a, falseExpression: b) }
+    private mutating func part(_ a: _Asked) throws -> Part {
+        if let (of, rest) = _Telling.chained(a, -1 - names.count) { return .expression(try bound(of, -1 - names.count, rest)) }
+        switch a {
+        case .input(let i): guard let e = names[i] else { throw No() }; return .expression(e)
+        case .value(let v): return .expression(Self.constant(try Self.plain(v)))
+        case .chain(let of): return try part(of)
+        case .path(let of, let n):
+            let e = try expression(of)
+            // Of an object it is a variable of its own that is called so.
+            if case .object = e._own { return .expression(adding(e, n)) }
+            if case .variable = e._own { return .expression(adding(e, n)) }
+            if n == "count" { return .expression(adding(e, "@count")) }
+            if n == "isEmpty" { return .truth(Self.compare(adding(e, "@count"), .equalTo, Self.constant(0))) }
+            return .expression(adding(e, n))
+        case .bind(let of, let i, let yes, let no): return .expression(or(try bound(of, i, yes), try expression(no)))
+        case .each(let f, let of, let i, let body):
+            switch f {
+            case "contains": return .truth(Self.compare(adding(try found(of, i, body), "@count"), .notEqualTo, Self.constant(0)))
+            case "allSatisfy": return .truth(Self.compare(adding(try found(of, i, body, not: true), "@count"), .equalTo, Self.constant(0)))
+            case "filter": return .expression(try found(of, i, body))
+            case "flatMap": return .expression(try bound(of, i, body))
+            default: throw No()
+            }
+        case .call("evaluate", let all):
+            guard case .value(let v) = all[0], let p = v.flatMap(_bareValue) as? any _Saying else { throw No() }
+            var inner = _Turned()
+            inner.locals = locals
+            for (i, x) in all.dropFirst().enumerated() { inner.names[i] = try expression(x) }
+            defer { locals = inner.locals }
+            return try inner.part(p._says)
+        case .call(let f, let all): return try called(f, all)
+        case .cast, .unsaid: throw No()
+        }
+    }
+    private mutating func called(_ f: String, _ all: [_Asked]) throws -> Part {
+        switch (f, all.count) {
+        case ("!", 1): return .truth(NSCompoundPredicate(notPredicateWithSubpredicate: try predicate(all[0])))
+        case ("-", 1): return .expression(NSExpression(.sum("*", try expression(all[0]), Self.constant(-1))))
+        case ("unwrap", 1): return try part(all[0])
+        case ("min", 1), ("max", 1): return .expression(adding(try expression(all[0]), "@\(f).self"))
+        case ("?:", 3): return .expression(NSExpression(forConditional: try predicate(all[0]), trueExpression: try expression(all[1]), falseExpression: try expression(all[2])))
+        case ("&&", 2): return .truth(NSCompoundPredicate(andPredicateWithSubpredicates: [try predicate(all[0]), try predicate(all[1])]))
+        case ("||", 2): return .truth(NSCompoundPredicate(orPredicateWithSubpredicates: [try predicate(all[0]), try predicate(all[1])]))
+        case ("contains", 2):
+            let x = try expression(all[1])
+            if case .call("..<", let ends) = all[0] { return .truth(NSCompoundPredicate(andPredicateWithSubpredicates: [Self.compare(x, .greaterThanOrEqualTo, try expression(ends[0])), Self.compare(x, .lessThan, try expression(ends[1]))])) }
+            if case .call("...", let ends) = all[0] { return .truth(Self.compare(x, .between, NSExpression(forAggregate: [try expression(ends[0]), try expression(ends[1])]))) }
+            if case .value(let v) = all[0], let r = v.flatMap(_bareValue) as? any _Ranging {
+                let e = r._ends
+                // Numbers from one end to the other are all written down.
+                if e.from != nil, e.to != nil, e.closed { return .truth(Self.compare(x, .between, try expression(all[0]))) }
+                let parts = [try e.from.map { Self.compare(x, .greaterThanOrEqualTo, Self.constant(try Self.plain($0))) }, try e.to.map { Self.compare(x, e.closed ? .lessThanOrEqualTo : .lessThan, Self.constant(try Self.plain($0))) }].compactMap { $0 }
+                return .truth(parts.count == 1 ? parts[0] : NSCompoundPredicate(andPredicateWithSubpredicates: parts))
+            }
+            let of = try expression(all[0])
+            return .truth(of.constantValue is [Any] ? Self.compare(x, .in, of) : Self.compare(of, .contains, x))
+        case ("starts", 2): return .truth(Self.compare(try expression(all[0]), .beginsWith, try expression(all[1])))
+        case ("localizedStandardContains", 2): return .truth(Self.compare(try expression(all[0]), .contains, try expression(all[1]), [.caseInsensitive, .diacriticInsensitive]))
+        case ("caseInsensitiveCompare", 2), ("localizedCompare", 2):
+            let (a, b) = (try expression(all[0]), try expression(all[1])), o: NSComparisonPredicate.Options = f == "localizedCompare" ? .init(rawValue: 8) : .caseInsensitive
+            let other = NSExpression(forConditional: Self.compare(a, .lessThan, b, o), trueExpression: Self.constant(-1), falseExpression: Self.constant(1))
+            return .expression(NSExpression(forConditional: Self.compare(a, .equalTo, b, o), trueExpression: Self.constant(0), falseExpression: other))
+        case ("??", 2): return .expression(or(try expression(all[0]), try expression(all[1])))
+        case ("+", 2), ("-", 2), ("*", 2), ("/", 2): return .expression(NSExpression(.sum(f, try expression(all[0]), try expression(all[1]))))
+        default:
+            guard all.count == 2, let how = ["==": NSComparisonPredicate.Operator.equalTo, "!=": .notEqualTo, "<": .lessThan, "<=": .lessThanOrEqualTo, ">": .greaterThan, ">=": .greaterThanOrEqualTo][f] else { throw No() }
+            return .truth(Self.compare(try expression(all[0]), how, try expression(all[1])))
+        }
+    }
+}
+
 open class NSComparisonPredicate: NSPredicate, @unchecked Sendable {
     public struct Options: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let caseInsensitive = Self(rawValue: 1), diacriticInsensitive = Self(rawValue: 2), normalized = Self(rawValue: 4) }
     @_foreign("NSComparisonPredicateModifier") public enum Modifier: UInt, Sendable { case direct, all, any }
@@ -301,6 +428,7 @@ open class NSComparisonPredicate: NSPredicate, @unchecked Sendable {
     open var comparisonPredicateModifier: Modifier { pair!.modifier }
     open var predicateOperatorType: Operator { pair!.type }
     open var options: Options { pair!.options }
+    public required init?(coder: NSCoder) { super.init(coder: coder) }
     public init(leftExpression l: NSExpression, rightExpression r: NSExpression, modifier: Modifier, type: Operator, options: Options = []) {
         super.init((l, r, modifier, type, options), nil)
     }
@@ -389,7 +517,20 @@ struct _Reader {
     private var words: [Word] = [], at = 0, given: [Any], used = 0
     private let whole: String
     init(_ s: String, _ g: [Any]) { (whole, given) = (s, solids(g)); split() }
-    private func wrong() -> Never { fatalError("Unable to parse the format string \"\(whole)\"") }
+    /// What C's list has for the holes, each as its letters say
+    static func given(_ s: String, _ list: CVaListPointer) -> [Any] {
+        guard let at = UnsafePointer<UInt64>(bitPattern: list._address) else { return [] }
+        return _Reader(s, []).words.compactMap { w -> String? in if case .hole(let h) = w { h } else { nil } }.enumerated().map { i, h in
+            let bits = at[i], wide = h.contains { "lqztj".contains($0) }
+            switch h.last! {
+            case "@", "K": return UnsafeRawPointer(bitPattern: UInt(bits)).map { Unmanaged<NSObject>.fromOpaque($0).takeUnretainedValue() } ?? NSNull()
+            case "d", "i", "D": return wide ? NSNumber(value: Int64(bitPattern: bits)) : NSNumber(value: Int32(truncatingIfNeeded: bits))
+            case "f", "F", "e", "E", "g", "G", "a", "A": return NSNumber(value: Double(bitPattern: bits))
+            default: return wide ? NSNumber(value: bits) : NSNumber(value: UInt32(truncatingIfNeeded: bits))
+            }
+        }
+    }
+    private func wrong() -> Never { _raise(.invalidArgumentException, "Unable to parse the format string \"\(whole)\"") }
     private mutating func split() {
         let c = Array(whole)
         var i = 0

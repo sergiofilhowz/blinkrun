@@ -53,6 +53,9 @@ class Keeper {
             keep { [self] in m() } // refused: call to method 'm' in closure requires explicit use of 'self' to make capture semantics explicit
             keep { self.m() }
         }
+        // What is within names it too, also where it doesn't stay
+        keep { [weak self] in guard let self else { return }; use { m() } } // refused: call to method 'm' in closure requires explicit use of 'self' to make capture semantics explicit
+        keep { [weak self] in if let self { use { self.m() }; _ = [1].map { $0 + x } } } // refused: reference to property 'x' in closure requires explicit use of 'self' to make capture semantics explicit
     }
     lazy var made: () -> Void = { [weak self] in self?.m() }
     deinit { use { m() } }

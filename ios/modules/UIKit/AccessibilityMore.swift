@@ -4,64 +4,80 @@ import CoreGraphics
 // What is said of an object by closures, each asked anew whenever somebody wants to know; and the settings and the news of
 // VoiceOver & co. that apps ask for more seldom.
 
-public typealias AXBoolReturnBlock = () -> Bool
-public typealias AXVoidReturnBlock = () -> Void
-public typealias AXStringReturnBlock = () -> String?
-public typealias AXAttributedStringReturnBlock = () -> NSAttributedString?
-public typealias AXArrayReturnBlock = () -> [Any]?
-public typealias AXObjectReturnBlock = () -> Any?
-public typealias AXPointReturnBlock = () -> CGPoint
-public typealias AXRectReturnBlock = () -> CGRect
-public typealias AXPathReturnBlock = () -> UIBezierPath?
-public typealias AXTraitsReturnBlock = () -> UIAccessibilityTraits
-public typealias AXContainerTypeReturnBlock = () -> UIAccessibilityContainerType
-public typealias AXNavigationStyleReturnBlock = () -> UIAccessibilityNavigationStyle
-public typealias AXTextualContextReturnBlock = () -> UIAccessibilityTextualContext?
-public typealias AXExpandedStatusReturnBlock = () -> UIAccessibility.ExpandedStatus
-public typealias AXCustomActionsReturnBlock = () -> [UIAccessibilityCustomAction]?
-public typealias AXCustomRotorsReturnBlock = () -> [UIAccessibilityCustomRotor]?
+@MainActor public typealias AXStringReturnBlock = () -> String?
+@MainActor public typealias AXAttributedStringReturnBlock = () -> NSAttributedString?
+@MainActor public typealias AXStringArrayReturnBlock = () -> [String]?
+@MainActor public typealias AXAttributedStringArrayReturnBlock = () -> [NSAttributedString]?
+@MainActor public typealias AXArrayReturnBlock = () -> [Any]?
+@MainActor public typealias AXObjectReturnBlock = () -> Any?
+@MainActor public typealias AXBoolReturnBlock = () -> Bool
+@MainActor public typealias AXVoidReturnBlock = () -> Void
+@MainActor public typealias AXRectReturnBlock = () -> CGRect
+@MainActor public typealias AXPointReturnBlock = () -> CGPoint
+@MainActor public typealias AXPathReturnBlock = () -> UIBezierPath?
+@MainActor public typealias AXTraitsReturnBlock = () -> UIAccessibilityTraits
+@MainActor public typealias AXContainerTypeReturnBlock = () -> UIAccessibilityContainerType
+@MainActor public typealias AXNavigationStyleReturnBlock = () -> UIAccessibilityNavigationStyle
+@MainActor public typealias AXTextualContextReturnBlock = () -> UIAccessibilityTextualContext?
+@MainActor public typealias AXCustomActionsReturnBlock = () -> [UIAccessibilityCustomAction]?
+@MainActor public typealias AXCustomRotorsReturnBlock = () -> [UIAccessibilityCustomRotor]?
+@MainActor public typealias AXUITextInputReturnBlock = () -> (any UITextInput)?
 
-extension UIResponder {
+/// Every object of an app may be asked, and told; one that is no view keeps it beside itself.
+extension NSObjectProtocol {
+    @MainActor private var ears: Told? { if let r = self as? UIResponder { r.heardAs } else { Told.of(self) } }
     /// What answers for a part, where nothing may be the answer
-    private func answerer<T>(_ k: KeyPath<Told, Word<T>>) -> (() -> T?)? { heardAs?[keyPath: k].asked }
+    @MainActor private func answerer<T>(_ k: KeyPath<Told, Word<T>>) -> (() -> T?)? { ears?[keyPath: k].asked }
     /// The same where there is always one
-    private func answerer<T>(_ k: KeyPath<Told, Word<T>>, or usual: T) -> (() -> T)? { heardAs?[keyPath: k].asked.map { f in { f() ?? usual } } }
-    private func ask<T>(_ k: ReferenceWritableKeyPath<Told, Word<T>>, _ f: (() -> T?)?) { if heardAs == nil { if f == nil { return }; heardAs = Told() }; heardAs![keyPath: k].asked = f }
-    private func act(_ f: (Told) -> Void) { if heardAs == nil { heardAs = Told() }; f(heardAs!) }
+    @MainActor private func answerer<T>(_ k: KeyPath<Told, Word<T>>, or usual: T) -> (() -> T)? { ears?[keyPath: k].asked.map { f in { f() ?? usual } } }
+    @MainActor private func ask<T>(_ k: ReferenceWritableKeyPath<Told, Word<T>>, _ f: (() -> T?)?) { if f != nil || ears != nil { act { $0[keyPath: k].asked = f } } }
+    @MainActor private func act(_ f: (Told) -> Void) { if let r = self as? UIResponder { if r.heardAs == nil { r.heardAs = Told() }; f(r.heardAs!) } else { Told.say(self, f) } }
 
-    public var isAccessibilityElementBlock: AXBoolReturnBlock? { get { answerer(\.isRead, or: false) } set { ask(\.isRead, newValue.map { f in { f() } }) } }
-    public var accessibilityLabelBlock: AXStringReturnBlock? { get { answerer(\.label).map { f in { f()?.string } } } set { ask(\.label, newValue.map { f in { f()?.spoken } }) } }
-    public var accessibilityValueBlock: AXStringReturnBlock? { get { answerer(\.value).map { f in { f()?.string } } } set { ask(\.value, newValue.map { f in { f()?.spoken } }) } }
-    public var accessibilityHintBlock: AXStringReturnBlock? { get { answerer(\.hint).map { f in { f()?.string } } } set { ask(\.hint, newValue.map { f in { f()?.spoken } }) } }
-    public var accessibilityAttributedLabelBlock: AXAttributedStringReturnBlock? { get { answerer(\.label) } set { ask(\.label, newValue) } }
-    public var accessibilityAttributedValueBlock: AXAttributedStringReturnBlock? { get { answerer(\.value) } set { ask(\.value, newValue) } }
-    public var accessibilityAttributedHintBlock: AXAttributedStringReturnBlock? { get { answerer(\.hint) } set { ask(\.hint, newValue) } }
-    public var accessibilityIdentifierBlock: AXStringReturnBlock? { get { answerer(\.name) } set { ask(\.name, newValue) } }
-    public var accessibilityLanguageBlock: AXStringReturnBlock? { get { answerer(\.language) } set { ask(\.language, newValue) } }
-    public var accessibilityTraitsBlock: AXTraitsReturnBlock? { get { answerer(\.traits, or: .none) } set { ask(\.traits, newValue.map { f in { f() } }) } }
-    public var accessibilityTextualContextBlock: AXTextualContextReturnBlock? { get { answerer(\.context) } set { ask(\.context, newValue) } }
-    public var accessibilityUserInputLabelsBlock: AXArrayReturnBlock? { get { answerer(\.spoken).map { f in { f()?.map(\.string) } } } set { ask(\.spoken, newValue.map { f in { (f() as? [String])?.map(\.spoken) } }) } }
-    public var accessibilityAttributedUserInputLabelsBlock: AXArrayReturnBlock? { get { answerer(\.spoken).map { f in { f() } } } set { ask(\.spoken, newValue.map { f in { f() as? [NSAttributedString] } }) } }
-    public var accessibilityElementsBlock: AXArrayReturnBlock? { get { answerer(\.elements) } set { ask(\.elements, newValue) } }
-    public var accessibilityHeaderElementsBlock: AXArrayReturnBlock? { get { answerer(\.heads) } set { ask(\.heads, newValue) } }
-    public var automationElementsBlock: AXArrayReturnBlock? { get { answerer(\.tested) } set { ask(\.tested, newValue) } }
-    public var accessibilityElementsHiddenBlock: AXBoolReturnBlock? { get { answerer(\.isHidden, or: false) } set { ask(\.isHidden, newValue.map { f in { f() } }) } }
-    public var accessibilityViewIsModalBlock: AXBoolReturnBlock? { get { answerer(\.isModal, or: false) } set { ask(\.isModal, newValue.map { f in { f() } }) } }
-    public var accessibilityShouldGroupAccessibilityChildrenBlock: AXBoolReturnBlock? { get { answerer(\.isGroup, or: false) } set { ask(\.isGroup, newValue.map { f in { f() } }) } }
-    public var accessibilityRespondsToUserInteractionBlock: AXBoolReturnBlock? { get { answerer(\.answers, or: true) } set { ask(\.answers, newValue.map { f in { f() } }) } }
-    public var accessibilityContainerTypeBlock: AXContainerTypeReturnBlock? { get { answerer(\.kind, or: .none) } set { ask(\.kind, newValue.map { f in { f() } }) } }
-    public var accessibilityNavigationStyleBlock: AXNavigationStyleReturnBlock? { get { answerer(\.style, or: .automatic) } set { ask(\.style, newValue.map { f in { f() } }) } }
-    public var accessibilityExpandedStatusBlock: AXExpandedStatusReturnBlock? { get { answerer(\.opened, or: .unsupported) } set { ask(\.opened, newValue.map { f in { f() } }) } }
-    public var accessibilityFrameBlock: AXRectReturnBlock? { get { answerer(\.frame, or: .zero) } set { ask(\.frame, newValue.map { f in { f() } }) } }
-    public var accessibilityActivationPointBlock: AXPointReturnBlock? { get { answerer(\.point, or: .zero) } set { ask(\.point, newValue.map { f in { f() } }) } }
-    public var accessibilityPathBlock: AXPathReturnBlock? { get { answerer(\.path) } set { ask(\.path, newValue) } }
-    public var accessibilityCustomActionsBlock: AXCustomActionsReturnBlock? { get { answerer(\.actions) } set { ask(\.actions, newValue) } }
-    public var accessibilityCustomRotorsBlock: AXCustomRotorsReturnBlock? { get { answerer(\.rotors) } set { ask(\.rotors, newValue) } }
-    public var accessibilityActivateBlock: AXBoolReturnBlock? { get { heardAs?.whenActed } set { act { $0.whenActed = newValue } } }
-    public var accessibilityIncrementBlock: AXVoidReturnBlock? { get { heardAs?.up } set { act { $0.up = newValue } } }
-    public var accessibilityDecrementBlock: AXVoidReturnBlock? { get { heardAs?.down } set { act { $0.down = newValue } } }
-    public var accessibilityPerformEscapeBlock: AXBoolReturnBlock? { get { heardAs?.escape } set { act { $0.escape = newValue } } }
-    public var accessibilityMagicTapBlock: AXBoolReturnBlock? { get { heardAs?.magic } set { act { $0.magic = newValue } } }
+    @MainActor public var isAccessibilityElementBlock: AXBoolReturnBlock? { get { answerer(\.isRead, or: false) } set { ask(\.isRead, newValue.map { f in { f() } }) } }
+    @MainActor public var accessibilityLabelBlock: AXStringReturnBlock? { get { answerer(\.label).map { f in { f()?.string } } } set { ask(\.label, newValue.map { f in { f()?.spoken } }) } }
+    @MainActor public var accessibilityValueBlock: AXStringReturnBlock? { get { answerer(\.value).map { f in { f()?.string } } } set { ask(\.value, newValue.map { f in { f()?.spoken } }) } }
+    @MainActor public var accessibilityHintBlock: AXStringReturnBlock? { get { answerer(\.hint).map { f in { f()?.string } } } set { ask(\.hint, newValue.map { f in { f()?.spoken } }) } }
+    @MainActor public var accessibilityAttributedLabelBlock: AXAttributedStringReturnBlock? { get { answerer(\.label) } set { ask(\.label, newValue) } }
+    @MainActor public var accessibilityAttributedValueBlock: AXAttributedStringReturnBlock? { get { answerer(\.value) } set { ask(\.value, newValue) } }
+    @MainActor public var accessibilityAttributedHintBlock: AXAttributedStringReturnBlock? { get { answerer(\.hint) } set { ask(\.hint, newValue) } }
+    @MainActor public var accessibilityIdentifierBlock: AXStringReturnBlock? { get { answerer(\.name) } set { ask(\.name, newValue) } }
+    @MainActor public var accessibilityLanguageBlock: AXStringReturnBlock? { get { answerer(\.language) } set { ask(\.language, newValue) } }
+    @MainActor public var accessibilityTraitsBlock: AXTraitsReturnBlock? { get { answerer(\.traits, or: .none) } set { ask(\.traits, newValue.map { f in { f() } }) } }
+    @MainActor public var accessibilityTextualContextBlock: AXTextualContextReturnBlock? { get { answerer(\.context) } set { ask(\.context, newValue) } }
+    @MainActor public var accessibilityUserInputLabelsBlock: AXStringArrayReturnBlock? { get { answerer(\.spoken).map { f in { f()?.map(\.string) } } } set { ask(\.spoken, newValue.map { f in { (f() as? [String])?.map(\.spoken) } }) } }
+    @MainActor public var accessibilityAttributedUserInputLabelsBlock: AXAttributedStringArrayReturnBlock? { get { answerer(\.spoken).map { f in { f() } } } set { ask(\.spoken, newValue.map { f in { f() as? [NSAttributedString] } }) } }
+    @MainActor public var accessibilityElementsBlock: AXArrayReturnBlock? { get { answerer(\.elements) } set { ask(\.elements, newValue) } }
+    @MainActor public var accessibilityHeaderElementsBlock: AXArrayReturnBlock? { get { answerer(\.heads) } set { ask(\.heads, newValue) } }
+    @MainActor public var automationElementsBlock: AXArrayReturnBlock? { get { answerer(\.tested) } set { ask(\.tested, newValue) } }
+    @MainActor public var accessibilityElementsHiddenBlock: AXBoolReturnBlock? { get { answerer(\.isHidden, or: false) } set { ask(\.isHidden, newValue.map { f in { f() } }) } }
+    @MainActor public var accessibilityViewIsModalBlock: AXBoolReturnBlock? { get { answerer(\.isModal, or: false) } set { ask(\.isModal, newValue.map { f in { f() } }) } }
+    @MainActor public var accessibilityShouldGroupAccessibilityChildrenBlock: AXBoolReturnBlock? { get { answerer(\.isGroup, or: false) } set { ask(\.isGroup, newValue.map { f in { f() } }) } }
+    @MainActor public var accessibilityRespondsToUserInteractionBlock: AXBoolReturnBlock? { get { answerer(\.answers, or: true) } set { ask(\.answers, newValue.map { f in { f() } }) } }
+    @MainActor public var accessibilityContainerTypeBlock: AXContainerTypeReturnBlock? { get { answerer(\.kind, or: .none) } set { ask(\.kind, newValue.map { f in { f() } }) } }
+    @MainActor public var accessibilityNavigationStyleBlock: AXNavigationStyleReturnBlock? { get { answerer(\.style, or: .automatic) } set { ask(\.style, newValue.map { f in { f() } }) } }
+    @MainActor public var accessibilityExpandedStatusBlock: (@MainActor @Sendable () -> UIAccessibility.ExpandedStatus)? { get { answerer(\.opened, or: .unsupported) } set { ask(\.opened, newValue.map { f in { f() } }) } }
+    @MainActor public var accessibilityFrameBlock: AXRectReturnBlock? { get { answerer(\.frame, or: .zero) } set { ask(\.frame, newValue.map { f in { f() } }) } }
+    @MainActor public var accessibilityActivationPointBlock: AXPointReturnBlock? { get { answerer(\.point, or: .zero) } set { ask(\.point, newValue.map { f in { f() } }) } }
+    @MainActor public var accessibilityPathBlock: AXPathReturnBlock? { get { answerer(\.path) } set { ask(\.path, newValue) } }
+    @MainActor public var accessibilityCustomActionsBlock: AXCustomActionsReturnBlock? { get { answerer(\.actions) } set { ask(\.actions, newValue) } }
+    @MainActor public var accessibilityCustomRotorsBlock: AXCustomRotorsReturnBlock? { get { answerer(\.rotors) } set { ask(\.rotors, newValue) } }
+    @MainActor public var accessibilityActivateBlock: AXBoolReturnBlock? { get { ears?.whenActed } set { act { $0.whenActed = newValue } } }
+    @MainActor public var accessibilityIncrementBlock: AXVoidReturnBlock? { get { ears?.up } set { act { $0.up = newValue } } }
+    @MainActor public var accessibilityDecrementBlock: AXVoidReturnBlock? { get { ears?.down } set { act { $0.down = newValue } } }
+    @MainActor public var accessibilityPerformEscapeBlock: AXBoolReturnBlock? { get { ears?.escape } set { act { $0.escape = newValue } } }
+    @MainActor public var accessibilityMagicTapBlock: AXBoolReturnBlock? { get { ears?.magic } set { act { $0.magic = newValue } } }
+    @MainActor public var accessibilityNextTextNavigationElementBlock: AXObjectReturnBlock? { get { answerer(\.after) } set { ask(\.after, newValue) } }
+    @MainActor public var accessibilityPreviousTextNavigationElementBlock: AXObjectReturnBlock? { get { answerer(\.before) } set { ask(\.before, newValue) } }
+    @MainActor public var accessibilityTextInputResponderBlock: AXUITextInputReturnBlock? { get { ears?.writesAsked } set { act { $0.writesAsked = newValue } } }
+    @MainActor public var accessibilityNextTextNavigationElement: Any? { get { if let r = self as? UIResponder { return r.accessibilityNextTextNavigationElement }; return ears?.after.now } set { if let r = self as? UIResponder { r.accessibilityNextTextNavigationElement = newValue } else { act { $0.after.said = newValue } } } }
+    @MainActor public var accessibilityPreviousTextNavigationElement: Any? { get { if let r = self as? UIResponder { return r.accessibilityPreviousTextNavigationElement }; return ears?.before.now } set { if let r = self as? UIResponder { r.accessibilityPreviousTextNavigationElement = newValue } else { act { $0.before.said = newValue } } } }
+    @MainActor public var accessibilityDragSourceDescriptors: [UIAccessibilityLocationDescriptor]? { get { if let r = self as? UIResponder { return r.accessibilityDragSourceDescriptors }; return ears?.picked.now } set { if let r = self as? UIResponder { r.accessibilityDragSourceDescriptors = newValue } else { act { $0.picked.said = newValue } } } }
+    @MainActor public var accessibilityDropPointDescriptors: [UIAccessibilityLocationDescriptor]? { get { if let r = self as? UIResponder { return r.accessibilityDropPointDescriptors }; return ears?.dropped.now } set { if let r = self as? UIResponder { r.accessibilityDropPointDescriptors = newValue } else { act { $0.dropped.said = newValue } } } }
+    @MainActor public var accessibilityTextInputResponder: (any UITextInput)? { get { if let r = self as? UIResponder { return r.accessibilityTextInputResponder }; return ears.flatMap { $0.writesAsked?() ?? $0.writes } } set { if let r = self as? UIResponder { r.accessibilityTextInputResponder = newValue } else { act { $0.writes = newValue } } } }
+    // Nobody who helps ever stands on anything here, or asks for it to be larger.
+    @MainActor public func accessibilityAssistiveTechnologyFocusedIdentifiers() -> Set<UIAccessibility.AssistiveTechnologyIdentifier>? { nil }
+    @MainActor public func accessibilityZoomIn(at point: CGPoint) -> Bool { (self as? UIResponder)?.accessibilityZoomIn(at: point) ?? false }
+    @MainActor public func accessibilityZoomOut(at point: CGPoint) -> Bool { (self as? UIResponder)?.accessibilityZoomOut(at: point) ?? false }
 }
 
 // MARK: Settings
