@@ -91,6 +91,11 @@ pub struct View {
     is_cut: bool = false,
     // The app looks at servers' certificates: see logins.kova.
     judges: bool = false,
+    // The frame that a finger has chosen something in, 0 for none, and what the app knows of it.
+    chosen_in: u32 = 0,
+    chosen: List<u8> = List<u8>.new(),
+    // What was copied last that both sides know of.
+    copied: u32 = 0,
 }
 
 fn (v: View).say(note: Note) {
@@ -175,6 +180,8 @@ fn (v: mut View)->turn(template: web::Tab) {
     v->tell_scroll()
     v->tell_parts()
     v->tell_focus()
+    v->tell_chosen()
+    v->tell_copied()
     v->paint()
 }
 
@@ -232,6 +239,10 @@ fn (v: mut View)->obey(word: own List<u8>) {
         APP_SCROLLS_PART => v->scroll_part(mut r)
         APP_PANS => v->answer_pan(mut r)
         APP_CHOOSES => v->take_choice(mut r)
+        APP_HOLDS => v->answer_hold(mut r)
+        APP_PICKS => v->pick(mut r)
+        APP_EDITS => v->edit(r->text())
+        APP_HAS_COPIED => v->take_copied(mut r)
         APP_SNAPS => v->snap(mut r)
         APP_FINDS => v->find(mut r)
         APP_READS => v->read_aloud(r->word())
@@ -356,6 +367,9 @@ fn (v: mut View)->take_looks(r: mut Reader) {
         media.contrast = web::Contrast.NoPreference
     }
     v.tab->set_media(media)
+    v.tab->color_choice(
+        gfx::Color{ r: f32(r->real()), g: f32(r->real()), b: f32(r->real()), a: f32(r->real()) },
+    )
 }
 
 // All of them, for the documents to come.
@@ -734,8 +748,6 @@ fn (v: mut View)->tell_focus() {
         note->text(field.enter)
         note->text(field.capitals)
         note->flag(field.corrects)
-        note->flag(field.has_text)
-        note->rect(field.box, v.corner_of(now[0]))
     }
     v.say(note)
 }

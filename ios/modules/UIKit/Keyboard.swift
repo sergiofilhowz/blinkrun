@@ -17,6 +17,7 @@ import CoreGraphics
     public static func top(in w: UIWindow?) -> CGFloat { let end = w?.bounds.maxY ?? .infinity; return isThere ? min(room!.minY, end) : end }
     /// The next letter is a large one, as a text begins or a sentence does: also one that a real keyboard has.
     static var writesLarge: Bool { stand.keys.writesLarge }
+    public static func looks() { stand.keys.look() }
     /// Whoever had the focus may be gone with its window.
     public static var isThere: Bool { room != nil && holder != nil && at?.isHidden == false && at?.first === holder }
     private static var room: CGRect?, turn = 0
@@ -135,6 +136,9 @@ private final class Stand: UIView {
     }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { let v = super.hitTest(p, with: event); return v === self ? nil : v }
 }
+/// What is written into and isn't text of the app's, as a page of the web: what stands before the caret is all that the keys have to know. It says itself, by
+/// `Keyboard.looks()`, when that is another.
+@_spi(Modules) @MainActor public protocol WrittenElsewhere: UIKeyInput { var before: String { get } }
 /// Hears when the text or the caret is another, for the letters to be large or small.
 private final class Ears: UITextInputDelegate {
     weak var keys: KeysView?
@@ -177,8 +181,9 @@ final class KeysView: UIView {
         letGo()
         look()
     }
-    var writesLarge: Bool { input is any UITextInput && shift == .once }
+    var writesLarge: Bool { (input is any UITextInput || input is any WrittenElsewhere) && shift == .once }
     private var before: String {
+        if let i = input as? any WrittenElsewhere { return i.before }
         guard let i = input as? any UITextInput, let r = i.selectedTextRange, let t = i.textRange(from: i.beginningOfDocument, to: r.start) else { return "" }
         return i.text(in: t) ?? ""
     }

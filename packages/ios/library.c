@@ -96,6 +96,9 @@ IN_A_ROW modules_WebKit_Paper_swift[] = {
 IN_A_ROW modules_WebKit_Pages_swift[] = {
 #embed "../../ios/modules/WebKit/Pages.swift" suffix(,)
 10};
+IN_A_ROW modules_WebKit_Holding_swift[] = {
+#embed "../../ios/modules/WebKit/Holding.swift" suffix(,)
+10};
 IN_A_ROW modules_WebKit_Heard_swift[] = {
 #embed "../../ios/modules/WebKit/Heard.swift" suffix(,)
 10};
@@ -4090,6 +4093,7 @@ static const struct {
     {"modules/WebKit/Choices.swift", modules_WebKit_Choices_swift, sizeof modules_WebKit_Choices_swift - 1},
     {"modules/WebKit/Downloads.swift", modules_WebKit_Downloads_swift, sizeof modules_WebKit_Downloads_swift - 1},
     {"modules/WebKit/Heard.swift", modules_WebKit_Heard_swift, sizeof modules_WebKit_Heard_swift - 1},
+    {"modules/WebKit/Holding.swift", modules_WebKit_Holding_swift, sizeof modules_WebKit_Holding_swift - 1},
     {"modules/WebKit/Pages.swift", modules_WebKit_Pages_swift, sizeof modules_WebKit_Pages_swift - 1},
     {"modules/WebKit/Paper.swift", modules_WebKit_Paper_swift, sizeof modules_WebKit_Paper_swift - 1},
     {"modules/WebKit/Rules.swift", modules_WebKit_Rules_swift, sizeof modules_WebKit_Rules_swift - 1},

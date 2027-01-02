@@ -62,20 +62,27 @@ final class PageFingers: UIGestureRecognizer {
         }
     }
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        if all.isEmpty { (said, isQuiet) = ([:], web?.isCoasting ?? false) }
+        if all.isEmpty {
+            (said, isQuiet) = ([:], web?.isCoasting ?? false)
+            (view as? WKContentView)?.holds.begins(touches.first?.location(in: nil) ?? .zero)
+        }
         all += touches.sorted { $0.timestamp < $1.timestamp }
+        web?.givesPasteboard()
         tells(0)
     }
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) { tells(1) }
     /// The finger that stops a page on its way means nothing in it.
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { leave(touches, isQuiet ? 3 : 2) }
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { leave(touches, 3) }
+    /// As if somebody had tapped there
+    func taps(_ p: CGPoint) { for kind in [0, 2] as [UInt8] { web?.tells(.touches) { n in n.byte(kind); n.word(1); n.long(p.x); n.long(p.y) } } }
     /// Something of the app's has them from here on.
     func drops() { if !all.isEmpty { tells(3); all = [] } }
     private func leave(_ touches: Set<UITouch>, _ kind: UInt8) {
         guard !all.isEmpty else { return }
         tells(kind)
         all.removeAll { touches.contains($0) }
+        if kind == 2, all.isEmpty, let t = touches.first { (view as? WKContentView)?.holds.left(t) }
     }
 
     // MARK: Whose they are
@@ -102,14 +109,14 @@ final class PageFingers: UIGestureRecognizer {
 }
 
 /// The page itself, as large as its content is in px of CSS; the scroll view makes it larger.
-final class WKContentView: UIView, UIKeyInput {
+final class WKContentView: UIView, WrittenElsewhere {
     unowned let web: WKWebView
     private var tiles: [UInt32: CALayer] = [:]
     /// Under the bars of what scrolls in the page
     private let picture = CALayer()
     /// The element that has the keys, if it takes letters
     var field: Field?
-    init(_ w: WKWebView) { web = w; super.init(frame: .zero); isMultipleTouchEnabled = true; layer.anchorPoint = .zero; layer.addSublayer(picture); addGestureRecognizer(fingers) }
+    init(_ w: WKWebView) { web = w; super.init(frame: .zero); isMultipleTouchEnabled = true; layer.anchorPoint = .zero; layer.addSublayer(picture); addGestureRecognizer(fingers); _ = holds }
     required init?(coder: NSCoder) { unready() }
 
     /// New pieces and those that are no more; what both sides call them is their number with the painter.
@@ -137,6 +144,13 @@ final class WKContentView: UIView, UIKeyInput {
     override var part: AskedPart? { AskedPart(.webView) }
 
     let fingers = PageFingers()
+    private(set) lazy var holds = PageHolds(self)
+    override func canPerformAction(_ a: Selector, withSender s: Any?) -> Bool { UIResponder.edits.contains(a.name) ? web.canPerformAction(a, withSender: s) : super.canPerformAction(a, withSender: s) }
+    override func copy(_ sender: Any?) { web.copy(sender) }
+    override func select(_ sender: Any?) { web.select(sender) }
+    override func cut(_ sender: Any?) { web.cut(sender) }
+    override func paste(_ sender: Any?) { web.paste(sender) }
+    override func selectAll(_ sender: Any?) { web.selectAll(sender) }
     /// The parts that scroll by themselves
     private(set) var parts: [UInt32: WKPartView] = [:]
     func takesParts(_ r: inout Reader) {
@@ -160,14 +174,17 @@ final class WKContentView: UIView, UIKeyInput {
 
     // MARK: Letters
 
-    struct Field { var kind = "", mode = "", enter = "", capitals = "", corrects = true, hasText = false, rect = CGRect.zero }
+    struct Field { var kind = "", mode = "", enter = "", capitals = "", corrects = true }
     override var canBecomeFirstResponder: Bool { field != nil }
     override func resignFirstResponder() -> Bool {
         guard super.resignFirstResponder() else { return false }
         if field != nil { field = nil; web.tells(.focuses) { _ in } }
+        holds.closes()
+        holds.shows()
         return true
     }
-    var hasText: Bool { field?.hasText ?? false }
+    var hasText: Bool { holds.now.hasText }
+    var before: String { holds.now.before }
     /// Letters of a US keyboard are keys to a page as well; others, and words that are guessed, are only put in.
     func insertText(_ text: String) { if text == "\n" { web.presses("Enter") } else if text.utf8.count == 1, text.first!.asciiValue! > 31 { web.presses(text == " " ? "Space" : text) } else { web.tells(.types) { $0.text(text) } } }
     func deleteBackward() { web.presses("Backspace") }
@@ -204,10 +221,10 @@ final class WKContentView: UIView, UIKeyInput {
     /// Another element has the focus. A page that takes it by itself gets no keys: it was no finger that wanted them.
     func focuses(_ r: inout Reader) {
         let byFinger = r.flag()
-        guard r.flag() else { field = nil; if isFirstResponder { _ = super.resignFirstResponder() }; return }
+        guard r.flag() else { field = nil; if isFirstResponder { _ = super.resignFirstResponder() }; return holds.shows() }
+        defer { holds.shows() }
         var f = Field()
-        (f.kind, f.mode, f.enter, f.capitals, f.corrects, f.hasText) = (r.text(), r.text(), r.text(), r.text(), r.flag(), r.flag())
-        f.rect = r.rect()
+        (f.kind, f.mode, f.enter, f.capitals, f.corrects) = (r.text(), r.text(), r.text(), r.text(), r.flag())
         let same = field?.kind == f.kind && field?.mode == f.mode
         field = f
         if isFirstResponder { if !same { reloadInputViews() } } else if byFinger || web.keyboardComesByItself { becomeFirstResponder() }

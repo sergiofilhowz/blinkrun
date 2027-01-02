@@ -399,8 +399,10 @@ final class BarButton: UIControl {
             }
         }
         if isStacked, let b = seeker?.searchBar, !b.isHidden { all += b.subviews }
-        return AskedPart(.navigationBar, all, byPlace: true, symbol: title ?? topItem?.titleView.map { NSStringFromClass(type(of: $0)) } ?? "")
+        return AskedPart(.navigationBar, all, byPlace: true, symbol: title ?? stack?.topViewController.map(Self.name) ?? "")
     }
+    /// What a bar without a title is called: by the class of its screen, as far as "Controller".
+    private static func name(_ c: UIViewController) -> String { let n = NSStringFromClass(type(of: c)); return n.range(of: "Controller").map { String(n[..<$0.lowerBound]) } ?? n }
     /// Something is under it.
     private var isOver: Bool { gone > (isLarge ? isStacked && folds.field == 0 ? tall : 36 : 0) }
     /// What opens the menu of its title, and the field that the title is written in
@@ -971,8 +973,8 @@ extension UINavigationControllerDelegate {
         private var clear: UIEdgeInsets {
             var i = safeAreaInsets
             if hasBar, !own.navigationBar.isAway { i.top = max(safeAreaInsets.top + roomOverBar, BarSize.drop) + own.navigationBar.stands }
-            // A bar without anything in it takes no room from what goes on under it.
-            if hasTools { i.bottom = BarSize.toolsRoom }
+            // A bar without anything in it takes no room from what goes on under it. A screen that ends over the tools keeps what they take besides the phone's own room.
+            if hasTools { i.bottom = BarSize.toolsRoom + (shown.map { $0.goesUnder(.bottom, clear: own.toolbar.isTranslucent) ? 0 : BarSize.tools - safeAreaInsets.bottom } ?? 0) }
             return i
         }
         private var hasBar: Bool { !own.isNavigationBarHidden && own.outer == nil }
@@ -982,8 +984,14 @@ extension UINavigationControllerDelegate {
             var r = room.bounds
             let free = clear
             if hasBar, !c.goesUnder(.top, clear: own.navigationBar.isTranslucent) { r.origin.y = free.top; r.size.height -= free.top }
-            if !own.isToolbarHidden, !c.goesUnder(.bottom, clear: own.toolbar.isTranslucent) { r.size.height -= hasTools ? free.bottom : BarSize.tools }
-            return r
+            return CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height - cut(c))
+        }
+        /// What is taken from its lower end: the height of the tools, and the tabs around the stack, whose own view goes on under them.
+        private func cut(_ c: UIViewController) -> CGFloat {
+            var all: CGFloat = 0
+            if !own.isToolbarHidden, !c.goesUnder(.bottom, clear: own.toolbar.isTranslucent) { all += BarSize.tools }
+            if let t = own.parent as? UITabBarController, t.hasBar, !c.goesUnder(.bottom, clear: t.tabBar.isTranslucent) { all += safeAreaInsets.bottom }
+            return all
         }
         /// The bar that is on its way in or out
         private var slider: UIView?, slid = 0

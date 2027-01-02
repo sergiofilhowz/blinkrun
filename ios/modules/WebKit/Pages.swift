@@ -318,7 +318,7 @@ extension View {
     public nonisolated func webViewContentBackground(_ v: Visibility) -> some View { webViews { $0.hasGround = v != .hidden } }
     public nonisolated func webViewScrollPosition(_ p: Binding<ScrollPosition>) -> some View { webViews { $0.spot = p } }
     public nonisolated func webViewOnScrollGeometryChange<T: Hashable>(for t: T.Type, of f: @escaping (ScrollGeometry) -> T, action: @escaping (T, T) -> Void) -> some View { modifier(WebViewWatch(of: f, action: action)) }
-    public nonisolated func webViewContextMenu<M: View>(@ViewBuilder menu: @MainActor @escaping (WebView.ActivatedElementInfo) -> M) -> some View { self }
+    public nonisolated func webViewContextMenu<M: View>(@ViewBuilder menu: @MainActor @escaping (WebView.ActivatedElementInfo) -> M) -> some View { unready("an own menu for what a finger holds in a WebView") as Self }
 }
 private struct WebViewWatch<T: Hashable>: ViewModifier {
     let of: (ScrollGeometry) -> T, action: (T, T) -> Void
