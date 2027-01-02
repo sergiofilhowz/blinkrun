@@ -211,19 +211,21 @@
     private func stir() {
         let new = entered
         entered = []
+        var pour = Pouring()
+        for l in leaving where !l.glasses.isEmpty { pour.gone += l.glasses; l.glasses = [] }
         for n in new where !n.gone {
             let a = n.up.flatMap { motion(for: $0) }
             for b in n.boxes where b.canvas != nil && b.coming == nil {
+                for g in Pouring.glasses(b, a) where !pour.fresh.contains(where: { $0.box === g.box }) { pour.fresh.append(g) }
                 let c = Coming(b.ways(goes: false, a), goes: false)
-                // One by the same name was there until now: it is that one, and nobody comes or goes.
-                if let g = c.glass, let i = leaving.firstIndex(where: { l in l.boxes.contains { $0.coming?.glass?.name == g.name } }) { leaving.remove(at: i).node.end(); continue }
                 if c.isMoving { b.coming = c; flowing = true }
             }
         }
+        if !pour.fresh.isEmpty || !pour.gone.isEmpty { pour.go() }
         for l in leaving {
             for b in l.boxes {
                 // It goes to where the other one will be.
-                if let g = b.coming?.glass, let o = g.other?.boxes.first, o.canvas === b.canvas { g.way = CGSize(width: o.spot.midX - b.spot.midX, height: o.spot.midY - b.spot.midY) }
+                b.glasses { m in if let g = m.coming?.glass, let o = g.other, o.canvas === m.canvas { g.at = m.here(o.spot) } }
             }
         }
         if !arriving.isEmpty {
@@ -293,7 +295,7 @@
             for one in all where !one.acts && !(one.node is any Lazy) && !one.node.measures && !one.node.gone { one.node.settle(self) }
             // How large they are is told from outside to inside, and of what stands beside each other the last first.
             // What is in a list, on a page or on a screen of a stack is in a tree of its own, and comes after all that isn't.
-            let measured = all.reversed().filter { !$0.acts && $0.node.measures && !($0.node is any Lazy) }, deep = measured.map { one in one.node.ups().dropFirst().reduce(0) { $0 + ($1 is any Listing || $1 is any Tabbed || $1 is any Navigates ? 1 : 0) } }
+            let measured = all.reversed().filter { !$0.acts && $0.node.measures && !($0.node is any Lazy) }, deep = measured.map(\.node.inTrees)
             for k in Set(deep).sorted() { for (i, one) in measured.enumerated() where deep[i] == k && !one.node.gone { one.node.settle(self) } }
             // Who has just got a view has no place yet: whether it shows isn't known before that.
             if unplaced_, round < 40 { continue }
@@ -730,7 +732,10 @@ extension Box {
         case .local: return CGRect(origin: .zero, size: frame.size)
         case .global: return shown(frame)
         case .named(let n):
-            if let m = named(s) { let d = m.toPixels; return converted(to: m).offsetBy(dx: -d.width, dy: -d.height) }
+            if let m = named(s) {
+                let d = m.toPixels, r = converted(to: m).offsetBy(dx: -d.width, dy: -d.height)
+                return CGRect(x: abs(r.minX) < 1e-9 ? 0 : r.minX, y: abs(r.minY) < 1e-9 ? 0 : r.minY, width: r.width, height: r.height)
+            }
             if n == AnyHashable("scrollView"), let r = scrolledRoom { return CGRect(x: -r.minX, y: -r.minY, width: frame.width, height: frame.height) }
             return frame(in: .global)
         }
@@ -749,7 +754,7 @@ extension Box {
     private var toPixels: CGSize {
         let k = env.displayScale, p = isTurned(below: nil) ? frame.origin : shown(frame).origin
         guard k > 0, p.x.isFinite, p.y.isFinite else { return .zero }
-        func way(_ v: CGFloat) -> CGFloat { (v * k + 1e-4).rounded() / k - v }
+        func way(_ v: CGFloat) -> CGFloat { (v * k + (v < 0 ? 0 : 1e-4)).rounded() / k - v }
         return CGSize(width: way(p.x), height: way(p.y))
     }
     /// Something around it is being turned or made larger, or goes elsewhere with what it is turned in.

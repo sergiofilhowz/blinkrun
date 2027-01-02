@@ -172,13 +172,16 @@ import XCTest
         UIPasteboard.general.string = "words"
         let b = UIPasteControl(configuration: c)
         b.target = t
-        XCTAssertFalse(b.isEnabled)
+        // It says nothing of it but by its looks.
+        func press() { b.subviews.compactMap { $0 as? UIButton }.first?.sendActions(for: .touchUpInside); b.sendActions(for: .touchUpInside) }
+        press()
+        XCTAssertEqual(t.got.count, 0)
         UIPasteboard.general.image = picture()
-        XCTAssertTrue(b.isEnabled)
-        (b.subviews.first as? UIButton)?.sendActions(for: .touchUpInside)
+        press()
         XCTAssertEqual(t.got.count, 1)
         UIPasteboard.general.items = []
-        XCTAssertFalse(b.isEnabled)
+        press()
+        XCTAssertEqual(t.got.count, 1)
     }
     private final class Shouts: NSObject, UITextPasteDelegate {
         func textPasteConfigurationSupporting(_ s: any UITextPasteConfigurationSupporting, transform i: any UITextPasteItem) {

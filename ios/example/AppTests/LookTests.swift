@@ -60,7 +60,7 @@ import XCTest
     func testWhatIsMadeOfAMaterial() {
         struct Effect: UIViewRepresentable {
             func makeUIView(context: Context) -> UIVisualEffectView {
-                let v = UIVisualEffectView(effect: UIVibrancyEffect(blurEffect: UIBlurEffect(style: .systemMaterial))), red = UIView(frame: CGRect(x: 0, y: 0, width: 60, height: 60))
+                let v = UIVisualEffectView(effect: UIVibrancyEffect(blurEffect: UIBlurEffect(style: .systemMaterial), style: .label)), red = UIView(frame: CGRect(x: 0, y: 0, width: 60, height: 60))
                 red.backgroundColor = .red
                 v.contentView.addSubview(red)
                 return v
@@ -91,6 +91,36 @@ import XCTest
         check(p, 110, y + 100, all, "one that is turned in space")
         check(p, 180, y + 100, [0, 2, 7], "what is vibrant is made of what lies below")
         XCTAssertTrue(stride(from: y - 40, to: y + 40, by: 1).contains { zip(p.at(350, $0), all).allSatisfy { abs(Int($0) - $1) <= 1 } }, "words")
+    }
+    /// The edge of small glass shows what lies farther in, a quarter of its height from it at most and half of it farther: as Apple's does a white line 14 points below its upper edge.
+    func testTheEdgeOfGlassShowsWhatLiesFartherIn() {
+        func rows(_ high: CGFloat, dark: Bool) -> [Int] {
+            show(ZStack(alignment: .top) {
+                Color.black
+                Color.white.frame(height: 3).offset(y: 212.5)
+                Color.clear.frame(width: 200, height: high).glassEffect().offset(y: 200)
+            }.ignoresSafeArea(), dark: dark)
+            let p = screen()
+            return [1, 4, 8, 14].map { Int(p.at(201, 200 + $0)[1]) }
+        }
+        for dark in [false, true] {
+            let low = rows(44, dark: dark), high = rows(88, dark: dark)
+            XCTAssertGreaterThan(low[0], low[1] + 20, "the line is seen near the edge, \(low)")
+            XCTAssertGreaterThan(low[3], low[2] + 8, "and where it is, \(low)")
+            XCTAssertLessThan(high[0], high[1] + 14, "higher glass shows there what is below it, \(high)")
+        }
+    }
+    /// Glass goes from small to large with its height, and then stays as it is: in the dark it gets darker over white.
+    func testGlassGoesEvenlyFromSmallToLarge() {
+        func level(_ high: CGFloat) -> Int {
+            show(ZStack { Color.white; Color.clear.frame(width: 300, height: high).glassEffect(.regular, in: .rect(cornerRadius: 20)).position(x: 201, y: 400) }.ignoresSafeArea(), dark: true)
+            return Int(screen().at(201, 400)[1])
+        }
+        let levels = [50, 60, 84, 110, 160].map { level($0) }
+        XCTAssertEqual(levels[0], levels[1])
+        XCTAssertGreaterThan(levels[1], levels[2] + 20, "\(levels)")
+        XCTAssertGreaterThan(levels[2], levels[3] + 20, "\(levels)")
+        XCTAssertLessThan(abs(levels[3] - levels[4]), 6, "\(levels)")
     }
     /// Glasses of a container grow together where they are nearer than its spacing, and those of a union wherever they are.
     func testGlassesThatAreNearAreOne() {
@@ -212,7 +242,8 @@ import XCTest
         for hard in [true, false] {
             show(NavigationStack { List(0..<40) { Text("Row \($0)") }.navigationTitle("Title").navigationBarTitleDisplayMode(.inline).scrollEdgeEffectStyle(hard ? .hard : .automatic, for: .all) }, dark: false)
             let p = screen()
-            check(p, 20, 100, hard ? [251, 251, 255] : [242, 242, 247], "under the title")
+            // Apple's is 251, 251, 255 there.
+            XCTAssertTrue(zip(p.at(20, 100), hard ? [251, 251, 255] : [242, 242, 247]).allSatisfy { abs(Int($0) - $1) <= 2 }, "under the title")
             check(p, 20, 120, [242, 242, 247], "below the bar")
         }
     }

@@ -3,7 +3,7 @@
 import CoreData
 
 public protocol HistoryToken: Comparable, Hashable, Codable, Identifiable, Sendable { associatedtype TokenType: Codable, Hashable; var tokenValue: TokenType? { get }; var storeIdentifier: String { get } }
-extension HistoryToken { public var id: Self { self } }
+extension HistoryToken { public var id: Int { hashValue } }
 public struct DefaultHistoryToken: HistoryToken {
     public let tokenValue: [String: Int64]?
     public var storeIdentifier: String { tokenValue?.keys.sorted().first ?? "" }

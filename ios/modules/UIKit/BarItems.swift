@@ -169,7 +169,7 @@ extension UINavigationItem {
         var name: String?, leading: [UIBarButtonItemGroup]?, center: [UIBarButtonItemGroup] = [], trailing: [UIBarButtonItemGroup]?, pinned: UIBarButtonItemGroup?, over: UIDeferredMenuElement?
         var titles: (([UIMenuElement]) -> UIMenu?)?, document: UIDocumentProperties?, goesBack: UIAction?
         weak var renames: (any UINavigationItemRenameDelegate)?
-        var subtitle: String?, largeSubtitle: String?, largeTitle: String?, rich: AttributedString?, richUnder: AttributedString?, richLargeUnder: AttributedString?, under: UIView?, largeUnder: UIView?, shrinks: UIBarMinimization?, squeezes: UIVerticalBarCompressionBehavior?
+        var subtitle: String?, largeSubtitle: String?, largeTitle: String?, rich: AttributedString?, richUnder: AttributedString?, richLargeUnder: AttributedString?, under: UIView?, largeUnder: UIView?, shrinks: UIBarMinimization?, squeezes: UIVerticalBarCompressionBehavior?, stands: UINavigationItem.TitleAlignment?
     }
     private var own: More { if more == nil { more = More() }; return more! }
     func says<T>(_ k: ReferenceWritableKeyPath<More, T>, _ v: T) { own[keyPath: k] = v; changed() }

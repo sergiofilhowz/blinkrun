@@ -380,4 +380,45 @@ final class FontTests: XCTestCase {
         XCTAssertEqual(CTRubyAnnotationGetAlignment(r), .center)
         XCTAssertEqual(CTRubyAnnotationGetOverhang(r), .none)
     }
+    @MainActor func testReadingsTakeRoom() {
+        let font = UIFont(name: "HiraginoSans-W3", size: 24)!, key = NSAttributedString.Key(kCTRubyAnnotationAttributeName as String)
+        let small = CTRubyAnnotationCreateWithAttributes(.auto, .auto, .before, "こころざし" as CFString, [:] as CFDictionary)
+        let m = NSMutableAttributedString(attributedString: words("その志がある", font)), bare = m.size().width
+        m.addAttribute(key, value: small, range: NSRange(location: 2, length: 1))
+        // Five half letters over one need 36 of more room, of which each neighbour lends a quarter of a letter.
+        XCTAssertEqual(m.size().width, bare + 24, accuracy: 0.1)
+        XCTAssertEqual(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(m), nil, nil, nil), bare + 24, accuracy: 0.1)
+        // Lines of Core Text are higher for them, and those of a label are not.
+        var up: CGFloat = 0
+        _ = CTLineGetTypographicBounds(CTLineCreateWithAttributedString(m), &up, nil, nil)
+        XCTAssertEqual(up, font.ascender + 12, accuracy: 0.1)
+        let l = UILabel()
+        l.attributedText = m
+        XCTAssertEqual(l.intrinsicContentSize.height, 24, accuracy: 0.4)
+        // They are drawn over the letters, also where no line has room for them.
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 240, height: 60)).image { _ in m.draw(at: CGPoint(x: 0, y: 30)) }, p = Pixels(image)
+        XCTAssertTrue((48..<108).contains { x in (20..<28).contains { y in p.at(CGFloat(x), CGFloat(y))[3] > 0 } })
+        XCTAssertFalse((0..<40).contains { x in (20..<28).contains { y in p.at(CGFloat(x), CGFloat(y))[3] > 0 } })
+    }
+    /// What a font of SwiftUI is somewhere, as an iPhone tells it.
+    @MainActor func testFontsAreResolved() {
+        let c = EnvironmentValues().fontResolutionContext
+        func size(_ f: Font) -> CGFloat { f.resolve(in: c).pointSize }
+        XCTAssertEqual([Font.body.scaled(by: 0.33), .title.scaled(by: 0.33), .caption2.scaled(by: 0.33), .system(size: 20).scaled(by: 0.33)].map(size), [5.5, 9.25, 3.75, 6.5])
+        XCTAssertEqual(size(.body.pointSize(10).scaled(by: 2)), 20)
+        func line(_ f: Font) -> CGFloat { let t = f.resolve(in: c).ctFont; return CTFontGetAscent(t) + CTFontGetDescent(t) + CTFontGetLeading(t) }
+        XCTAssertEqual(line(.body.bold().scaled(by: 1.5)), 33, accuracy: 0.001)
+        XCTAssertEqual(line(.system(size: 20).leading(.loose)), line(.system(size: 20)))
+        // Bold letters go, and a weight that isn't bold stays.
+        XCTAssertFalse(Font.body.weight(.heavy).bold(false).resolve(in: c).isBold)
+        XCTAssertTrue(Font.headline.bold(false).resolve(in: c).isBold)
+        XCTAssertEqual(Font.system(size: 20, weight: .medium).bold(false).resolve(in: c).weight.hashValue, Font.system(size: 20, weight: .medium).resolve(in: c).weight.hashValue)
+        // Only one kind of small capitals is taken back, and letters that lean have none.
+        let lower = Font.body.smallCaps().lowercaseSmallCaps(false).resolve(in: c)
+        XCTAssertEqual([lower.isSmallCaps, lower.isLowercaseSmallCaps, lower.isUppercaseSmallCaps], [false, false, true])
+        XCTAssertFalse(Font.body.italic().smallCaps().resolve(in: c).isSmallCaps)
+        XCTAssertTrue(Font.body.italic().monospaced().resolve(in: c).isItalic)
+        XCTAssertEqual(CTFontCopyPostScriptName(Font.body.monospaced().resolve(in: c).ctFont) as String, ".SFUIMono-Regular")
+        XCTAssertNotEqual(Font.default, .body)
+    }
 }

@@ -184,8 +184,8 @@ extension Group: AccessibilityRotorContent where Content: AccessibilityRotorCont
 extension ForEach: AccessibilityRotorContent where Content: AccessibilityRotorContent {
     public typealias Body = Never
     public var body: Never { unready("the body of a ForEach") }
-    public nonisolated init(_ data: Data, id: KeyPath<Data.Element, ID>, @AccessibilityRotorContentBuilder content: @escaping (Data.Element) -> Content) { self.init(data: data, id: { $0[keyPath: id] }, content: content) }
-    public nonisolated init(_ data: Data, @AccessibilityRotorContentBuilder content: @escaping (Data.Element) -> Content) where Data.Element: Identifiable, ID == Data.Element.ID { self.init(data: data, id: { $0.id }, content: content) }
+    @_disfavoredOverload public nonisolated init(_ data: Data, id: KeyPath<Data.Element, ID>, @AccessibilityRotorContentBuilder content: @escaping (Data.Element) -> Content) { self.init(data: data, id: { $0[keyPath: id] }, content: content) }
+    @_disfavoredOverload public nonisolated init(_ data: Data, @AccessibilityRotorContentBuilder content: @escaping (Data.Element) -> Content) where Data.Element: Identifiable, ID == Data.Element.ID { self.init(data: data, id: { $0.id }, content: content) }
 }
 @resultBuilder public struct AccessibilityRotorContentBuilder {
     public static func buildExpression<C: AccessibilityRotorContent>(_ c: C) -> C { c }

@@ -19,6 +19,8 @@
     var acts: Bool { false }
     /// Whether it reads how large something is, and so hears of each room that a new screen has.
     var measures: Bool { false }
+    /// How many lists, pages and screens of stacks it is in.
+    var inTrees: Int { node.map { $0.ups().dropFirst().reduce(0) { $0 + ($1 is any Listing || $1 is any Tabbed || $1 is any Navigates ? 1 : 0) } } ?? 0 }
     /// Whether the app hears of it once all have heard that they came, the last of all first.
     var isTold: Bool { false }
     var isShown: Bool { false }
@@ -152,6 +154,7 @@ final class KeptNode<Content: View>: Node {
     func hears() { doing?.hears() }
     var acts: Bool { doing?.acts == true }
     var measures: Bool { doing?.measures == true }
+    var inTrees: Int { doing?.inTrees ?? 0 }
     var isTold: Bool { doing?.isTold == true }
     var isShown: Bool { doing?.isShown == true }
     var tells: Bool { name == "onChange" }
@@ -164,8 +167,8 @@ final class KeptNode<Content: View>: Node {
     }
 }
 /// `tells` of a value that changed, not that a view came or went.
-@MainActor protocol Settling: Node { func settle(_ h: Host); func hears(); var acts: Bool { get }; var measures: Bool { get }; var isTold: Bool { get }; var tells: Bool { get }; /* it has said that it shows */ var isShown: Bool { get } }
-extension Settling { func hears() {}; var acts: Bool { false }; var measures: Bool { false }; var isTold: Bool { false }; var tells: Bool { false }; var isShown: Bool { false } }
+@MainActor protocol Settling: Node { func settle(_ h: Host); func hears(); var acts: Bool { get }; var measures: Bool { get }; var inTrees: Int { get }; var isTold: Bool { get }; var tells: Bool { get }; /* it has said that it shows */ var isShown: Bool { get } }
+extension Settling { func hears() {}; var acts: Bool { false }; var measures: Bool { false }; var inTrees: Int { 0 }; var isTold: Bool { false }; var tells: Bool { false }; var isShown: Bool { false } }
 extension KeptNode: Settling {}
 extension KeptNode: Phased {
     func phase(_ p: TransitionPhase) {
@@ -221,7 +224,7 @@ private let forNext: Set<String> = ["itemMenu", "defaultScrollAnchor", "onScroll
 @MainActor private func tell(_ name: String, _ v: [Any], _ e: inout EnvironmentValues, content: some View) {
     if name == "foregroundColor" || name == "foregroundStyle" {
         // A level is one below what was said around it, in an `AnyShapeStyle` too, and paler than the first also if a second was said.
-        e[told: "foregroundStyle"] = v[0] is ForegroundStyle || e.told["foregroundStyle"] == nil && (v[0] as? any ShapeStyle).flatMap(Deeper.named) == 0 ? e.told["foregroundStyle"] : v.map { one in (one as? any ShapeStyle).flatMap(Deeper.named).map(e.named) ?? one }
+        e[told: "foregroundStyle"] = v[0] is ForegroundStyle ? e.told["foregroundStyle"] : v.map { one in (one as? any ShapeStyle).flatMap(Deeper.named).map(e.named) ?? one }
         return
     }
     // No weight leaves the one that was said, and not bold only takes bold away.
@@ -486,6 +489,8 @@ final class Measures<T: Equatable>: Doing {
     override var measures: Bool { true }
     private weak var box: Box?
     private var safe = EdgeInsets()
+    private lazy var inTrees_ = super.inTrees
+    override var inTrees: Int { inTrees_ }
     nonisolated init(_ of: @escaping (GeometryProxy) -> T, _ f: @escaping (T, T) -> Void) { (self.of, tell_) = (of, f) }
     override func began(after old: Doing?) { if let old = old as? Measures<T> { (was, box, safe) = (old.was, old.box, old.safe) } }
     override func wrap(_ b: Box, _ n: Node) -> Box {

@@ -36,17 +36,26 @@ IN_A_ROW modules__Metal_SpriteKit_Renderer_swift[] = {
 IN_A_ROW modules__Intents_UserNotifications_Messages_swift[] = {
 #embed "../../ios/modules/_Intents_UserNotifications/Messages.swift" suffix(,)
 10};
+IN_A_ROW modules__GameController_UIKit_Opens_swift[] = {
+#embed "../../ios/modules/_GameController_UIKit/Opens.swift" suffix(,)
+10};
 IN_A_ROW modules__EventKit_MapKit_Locations_swift[] = {
 #embed "../../ios/modules/_EventKit_MapKit/Locations.swift" suffix(,)
 10};
 IN_A_ROW modules__CoreSpotlight_FoundationModels_Tool_swift[] = {
 #embed "../../ios/modules/_CoreSpotlight_FoundationModels/Tool.swift" suffix(,)
 10};
+IN_A_ROW modules__CoreNFC_UIKit_Opens_swift[] = {
+#embed "../../ios/modules/_CoreNFC_UIKit/Opens.swift" suffix(,)
+10};
 IN_A_ROW modules__CoreML_Vision_Models_swift[] = {
 #embed "../../ios/modules/_CoreML_Vision/Models.swift" suffix(,)
 10};
 IN_A_ROW modules__CoreLocation_UserNotifications_Places_swift[] = {
 #embed "../../ios/modules/_CoreLocation_UserNotifications/Places.swift" suffix(,)
+10};
+IN_A_ROW modules__CoreLocation_UIKit_Headings_swift[] = {
+#embed "../../ios/modules/_CoreLocation_UIKit/Headings.swift" suffix(,)
 10};
 IN_A_ROW modules__CoreData_UIKit_ManagedDocument_swift[] = {
 #embed "../../ios/modules/_CoreData_UIKit/ManagedDocument.swift" suffix(,)
@@ -59,6 +68,9 @@ IN_A_ROW modules__CoreData_CoreSpotlight_Exporter_swift[] = {
 10};
 IN_A_ROW modules__CoreData_CloudKit_Shared_swift[] = {
 #embed "../../ios/modules/_CoreData_CloudKit/Shared.swift" suffix(,)
+10};
+IN_A_ROW modules__Contacts_UIKit_Icon_swift[] = {
+#embed "../../ios/modules/_Contacts_UIKit/Icon.swift" suffix(,)
 10};
 IN_A_ROW modules__Contacts_MapKit_Placemarks_swift[] = {
 #embed "../../ios/modules/_Contacts_MapKit/Placemarks.swift" suffix(,)
@@ -231,6 +243,9 @@ IN_A_ROW modules_UIKit_ViewMore_swift[] = {
 IN_A_ROW modules_UIKit_View_swift[] = {
 #embed "../../ios/modules/UIKit/View.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_Veils_swift[] = {
+#embed "../../ios/modules/UIKit/Veils.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_Vectors_swift[] = {
 #embed "../../ios/modules/UIKit/Vectors.swift" suffix(,)
 10};
@@ -347,6 +362,9 @@ IN_A_ROW modules_UIKit_SymbolLaw_swift[] = {
 10};
 IN_A_ROW modules_UIKit_SymbolEffects_swift[] = {
 #embed "../../ios/modules/UIKit/SymbolEffects.swift" suffix(,)
+10};
+IN_A_ROW modules_UIKit_Sums_swift[] = {
+#embed "../../ios/modules/UIKit/Sums.swift" suffix(,)
 10};
 IN_A_ROW modules_UIKit_Status_swift[] = {
 #embed "../../ios/modules/UIKit/Status.swift" suffix(,)
@@ -543,6 +561,9 @@ IN_A_ROW modules_UIKit_Heights_swift[] = {
 IN_A_ROW modules_UIKit_Handwriting_swift[] = {
 #embed "../../ios/modules/UIKit/Handwriting.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_Handover_swift[] = {
+#embed "../../ios/modules/UIKit/Handover.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_Glass_swift[] = {
 #embed "../../ios/modules/UIKit/Glass.swift" suffix(,)
 10};
@@ -579,8 +600,14 @@ IN_A_ROW modules_UIKit_Events_swift[] = {
 IN_A_ROW modules_UIKit_Evened_swift[] = {
 #embed "../../ios/modules/UIKit/Evened.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_EditMenu_swift[] = {
+#embed "../../ios/modules/UIKit/EditMenu.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_EdgeEffects_swift[] = {
 #embed "../../ios/modules/UIKit/EdgeEffects.swift" suffix(,)
+10};
+IN_A_ROW modules_UIKit_Echo_swift[] = {
+#embed "../../ios/modules/UIKit/Echo.swift" suffix(,)
 10};
 IN_A_ROW modules_UIKit_Dynamics_swift[] = {
 #embed "../../ios/modules/UIKit/Dynamics.swift" suffix(,)
@@ -620,6 +647,9 @@ IN_A_ROW modules_UIKit_Content_swift[] = {
 10};
 IN_A_ROW modules_UIKit_Constraints_swift[] = {
 #embed "../../ios/modules/UIKit/Constraints.swift" suffix(,)
+10};
+IN_A_ROW modules_UIKit_Conforms_swift[] = {
+#embed "../../ios/modules/UIKit/Conforms.swift" suffix(,)
 10};
 IN_A_ROW modules_UIKit_Compositional_swift[] = {
 #embed "../../ios/modules/UIKit/Compositional.swift" suffix(,)
@@ -1289,6 +1319,9 @@ IN_A_ROW modules_QuickLookThumbnailing_QuickLookThumbnailing_swift[] = {
 10};
 IN_A_ROW modules_QuickLook_QuickLook_swift[] = {
 #embed "../../ios/modules/QuickLook/QuickLook.swift" suffix(,)
+10};
+IN_A_ROW modules_QuartzCore_Tiles_swift[] = {
+#embed "../../ios/modules/QuartzCore/Tiles.swift" suffix(,)
 10};
 IN_A_ROW modules_QuartzCore_Movement_swift[] = {
 #embed "../../ios/modules/QuartzCore/Movement.swift" suffix(,)
@@ -4756,6 +4789,7 @@ static const struct {
     {"modules/QuartzCore/Layers.swift", modules_QuartzCore_Layers_swift, sizeof modules_QuartzCore_Layers_swift - 1},
     {"modules/QuartzCore/Metal.swift", modules_QuartzCore_Metal_swift, sizeof modules_QuartzCore_Metal_swift - 1},
     {"modules/QuartzCore/Movement.swift", modules_QuartzCore_Movement_swift, sizeof modules_QuartzCore_Movement_swift - 1},
+    {"modules/QuartzCore/Tiles.swift", modules_QuartzCore_Tiles_swift, sizeof modules_QuartzCore_Tiles_swift - 1},
     {"modules/QuickLook/QuickLook.swift", modules_QuickLook_QuickLook_swift, sizeof modules_QuickLook_QuickLook_swift - 1},
     {"modules/QuickLookThumbnailing/QuickLookThumbnailing.swift", modules_QuickLookThumbnailing_QuickLookThumbnailing_swift, sizeof modules_QuickLookThumbnailing_QuickLookThumbnailing_swift - 1},
     {"modules/RealityKit/Animation.swift", modules_RealityKit_Animation_swift, sizeof modules_RealityKit_Animation_swift - 1},
@@ -4979,6 +5013,7 @@ static const struct {
     {"modules/UIKit/CollectionTold.swift", modules_UIKit_CollectionTold_swift, sizeof modules_UIKit_CollectionTold_swift - 1},
     {"modules/UIKit/ColorPicker.swift", modules_UIKit_ColorPicker_swift, sizeof modules_UIKit_ColorPicker_swift - 1},
     {"modules/UIKit/Compositional.swift", modules_UIKit_Compositional_swift, sizeof modules_UIKit_Compositional_swift - 1},
+    {"modules/UIKit/Conforms.swift", modules_UIKit_Conforms_swift, sizeof modules_UIKit_Conforms_swift - 1},
     {"modules/UIKit/Constraints.swift", modules_UIKit_Constraints_swift, sizeof modules_UIKit_Constraints_swift - 1},
     {"modules/UIKit/Content.swift", modules_UIKit_Content_swift, sizeof modules_UIKit_Content_swift - 1},
     {"modules/UIKit/Controllers.swift", modules_UIKit_Controllers_swift, sizeof modules_UIKit_Controllers_swift - 1},
@@ -4992,7 +5027,9 @@ static const struct {
     {"modules/UIKit/Dragging.swift", modules_UIKit_Dragging_swift, sizeof modules_UIKit_Dragging_swift - 1},
     {"modules/UIKit/Drawing.swift", modules_UIKit_Drawing_swift, sizeof modules_UIKit_Drawing_swift - 1},
     {"modules/UIKit/Dynamics.swift", modules_UIKit_Dynamics_swift, sizeof modules_UIKit_Dynamics_swift - 1},
+    {"modules/UIKit/Echo.swift", modules_UIKit_Echo_swift, sizeof modules_UIKit_Echo_swift - 1},
     {"modules/UIKit/EdgeEffects.swift", modules_UIKit_EdgeEffects_swift, sizeof modules_UIKit_EdgeEffects_swift - 1},
+    {"modules/UIKit/EditMenu.swift", modules_UIKit_EditMenu_swift, sizeof modules_UIKit_EditMenu_swift - 1},
     {"modules/UIKit/Evened.swift", modules_UIKit_Evened_swift, sizeof modules_UIKit_Evened_swift - 1},
     {"modules/UIKit/Events.swift", modules_UIKit_Events_swift, sizeof modules_UIKit_Events_swift - 1},
     {"modules/UIKit/FilePages.swift", modules_UIKit_FilePages_swift, sizeof modules_UIKit_FilePages_swift - 1},
@@ -5005,6 +5042,7 @@ static const struct {
     {"modules/UIKit/Fragments.swift", modules_UIKit_Fragments_swift, sizeof modules_UIKit_Fragments_swift - 1},
     {"modules/UIKit/Gestures.swift", modules_UIKit_Gestures_swift, sizeof modules_UIKit_Gestures_swift - 1},
     {"modules/UIKit/Glass.swift", modules_UIKit_Glass_swift, sizeof modules_UIKit_Glass_swift - 1},
+    {"modules/UIKit/Handover.swift", modules_UIKit_Handover_swift, sizeof modules_UIKit_Handover_swift - 1},
     {"modules/UIKit/Handwriting.swift", modules_UIKit_Handwriting_swift, sizeof modules_UIKit_Handwriting_swift - 1},
     {"modules/UIKit/Heights.swift", modules_UIKit_Heights_swift, sizeof modules_UIKit_Heights_swift - 1},
     {"modules/UIKit/Html.swift", modules_UIKit_Html_swift, sizeof modules_UIKit_Html_swift - 1},
@@ -5070,6 +5108,7 @@ static const struct {
     {"modules/UIKit/Springs.swift", modules_UIKit_Springs_swift, sizeof modules_UIKit_Springs_swift - 1},
     {"modules/UIKit/Stack.swift", modules_UIKit_Stack_swift, sizeof modules_UIKit_Stack_swift - 1},
     {"modules/UIKit/Status.swift", modules_UIKit_Status_swift, sizeof modules_UIKit_Status_swift - 1},
+    {"modules/UIKit/Sums.swift", modules_UIKit_Sums_swift, sizeof modules_UIKit_Sums_swift - 1},
     {"modules/UIKit/SymbolEffects.swift", modules_UIKit_SymbolEffects_swift, sizeof modules_UIKit_SymbolEffects_swift - 1},
     {"modules/UIKit/SymbolLaw.swift", modules_UIKit_SymbolLaw_swift, sizeof modules_UIKit_SymbolLaw_swift - 1},
     {"modules/UIKit/SymbolMoves.swift", modules_UIKit_SymbolMoves_swift, sizeof modules_UIKit_SymbolMoves_swift - 1},
@@ -5109,6 +5148,7 @@ static const struct {
     {"modules/UIKit/Updates.swift", modules_UIKit_Updates_swift, sizeof modules_UIKit_Updates_swift - 1},
     {"modules/UIKit/Values.swift", modules_UIKit_Values_swift, sizeof modules_UIKit_Values_swift - 1},
     {"modules/UIKit/Vectors.swift", modules_UIKit_Vectors_swift, sizeof modules_UIKit_Vectors_swift - 1},
+    {"modules/UIKit/Veils.swift", modules_UIKit_Veils_swift, sizeof modules_UIKit_Veils_swift - 1},
     {"modules/UIKit/View.swift", modules_UIKit_View_swift, sizeof modules_UIKit_View_swift - 1},
     {"modules/UIKit/ViewMore.swift", modules_UIKit_ViewMore_swift, sizeof modules_UIKit_ViewMore_swift - 1},
     {"modules/UIKit/Viewports.swift", modules_UIKit_Viewports_swift, sizeof modules_UIKit_Viewports_swift - 1},
@@ -5166,14 +5206,18 @@ static const struct {
     {"modules/_CloudKit_UIKit/Sharing.swift", modules__CloudKit_UIKit_Sharing_swift, sizeof modules__CloudKit_UIKit_Sharing_swift - 1},
     {"modules/_Contacts_CoreLocation/Placemarks.swift", modules__Contacts_CoreLocation_Placemarks_swift, sizeof modules__Contacts_CoreLocation_Placemarks_swift - 1},
     {"modules/_Contacts_MapKit/Placemarks.swift", modules__Contacts_MapKit_Placemarks_swift, sizeof modules__Contacts_MapKit_Placemarks_swift - 1},
+    {"modules/_Contacts_UIKit/Icon.swift", modules__Contacts_UIKit_Icon_swift, sizeof modules__Contacts_UIKit_Icon_swift - 1},
     {"modules/_CoreData_CloudKit/Shared.swift", modules__CoreData_CloudKit_Shared_swift, sizeof modules__CoreData_CloudKit_Shared_swift - 1},
     {"modules/_CoreData_CoreSpotlight/Exporter.swift", modules__CoreData_CoreSpotlight_Exporter_swift, sizeof modules__CoreData_CoreSpotlight_Exporter_swift - 1},
     {"modules/_CoreData_SwiftUI/Fetching.swift", modules__CoreData_SwiftUI_Fetching_swift, sizeof modules__CoreData_SwiftUI_Fetching_swift - 1},
     {"modules/_CoreData_UIKit/ManagedDocument.swift", modules__CoreData_UIKit_ManagedDocument_swift, sizeof modules__CoreData_UIKit_ManagedDocument_swift - 1},
+    {"modules/_CoreLocation_UIKit/Headings.swift", modules__CoreLocation_UIKit_Headings_swift, sizeof modules__CoreLocation_UIKit_Headings_swift - 1},
     {"modules/_CoreLocation_UserNotifications/Places.swift", modules__CoreLocation_UserNotifications_Places_swift, sizeof modules__CoreLocation_UserNotifications_Places_swift - 1},
     {"modules/_CoreML_Vision/Models.swift", modules__CoreML_Vision_Models_swift, sizeof modules__CoreML_Vision_Models_swift - 1},
+    {"modules/_CoreNFC_UIKit/Opens.swift", modules__CoreNFC_UIKit_Opens_swift, sizeof modules__CoreNFC_UIKit_Opens_swift - 1},
     {"modules/_CoreSpotlight_FoundationModels/Tool.swift", modules__CoreSpotlight_FoundationModels_Tool_swift, sizeof modules__CoreSpotlight_FoundationModels_Tool_swift - 1},
     {"modules/_EventKit_MapKit/Locations.swift", modules__EventKit_MapKit_Locations_swift, sizeof modules__EventKit_MapKit_Locations_swift - 1},
+    {"modules/_GameController_UIKit/Opens.swift", modules__GameController_UIKit_Opens_swift, sizeof modules__GameController_UIKit_Opens_swift - 1},
     {"modules/_Intents_UserNotifications/Messages.swift", modules__Intents_UserNotifications_Messages_swift, sizeof modules__Intents_UserNotifications_Messages_swift - 1},
     {"modules/_Metal_SpriteKit/Renderer.swift", modules__Metal_SpriteKit_Renderer_swift, sizeof modules__Metal_SpriteKit_Renderer_swift - 1},
     {"modules/_ModelIO_SceneKit/Bridges.swift", modules__ModelIO_SceneKit_Bridges_swift, sizeof modules__ModelIO_SceneKit_Bridges_swift - 1},

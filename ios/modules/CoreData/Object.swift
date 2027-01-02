@@ -31,7 +31,7 @@ open class NSManagedObjectID: NSObject, NSCopying, @unchecked Sendable {
     public static func _number(_ text: String) -> Int64 { let n = text[(text.lastIndex(of: "/") ?? text.startIndex)...].dropFirst(); return n.first == "p" ? Int64(n.dropFirst()) ?? Int64(n.hashValue) : 1 - (Int64(n.dropFirst(1 + run.count)) ?? 1) }
     public final func _is(_ o: NSManagedObjectID) -> Bool { _key == o._key }
 }
-public struct NSSnapshotEventType: OptionSet, Sendable {
+@_foreign public struct NSSnapshotEventType: OptionSet, Sendable {
     public let rawValue: UInt
     public init(rawValue: UInt) { self.rawValue = rawValue }
     public static let undoInsertion = Self(rawValue: 2), undoDeletion = Self(rawValue: 4), undoUpdate = Self(rawValue: 8), rollback = Self(rawValue: 16), refresh = Self(rawValue: 32), mergePolicy = Self(rawValue: 64)

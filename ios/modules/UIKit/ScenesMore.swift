@@ -19,7 +19,7 @@ public let UISceneErrorDomain = "UISceneErrorDomain"
 }
 
 /// Which scene is to come to the front, or what a new one is to show
-public struct UISceneSessionActivationRequest {
+public struct UISceneSessionActivationRequest: Hashable {
     public var role: UISceneSession.Role, session: UISceneSession?, userActivity: NSUserActivity?, options: UIScene.ActivationRequestOptions?
     public init(role: UISceneSession.Role = .windowApplication, userActivity: NSUserActivity? = nil, options: UIScene.ActivationRequestOptions? = nil) { (self.role, self.userActivity, self.options) = (role, userActivity, options) }
     @MainActor public init(session: UISceneSession, userActivity: NSUserActivity? = nil, options: UIScene.ActivationRequestOptions? = nil) { (role, self.session, self.userActivity, self.options) = (session.role, session, userActivity, options) }
@@ -27,7 +27,8 @@ public struct UISceneSessionActivationRequest {
 extension UIApplication {
     private func refuses(_ f: ((any Error) -> Void)?) {
         if supportsMultipleScenes { unready("a second scene") }
-        if let f { DispatchQueue.main.async { f(UISceneError(.multipleScenesNotSupported)) } }
+        // Before the one who asks goes on
+        f?(NSError(domain: UISceneErrorDomain, code: UISceneError.Code.multipleScenesNotSupported.rawValue, userInfo: [NSLocalizedDescriptionKey: "The current device does not support multiple scenes."]))
     }
     public func activateSceneSession(for r: UISceneSessionActivationRequest, errorHandler: ((any Error) -> Void)? = nil) { requestSceneSessionActivation(r.session, userActivity: r.userActivity, options: r.options, errorHandler: errorHandler) }
     /// The one scene is in front already: that it is asked for only brings it what is to be shown.
@@ -53,8 +54,8 @@ extension UIApplication {
         public static var rateLimited: Code { .rateLimited }
         public static let retryAvailableDateErrorKey = "UIApplicationCategoryDefaultRetryAvailabilityDateErrorKey", statusLastProvidedDateErrorKey = "UIApplicationCategoryDefaultStatusLastProvidedDateErrorKey"
     }
-    /// Safari opens the links of this phone.
-    public nonisolated func isDefault(_ c: Category) throws -> Bool { false }
+    /// An app that can't be a browser is refused, as an iPhone refuses it. Here none can.
+    public nonisolated func isDefault(_ c: Category) throws -> Bool { throw NSError(domain: NSOSStatusErrorDomain, code: -50, userInfo: [NSDebugDescriptionErrorKey: "App not a candidate for this category, so will never be the default"]) }
 
     @_foreign("UIApplicationExtensionPointIdentifier") public nonisolated struct ExtensionPointIdentifier: Hashable, Sendable, RawRepresentable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let keyboard = Self(rawValue: "com.apple.keyboard-service") }
     public class var stateRestorationBundleVersionKey: String { "UIApplicationStateRestorationBundleVersion" }
@@ -72,7 +73,7 @@ extension UIApplication.OpenExternalURLOptionsKey { public static let eventAttri
 @MainActor @preconcurrency open class UISceneActivationConditions: NSObject {
     open var canActivateForTargetContentIdentifierPredicate = NSPredicate(value: true), prefersToActivateForTargetContentIdentifierPredicate = NSPredicate(value: false)
     public override init() { super.init() }
-    public init?(coder: NSCoder) { unready("a scene's conditions out of an archive") }
+    public required init?(coder: NSCoder) { unready("a scene's conditions out of an archive") }
 }
 extension UIScene {
     public struct DestructionCondition: Hashable, Sendable {
@@ -103,7 +104,7 @@ extension UISceneSession.Role {
 // MARK: A scene with windows
 
 /// Where a new window goes beside those that are there
-@MainActor @preconcurrency public protocol UIWindowScenePlacement {}
+@MainActor @preconcurrency public protocol UIWindowScenePlacement: Hashable {}
 @MainActor @preconcurrency public struct UIWindowSceneStandardPlacement: UIWindowScenePlacement { public init() {} }
 @MainActor @preconcurrency public struct UIWindowSceneProminentPlacement: UIWindowScenePlacement { public init() {} }
 @MainActor @preconcurrency public struct UIWindowScenePushPlacement: UIWindowScenePlacement { let onto: UISceneSession; public init(target: UISceneSession) { onto = target } }
@@ -156,7 +157,7 @@ extension UIWindowScene {
     public func displayLink(action f: @escaping @Sendable (CADisplayLink) -> Void) -> CADisplayLink? { screen.displayLink(withTarget: Beat(f), selector: #selector(Beat.beats(_:))) }
 }
 private final class Beat: NSObject { let f: @Sendable (CADisplayLink) -> Void; init(_ g: @escaping @Sendable (CADisplayLink) -> Void) { f = g }; @objc func beats(_ l: CADisplayLink) { f(l) } }
-extension UIWindowScene.Geometry { public var isInterfaceOrientationLocked: Bool { UIApplication.shared.keyWindow?.topmost?.staysTurned == true } }
+extension UIWindowScene.Geometry { public var isInterfaceOrientationLocked: Bool { Turning.stays } }
 @MainActor @preconcurrency public protocol UIActivityItemsConfigurationProviding: AnyObject { var activityItemsConfiguration: (any UIActivityItemsConfigurationReading)? { get } }
 
 // MARK: What a second screen shows, or the one beside a camera

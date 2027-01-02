@@ -48,13 +48,14 @@ extension Font {
             let was = f.fontDescriptor.attributes[kCTFontTraitsAttribute] as? [NSString: Any] ?? [:]
             return UIFont(descriptor: f.fontDescriptor.adding([kCTFontTraitsAttribute: was.merging([kCTFontSymbolicTrait: UInt32(f.weight >= 0.3 ? 3 : 1)]) { $1 }]), size: f.pointSize)
         }
-        var f: UIFont, wide: CGFloat = 0, isSized = false
+        var f: UIFont, wide: CGFloat = 0, size: CGFloat?, isOfStyle = false
         switch own {
         case .style(let s, let d, let w):
             f = .preferredFont(forTextStyle: s.uiKit, compatibleWith: traits)
+            isOfStyle = true
             if w != nil || d != nil && d != .default { f = system(f.pointSize, w ?? (s == .headline ? .semibold : nil), d) }
         case .system(let size, let w, let d): f = system(size, w, d)
-        case .named(let n, let size, let s): let at = UIFontMetrics(forTextStyle: (s ?? .body).uiKit).scaledValue(for: size, compatibleWith: traits); f = CTFontCreateWithName(n as CFString, at, nil)
+        case .named(let n, let size, let s): let at = traits.preferredContentSizeCategory == .large ? size : UIFontMetrics(forTextStyle: (s ?? .body).uiKit).scaledValue(for: size, compatibleWith: traits).rounded(); f = CTFontCreateWithName(n as CFString, at, nil)
         case .fixed(let n, let size): f = CTFontCreateWithName(n as CFString, size, nil)
         case .core(let c): f = c
         }
@@ -64,30 +65,40 @@ extension Font {
                 // A style of text has its own bold letters; others have them when they are neither lighter nor heavier than usual.
                 if !f.isSystem { f = f.fontDescriptor.withSymbolicTraits(f.fontDescriptor.symbolicTraits.union(.traitBold)).map { UIFont(descriptor: $0, size: f.pointSize) } ?? f.atWeight(0.4) }
                 else if case .style(let s, _, _) = own { f = leaning(system(f.pointSize, s.isLarge ? .bold : .semibold, design(f)), f) }
-                else if f.weight == 0 { f = leaning(system(f.pointSize, .semibold, design(f)), f) }
+                else if f.weight == 0 || changes.contains(.weight(.medium)) { f = leaning(system(f.pointSize, .semibold, design(f)), f) }
+            case .light:
+                // Letters that aren't bold any more are as they are by themselves. An app's own font that was given a weight keeps that.
+                if f.isSystem { if f.weight >= 0.3 { var s: Weight?; if case .style(.headline, _, _) = own { s = .semibold }; f = leaning(system(f.pointSize, s, design(f)), f) } }
+                else if changes.contains(where: { if case .weight = $0 { true } else { false } }) { break }
+                else if f.fontDescriptor.symbolicTraits.contains(.traitBold) { f = f.fontDescriptor.withSymbolicTraits(f.fontDescriptor.symbolicTraits.subtracting(.traitBold)).map { UIFont(descriptor: $0, size: f.pointSize) } ?? f.atWeight(0) }
+            // Letters with serifs are never lighter than usual, and who asks for that gets what there is.
+            case .weight(let w) where w.value < 0 && f.isSystem && design(f) == .serif: break
             case .weight(let w): f = f.isSystem ? leaning(system(f.pointSize, w, design(f)), f) : f.atWeight(w.value)
             case .design(let d): f = f.isSystem ? leaning(system(f.pointSize, Weight(value: f.weight), d), f) : f
             case .italic: if let d = f.fontDescriptor.withSymbolicTraits(f.fontDescriptor.symbolicTraits.union(.traitItalic)) { f = f.isSystem ? leaning(f, nil) : UIFont(descriptor: d, size: f.pointSize) }
             // Beside an app's own font the letters that are all as wide are Menlo's.
-            case .mono: f = f.isSystem ? .monospacedSystemFont(ofSize: f.pointSize, weight: UIFont.Weight(rawValue: f.weight)) : UIFont(name: "Menlo-Regular", size: f.pointSize)!.atWeight(f.weight >= 0.3 ? 0.4 : 0)
+            case .mono: f = f.isSystem ? leaning(.monospacedSystemFont(ofSize: f.pointSize, weight: UIFont.Weight(rawValue: f.weight)), f) : UIFont(name: "Menlo-Regular", size: f.pointSize)!.atWeight(f.weight >= 0.3 ? 0.4 : 0)
             case .digits: f = f.withEvenDigits
             case .width(let w): wide = w.value
-            case .size(let s): (f, isSized) = (f.withSize(s), true)
-            case .times(let k): (f, isSized) = (f.withSize(f.pointSize * k), true)
+            case .size(let s): size = s
+            // To quarters of a point.
+            case .times(let k): size = ((size ?? f.pointSize) * k * 4).rounded() / 4
             default: break
             }
         }
-        if case .style(let s, _, _) = own, f.isSystem, !isSized { f = f.leaded(s.uiKit, (traits ?? .current).preferredContentSizeCategory) }
+        if case .style(let s, _, _) = own, f.isSystem { f = f.leaded(s.uiKit, (traits ?? .current).preferredContentSizeCategory) }
+        // What has another size keeps the room between its lines, by its size.
+        if let size { f = f.withSize(size) }
         if wide != 0, f.isSystem { f = f.as(wide: wide) }
-        // Two small styles have no loose lines.
-        for c in changes { if case .leading(let l) = c, l != .standard { var by: CGFloat = l == .loose ? 2 : -2; if l == .loose, case .style(let s, _, _) = own, s == .subheadline || s == .footnote { by = 0 }; f = f.spread(by) } }
+        // Two small styles have no loose lines, and what is no style has neither.
+        if isOfStyle { for c in changes { if case .leading(let l) = c, l != .standard { var by: CGFloat = l == .loose ? 2 : -2; if l == .loose, case .style(let s, _, _) = own, s == .subheadline || s == .footnote { by = 0 }; f = f.spread(by) } } }
         return f
     }
 }
 extension Font {
     public struct Context: Hashable, Sendable, CustomDebugStringConvertible {
         let size: DynamicTypeSize
-        public var debugDescription: String { "Font.Context(dynamicTypeSize: \(size))" }
+        public var debugDescription: String { "Font.Context(\n    sizeCategory: \(["XS", "S", "M", "L", "XL", "XXL", "XXXL", "AM", "AL", "AXL", "AXXL", "AXXXL"][size.rawValue])\n    legibilityWeight: Optional(SwiftUI.LegibilityWeight.regular)\n    fontDefinition: FontDefinitionType(DefaultFontDefinition)\n    watchDisplayVariant: -\n    shouldRedactContent: false\n)" }
     }
     /// A font as it is somewhere.
     public struct Resolved: Hashable, @unchecked Sendable {
@@ -97,29 +108,37 @@ extension Font {
         public var isItalic: Bool { ctFont.fontDescriptor.symbolicTraits.contains(.traitItalic) }
         public var isMonospaced: Bool { ctFont.fontDescriptor.symbolicTraits.contains(.traitMonoSpace) }
         public var pointSize: CGFloat { ctFont.pointSize }
-        /// By its name, if it has one
-        public var weight: Weight { let w = ctFont.weight; return [Weight.ultraLight, .thin, .light, .regular, .medium, .semibold, .bold, .heavy, .black].first { abs($0.value - w) < 0.001 } ?? Weight(value: w) }
+        /// A number of single precision, so that it is equal to few that have a name.
+        public var weight: Weight { let w = ctFont.weight; return Weight(value: ctFont.isSystem ? CGFloat(Float(w)) : w) }
     }
     public func resolve(in c: Context) -> Resolved {
         var leading = Leading.standard, width = Width.standard
         for c in changes { if case .leading(let l) = c { leading = l } else if case .width(let w) = c { width = w } }
-        let small = small
-        return Resolved(ctFont: uiKit(c.size), isLowercaseSmallCaps: small.low, isUppercaseSmallCaps: small.up, leading: leading, width: width)
+        var f = uiKit(c.size)
+        if case .style = own, f.isSystem { f = f.renamed() }
+        let small = f.hasSmallCapitals ? small : (false, false)
+        if case .style = own {} else { leading = .standard }
+        if !f.isSystem || f.system == .serif { width = .standard }
+        return Resolved(ctFont: f, isLowercaseSmallCaps: small.0, isUppercaseSmallCaps: small.1, leading: leading, width: width)
     }
     /// Which letters are small capitals.
-    private var small: (low: Bool, up: Bool) { (changes.contains { $0 == .caps || $0 == .lowerCaps }, changes.contains { $0 == .caps || $0 == .upperCaps }) }
-    /// Letters written as small capitals: as capitals of a smaller size. Spaces keep theirs, and so the line its height.
+    private var small: (low: Bool, up: Bool) { (changes.contains(.lowerCaps), changes.contains(.upperCaps)) }
+    /// Letters written as small capitals: as capitals of a smaller size, and digits with the capitals. Spaces keep theirs, and so the line its height.
     @MainActor func capitals(_ s: String, _ a: [NSAttributedString.Key: Any]) -> NSAttributedString? {
         let (low, up) = small
         // A font that has none is written as it is.
-        guard low || up, let f = a[.font] as? UIFont, f.isSystem || f.has(feature: "smcp") else { return nil }
+        guard low || up, let f = a[.font] as? UIFont, f.hasSmallCapitals else { return nil }
         let m = NSMutableAttributedString()
         var small = a
         small[.tall] = f
         small[.font] = f.withSize(f.pointSize * 0.8385)
-        for c in s { let one = low && c.isLowercase || up && c.isUppercase; m.append(NSAttributedString(string: one ? c.uppercased() : String(c), attributes: one ? small : a)) }
+        for c in s { let one = low && c.isLowercase || up && (c.isUppercase || c.isASCII && c.isNumber); m.append(NSAttributedString(string: one ? c.uppercased() : String(c), attributes: one ? small : a)) }
         return m
     }
+}
+extension UIFont {
+    /// The system's plain letters have some, unless they lean.
+    fileprivate var hasSmallCapitals: Bool { isSystem ? slant == 0 || system != .usual : has(feature: "smcp") }
 }
 extension NSAttributedString {
     /// Whether some of it is small capitals, and so written otherwise than it was said.
@@ -189,6 +208,14 @@ extension Text {
         for (key, name) in [(NSAttributedString.Key.underlineStyle, "underline"), (.strikethroughStyle, "strikethrough")] { if let v = e.told[name] { Self.rule(v, key, e, &a) } }
         return attributed(e, e.voice, a)
     }
+    /// As what an empty field asks: its own ink is the first level, whatever was said around the field, and nothing in it leads anywhere.
+    func asked(_ around: EnvironmentValues) -> NSAttributedString {
+        var e = around
+        e[told: "foregroundStyle"] = [Color(uiColor: .placeholderText)]
+        let m = NSMutableAttributedString(attributedString: attributed(e))
+        m.enumerateAttribute(.link, in: NSRange(location: 0, length: m.length)) { v, r, _ in if v != nil { m.removeAttribute(.link, range: r); m.removeAttribute(.foregroundColor, range: r) } }
+        return m
+    }
     /// A line under the words or through them: whether there is one, how it is dotted, its colour.
     private static func rule(_ v: [Any], _ key: NSAttributedString.Key, _ e: EnvironmentValues, _ a: inout [NSAttributedString.Key: Any]) {
         guard v.first as? Bool == true else { a[key] = nil; return }
@@ -202,7 +229,7 @@ extension Text {
         let d = Deeper.named(s).map { e.dye(e.named($0)) } ?? e.dye(s)
         a[.heldInk] = nil
         if let c = d.color { a[.foregroundColor] = UIColor(cgColor: c) }
-        if d.color == nil || !d.shadows.isEmpty || d.blend != .normal { a[.heldInk] = HeldInk(filters: d.shadows.filters(e), share: d.share, blend: d.blend.core) { d.ink($0) } }
+        if d.color == nil || !d.shadows.isEmpty || d.blend != .normal { a[.heldInk] = HeldInk(filters: d.shadows.filters(e), share: d.share, blend: d.blend.core) { d.words($0) } }
     }
     private func attributed(_ e: EnvironmentValues, _ over: Voice, _ given: [NSAttributedString.Key: Any]) -> NSAttributedString {
         var a = given, voice = Voice(), wordCase: Case? = e.told("textCase")
@@ -386,6 +413,12 @@ final class TextBox: Box {
         }
         let words = (t.string as NSString), line: unichar = 10
         for i in 0..<t.length where words.character(at: i) != line { m.replaceCharacters(in: NSRange(location: i, length: 1), with: "\u{FFFC}") }
+        // They are no words: one that is left over may have a line for itself.
+        t.enumerateAttribute(.paragraphStyle, in: all) { v, r, _ in
+            let p = (v as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
+            p.lineBreakStrategy = []
+            m.addAttribute(.paragraphStyle, value: p, range: r)
+        }
         return m
     }
     /// How far apart the system's letters stand at each size more than their widths say, as Apple's guidelines have it.
@@ -460,10 +493,12 @@ final class TextBox: Box {
         // Offered nothing at all it is nothing, and not a line high.
         if p.width == 0, p.height == 0 { return .zero }
         let l = laid(p), scale = env.displayScale
-        var s = CGSize(width: l.wide, height: l.size.height)
+        // The blanks that a line ends in count, but for those of words from the right that stand at the left, which are outside.
+        func outside(_ one: TextLines.Line) -> Bool { l.isLeftward(one) && l.side(one, env, env.isTurned) == 0 }
+        var s = CGSize(width: l.ways == nil ? l.wide : l.lines.indices.reduce(0) { max($0, isFull($1, l) && !outside(l.lines[$1]) ? max(l.lines[$1].full, l.lines[$1].width) : l.lines[$1].width) }, height: l.size.height)
         // Lines that don't begin at the edge are as wide as from the first letter to the last, the blanks that hang out at their ends included, and no wider than the room.
-        if env.multilineTextAlignment != .leading || env.aligning == .writingDirectionBased || !l.sides.isEmpty, l.lines.count > 1, let w = p.width, w.isFinite {
-            let all = l.lines.indices.map { i in let one = l.lines[i], x = max(0, (w - one.width) * l.side(one, env, false)); return (x, x + (isFull(i, l) ? one.full : one.width)) }
+        if env.multilineTextAlignment != .leading && env.aligning != .writingDirectionBased || !l.sides.isEmpty, l.lines.count > 1, let w = p.width, w.isFinite {
+            let all = l.lines.indices.map { i in let one = l.lines[i], x = max(0, (w - one.width) * l.side(one, env, false)); return (x, x + (isFull(i, l) && !outside(one) ? one.full : one.width)) }
             s.width = max(s.width, min(w, all.map(\.1).max()! - all.map(\.0).min()!))
         }
         if env.isBlank, let w = p.width, w.isFinite, l.lines.indices.contains(where: { isFull($0, l) }) { s.width = w }
