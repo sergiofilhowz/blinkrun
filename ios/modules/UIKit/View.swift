@@ -950,6 +950,9 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         let shade = rich == nil ? shadowColor?.resolvedColor(with: traitCollection).cgColor : nil
         if let shade { list.layer(filters: [.shadow(shadowOffset, 0, shade)]) }
         defer { if shade != nil { list.restore() } }
+        // Small words over the first line are not in a label's room.
+        if !t.rubies.isEmpty { list.save(); list.clip(.rect(r)) }
+        defer { if !t.rubies.isEmpty { list.restore() } }
         if let vibrance {
             return Looks.lit(vibrance, dark: traitCollection.userInterfaceStyle == .dark, into: list) { c in
                 m.addAttribute(.foregroundColor, value: UIColor(cgColor: c), range: all)

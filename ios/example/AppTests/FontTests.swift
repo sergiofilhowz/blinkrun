@@ -380,4 +380,24 @@ final class FontTests: XCTestCase {
         XCTAssertEqual(CTRubyAnnotationGetAlignment(r), .center)
         XCTAssertEqual(CTRubyAnnotationGetOverhang(r), .none)
     }
+    @MainActor func testReadingsTakeRoom() {
+        let font = UIFont(name: "HiraginoSans-W3", size: 24)!, key = NSAttributedString.Key(kCTRubyAnnotationAttributeName as String)
+        let small = CTRubyAnnotationCreateWithAttributes(.auto, .auto, .before, "こころざし" as CFString, [:] as CFDictionary)
+        let m = NSMutableAttributedString(attributedString: words("その志がある", font)), bare = m.size().width
+        m.addAttribute(key, value: small, range: NSRange(location: 2, length: 1))
+        // Five half letters over one need 36 of more room, of which each neighbour lends a quarter of a letter.
+        XCTAssertEqual(m.size().width, bare + 24, accuracy: 0.1)
+        XCTAssertEqual(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(m), nil, nil, nil), bare + 24, accuracy: 0.1)
+        // Lines of Core Text are higher for them, and those of a label are not.
+        var up: CGFloat = 0
+        _ = CTLineGetTypographicBounds(CTLineCreateWithAttributedString(m), &up, nil, nil)
+        XCTAssertEqual(up, font.ascender + 12, accuracy: 0.1)
+        let l = UILabel()
+        l.attributedText = m
+        XCTAssertEqual(l.intrinsicContentSize.height, 24, accuracy: 0.4)
+        // They are drawn over the letters, also where no line has room for them.
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 240, height: 60)).image { _ in m.draw(at: CGPoint(x: 0, y: 30)) }, p = Pixels(image)
+        XCTAssertTrue((48..<108).contains { x in (20..<28).contains { y in p.at(CGFloat(x), CGFloat(y))[3] > 0 } })
+        XCTAssertFalse((0..<40).contains { x in (20..<28).contains { y in p.at(CGFloat(x), CGFloat(y))[3] > 0 } })
+    }
 }
