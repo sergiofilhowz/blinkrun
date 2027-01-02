@@ -378,7 +378,7 @@ extension Node {
     var firstScroll: (any Scrolls)? { if let s = self as? any Scrolls { return s }; for k in kids { if let s = k.firstScroll { return s } }; return nil }
     /// What has this name: said by `id(_:)`, or by the `ForEach` that made it, which may not have a view for it yet.
     func named(_ id: AnyHashable) -> (node: Node, late: (box: LateBox, at: Int)?)? {
-        if let k = self as? any Told, k.toldName == "id", let v = k.toldValues.first as? AnyHashable, v == id { return (self, nil) }
+        if let k = self as? any Told, k.toldName == "id", let v = k.toldValues.first as? AnyHashable, v == (id.base as? Untyped)?.id ?? id { return (self, nil) }
         if let e = self as? any Named, let i = (e.isNamed ? e.place(of: id) : nil) ?? e.sleeper(called: id) {
             // What is in the sections before it comes first.
             if let lazy = e.lazyAbove { for (k, n) in zip(e.awake, e.all) where k < i { for s in n.sleepersBelow where s.lazyAbove === lazy { if let n = s.named(id) { return n } } } }
@@ -412,8 +412,13 @@ extension Node {
         guard let (it, late) = named(id), let own = it.ups().dropFirst(late == nil ? 1 : 0).lazy.compactMap({ $0 as? any Scrolls }).first(where: { _ in true }), let v = own.scroll else { return nil }
         var r = CGRect.null
         func add(_ at: CGRect, _ b: Box) { if let c = b.canvas?.view { r = r.union(c === v ? at : c.convert(at, to: v)) } }
-        // In a list it is all of the row.
-        if let late { if let by = late.box.by { add(by.spot(late.at, of: late.box), late.box) } } else { for b in it.boxes { let b = sequence(first: b, next: \.over).first { $0 is RowBox || $0 is ScrollNode.ScrollBox } as? RowBox ?? b; add(b.ofLine, b) } }
+        // In a list it is all of the row, or of what is over and under a section.
+        if let late { if let by = late.box.by { add(by.spot(late.at, of: late.box), late.box) } } else {
+            for b in it.boxes {
+                let b = sequence(first: b, next: \.over).first { $0 is RowBox || $0 is HeadBox || $0 is ScrollNode.ScrollBox }.flatMap { $0 is ScrollNode.ScrollBox ? nil : $0 } ?? b, r = b.ofLine, gap = (b as? HeadBox)?.gap ?? 0
+                add(CGRect(x: r.minX, y: r.minY + gap, width: r.width, height: r.height - gap), b)
+            }
+        }
         return r.isNull ? nil : (own, v, r, it.lazyAbove != nil || late != nil, late != nil)
     }
     func scrollTo(_ id: AnyHashable, _ anchor: UnitPoint?, with a: Animation? = nil, again: Int = 4) {

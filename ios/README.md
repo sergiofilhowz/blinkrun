@@ -61,6 +61,7 @@ still differs, is in [PIXELS.md](PIXELS.md). What can't be the same:
 - **The system's font and symbols.** San Francisco and SF Symbols aren't ours to give. What stands in for them has the same widths and the same boxes, so that every line breaks where it does there; the letters themselves are Inter's.
   Who has the font may name it with `--system-font`.
 - **Emoji and scripts other than Latin, Greek and Cyrillic** are drawn with a font of the machine, and where there is none it is told once.
+  Their letters take as much room as on an iPhone, whatever the font. The signs of Sinhala, Tibetan, Javanese and the scripts like them stay where they are typed.
 
 ## How fast it is
 

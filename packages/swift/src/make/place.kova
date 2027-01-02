@@ -958,7 +958,7 @@ fn (m: mut Maker)->aim_member(node: u32, n: lang::Node, x: Names) Aim {
     }
     let of: u32 = m->type_of_node(n.a)
     // (The `init` that it may have for its first value changes it all the same.)
-    let leaves: bool = m.leaves_base(p.decl) && m.starting(p.decl, self) == null
+    let leaves: bool = m->leaves_base(p.decl) && m.starting(p.decl, self) == null
     if m.is_class(of) || m.is_class(owner) || leaves {
         return m->aim_in(r, m->steady(m->link(n.a)), self)
     }
@@ -966,9 +966,9 @@ fn (m: mut Maker)->aim_member(node: u32, n: lang::Node, x: Names) Aim {
 }
 
 // Whether what has this variable isn't changed when it is: `all.last?.pointee.n = 1`, where nothing
-// can be put in `last`.
-fn (m: Maker).leaves_base(decl: u32) bool {
-    return (m.w.decl(decl).flags & lang::D_NONMUTATING) != 0
+// can be put in `last`, and what a protocol for objects asks for.
+fn (m: mut Maker)->leaves_base(decl: u32) bool {
+    return !m.w->lies_in_base(decl)
 }
 
 fn (m: mut Maker)->aim_index(node: u32, n: lang::Node, x: Names) Aim {
@@ -990,7 +990,7 @@ fn (m: mut Maker)->aim_index(node: u32, n: lang::Node, x: Names) Aim {
     var self: Val = Val.nothing(lang::T_VOID)
     if m.is_class(owner) || p.how == lang::HOW_STATIC {
         self = m->steady(m->base_value(n.a, p))
-    } else if m.leaves_base(p.decl) {
+    } else if m->leaves_base(p.decl) {
         self = m->steady(m->link(n.a))
     } else {
         self = m->open_place(n.a)

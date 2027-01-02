@@ -150,6 +150,9 @@ IN_A_ROW modules_UIKit_Zooming_swift[] = {
 IN_A_ROW modules_UIKit_ZoomTurn_swift[] = {
 #embed "../../ios/modules/UIKit/ZoomTurn.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_WritingTools_swift[] = {
+#embed "../../ios/modules/UIKit/WritingTools.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_Wheels_swift[] = {
 #embed "../../ios/modules/UIKit/Wheels.swift" suffix(,)
 10};
@@ -200,6 +203,9 @@ IN_A_ROW modules_UIKit_TextNames_swift[] = {
 10};
 IN_A_ROW modules_UIKit_TextItems_swift[] = {
 #embed "../../ios/modules/UIKit/TextItems.swift" suffix(,)
+10};
+IN_A_ROW modules_UIKit_TextInteraction_swift[] = {
+#embed "../../ios/modules/UIKit/TextInteraction.swift" suffix(,)
 10};
 IN_A_ROW modules_UIKit_TextInput_swift[] = {
 #embed "../../ios/modules/UIKit/TextInput.swift" suffix(,)
@@ -1169,6 +1175,9 @@ IN_A_ROW modules_MetalPerformanceShaders_MetalPerformanceShaders_swift[] = {
 10};
 IN_A_ROW modules_MetalKit_MetalKit_swift[] = {
 #embed "../../ios/modules/MetalKit/MetalKit.swift" suffix(,)
+10};
+IN_A_ROW modules_Metal_Processor_swift[] = {
+#embed "../../ios/modules/Metal/Processor.swift" suffix(,)
 10};
 IN_A_ROW modules_Metal_Metal_swift[] = {
 #embed "../../ios/modules/Metal/Metal.swift" suffix(,)
@@ -3984,6 +3993,7 @@ static const struct {
     {"modules/MessageUI/MessageUI.swift", modules_MessageUI_MessageUI_swift, sizeof modules_MessageUI_MessageUI_swift - 1},
     {"modules/Messages/Messages.swift", modules_Messages_Messages_swift, sizeof modules_Messages_Messages_swift - 1},
     {"modules/Metal/Metal.swift", modules_Metal_Metal_swift, sizeof modules_Metal_Metal_swift - 1},
+    {"modules/Metal/Processor.swift", modules_Metal_Processor_swift, sizeof modules_Metal_Processor_swift - 1},
     {"modules/MetalKit/MetalKit.swift", modules_MetalKit_MetalKit_swift, sizeof modules_MetalKit_MetalKit_swift - 1},
     {"modules/MetalPerformanceShaders/MetalPerformanceShaders.swift", modules_MetalPerformanceShaders_MetalPerformanceShaders_swift, sizeof modules_MetalPerformanceShaders_MetalPerformanceShaders_swift - 1},
     {"modules/MetricKit/MetricKit.swift", modules_MetricKit_MetricKit_swift, sizeof modules_MetricKit_MetricKit_swift - 1},
@@ -4307,6 +4317,7 @@ static const struct {
     {"modules/UIKit/TextDrag.swift", modules_UIKit_TextDrag_swift, sizeof modules_UIKit_TextDrag_swift - 1},
     {"modules/UIKit/TextDrop.swift", modules_UIKit_TextDrop_swift, sizeof modules_UIKit_TextDrop_swift - 1},
     {"modules/UIKit/TextInput.swift", modules_UIKit_TextInput_swift, sizeof modules_UIKit_TextInput_swift - 1},
+    {"modules/UIKit/TextInteraction.swift", modules_UIKit_TextInteraction_swift, sizeof modules_UIKit_TextInteraction_swift - 1},
     {"modules/UIKit/TextItems.swift", modules_UIKit_TextItems_swift, sizeof modules_UIKit_TextItems_swift - 1},
     {"modules/UIKit/TextNames.swift", modules_UIKit_TextNames_swift, sizeof modules_UIKit_TextNames_swift - 1},
     {"modules/UIKit/TextScope.swift", modules_UIKit_TextScope_swift, sizeof modules_UIKit_TextScope_swift - 1},
@@ -4324,6 +4335,7 @@ static const struct {
     {"modules/UIKit/ViewMore.swift", modules_UIKit_ViewMore_swift, sizeof modules_UIKit_ViewMore_swift - 1},
     {"modules/UIKit/VisualFormat.swift", modules_UIKit_VisualFormat_swift, sizeof modules_UIKit_VisualFormat_swift - 1},
     {"modules/UIKit/Wheels.swift", modules_UIKit_Wheels_swift, sizeof modules_UIKit_Wheels_swift - 1},
+    {"modules/UIKit/WritingTools.swift", modules_UIKit_WritingTools_swift, sizeof modules_UIKit_WritingTools_swift - 1},
     {"modules/UIKit/ZoomTurn.swift", modules_UIKit_ZoomTurn_swift, sizeof modules_UIKit_ZoomTurn_swift - 1},
     {"modules/UIKit/Zooming.swift", modules_UIKit_Zooming_swift, sizeof modules_UIKit_Zooming_swift - 1},
     {"modules/UniformTypeIdentifiers/UTType.swift", modules_UniformTypeIdentifiers_UTType_swift, sizeof modules_UniformTypeIdentifiers_UTType_swift - 1},
