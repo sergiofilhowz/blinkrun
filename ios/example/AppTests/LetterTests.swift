@@ -195,6 +195,23 @@ import XCTest
         }
         for c in ["\u{115F}", "\u{1160}", "\u{3164}", "\u{FFF9}"] { XCTAssertEqual(wide("a\(c)b"), wide("ab"), accuracy: 0.01) }
     }
+    /// A 1 that has the room of any other digit is drawn as narrow as ever.
+    func testAnEvenOneIsNoWiderThanAnother() {
+        func ink(_ s: String, _ f: UIFont) -> (from: Int, to: Int) {
+            let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = true
+            let p = Pixels(UIGraphicsImageRenderer(size: CGSize(width: 150, height: 150), format: format).image { c in UIColor.white.setFill(); c.fill(CGRect(x: 0, y: 0, width: 150, height: 150)); (s as NSString).draw(at: CGPoint(x: 10, y: 10), withAttributes: [.font: f]) })
+            let all = (0..<150).filter { x in (0..<150).contains { p.at(Double(x) + 0.5, Double($0) + 0.5)[0] < 128 } }
+            return (all.first ?? 0, all.last ?? 0)
+        }
+        for w in [UIFont.Weight.regular, .bold] {
+            let even = UIFont.monospacedDigitSystemFont(ofSize: 100, weight: w), own = UIFont.systemFont(ofSize: 100, weight: w), one = ink("1", even), other = ink("1", own)
+            XCTAssertEqual(wide("1", even), wide("0", even), accuracy: 0.01)
+            XCTAssertEqual(Double(one.to - one.from), Double(other.to - other.from), accuracy: 3)
+            // With room on both sides of it
+            XCTAssertGreaterThan(one.from, other.from + 2)
+            XCTAssertLessThan(Double(one.to), 10 + wide("1", even) - 8)
+        }
+    }
     /// Consonants that a sign makes one, vowels that stand around their letter and words of Arabic are as wide as a simulator says, not as their letters are together.
     func testLettersThatAreJoinedAreAsWideAsWhatTheyBecome() {
         let large = UIFont.systemFont(ofSize: 34), bold = UIFont.boldSystemFont(ofSize: 17)
