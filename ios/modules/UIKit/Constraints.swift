@@ -202,7 +202,7 @@ extension UIView {
     func tiesChanged() { let g = ground; g.needTied().isOld = true; g.setNeedsLayout(); g.grew() }
 
     fileprivate func cross(_ c: NSLayoutConstraint, _ n: Int) {
-        Ties.inUse = true
+        useRules()
         let ends = c.ends
         for end in ends {
             let one = NSLayoutConstraint.view(end), isGuide = end is UILayoutGuide

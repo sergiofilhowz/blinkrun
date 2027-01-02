@@ -29,6 +29,42 @@ import XCTest
         w.layoutIfNeeded()
         XCTAssertEqual(said(c.view), "116 627 0 0")
     }
+    private final class Saying: UIWindow { var says = UIEdgeInsets.zero; override var safeAreaInsets: UIEdgeInsets { says } }
+    /// What a window of an app's own says is clear goes for the screen in it, but the hour keeps its room and tabs keep theirs.
+    func testAWindowSaysItselfWhatIsClear() {
+        for (says, root, tabbed, far) in [(UIEdgeInsets(top: 20, left: 5, bottom: 30, right: 10), "54 5 30 10", "54 5 83 10", "0 0 30 10"), (.zero, "54 0 0 0", "54 0 83 0", "0 0 0 0"), (UIEdgeInsets(top: 70, left: 0, bottom: 0, right: 0), "70 0 0 0", "70 0 83 0", "0 0 0 0")] {
+            let w = Saying(frame: CGRect(x: 0, y: 0, width: 320, height: 480)), c = UIViewController(), tabs = UITabBarController()
+            func said(_ v: UIView) -> String { let e = v.safeAreaInsets; return [e.top, e.left, e.bottom, e.right].map { "\(Int($0))" }.joined(separator: " ") }
+            w.says = says
+            w.rootViewController = c; w.isHidden = false
+            defer { w.isHidden = true }
+            XCTAssertEqual(said(c.view), root)
+            // However far it lies beyond an edge, it gets no more than there is at that edge.
+            c.view.frame.origin = CGPoint(x: 10000, y: 10000)
+            XCTAssertEqual(said(c.view), far)
+            tabs.viewControllers = [UITableViewController(), UIViewController()]
+            w.rootViewController = tabs; tabs.view.layoutIfNeeded()
+            XCTAssertEqual(said(tabs.viewControllers![0].view), tabbed)
+        }
+    }
+    /// The view of a window's controller that goes by constraints alone is held at the window's edges by the window, and alone it is as small as they let it.
+    func testAScreenThatGoesByConstraintsFillsItsWindow() {
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480)), c = UIViewController(), inner = UIView()
+        c.view.translatesAutoresizingMaskIntoConstraints = false
+        inner.translatesAutoresizingMaskIntoConstraints = false
+        c.view.addSubview(inner)
+        NSLayoutConstraint.activate([inner.topAnchor.constraint(equalTo: c.view.topAnchor), inner.bottomAnchor.constraint(equalTo: c.view.bottomAnchor), inner.leftAnchor.constraint(equalTo: c.view.leftAnchor), inner.rightAnchor.constraint(equalTo: c.view.rightAnchor)])
+        let middle = c.view.center
+        c.view.layoutIfNeeded()
+        XCTAssertEqual(c.view.frame, CGRect(origin: middle, size: .zero))
+        w.rootViewController = c; w.isHidden = false
+        defer { w.isHidden = true }
+        XCTAssertEqual(w.constraints.count, 4)
+        w.layoutIfNeeded()
+        XCTAssertEqual([c.view.frame, inner.frame], [w.bounds, w.bounds])
+        w.frame.size = CGSize(width: 200, height: 300); w.layoutIfNeeded()
+        XCTAssertEqual([c.view.frame, inner.frame], [w.bounds, w.bounds])
+    }
     func testAScreenThatEndsOverToolsKeepsWhatTheyTakeBesides() {
         let c = UIViewController(), nav = UINavigationController(rootViewController: c)
         c.toolbarItems = [UIBarButtonItem(title: "Tool", style: .plain, target: nil, action: nil)]

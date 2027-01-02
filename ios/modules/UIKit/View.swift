@@ -125,7 +125,7 @@ import CoreGraphics
         if let above { layer.insertSublayer(view.layer, below: above) } else { layer.addSublayer(view.layer) }
         if !view.translatesAutoresizingMaskIntoConstraints { tiesChanged() }
         if view.wantsRules { needRules() }
-        if !Ties.inUse, type(of: view).requiresConstraintBasedLayout { Ties.inUse = true }
+        if view.usesRules || type(of: view).requiresConstraintBasedLayout { useRules() }
         if new, view.hadRules { view.setNeedsUpdateConstraints(); if hadRules { setNeedsUpdateConstraints() } }
         if new {
             let comes = window != nil && view.inWindow == nil, again = view.wasSeen
@@ -242,7 +242,11 @@ import CoreGraphics
     open func layoutIfNeeded() {
         bringRules()
         // What ties it may be another by now, and then the views around it are to be laid out first.
-        if tied != nil || !translatesAutoresizingMaskIntoConstraints { _ = ground.solved() }
+        if tied != nil || !translatesAutoresizingMaskIntoConstraints {
+            _ = ground.solved()
+            // Alone, what it says of itself is all there is: it gets that size around its middle.
+            if superview == nil, !translatesAutoresizingMaskIntoConstraints, tied?.held.isEmpty == false { let s = systemLayoutSizeFitting(Self.layoutFittingCompressedSize); if bounds.size != s { bounds.size = CGSize(width: max(0, s.width) + 0, height: max(0, s.height) + 0) } }
+        }
         layer.layoutIfNeeded()
         // An edge of the system's that only a place gave asks for places again.
         for _ in 0..<4 where Ties.again { Ties.again = false; layer.layoutIfNeeded() }
@@ -315,8 +319,9 @@ import CoreGraphics
     private var saysRules = true, wantsRules = true
     /// Somebody asked it, or one in it, to do so; whoever isn't asked does it only where there are constraints at all.
     private var asked = false, asksRules = false, hadRules = false
-    /// Whether anybody says any in the tree that this one is at the top of
+    /// Whether anybody says any in it: who is at the top of them all is asked, so another window's are of no matter.
     private var usesRules = false
+    func useRules() { var v: UIView? = self; while let one = v, !one.usesRules { one.usesRules = true; v = one.superview } }
     open func updateConstraints() { saysRules = false }
     /// What lies in it may need another size: for a row of a list, which is as high as its content.
     func grew() {}
@@ -326,7 +331,7 @@ import CoreGraphics
         var top: UIView = self
         while let up = top.superview, !(up is UIWindow) { up.asksRules = true; top = up }
         // It is done as the one around all of them is laid out, and all of them say theirs for a first time.
-        top.usesRules = true
+        top.useRules()
         top.setNeedsLayout()
         needRules()
     }
@@ -335,7 +340,7 @@ import CoreGraphics
     /// Those in it say theirs first.
     func bringRules() {
         guard asksRules || wantsRules else { return }
-        bringRules(Ties.inUse || sequence(first: self, next: { $0.superview }).contains { $0.usesRules })
+        bringRules(sequence(first: self, next: { $0.superview }).contains { $0.usesRules })
     }
     private func bringRules(_ uses: Bool) {
         guard asksRules || wantsRules && uses else { return }
@@ -435,8 +440,10 @@ import CoreGraphics
         let own = self === ground ? bounds : superview?.convert(layer.frame, to: ground) ?? bounds
         // One that is smaller than that says all of it: measured.
         let isOut = own.minY < ground.bounds.minY || own.minX < ground.bounds.minX || own.maxY > ground.bounds.maxY || own.maxX > ground.bounds.maxX
-        func part(_ n: CGFloat, _ most: CGFloat) -> CGFloat { max(0, isOut ? min(most, n) : n) }
-        return UIEdgeInsets(top: part(all.minY - own.minY, own.height), left: part(all.minX - own.minX, own.width), bottom: part(own.maxY - all.maxY, own.height), right: part(own.maxX - all.maxX, own.width))
+        // And none gets more than there is at that edge, however far it lies beyond it: measured too.
+        func part(_ n: CGFloat, _ most: CGFloat, _ edge: CGFloat) -> CGFloat { max(0, isOut ? min(most, n, edge) : n) }
+        let b = ground.bounds
+        return UIEdgeInsets(top: part(all.minY - own.minY, own.height, all.minY - b.minY), left: part(all.minX - own.minX, own.width, all.minX - b.minX), bottom: part(own.maxY - all.maxY, own.height, b.maxY - all.maxY), right: part(own.maxX - all.maxX, own.width, b.maxX - all.maxX))
     }
     private static var someAreClear = false
     /// SwiftUI says how much of its edges the bars around it cover. Nothing: it is as the window says.
