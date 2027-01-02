@@ -18,4 +18,8 @@ public protocol Titled { static var title: String { get } }
 @attached(peer, names: suffixed(Twice)) public macro Doubled() = #externalMacro(module: "WrittenMacros", type: "Doubled")
 /// A variable that is never below nothing
 @attached(accessor) @attached(peer, names: prefixed(_)) public macro Floor() = #externalMacro(module: "WrittenMacros", type: "Floor")
+/// Keeps the value in a variable beside it, as what observes does, and says more of it in `$x`
+@attached(accessor, names: named(init), named(get), named(set)) @attached(peer, names: prefixed(_), prefixed(`$`)) public macro Seen() = #externalMacro(module: "WrittenMacros", type: "Seen")
+/// Says something to other macros, and writes nothing
+@attached(accessor, names: named(willSet)) public macro Silent() = #externalMacro(module: "WrittenMacros", type: "Silent")
 @attached(memberAttribute) public macro AllFloor() = #externalMacro(module: "WrittenMacros", type: "AllFloor")
