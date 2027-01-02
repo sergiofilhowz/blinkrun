@@ -111,14 +111,29 @@ extension UIView {
         return CGColor(gray: traitCollection.userInterfaceStyle == .dark ? 0 : 1, alpha: 1)
     }
 }
+extension UIView {
+    /// Whether it is or has a scroll view that is there
+    fileprivate func holdsUnderHour(_ top: CGFloat, _ w: UIWindow) -> Bool {
+        guard !isHidden, alpha > 0, !(self is UILabel), !subviews.isEmpty || self is UIScrollView, convert(bounds, to: w).minY < top else { return false }
+        return (self as? UIScrollView)?.isUnderHour ?? false || subviews.contains { $0.holdsUnderHour(top, w) }
+    }
+}
 extension UIScrollView {
+    /// Whether some of its content is under the hour: also at rest, where the app keeps it there, and however far this view is below the edge. Without an hour nothing is. Of several in
+    /// one another it is the innermost.
+    @_spi(Modules) public var isUnderHour: Bool {
+        guard let window, window.safeAreaInsets.top > 0, !Phone.current.isLying, window.front?.prefersStatusBarHidden != true else { return false }
+        let top = window.safeAreaInsets.top, seen = convert(bounds, to: window)
+        guard seen.minY < top - 0.5, seen.maxY > top, contentOffset.y + top - seen.minY > 0.5 else { return false }
+        return !subviews.contains { $0.holdsUnderHour(top, window) }
+    }
     /// Without a bar at the top what is there is under the hour. A bar at the bottom shows what is under it as it is, unless the app says something else.
     open override func paintOver(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard let window, window.safeAreaInsets.top > 0 || edges != nil else { return }
         let dark = traitCollection.userInterfaceStyle == .dark, over = edges?.veils.allObjects.filter { $0.superview != nil && $0.isSeen } ?? []
-        let seen = convert(bounds, to: window), above = contentOffset.y + adjustedContentInset.top, below = contentSize.height + adjustedContentInset.bottom - contentOffset.y - bounds.height
+        let seen = convert(bounds, to: window), below = contentSize.height + adjustedContentInset.bottom - contentOffset.y - bounds.height
         let top = window.safeAreaInsets.top
-        if top > 0, above > 0.5, seen.minY < 0.5, seen.maxY > top, bar?.window == nil || bar?.isHidden == true, !over.contains(where: { !$0.low }) {
+        if isUnderHour, bar?.window == nil || bar?.isHidden == true, !over.contains(where: { !$0.low }) {
             list.veil(said(.top), under: CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: top - seen.minY), 1, dark: dark, by: nil, ground: veilGround, safe: top, scale: scale)
         }
         if let said = said(.bottom), said.style !== UIScrollEdgeEffect.Style.automatic, below > 0.5, seen.maxY > window.bounds.maxY - 0.5, safeAreaInsets.bottom > window.safeAreaInsets.bottom + 0.5, !over.contains(where: \.low) {

@@ -29,27 +29,29 @@ extension Inset {
         guard share > 0 else { return }
         let stuck = low ? nil : PinBox.stuck(in: s, by: self)
         defer { stuck?.write(pen) }
-        // One in which nothing is ever seen is none.
-        guard bar.contains(where: { !$0.inked.isNull }) else { if !low { (s.boxes.first as? ScrollNode.ScrollBox)?.fades(pen, isAlone: true) }; return }
+        // One in which nothing is ever seen is none, and so is one with nothing but glass, unless the app says what it wants.
+        let look = s.env.edges[low ? .bottom : .top], words = bar.reduce(CGRect.null) { $0.union($1.inked()) }, seen = words.isNull && look != .usual ? bar.reduce(CGRect.null) { $0.union($1.inked(glass: true)) } : words
+        guard !seen.isNull else { if !low { (s.boxes.first as? ScrollNode.ScrollBox)?.fades(pen, isAlone: true) }; return }
         let at = pen.snap(max(ends, stuck?.ends ?? ends)), r = low ? CGRect(x: frame.minX, y: at, width: frame.width, height: max(0, whole.maxY - at)) : CGRect(x: frame.minX, y: whole.minY, width: frame.width, height: max(0, at - whole.minY)), dark = env.colorScheme == .dark, safe = canvas?.view.window.map { low ? $0.safeAreaInsets.bottom : $0.safeAreaInsets.top } ?? 0
-        switch s.env.edges[low ? .bottom : .top] {
+        switch look {
         case .hidden: break
         case .soft:
             // It goes by what is seen in the bar, not by the room around that.
-            let seen = bar.reduce(CGRect.null) { $0.union($1.inked) }, to = pen.snap(low ? seen.minY : seen.maxY)
-            pen.list.softened(under: low ? CGRect(x: r.minX, y: to, width: r.width, height: max(0, r.maxY - to)) : CGRect(x: r.minX, y: r.minY, width: r.width, height: max(0, to - r.minY)), dark: dark, low: low, by: .words, ground: s.veilGround, safe: safe)
+            let to = pen.snap(low ? seen.minY : seen.maxY)
+            pen.list.softened(under: low ? CGRect(x: r.minX, y: to, width: r.width, height: max(0, r.maxY - to)) : CGRect(x: r.minX, y: r.minY, width: r.width, height: max(0, to - r.minY)), dark: dark, low: low, by: words.isNull ? .glass : .words, ground: s.veilGround, safe: safe)
         case .hard: pen.list.scrolled(under: r, 1, dark: dark, low: low, ground: s.veilGround, safe: safe, scale: pen.scale)
         default: pen.list.scrolled(under: r, share, dark: dark, low: low, ground: s.veilGround, safe: safe, scale: pen.scale)
         }
     }
 }
 extension Box {
-    /// Where there is something to see in it: all but clear colours, and the room that is around the rest
-    fileprivate var inked: CGRect {
+    /// Where there is something to see in it: all but clear colours, the room that is around the rest, and glass if nobody asks for that
+    fileprivate func inked(glass: Bool = false) -> CGRect {
         switch self {
         case let f as Filling: f.clear ? .null : frame
         case is SpacerBox: .null
-        case is Fixed, is Flexible, is Padded, is SafePadded, is Said, is Arranged: inside.reduce(.null) { $0.union($1.inked) }
+        case let m as Marked where m.name == "glassed" && !glass: .null
+        case is Fixed, is Flexible, is Padded, is SafePadded, is Said, is Marked, is Arranged: inside.reduce(.null) { $0.union($1.inked(glass: glass)) }
         default: frame.isEmpty ? .null : frame
         }
     }

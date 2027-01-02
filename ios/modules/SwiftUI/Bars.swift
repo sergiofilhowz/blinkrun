@@ -1379,7 +1379,7 @@ extension ScrollNode.ScrollBox {
     func fades(_ pen: Pen, isAlone: Bool = false) {
         guard isUnderHour(isAlone: isAlone), let w = view.window else { return }
         let r = view.convert(view.bounds, to: canvas?.view), dark = env.colorScheme == .dark, top = w.safeAreaInsets.top, stuck = PinBox.stuck(in: node as? any Scrolls, by: self)
-        let under = CGRect(x: r.minX, y: r.minY, width: r.width, height: stuck.map { pen.snap($0.ends) - r.minY } ?? top), ground = (node as? ScrollNode)?.veilGround ?? view.veilGround
+        let under = CGRect(x: r.minX, y: r.minY, width: r.width, height: stuck.map { pen.snap($0.ends) - r.minY } ?? max(0, top - view.convert(view.bounds, to: w).minY)), ground = (node as? ScrollNode)?.veilGround ?? view.veilGround
         switch env.edges[.top] {
         case .hidden: break
         case .hard: pen.list.scrolled(under: under, 1, dark: dark, ground: ground, safe: top, scale: pen.scale)
@@ -1389,11 +1389,7 @@ extension ScrollNode.ScrollBox {
         stuck?.write(pen)
     }
     func isUnderHour(isAlone: Bool = false) -> Bool {
-        guard let w = view.window, view.contentOffset.y + view.contentInset.top > 0.5, view.showsUnderHour, isAlone || view.contentInset.top <= w.safeAreaInsets.top + 0.5 else { return false }
-        return view.convert(view.bounds, to: w).minY < 0.5 && w.safeAreaInsets.top > 0
+        guard let w = view.window, isAlone || view.contentInset.top <= w.safeAreaInsets.top + 0.5 else { return false }
+        return view.isUnderHour
     }
-}
-extension UIScrollView {
-    /// One that scrolls up and down.
-    var showsUnderHour: Bool { contentSize.height + contentInset.top + contentInset.bottom > bounds.height + 0.5 }
 }

@@ -96,6 +96,26 @@ import XCTest
         check(p, 75, [[0, 0, 0], [255, 0, 0], [128, 128, 128]], "below")
     }
 
+    private final class Hourless: UIViewController { override var prefersStatusBarHidden: Bool { true } }
+    /// What the app keeps there is so also at rest, in a view that begins lower, too, but not where there is no hour. Of two in one another one does it.
+    func testWhatIsUnderTheHourAtRest() {
+        func look(_ c: UIViewController = UIViewController(), y: CGFloat = 0, nested: Bool = false) -> Pixels {
+            let s = UIScrollView(frame: CGRect(x: 0, y: y, width: 402, height: 874 - y)), b = Bands(frame: CGRect(x: 0, y: 0, width: 402, height: 874 - y))
+            s.contentInsetAdjustmentBehavior = .never
+            s.contentSize = b.bounds.size
+            s.addSubview(b)
+            if nested { let o = UIScrollView(frame: UIScreen.main.bounds); o.contentInsetAdjustmentBehavior = .never; o.contentSize = CGSize(width: 804, height: 874); o.addSubview(s); c.view.addSubview(o) } else { c.view.addSubview(s) }
+            c.view.backgroundColor = .white
+            return show(c)
+        }
+        for p in [look(), look(nested: true)] { check(p, 5, [[55, 52, 52], [241, 93, 104], [207, 210, 207]], "at the top") }
+        let low = look(y: 20)
+        XCTAssertEqual(low.at(60, 10)[0], 255)
+        XCTAssertGreaterThan(low.at(60, 24)[0], 12)
+        XCTAssertEqual(look(y: 70).at(60, 72)[0], 0)
+        XCTAssertEqual(look(Hourless()).at(60, 5)[0], 0)
+    }
+
     private struct Steps: View {
         let high: CGFloat?, style: ScrollEdgeEffectStyle, dark: Bool, words: String
         var body: some View {
@@ -112,6 +132,9 @@ import XCTest
         // White that is blurred under the hour is darker there in the dark.
         XCTAssertEqual(Int(look(nil).at(200, 7)[0]), 248, accuracy: 4)
         XCTAssertEqual(Int(look(nil, dark: true).at(200, 7)[0]), 136, accuracy: 4)
+        // Nor does one with nothing but glass do anything to the page.
+        let glass = show(UIHostingController(rootView: ScrollViewReader { p in ScrollView { Color.black.frame(width: 402, height: 2000).id(1) }.onAppear { p.scrollTo(1, anchor: .center) }.safeAreaBar(edge: .top) { Color.clear.frame(width: 40, height: 44).glassEffect() } }))
+        XCTAssertEqual(glass.at(20, 90)[0], 0)
         // 44 points and 100 that have the same words at the same place
         func begins(_ p: Pixels) -> Int { (60..<300).first { p.at(5, CGFloat($0))[0] == 0 }! }
         let low = begins(look(44, .soft, "Bar")), high = begins(look(100, .soft, "Bar"))
