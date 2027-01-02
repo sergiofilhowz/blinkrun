@@ -195,6 +195,7 @@ open class NSFileVersion: NSObject, @unchecked Sendable {
     open class func otherVersionsOfItem(at u: URL) -> [NSFileVersion]? { Files.there(u.path) ? [] : nil }
     open class func unresolvedConflictVersionsOfItem(at u: URL) -> [NSFileVersion]? { Files.there(u.path) ? [] : nil }
     open class func getNonlocalVersionsOfItem(at u: URL, completionHandler f: @escaping @Sendable ([NSFileVersion]?, (any Error)?) -> Void) { f([], nil) }
+    public convenience init?(ofItemAtURL u: URL, forPersistentIdentifier id: Any) { guard id as? Data == Data(u.path.utf8), let s = Files.stat(u.path) else { return nil }; self.init(u, s) }
     open class func version(itemAt u: URL, forPersistentIdentifier id: Any) -> NSFileVersion? { (id as? Data).flatMap { $0 == Data(u.path.utf8) ? currentVersionOfItem(at: u) : nil } }
     open class func removeOtherVersionsOfItem(at u: URL) throws {}
     open var localizedName: String? { Files.shown(url.path) }

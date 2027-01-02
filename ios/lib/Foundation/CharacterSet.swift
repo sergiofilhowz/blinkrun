@@ -274,7 +274,7 @@ extension NSCharacterSet {
     open class var alphanumerics: CharacterSet { .alphanumerics }
     open class var decomposables: CharacterSet { .decomposables }
     open class var illegalCharacters: CharacterSet { .illegalCharacters }
-    open class var punctuation: CharacterSet { .punctuationCharacters }
+    open class var punctuationCharacters: CharacterSet { .punctuationCharacters }
     open class var capitalizedLetters: CharacterSet { .capitalizedLetters }
     open class var symbols: CharacterSet { .symbols }
     open class var newlines: CharacterSet { .newlines }
