@@ -88,7 +88,9 @@ extension Box {
             // Small capitals are only drawn.
             let words = t.string.isInCapitals ? t.text.words : written.replacingOccurrences(of: "\u{FFFC}", with: "")
             let cover = Asked.isOn && env.isBlank ? t.blank(t.string).measured(width: t.frame.width, atMost: 0, font: env.words).wide : 0
-            return words.isEmpty ? [] : [voice {
+            // One that says nothing is there all the same, for who looks at all of a screen.
+            if words.isEmpty { return Asked.isDeep && t.frame.height > 0 ? [t.piece(.staticText, "", at: t.seen(t.frame))] : [] }
+            return [voice {
                 $0.accessibilityLabel = t.text.spoken ?? words
                 $0.accessibilityTraits = Asked.isOn && !env.isEnabled ? [.staticText, .notEnabled] : .staticText
                 // Who draws the words itself may ask for room around them.

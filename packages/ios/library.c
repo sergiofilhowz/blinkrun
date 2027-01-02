@@ -1827,11 +1827,26 @@ IN_A_ROW modules_AVFoundation_Capture_swift[] = {
 IN_A_ROW modules_AVFoundation_AVFoundation_swift[] = {
 #embed "../../ios/modules/AVFoundation/AVFoundation.swift" suffix(,)
 10};
+IN_A_ROW modules_AVFAudio_Voices_swift[] = {
+#embed "../../ios/modules/AVFAudio/Voices.swift" suffix(,)
+10};
 IN_A_ROW modules_AVFAudio_Tapes_swift[] = {
 #embed "../../ios/modules/AVFAudio/Tapes.swift" suffix(,)
 10};
+IN_A_ROW modules_AVFAudio_Notes_swift[] = {
+#embed "../../ios/modules/AVFAudio/Notes.swift" suffix(,)
+10};
 IN_A_ROW modules_AVFAudio_Films_swift[] = {
 #embed "../../ios/modules/AVFAudio/Films.swift" suffix(,)
+10};
+IN_A_ROW modules_AVFAudio_Files_swift[] = {
+#embed "../../ios/modules/AVFAudio/Files.swift" suffix(,)
+10};
+IN_A_ROW modules_AVFAudio_Engine_swift[] = {
+#embed "../../ios/modules/AVFAudio/Engine.swift" suffix(,)
+10};
+IN_A_ROW modules_AVFAudio_Effects_swift[] = {
+#embed "../../ios/modules/AVFAudio/Effects.swift" suffix(,)
 10};
 IN_A_ROW modules_AVFAudio_AVFAudio_swift[] = {
 #embed "../../ios/modules/AVFAudio/AVFAudio.swift" suffix(,)
@@ -3759,8 +3774,13 @@ static const struct {
     {"lib/simd/Quaternions.swift", lib_simd_Quaternions_swift, sizeof lib_simd_Quaternions_swift - 1},
     {"modules/ARKit/ARKit.swift", modules_ARKit_ARKit_swift, sizeof modules_ARKit_ARKit_swift - 1},
     {"modules/AVFAudio/AVFAudio.swift", modules_AVFAudio_AVFAudio_swift, sizeof modules_AVFAudio_AVFAudio_swift - 1},
+    {"modules/AVFAudio/Effects.swift", modules_AVFAudio_Effects_swift, sizeof modules_AVFAudio_Effects_swift - 1},
+    {"modules/AVFAudio/Engine.swift", modules_AVFAudio_Engine_swift, sizeof modules_AVFAudio_Engine_swift - 1},
+    {"modules/AVFAudio/Files.swift", modules_AVFAudio_Files_swift, sizeof modules_AVFAudio_Files_swift - 1},
     {"modules/AVFAudio/Films.swift", modules_AVFAudio_Films_swift, sizeof modules_AVFAudio_Films_swift - 1},
+    {"modules/AVFAudio/Notes.swift", modules_AVFAudio_Notes_swift, sizeof modules_AVFAudio_Notes_swift - 1},
     {"modules/AVFAudio/Tapes.swift", modules_AVFAudio_Tapes_swift, sizeof modules_AVFAudio_Tapes_swift - 1},
+    {"modules/AVFAudio/Voices.swift", modules_AVFAudio_Voices_swift, sizeof modules_AVFAudio_Voices_swift - 1},
     {"modules/AVFoundation/AVFoundation.swift", modules_AVFoundation_AVFoundation_swift, sizeof modules_AVFoundation_AVFoundation_swift - 1},
     {"modules/AVFoundation/Capture.swift", modules_AVFoundation_Capture_swift, sizeof modules_AVFoundation_Capture_swift - 1},
     {"modules/AVFoundation/Films.swift", modules_AVFoundation_Films_swift, sizeof modules_AVFoundation_Films_swift - 1},

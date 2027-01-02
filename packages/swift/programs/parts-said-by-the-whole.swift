@@ -33,4 +33,4 @@ extension Parse {
   init<D>(_ c: D) where P == Pss.MapC<Rest<D.In>, D> { self.init { Rest().map(c) } }
 }
 struct Len: Cv { func ap(_ i: Substring) -> Int { i.count } }
-print(Parse(Len()).go("abcd"))
+print(Parse(Len()).go("abcd"[...]))

@@ -17,7 +17,9 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     required init?(coder: NSCoder) { nil }
     /// The wheel goes on over and under what is seen of it, with some room at its sides.
     override var part: AskedPart? {
-        AskedPart(.pickerWheel, [], frame: (superview as? UIPickerView).map { p in p.convert(p.reach(of: self), to: nil) })
+        // There is something for each row in it, which has no place.
+        let all = Asked.isDeep && !(superview?.superview is UIDatePicker) ? (0..<rows).map { _ in AskedPiece(self, .other, .zero, in: []).nowhere() } : []
+        return AskedPart(.pickerWheel, all, frame: (superview as? UIPickerView).map { p in p.convert(p.reach(of: self), to: nil) })
     }
     override var accessibilityValue: String? { get { (superview as? UIPickerView)?.words(self, row) } set {} }
     override var accessibilityLabel: String? { get { (superview as? UIPickerView)?.named(self) } set {} }
@@ -411,12 +413,12 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     override open var part: AskedPart? {
         let all = [time, day].compactMap { $0 }
         if let month = subviews.first(where: { $0 is MonthView }) as? MonthView {
-            guard datePickerMode == .dateAndTime, let time else { return AskedPart(.datePicker, month.asked) }
+            guard datePickerMode == .dateAndTime, let time else { return AskedPart(.datePicker, month.shells) }
             // The button of the time is as long as its line, and what opens is at the end of it.
             let r = CGRect(x: month.frame.minX + 29 / 3, y: time.frame.minY, width: month.frame.width - 19, height: 36), f = UIFont.systemFont(ofSize: 17, weight: .semibold)
             let word = CGRect(x: r.minX, y: r.minY + 8, width: NSAttributedString(string: String(system: "Time"), attributes: [.font: f]).lines(font: f).size.width, height: 61 / 3)
             let inside = [AskedPiece(self, .button, words(day: false), r, enabled: isEnabled, point: convert(CGPoint(x: time.frame.midX, y: time.frame.midY), to: nil)), AskedPiece(self, .staticText, String(system: "Time"), word)]
-            return AskedPart(.datePicker, month.asked + [AskedPiece(self, .other, String(system: "Time Picker"), CGRect(x: r.minX - 8, y: r.minY, width: r.width + 16, height: 38), in: inside)])
+            return AskedPart(.datePicker, month.shells + [AskedPiece(self, .other, String(system: "Time Picker"), CGRect(x: r.minX - 8, y: r.minY, width: r.width + 16, height: 38), in: inside)])
         }
         if all.isEmpty || isInline { return AskedPart(.datePicker) }
         if all.count == 1 { return AskedPart(.datePicker, [AskedPiece(self, .button, all[0] === day ? String(system: "Date Picker") : String(system: "Time Picker"), value: words(day: all[0] === day), all[0].frame, enabled: isEnabled)]) }

@@ -10,14 +10,14 @@ at these versions, runs their tests and compares how many pass with what is writ
 | [Codextended](https://github.com/JohnSundell/Codextended) | 0.3.0 | 10 | 10 | 0 | |
 | [combine-schedulers](https://github.com/pointfreeco/combine-schedulers) | 1.2.2 | 24 | 24 | 0 | |
 | [CombineExt](https://github.com/CombineCommunity/CombineExt) | 1.9.0 | 196 | 196 | 0 | |
-| [CoreStore](https://github.com/JohnEstropia/CoreStore) | 9.3.0 | 126 | 123 | 3 | One asks an `AnyObject` for its `superclass()` and goes on to make classes at run time, and two want `Self` in a method of a class to be the class it was called on |
+| [CoreStore](https://github.com/JohnEstropia/CoreStore) | 9.3.0 | 126 | 125 | 1 | It makes classes at run time (`objc_registerClassPair`), which isn't there |
 | [CryptoSwift](https://github.com/krzyzanowskim/CryptoSwift) | 1.10.0 | 212 | 212 | 0 | |
 | [DeepDiff](https://github.com/onmyway133/DeepDiff) | 2.3.3 | 52 | 52 | 0 | |
 | [Difference](https://github.com/krzysztofzablocki/Difference) | 1.1.0 | 26 | 26 | 0 | |
 | [DifferenceKit](https://github.com/ra1028/DifferenceKit) | 1.3.0 | 40 | 40 | 0 | |
 | [Expression](https://github.com/nicklockwood/Expression) | 1.13.11 | 664 | 664 | 0 | |
 | [Files](https://github.com/JohnSundell/Files) | 4.3.0 | 65 | 64 | 1 | It writes in the folder that the program runs in, which is `/` for an app, in Apple's simulator too |
-| [GRDB.swift](https://github.com/groue/GRDB.swift) | v7.12.1 | 2902 | 2871 | 0 | `testTrackingExplicitRegion` fails in some runs: it wants a value to reach the main queue between two lines of SQL that run on another. 31 skip themselves, nearly all since they want the package built with an SQLite of its own |
+| [GRDB.swift](https://github.com/groue/GRDB.swift) | v7.12.1 | 2902 | 2871 | 0 | 31 skip themselves, nearly all since they want the package built with an SQLite of its own |
 | [Hero](https://github.com/HeroTransitions/Hero) | 1.6.4 | 5 | 5 | 0 | |
 | [Ink](https://github.com/JohnSundell/Ink) | 0.6.0 | 116 | 116 | 0 | |
 | [ObjectMapper](https://github.com/tristanhimmelman/ObjectMapper) | 4.4.3 | 178 | 176 | 2 | Two fail with Apple's as well: in Swift 5 `try? mapper.map(JSON:)` takes the one that gives an optional, and that one raises an exception in a debug build |

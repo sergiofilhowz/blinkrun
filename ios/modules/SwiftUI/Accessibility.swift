@@ -124,7 +124,6 @@ extension View {
     public nonisolated func accessibilityScrollStatus(_ k: LocalizedStringKey, isEnabled: Bool = true) -> some View { self }
     public nonisolated func accessibilityScrollStatus(_ t: Text, isEnabled: Bool = true) -> some View { self }
     @_disfavoredOverload public nonisolated func accessibilityScrollStatus<S: StringProtocol>(_ s: S, isEnabled: Bool = true) -> some View { self }
-    public nonisolated func speechAdjustedPitch(_ p: Double) -> some View { self }
 }
 
 public protocol AXChartDescriptorRepresentable { func makeChartDescriptor() -> AXChartDescriptor; func updateChartDescriptor(_ d: AXChartDescriptor) }

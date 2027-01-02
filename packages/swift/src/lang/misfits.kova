@@ -372,11 +372,11 @@ fn (w: mut Program)->said_missing(base: u32, name: u32, implied: bool) String {
 fn (w: mut Program)->said_operator(name: u32, call: CallInfo) String {
     let sign: String = w.name_of(name).clone()
     let first: usize = usize(call.first)
-    let left: String = w->told_type(w->clear(w.s.args[first].type))
+    let left: String = w->told_type(w->told_given(w.s.args[first].type))
     if call.count < 2 {
         return "unary operator '${sign}' cannot be applied to an operand of type '${left}'"
     }
-    let right: String = w->told_type(w->clear(w.s.args[first + 1].type))
+    let right: String = w->told_type(w->told_given(w.s.args[first + 1].type))
     if left == right {
         return "binary operator '${sign}' cannot be applied to two '${left}' operands"
     }
@@ -465,7 +465,7 @@ fn (w: mut Program)->said_unfit(who: u32, decl: u32, type: u32, call: u32) Strin
         return w.said_extra(given, wanted)
     }
     if given.len() < needed {
-        return w.said_absent(given, wanted, spare)
+        return w->said_absent(given, wanted, spare)
     }
     if given.len() == count {
         return w.said_labels_of(given, wanted)
@@ -475,7 +475,7 @@ fn (w: mut Program)->said_unfit(who: u32, decl: u32, type: u32, call: u32) Strin
             return "extra argument '${w.name_of(label)}' in call"
         }
     }
-    let absent: String = w.said_absent(given, wanted, spare)
+    let absent: String = w->said_absent(given, wanted, spare)
     if absent != "" {
         return absent
     }
@@ -563,13 +563,16 @@ fn (w: Program).said_extra(given: List<u32>, wanted: List<u32>) String {
     return "extra argument in call"
 }
 
-fn (w: Program).said_absent(given: List<u32>, wanted: List<u32>, spare: List<bool>) String {
+fn (w: mut Program)->said_absent(given: List<u32>, wanted: List<u32>, spare: List<bool>) String {
     var missing = List<String>.new()
     var i: usize = 0
     for p, label in wanted {
         if i < given.len() && given[i] == label {
             i += 1
         } else if !spare[p] {
+            if missing.len() == 0 {
+                w.absent = u32(p)
+            }
             if label == 0 {
                 missing->push("#${p + 1}")
             } else {

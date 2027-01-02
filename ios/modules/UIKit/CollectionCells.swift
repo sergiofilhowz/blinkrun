@@ -203,9 +203,9 @@ import CoreGraphics
             if by != 0 { inside.append(ground()) }
             inside.append(ground(by != 0 || now.map { ($0.backgroundColor ?? .clear).cgColor.alpha > 0 || $0.customView != nil || $0.image != nil } == true ? [ground()] : []))
         }
-        // The system's own content is all that there is of it.
+        // The system's own content is all that there is of it, and where nobody put anything there is none.
         let content = shown as? UIListContentView ?? contentView
-        inside.append(content.part == nil ? AskedPiece(content, .other, nil, name: content.accessibilityIdentifier, content.bounds, in: content.subviews) : content)
+        if content !== contentView || !content.subviews.isEmpty || content.accessibilityIdentifier != nil { inside.append(content.part == nil ? AskedPiece(content, .other, nil, name: content.accessibilityIdentifier, content.bounds, in: content.subviews) : content) }
         inside += pieces
         var p = AskedPart(.cell, inside)
         p.aside = by
