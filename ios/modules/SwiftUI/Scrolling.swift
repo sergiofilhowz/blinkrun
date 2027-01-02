@@ -4,9 +4,11 @@
 
 @MainActor protocol Scrolls: Node { var axes_: Axis.Set { get }; var scroll: UIScrollView? { get }; func spot(_ r: CGRect, _ anchor: UnitPoint?) -> CGPoint? }
 extension Scrolls {
-    /// Has `r` in view, or at `anchor` of it: at once, or along an animation.
-    func show(_ r: CGRect, _ anchor: UnitPoint?, with a: Animation? = nil) {
-        guard let v = scroll, let to = spot(r, anchor), to != v.contentOffset else { return }
+    /// Has `r` in view, or at `anchor` of it: at once, or along an animation. `along`: the only way it goes, if it is but one.
+    func show(_ r: CGRect, _ anchor: UnitPoint?, with a: Animation? = nil, along: Axis? = nil) {
+        guard let v = scroll, var to = spot(r, anchor) else { return }
+        if let along { to[along.other] = v.contentOffset[along.other] }
+        guard to != v.contentOffset else { return }
         if let a { v.glide(a.rests, along: a.value) { to } } else { if host?.keepsPace != true { v.stops() }; v.contentOffset = to }
     }
     /// A place in what is seen, which is said from the leading edge, as it is counted from the left.
@@ -699,7 +701,7 @@ final class ScrollAt: Doing {
     override func settle(_ h: Host) {
         let now = reading { place.wrappedValue }
         guard let node, let s = node.firstScroll, let v = s.scroll, v.bounds.width > 0 else { return }
-        func to(_ e: Edge, _ m: Animation?) { s.show(CGRect(origin: .zero, size: v.contentSize), e == .top ? .top : e == .bottom ? .bottom : e == .leading ? .leading : .trailing, with: m) }
+        func to(_ e: Edge, _ m: Animation?) { s.show(CGRect(origin: .zero, size: v.contentSize), e == .top ? .top : e == .bottom ? .bottom : e == .leading ? .leading : .trailing, with: m, along: e == .top || e == .bottom ? .vertical : .horizontal) }
         if was != now {
             let began = was == nil, (m, aim) = (h.motion, h.aim ?? now.anchor ?? anchor)
             if !began { h.asksLengths(in: v) }

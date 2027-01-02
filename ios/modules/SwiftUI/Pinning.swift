@@ -16,7 +16,7 @@ extension Node {
 /// A header or a footer that stays in sight. This box is where it would be, and what is in it where it is.
 final class PinBox: Around, Drawn {
     let isFoot: Bool, axis: Axis
-    /// The first and the last box of its section
+    /// The first and the last of the rows of its section: it gives way where they end, and not only where what is at their other end does.
     private weak var first: Box?, last: Box?
     private var ground: Ground?, slid: CGFloat = 0
     init(_ own: Box, _ axis: Axis, isFoot: Bool, _ n: Node) { (self.isFoot, self.axis) = (isFoot, axis); super.init(own, n) }
@@ -55,7 +55,7 @@ final class PinBox: Around, Drawn {
         }
         for (i, one) in zip(out.indices.filter { out[$0] is PinBox }, pins) {
             guard let s = all[i].core.node?.bar(under: n)?.of else { continue }
-            func isIn(_ k: Int) -> Bool { all[k].core.node?.ups().contains { $0 === s } == true }
+            func isIn(_ k: Int) -> Bool { all[k].core.node?.ups().contains { $0 === s } == true && (all[k].core.node?.bar(under: n).map { $0.of !== s || $0.isFoot == one.isFoot } ?? true) }
             var a = i, z = i
             if one.isFoot { while a > 0, isIn(a - 1) { a -= 1 } } else { while z + 1 < all.count, isIn(z + 1) { z += 1 } }
             (one.first, one.last) = (out[a], out[z])

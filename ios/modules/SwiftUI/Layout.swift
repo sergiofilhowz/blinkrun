@@ -142,7 +142,7 @@ public struct ScrollPosition: Equatable, Sendable {
     public var x: CGFloat? { if case .x(let x) = spot { return x }; return nil }
     public var y: CGFloat? { if case .y(let y) = spot { return y }; return nil }
     /// The point to go to, where only one side of it is said from where it is now on the other.
-    func goal(from now: CGPoint) -> CGPoint? { switch spot { case .point(let p): p; case .x(let x): CGPoint(x: x, y: now.y); case .y(let y): CGPoint(x: now.x, y: y); case nil: nil } }
+    @_spi(Modules) public func goal(from now: CGPoint) -> CGPoint? { switch spot { case .point(let p): p; case .x(let x): CGPoint(x: x, y: now.y); case .y(let y): CGPoint(x: now.x, y: y); case nil: nil } }
     public var isPositionedByUser: Bool { get { byUser } set { byUser = newValue; if newValue { (spot, side) = (nil, nil) } } }
     private mutating func go(_ i: UncheckedHashable?, _ a: UnitPoint?, _ p: Spot?, _ e: Edge?) { (id, anchor, spot, side, byUser, turn) = (i, a, p, e, false, turn &+ 1) }
     public mutating func scrollTo<ID: Hashable & Sendable>(id: ID, anchor: UnitPoint? = nil) { go(UncheckedHashable(v: id), anchor, nil, nil); kind = ObjectIdentifier(ID.self) }
