@@ -532,7 +532,9 @@ fn (p: mut Page)->viewport_changed() {
     p.view.stale = true
     p.view.may_move = true
     if p.view.on_screen == null {
-        p.view.resized = true
+        // WebKit says nothing of a size that no layout has seen: a page that is as wide as its
+        // `<meta name=viewport>` says was never wider.
+        p.view.resized = !p.options.in_app || p.view.version != 0
         p.graphics.images.window_changed = true
     }
     p.frames.wanted = true

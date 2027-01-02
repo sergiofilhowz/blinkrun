@@ -13,8 +13,12 @@ struct InApp {
 }
 
 fn InApp.of(markup: String) InApp {
+    return InApp.with(markup, TabOptions{ in_app: true, .. })
+}
+
+fn InApp.with(markup: String, options: TabOptions) InApp {
     let template: Tab = Tab.template(jslib::template())
-    var tab: Tab = template.open(TabOptions{ in_app: true, .. })
+    var tab: Tab = template.open(options.clone())
     let address: ?url::Url = url::Url.parse("http://a.test/", null)
     if address == null {
         panic("an address")
@@ -102,4 +106,20 @@ test "the part of the window that the app shows" {
     s.tab->render(1032.0)
     testing::expect(s->said(story) == "800 250 2 30 130 720")
     testing::expect(s->said("heard.join()") == "resize,resize,scroll")
+}
+
+test "a page in an app hears of another size only after its first layout" {
+    let window = Size{ width: 320.0, height: 480.0 }
+    let options = TabOptions{ viewport: window, screen: window, mobile: true, .. }
+    let page = "<title>t</title><script>onresize = () => document.title += innerWidth</script><meta name=viewport content='width=device-width'><p>x"
+    for in_app in [false, true] {
+        var given: TabOptions = options.clone()
+        given.in_app = in_app
+        var s: InApp = InApp.with(page, given)
+        s->rest()
+        testing::expect((s.tab.page.document_title(s.tab.page.document) == "t") == in_app)
+        s.tab->set_viewport(Size{ width: 480.0, height: 320.0 })
+        s->rest()
+        testing::expect(s.tab.page.document_title(s.tab.page.document).ends_with("480"))
+    }
 }
