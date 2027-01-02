@@ -204,3 +204,13 @@ MapKit MKDirections.requestsAlternateRoutes: asking the way is unready
 MapKit MKDirections.tollPreference: asking the way is unready
 MapKit MKDirections.highwayPreference: asking the way is unready
 AppIntents View.onAppIntentExecution(): Siri and the Shortcuts app call it, and a button of the app doesn't (measured)
+
+# A chart with depth says `unready` itself, whatever is said of it.
+Charts View.chart3DPose(): Chart3D can't be drawn
+Charts View.chart3DCameraProjection(): Chart3D can't be drawn
+Charts View.chart3DRenderingStyle(): Chart3D can't be drawn
+Charts View.chartZAxis(): Chart3D can't be drawn
+Charts View.chartZAxisLabel(): Chart3D can't be drawn
+Charts View.chartZScale(): Chart3D can't be drawn
+Charts View.chartZSelection(): Chart3D can't be drawn
+_Charts_Spatial Chart3DContent.symbolRotation(): Chart3D can't be drawn

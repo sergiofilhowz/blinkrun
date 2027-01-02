@@ -36,6 +36,9 @@ IN_A_ROW modules__CoreML_Vision_Models_swift[] = {
 IN_A_ROW modules__CoreData_SwiftUI_Fetching_swift[] = {
 #embed "../../ios/modules/_CoreData_SwiftUI/Fetching.swift" suffix(,)
 10};
+IN_A_ROW modules__Charts_Spatial_Angles_swift[] = {
+#embed "../../ios/modules/_Charts_Spatial/Angles.swift" suffix(,)
+10};
 IN_A_ROW modules__AVFoundation_RealityKit_Films_swift[] = {
 #embed "../../ios/modules/_AVFoundation_RealityKit/Films.swift" suffix(,)
 10};
@@ -1826,6 +1829,9 @@ IN_A_ROW modules_Charts_Ticks_swift[] = {
 10};
 IN_A_ROW modules_Charts_Symbols_swift[] = {
 #embed "../../ios/modules/Charts/Symbols.swift" suffix(,)
+10};
+IN_A_ROW modules_Charts_Space_swift[] = {
+#embed "../../ios/modules/Charts/Space.swift" suffix(,)
 10};
 IN_A_ROW modules_Charts_Solved_swift[] = {
 #embed "../../ios/modules/Charts/Solved.swift" suffix(,)
@@ -3961,6 +3967,7 @@ static const struct {
     {"modules/Charts/Proxy.swift", modules_Charts_Proxy_swift, sizeof modules_Charts_Proxy_swift - 1},
     {"modules/Charts/Scales.swift", modules_Charts_Scales_swift, sizeof modules_Charts_Scales_swift - 1},
     {"modules/Charts/Solved.swift", modules_Charts_Solved_swift, sizeof modules_Charts_Solved_swift - 1},
+    {"modules/Charts/Space.swift", modules_Charts_Space_swift, sizeof modules_Charts_Space_swift - 1},
     {"modules/Charts/Symbols.swift", modules_Charts_Symbols_swift, sizeof modules_Charts_Symbols_swift - 1},
     {"modules/Charts/Ticks.swift", modules_Charts_Ticks_swift, sizeof modules_Charts_Ticks_swift - 1},
     {"modules/ClassKit/ClassKit.swift", modules_ClassKit_ClassKit_swift, sizeof modules_ClassKit_ClassKit_swift - 1},
@@ -4558,6 +4565,7 @@ static const struct {
     {"modules/XCUIAutomation/Interruptions.swift", modules_XCUIAutomation_Interruptions_swift, sizeof modules_XCUIAutomation_Interruptions_swift - 1},
     {"modules/XCUIAutomation/Location.swift", modules_XCUIAutomation_Location_swift, sizeof modules_XCUIAutomation_Location_swift - 1},
     {"modules/_AVFoundation_RealityKit/Films.swift", modules__AVFoundation_RealityKit_Films_swift, sizeof modules__AVFoundation_RealityKit_Films_swift - 1},
+    {"modules/_Charts_Spatial/Angles.swift", modules__Charts_Spatial_Angles_swift, sizeof modules__Charts_Spatial_Angles_swift - 1},
     {"modules/_CoreData_SwiftUI/Fetching.swift", modules__CoreData_SwiftUI_Fetching_swift, sizeof modules__CoreData_SwiftUI_Fetching_swift - 1},
     {"modules/_CoreML_Vision/Models.swift", modules__CoreML_Vision_Models_swift, sizeof modules__CoreML_Vision_Models_swift - 1},
     {"modules/_Metal_SpriteKit/Renderer.swift", modules__Metal_SpriteKit_Renderer_swift, sizeof modules__Metal_SpriteKit_Renderer_swift - 1},

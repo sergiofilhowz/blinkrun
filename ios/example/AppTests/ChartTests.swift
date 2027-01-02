@@ -105,4 +105,53 @@ import XCTest
         let r = Circle().strokeBorder(lineWidth: 2).path(in: CGRect(x: 0, y: 0, width: 10, height: 10)).boundingRect
         for (side, want) in [(r.minX, 0), (r.minY, 0), (r.maxX, 10), (r.maxY, 10)] as [(CGFloat, CGFloat)] { XCTAssertEqual(side, want, accuracy: 0.01) }
     }
+    func testPlotsOfAllTheirDataAtOnce() async throws {
+        struct Span { let from: Int, to: Int, name: String, from2: CGFloat, to2: CGFloat }
+        let all = [Span(from: 1, to: 4, name: "a", from2: 0, to2: 20), Span(from: 3, to: 9, name: "b", from2: 10, to2: 30)]
+        func x(_ c: some ChartContent) async throws -> [Int] { try await scales(Chart { c }.chartXScale(domain: .automatic(includesZero: false))).xDomain(dataType: Int.self) }
+        // Each of them goes from the lowest to the highest that it was given, wherever it is the other way.
+        let wide: BarPlot<VectorizedBarPlotContent<[Span]>> = BarPlot(all, xStart: .value("from", \.from), xEnd: .value("to", \.to), yStart: 0, yEnd: 10)
+        var ends = try await x(wide); XCTAssertEqual(ends, [0, 10])
+        ends = try await x(BarPlot(all, xStart: .value("from", \.from), xEnd: .value("to", \.to), yStart: \.from2, yEnd: \.to2)); XCTAssertEqual(ends, [0, 10])
+        ends = try await x(RectanglePlot(all, xStart: .value("from", \.from), xEnd: .value("to", \.to), y: .value("name", \.name), height: 12)); XCTAssertEqual(ends, [0, 10])
+        ends = try await x(AreaPlot(all, xStart: .value("from", \.from), xEnd: .value("to", \.to), y: .value("to", \.to))); XCTAssertEqual(ends, [0, 10])
+        let curve: LinePlot<FunctionLinePlotContent> = LinePlot(x: "x", y: "y", domain: 0...2) { $0 * $0 }
+        let p = try await scales(Chart { curve })
+        XCTAssertEqual(try XCTUnwrap(p.yDomain(dataType: Double.self).last), 4, accuracy: 1e-9)
+    }
+    func testWhereAPairOfValuesIs() async throws {
+        let p = try await scales(Chart(sales) { RectangleMark(x: .value("Day", $0.day), y: .value("Kind", "k\($0.count)")) })
+        let r = try XCTUnwrap(p.positionRange(for: (x: "Tue", y: "k20"))), x = try XCTUnwrap(p.positionRange(forX: "Tue")), y = try XCTUnwrap(p.positionRange(forY: "k20"))
+        XCTAssertEqual(r, CGRect(x: x.lowerBound, y: y.lowerBound, width: x.upperBound - x.lowerBound, height: y.upperBound - y.lowerBound))
+        XCTAssertNil(p.positionRange(for: (x: "Sun", y: "k20")))
+    }
+    func testAScaleOfSizesAndOneOfLines() async throws {
+        let c = Chart(sales) { PointMark(x: .value("Day", $0.day), y: .value("Count", $0.count)).symbolSize(by: .value("Day", $0.day)) }
+        let p = try await scales(c.chartSymbolSizeScale(domain: ["Mon", "Tue", "Wed"]) { $0 == "Tue" ? 400 : 50 })
+        XCTAssertEqual(p.symbolSize(for: "Tue"), 400)
+        XCTAssertEqual(p.symbolSize(for: "Wed"), 50)
+        let l = Chart(sales) { LineMark(x: .value("Day", $0.day), y: .value("Count", $0.count)).lineStyle(by: .value("Kind", "all")) }
+        let q = try await scales(l.chartLineStyleScale(domain: ["all"]) { _ in StrokeStyle(lineWidth: 5) })
+        XCTAssertEqual(q.lineStyle(for: "all")?.lineWidth, 5)
+        XCTAssertNotNil(q.symbol(for: "all") as AnyChartSymbolShape? ?? AnyChartSymbolShape(.circle))
+    }
+    func testMarksAsOneLayerThatTheAppStyles() async throws {
+        func middle(_ c: some ChartContent) async throws -> [UInt8] {
+            show(Chart { c }.chartXAxis(.hidden).chartYAxis(.hidden).chartXScale(domain: 0...1).chartYScale(domain: 0...1).background(.white))
+            try await Task.sleep(for: .milliseconds(100))
+            let at = CGPoint(x: window.bounds.midX, y: window.bounds.midY)
+            var four = [UInt8](repeating: 0, count: 4)
+            let c = CGContext(data: &four, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            UIGraphicsPushContext(c); c.translateBy(x: 0, y: 1); c.scaleBy(x: 1, y: -1); c.translateBy(x: -at.x, y: -at.y)
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            UIGraphicsPopContext()
+            return four
+        }
+        let all = RectangleMark(xStart: .value("x", 0), xEnd: .value("x", 1), yStart: .value("y", 0), yEnd: .value("y", 1)).foregroundStyle(Color(red: 1, green: 0, blue: 0))
+        let as_ = try await middle(all), turned = try await middle(all.compositingLayer { $0.colorInvert() }), gone = try await middle(all.compositingLayer { $0.opacity(0) })
+        XCTAssertGreaterThan(Int(as_[0]), 240); XCTAssertLessThan(Int(as_[1]), 60)
+        XCTAssertLessThan(Int(turned[0]), 30); XCTAssertGreaterThan(Int(turned[1]), 240)
+        XCTAssertGreaterThan(Int(gone[1]), 240)
+    }
+    func testAPoseIsWrittenInDegrees() { XCTAssertEqual(Chart3DPose(azimuth: .degrees(0), inclination: .degrees(0)), .front) }
 }
