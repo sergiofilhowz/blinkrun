@@ -124,6 +124,8 @@ extension CALayerDelegate {
         rest.append(later ? { nonisolated(unsafe) let f = f; DispatchQueue.main.async { f() } } : f)
         ask()
     }
+    /// Nobody waits for a layout.
+    public static var isIdle: Bool { !asked && !isPassing && firsts.isEmpty && rest.isEmpty }
     /// At the end of the layout that is going on, or of the next one: it asks for none.
     public static func end(_ f: @escaping () -> Void) { rest.append(f) }
     /// Once some time is over. The run loop says so, and not the main queue: who turns the loop from within that queue, as a test does

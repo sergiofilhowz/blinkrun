@@ -204,11 +204,14 @@ import CoreGraphics
         if let over { return NSLog("%@", "Attempt to present \(c) on \(self), which is already presenting \(over)") }
         guard c.from == nil else { fatalError("Application tried to present modally a view controller \(c) that is already being presented by \(c.from!)") }
         guard let window = view.window else { return NSLog("%@", "Attempt to present \(c) on \(self), whose view is not in the window hierarchy") }
+        // One that takes its place where there is as little room as on a phone
+        if let other = c.adapts(in: traitCollection) { return takes(other, by: source, animated, completion) }
         (over, c.from, c.passage) = (c, self, .comes)
         // Who moves it is asked at once, its view is made at once, and it comes with the next layout.
         let moves = animated && UIView.areAnimationsEnabled && !window.isHidden, own = c.ownWay(over: self, source, moves, in: window)
         c.wanted = source
-        if let own { (c.passing, passing) = (own, own) } else { let p = Coordinator(window, lasts: 0, moves, from: self, to: c, style: c.modalPresentationStyle); (c.passes, passes) = (p, p) }
+        if let own { (c.passing, passing) = (own, own) } else { let p = Coordinator(window, lasts: 0, moves, from: self, to: c, style: c.standing); (c.passes, passes) = (p, p) }
+        c.tellsHow()
         c.loadViewIfNeeded()
         Frame.first { self.enters(c, own, moves, completion) }
     }
@@ -277,7 +280,7 @@ import CoreGraphics
     }
     /// It stands over a whole screen that is still there below: a snapshot has nothing of that one.
     var hidesAll: Bool { from != nil && stageWay == nil && passage != .goes }
-    var fills: Bool { modalPresentationStyle == .fullScreen || modalPresentationStyle == .currentContext }
+    var fills: Bool { standing == .fullScreen || standing == .currentContext }
     private func passed() { let all = then; then = []; all.forEach { $0() } }
 
     open func dismiss(animated: Bool, completion: (() -> Void)? = nil) {
@@ -295,7 +298,7 @@ import CoreGraphics
         c.givesFocusBack(from: all)
         let window = all.last!.viewIfLoaded?.window, moves = animated && UIView.areAnimationsEnabled && window?.isHidden == false
         let own = all.count == 1 && window != nil ? c.ownWay(back: self, moves, in: window!) : nil
-        if let own { (c.passing, passing) = (own, own) } else if let window { let p = Coordinator(window, lasts: 0, moves, from: c, to: self, style: c.modalPresentationStyle); (c.passes, passes) = (p, p) }
+        if let own { (c.passing, passing) = (own, own) } else if let window { let p = Coordinator(window, lasts: 0, moves, from: c, to: self, style: c.standing); (c.passes, passes) = (p, p) }
         Frame.first { self.leave(all, own, moves, completion) }
     }
     private func leave(_ all: [UIViewController], _ own: Passing?, _ moves: Bool, _ completion: (() -> Void)?) {
@@ -372,6 +375,10 @@ import CoreGraphics
     /// Who asked for it, which needn't be the one that it lies over
     weak var wanted: UIViewController?
     open var modalPresentationStyle = UIModalPresentationStyle.automatic, modalTransitionStyle = UIModalTransitionStyle.coverVertical, isModalInPresentation = false, definesPresentationContext = false, transitioningDelegate: (any UIViewControllerTransitioningDelegate)?
+    /// What becomes of its style where there is as little room as on a phone, once it is presented
+    var adapted: UIModalPresentationStyle?
+    /// It comes in the place of another, and nobody is asked again.
+    final var isStandIn = false
     open var presentationController: UIPresentationController? {
         if let ownHow { return ownHow }
         let h: UIPresentationController = modalPresentationStyle == .popover ? popoverPresentationController! : plainHow
@@ -553,6 +560,9 @@ import CoreGraphics
     func presentationControllerDidAttemptToDismiss(_ c: UIPresentationController)
     func adaptivePresentationStyle(for c: UIPresentationController) -> UIModalPresentationStyle
     func adaptivePresentationStyle(for c: UIPresentationController, traitCollection: UITraitCollection) -> UIModalPresentationStyle
+    func presentationController(_ c: UIPresentationController, prepare adaptive: UIPresentationController)
+    func presentationController(_ c: UIPresentationController, viewControllerForAdaptivePresentationStyle style: UIModalPresentationStyle) -> UIViewController?
+    func presentationController(_ c: UIPresentationController, willPresentWithAdaptiveStyle style: UIModalPresentationStyle, transitionCoordinator t: (any UIViewControllerTransitionCoordinator)?)
 }
 extension UIAdaptivePresentationControllerDelegate {
     public func presentationControllerDidDismiss(_ c: UIPresentationController) {}
@@ -561,13 +571,35 @@ extension UIAdaptivePresentationControllerDelegate {
     public func presentationControllerDidAttemptToDismiss(_ c: UIPresentationController) {}
     public func adaptivePresentationStyle(for c: UIPresentationController) -> UIModalPresentationStyle { .automatic }
     public func adaptivePresentationStyle(for c: UIPresentationController, traitCollection: UITraitCollection) -> UIModalPresentationStyle { adaptivePresentationStyle(for: c) }
+    public func presentationController(_ c: UIPresentationController, prepare adaptive: UIPresentationController) {}
+    public func presentationController(_ c: UIPresentationController, viewControllerForAdaptivePresentationStyle style: UIModalPresentationStyle) -> UIViewController? { nil }
+    public func presentationController(_ c: UIPresentationController, willPresentWithAdaptiveStyle style: UIModalPresentationStyle, transitionCoordinator t: (any UIViewControllerTransitionCoordinator)?) {}
 }
-@MainActor @preconcurrency public protocol UIPopoverPresentationControllerDelegate: UIAdaptivePresentationControllerDelegate {}
+@MainActor @preconcurrency public protocol UIPopoverPresentationControllerDelegate: UIAdaptivePresentationControllerDelegate {
+    func prepareForPopoverPresentation(_ p: UIPopoverPresentationController)
+    func popoverPresentationController(_ p: UIPopoverPresentationController, willRepositionPopoverTo r: UnsafeMutablePointer<CGRect>, in v: AutoreleasingUnsafeMutablePointer<UIView>)
+    /// What came before the questions that all presentations ask.
+    func popoverPresentationControllerShouldDismissPopover(_ p: UIPopoverPresentationController) -> Bool
+    func popoverPresentationControllerDidDismissPopover(_ p: UIPopoverPresentationController)
+}
+extension UIPopoverPresentationControllerDelegate {
+    public func prepareForPopoverPresentation(_ p: UIPopoverPresentationController) {}
+    public func popoverPresentationController(_ p: UIPopoverPresentationController, willRepositionPopoverTo r: UnsafeMutablePointer<CGRect>, in v: AutoreleasingUnsafeMutablePointer<UIView>) {}
+    public func popoverPresentationControllerShouldDismissPopover(_ p: UIPopoverPresentationController) -> Bool { true }
+    public func popoverPresentationControllerDidDismissPopover(_ p: UIPopoverPresentationController) {}
+}
 @_foreign public nonisolated struct UIPopoverArrowDirection: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let up = Self(rawValue: 1), down = Self(rawValue: 2), left = Self(rawValue: 4), right = Self(rawValue: 8), any: Self = [.up, .down, .left, .right] }
 @MainActor @preconcurrency open class UIPopoverPresentationController: UIPresentationController {
     /// Where what it comes from is now, if that is known better than the rectangle it was given
     @_spi(Modules) public var follows: (() -> CGRect)?
     open var sourceView: UIView?, sourceRect = CGRect.null, permittedArrowDirections = UIPopoverArrowDirection.any, barButtonItem: UIBarButtonItem?
+    /// Where its arrow points to, once it stands
+    open internal(set) var arrowDirection = UIPopoverArrowDirection(rawValue: .max)
+    /// Views that hear of fingers although it is over them
+    open var passthroughViews: [UIView]?
+    open var popoverLayoutMargins = UIEdgeInsets(top: 10, left: 10, bottom: 10, right: 10), canOverlapSourceViewRect = false
+    open var backgroundColor: UIColor? { didSet { containerView?.setNeedsDisplay() } }
+    open var popoverBackgroundViewClass: AnyClass? { didSet { if popoverBackgroundViewClass != nil { unready("a popover's ground of the app's own") } } }
     open var sourceItem: (any UIPopoverPresentationControllerSourceItem)? { didSet { if let v = sourceItem as? UIView { sourceView = v } else if let b = sourceItem as? UIBarButtonItem { barButtonItem = b } } }
 }
 @MainActor @preconcurrency public protocol UIPopoverPresentationControllerSourceItem: NSObjectProtocol { func frame(in v: UIView) -> CGRect? }

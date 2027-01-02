@@ -16,7 +16,7 @@ extension UIWindow {
     /// The controller that covers all of the window: who says how the top of the screen looks.
     var front: UIViewController? {
         var at = rootViewController
-        while let c = at?.presentedViewController, c.modalPresentationStyle == .fullScreen || c.modalPresentationStyle == .overFullScreen && c.modalPresentationCapturesStatusBarAppearance { at = c }
+        while let c = at?.presentedViewController, c.standing == .fullScreen || c.standing == .overFullScreen && c.modalPresentationCapturesStatusBarAppearance { at = c }
         while let c = at?.childForStatusBarStyle { at = c }
         return at
     }

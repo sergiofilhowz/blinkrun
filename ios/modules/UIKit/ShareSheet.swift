@@ -35,6 +35,8 @@ import Foundation
     func activityViewController(_ c: UIActivityViewController, dataTypeIdentifierForActivityType: UIActivity.ActivityType?) -> String
     func activityViewController(_ c: UIActivityViewController, thumbnailImageForActivityType: UIActivity.ActivityType?, suggestedSize: CGSize) -> UIImage?
 }
+/// What tells of a page or of a thing what stands at the head of the sheet. Who makes such is a module over this one.
+@_spi(Modules) public protocol Introduces: NSObject { var introduced: (title: String?, from: URL?, icon: NSItemProvider?, picture: NSItemProvider?) { get } }
 extension UIActivityItemSource {
     public func activityViewController(_ c: UIActivityViewController, subjectForActivityType: UIActivity.ActivityType?) -> String { "" }
     public func activityViewController(_ c: UIActivityViewController, dataTypeIdentifierForActivityType: UIActivity.ActivityType?) -> String { "" }
@@ -62,6 +64,8 @@ open class UIActivityItemProvider: Operation, UIActivityItemSource, @unchecked S
 
     /// What each thing that is shared is before it is known what for
     private lazy var shown = placeholders
+    /// What the first of them says of itself
+    private var told: (any Introduces)? { (activityItems.first as? any UIActivityItemSource).flatMap { _message($0, "activityViewControllerLinkMetadata:", 0)?($0, self, nil) as? any Introduces } ?? activityItems.first as? any Introduces }
     private var placeholders: [Any] { activityItems.map { ($0 as? any UIActivityItemSource)?.activityViewControllerPlaceholderItem(self) ?? $0 } }
     private lazy var all = able
     private var able: [UIActivity] { (own.filter { $0.canPerform(withActivityItems: shown) } + [Copies(), SavesPicture(), SavesFile(), Prints()].filter { $0.canPerform(withActivityItems: shown) })
@@ -73,7 +77,7 @@ open class UIActivityItemProvider: Operation, UIActivityItemSource, @unchecked S
         late[i] = o
         activityItems = late.sorted { $0.key < $1.key }.map(\.value)
         (shown, all) = (placeholders, able)
-        if isViewLoaded { head.show(shown.first, name); table.reloadData() }
+        if isViewLoaded { head.show(shown.first, name); told.map(head.show); table.reloadData() }
     }
     private let head = ShareHead()
     private lazy var table = UITableView(frame: .zero, style: .insetGrouped)
@@ -83,6 +87,7 @@ open class UIActivityItemProvider: Operation, UIActivityItemSource, @unchecked S
         view.backgroundColor = .systemGroupedBackground
         view.accessibilityIdentifier = "ActivityListView"
         head.show(shown.first, name)
+        told.map(head.show)
         head.close.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true); self?.leftByHand() }, for: .touchUpInside)
         table.register(UITableViewCell.self, forCellReuseIdentifier: "activity")
         (table.dataSource, table.delegate, table.backgroundColor) = (ears, ears, .clear)
@@ -150,6 +155,14 @@ private final class ShareHead: UIView {
         case let s as NSAttributedString: (name.text, kind.text, picture.image) = (s.string, "Plain Text", UIImage(systemName: "text.alignleft"))
         default: break
         }
+    }
+    /// The picture comes when it is loaded.
+    func show(_ said: any Introduces) {
+        let all = said.introduced
+        if let t = all.title { name.text = t }
+        if let u = all.from { kind.text = u.isFileURL ? u.pathExtension.uppercased() : u.host }
+        for one in [all.icon, all.picture].compactMap({ $0 }).prefix(1) { one.loadObject(ofClass: UIImage.self) { i, _ in DispatchQueue.main.async { if let i = i as? UIImage { self.picture.image = i } } } }
+        setNeedsLayout()
     }
     override func layoutSubviews() {
         super.layoutSubviews()
