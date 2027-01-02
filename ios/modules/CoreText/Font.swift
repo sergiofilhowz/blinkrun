@@ -617,6 +617,7 @@ public final class CTFontDescriptor: NSObject, NSCopying, NSSecureCoding, @unche
     public let attributes: [NSString: Any]
     public init(_ attributes: [NSString: Any]) { self.attributes = attributes }
     public override convenience init() { self.init([:]) }
+    public convenience init(name n: String, matrix m: CGAffineTransform) { self.init([kCTFontNameAttribute: n, kCTFontMatrixAttribute: NSValue(cgAffineTransform: m)]) }
     public static var supportsSecureCoding: Bool { true }
     public func encode(with coder: NSCoder) {
         func plain(_ v: Any) -> Any {

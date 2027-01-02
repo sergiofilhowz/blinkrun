@@ -8,7 +8,6 @@ import CoreGraphics
     var largeTitle: String?, largeImage: UIImage?, showsLarge = false, scalesLarge = false, largeInsets = UIEdgeInsets.zero
     /// What it took over from what is said of all of its kind
     var stamped: [Int: Any] = [:], named: [String: Any?] = [:]
-    var touchOptions: UIAccessibility.DirectTouchOptions = []
     var restores: String?, group: String?, groupPriority = UIFocusGroupPriority.ignored
 }
 @_foreign public nonisolated struct UIFocusGroupPriority: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public init(_ raw: Int) { rawValue = raw }; public static let ignored = Self(rawValue: 0), previouslyFocused = Self(rawValue: 1000), prioritized = Self(rawValue: 2000), currentlyFocused = Self(rawValue: Int.max) }
@@ -48,7 +47,6 @@ extension UIView {
 
     // MARK: For somebody who hears the screen, or sees it in other colours
     /// What stays as it is where the phone turns all colours round, as a photo does
-    public var accessibilityDirectTouchOptions: UIAccessibility.DirectTouchOptions { get { rare?.touchOptions ?? [] } set { rarely(\.touchOptions, newValue) } }
 
     // MARK: The rooms that the system leaves in it
     public nonisolated struct LayoutRegion: Hashable, Sendable {
@@ -109,6 +107,9 @@ extension UIView {
     public var focusGroupIdentifier: String? { get { rare?.group } set { rarely(\.group, newValue) } }
     public var focusGroupPriority: UIFocusGroupPriority { get { rare?.groupPriority ?? .ignored } set { rarely(\.groupPriority, newValue) } }
     public var restorationIdentifier: String? { get { rare?.restores } set { rarely(\.restores, newValue) } }
+    // What an app keeps of a view until it is opened again: nobody asks for it, as scenes keep an activity instead.
+    @objc open func encodeRestorableState(with c: NSCoder) {}
+    @objc open func decodeRestorableState(with c: NSCoder) {}
     public var maskView: UIView? { get { mask } set { mask = newValue } }
 
     /// A point of it that stays where it is as it turns or grows. Another one leaves the middle, and so moves the view.

@@ -69,7 +69,7 @@ open class UIActivityItemProvider: Operation, UIActivityItemSource, @unchecked S
         public convenience init(disabledMode: UIActivityCollaborationMode) { self.init(disabledMode, nil, nil, nil, nil, nil) }
         public convenience init(disabledMode: UIActivityCollaborationMode, alertTitle: String, alertMessage: String) { self.init(disabledMode, alertTitle, alertMessage, nil, nil, nil) }
         public convenience init(disabledMode: UIActivityCollaborationMode, alertTitle: String, alertMessage: String, alertDismissButtonTitle: String) { self.init(disabledMode, alertTitle, alertMessage, alertDismissButtonTitle, nil, nil) }
-        public convenience init(disabledMode: UIActivityCollaborationMode, alertTitle: String, alertMessage: String, alertDismissButtonTitle: String, alertRecoverySuggestionButtonTitle: String, alertRecoverySuggestionButtonLaunch url: URL) { self.init(disabledMode, alertTitle, alertMessage, alertDismissButtonTitle, alertRecoverySuggestionButtonTitle, url) }
+        public convenience init(disabledMode: UIActivityCollaborationMode, alertTitle: String, alertMessage: String, alertDismissButtonTitle: String, alertRecoverySuggestionButtonTitle: String, alertRecoverySuggestionButtonLaunchURL url: URL) { self.init(disabledMode, alertTitle, alertMessage, alertDismissButtonTitle, alertRecoverySuggestionButtonTitle, url) }
         public required init?(coder: NSCoder) { unready("a restriction of a collaboration out of an archive") }
         public func copy(with zone: NSZone? = nil) -> Any { self }
     }

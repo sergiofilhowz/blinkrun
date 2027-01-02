@@ -133,3 +133,7 @@ extension UIApplication {
     return 0
 }
 private final class Nobody: NSObject, UIApplicationDelegate {}
+extension UIApplicationDelegate {
+    /// What `@main` calls
+    public static func main() { UIApplicationMain(CommandLine.argc, CommandLine.unsafeArgv, nil, NSStringFromClass(Self.self)) }
+}

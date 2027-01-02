@@ -15,10 +15,12 @@ import CoreGraphics
     private func usual() { if !(self is UINavigationBarAppearance) { (backgroundEffect, shadowColor) = (Self.material, Self.line) } }
     static let line = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.15) : UIColor(white: 0, alpha: 0.3) }
     public override init() { super.init(); usual() }
-    public init(idiom: UIUserInterfaceIdiom) { super.init(); usual() }
+    public init(idiom i: UIUserInterfaceIdiom) { idiom = i; super.init(); usual() }
+    public private(set) var idiom = UIDevice.current.userInterfaceIdiom
+    open var overrideUserInterfaceStyle = UIUserInterfaceStyle.unspecified { didSet { if overrideUserInterfaceStyle != .unspecified { unready("a bar that is light or dark by its appearance") } } }
     public init(barAppearance o: UIBarAppearance) { super.init(); take(o) }
     public required init(like o: UIBarAppearance) { super.init(); take(o) }
-    func take(_ o: UIBarAppearance) { (ground, backgroundColor, backgroundEffect, backgroundImage, backgroundImageContentMode, shadowColor, shadowImage) = (o.ground, o.backgroundColor, o.backgroundEffect, o.backgroundImage, o.backgroundImageContentMode, o.shadowColor, o.shadowImage) }
+    func take(_ o: UIBarAppearance) { idiom = o.idiom; (ground, backgroundColor, backgroundEffect, backgroundImage, backgroundImageContentMode, shadowColor, shadowImage) = (o.ground, o.backgroundColor, o.backgroundEffect, o.backgroundImage, o.backgroundImageContentMode, o.shadowColor, o.shadowImage) }
     public nonisolated func copy(with zone: NSZone? = nil) -> Any { MainActor.assumeIsolated { type(of: self).init(like: self) } }
     open func copy() -> Self { type(of: self).init(like: self) }
     /// Two that say the same are the same.

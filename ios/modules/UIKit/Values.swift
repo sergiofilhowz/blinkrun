@@ -624,6 +624,11 @@ open nonisolated class UIBezierPath: NSObject, NSCopying, NSSecureCoding, @unche
     open func append(_ p: UIBezierPath) { own.addPath(p.own) }
     open func apply(_ t: CGAffineTransform) { own = own.mutableCopy(using: [t])! }
     open func setLineDash(_ p: UnsafePointer<CGFloat>?, count: Int, phase: CGFloat) { dash = (p.map { Array(UnsafeBufferPointer(start: $0, count: count)) } ?? [], phase) }
+    open func getLineDash(_ p: UnsafeMutablePointer<CGFloat>?, count: UnsafeMutablePointer<Int>?, phase: UnsafeMutablePointer<CGFloat>?) {
+        if let p { for (i, x) in dash.0.enumerated() { p[i] = x } }
+        count?.pointee = dash.0.count
+        phase?.pointee = dash.1
+    }
     open var isEmpty: Bool { own.isEmpty }
     open var bounds: CGRect { own.boundingBoxOfPath }
     open var currentPoint: CGPoint { own.currentPoint }

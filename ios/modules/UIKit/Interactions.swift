@@ -1,7 +1,7 @@
 import CoreGraphics
 
 @MainActor @preconcurrency public protocol UIInteraction: NSObjectProtocol { var view: UIView? { get }; func willMove(to view: UIView?); func didMove(to view: UIView?) }
-@MainActor @preconcurrency open class Interaction: NSObject, UIInteraction { public private(set) weak var view: UIView?; open func willMove(to v: UIView?) {}; open func didMove(to v: UIView?) { view = v }; override init() { super.init() } }
+@MainActor @preconcurrency open class Interaction: NSObject, UIInteraction { public internal(set) weak var view: UIView?; open func willMove(to v: UIView?) {}; open func didMove(to v: UIView?) { view = v }; override init() { super.init() } }
 @MainActor @preconcurrency public final class UISpringLoadedInteraction: Interaction {}
 
 /// A word about something that a pointer rests on. A phone has no pointer.
@@ -254,11 +254,15 @@ extension UIContextMenuInteractionDelegate {
     public weak var delegate: (any UIContextMenuInteractionDelegate)?
     public init(delegate: any UIContextMenuInteractionDelegate) { self.delegate = delegate; super.init() }
     /// With what it is for lifted out of a blurred screen, as a phone always has it, or as a list beside a pointer
-    public private(set) var menuAppearance = appearance.unknown
+    public private(set) var menuAppearance: appearance { get { rows?.open != nil ? .rich : look } set { look = newValue } }
+    private var look = appearance.unknown
     public func location(in view: UIView?) -> CGPoint { hold.location(in: view) }
     /// A button's own menu, that a long press opens too.
     private var own: (() -> UIMenu?)?
     init(own: @escaping () -> UIMenu?, _ d: (any UIContextMenuInteractionDelegate)? = nil) { (self.own, delegate) = (own, d); super.init() }
+    /// That of all rows of a list, whose finger the list has
+    private weak var rows: RowMenus?
+    init(rows r: RowMenus, _ h: UILongPressGestureRecognizer) { rows = r; super.init(); hold = h; view = r.view }
     private lazy var hold: UILongPressGestureRecognizer = { let g = UILongPressGestureRecognizer(target: nil, action: nil); g.ear = { [weak self] in guard let self else { return }; if let takes { takes(hold) } else { held() } }; return g }()
     /// Who asks somebody else first what there is under the finger has it for itself, and says by `open` what comes of it.
     @_spi(Modules) public var takes: ((UILongPressGestureRecognizer) -> Void)?
@@ -303,7 +307,7 @@ extension UIContextMenuInteractionDelegate {
     }
     public func dismissMenu() { if isOurs { Menus.close() } }
     /// Whether the menu that is open is of this interaction.
-    private var isOurs: Bool { view != nil && Menus.now?.who === view }
+    private var isOurs: Bool { rows.map { $0.open != nil } ?? (view != nil && Menus.now?.who === view) }
     /// Another menu takes the place of the one that is open, or none does.
     public func updateVisibleMenu(_ f: (UIMenu) -> UIMenu) { if isOurs { Menus.now?.changes(f) } }
 }

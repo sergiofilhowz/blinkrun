@@ -280,6 +280,7 @@ import CoreGraphics
     open var accessibilityNavigationStyle: UIAccessibilityNavigationStyle { get { hear(\.style) ?? .automatic } set { say(\.style, newValue) } }
     open var accessibilityExpandedStatus: UIAccessibility.ExpandedStatus { get { hear(\.opened) ?? .unsupported } set { say(\.opened, newValue) } }
     open var accessibilityLanguage: String? { get { hear(\.language) } set { say(\.language, newValue) } }
+    open var accessibilityDirectTouchOptions: UIAccessibility.DirectTouchOptions { get { hear(\.touches) ?? [] } set { say(\.touches, newValue) } }
     open var accessibilityTextualContext: UIAccessibilityTextualContext? { get { hear(\.context) } set { say(\.context, newValue) } }
     open var accessibilityCustomActions: [UIAccessibilityCustomAction]? { get { hear(\.actions) } set { say(\.actions, newValue) } }
     open var accessibilityCustomRotors: [UIAccessibilityCustomRotor]? { get { hear(\.rotors) } set { say(\.rotors, newValue) } }

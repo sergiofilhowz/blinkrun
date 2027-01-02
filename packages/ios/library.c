@@ -60,6 +60,9 @@ IN_A_ROW modules__CoreData_CoreSpotlight_Exporter_swift[] = {
 IN_A_ROW modules__CoreData_CloudKit_Shared_swift[] = {
 #embed "../../ios/modules/_CoreData_CloudKit/Shared.swift" suffix(,)
 10};
+IN_A_ROW modules__Contacts_UIKit_Icon_swift[] = {
+#embed "../../ios/modules/_Contacts_UIKit/Icon.swift" suffix(,)
+10};
 IN_A_ROW modules__Contacts_MapKit_Placemarks_swift[] = {
 #embed "../../ios/modules/_Contacts_MapKit/Placemarks.swift" suffix(,)
 10};
@@ -5134,6 +5137,7 @@ static const struct {
     {"modules/_CloudKit_UIKit/Sharing.swift", modules__CloudKit_UIKit_Sharing_swift, sizeof modules__CloudKit_UIKit_Sharing_swift - 1},
     {"modules/_Contacts_CoreLocation/Placemarks.swift", modules__Contacts_CoreLocation_Placemarks_swift, sizeof modules__Contacts_CoreLocation_Placemarks_swift - 1},
     {"modules/_Contacts_MapKit/Placemarks.swift", modules__Contacts_MapKit_Placemarks_swift, sizeof modules__Contacts_MapKit_Placemarks_swift - 1},
+    {"modules/_Contacts_UIKit/Icon.swift", modules__Contacts_UIKit_Icon_swift, sizeof modules__Contacts_UIKit_Icon_swift - 1},
     {"modules/_CoreData_CloudKit/Shared.swift", modules__CoreData_CloudKit_Shared_swift, sizeof modules__CoreData_CloudKit_Shared_swift - 1},
     {"modules/_CoreData_CoreSpotlight/Exporter.swift", modules__CoreData_CoreSpotlight_Exporter_swift, sizeof modules__CoreData_CoreSpotlight_Exporter_swift - 1},
     {"modules/_CoreData_SwiftUI/Fetching.swift", modules__CoreData_SwiftUI_Fetching_swift, sizeof modules__CoreData_SwiftUI_Fetching_swift - 1},

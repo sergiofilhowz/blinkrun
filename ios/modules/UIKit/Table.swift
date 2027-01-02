@@ -33,6 +33,7 @@ import CoreGraphics
     private var headPools: [String: [UITableViewHeaderFooterView]] = [:], headNibs: [String: UINib] = [:], headKinds: [String: UITableViewHeaderFooterView.Type] = [:]
     private(set) lazy var sides = Asides(self)
     private lazy var menus = RowMenus(self)
+    open var contextMenuInteraction: UIContextMenuInteraction? { toldSays.has("tableView:contextMenuConfigurationForRowAt:point:") ? menus.interaction : nil }
     private(set) lazy var carrier = Carrier(self)
     private var laidWidth: CGFloat = 0
 

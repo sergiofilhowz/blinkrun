@@ -100,11 +100,17 @@ extension UIDevice {
     @MainActor static var all: [ObjectIdentifier: SceneMore] = [:]
     @MainActor static func of(_ s: UIScene) -> SceneMore { if let m = all[ObjectIdentifier(s)] { return m }; let m = SceneMore(); m.service = (s as? UIWindowScene).map(UIScreenshotService.init); all[ObjectIdentifier(s)] = m; return m }
 }
+extension UIScene {
+    public var pointerLockState: UIPointerLockState? { self is UIWindowScene ? SceneMore.of(self).pointer : nil }
+    /// In the head of a window of a Mac alone
+    public var subtitle: String { get { SceneMore.of(self).subtitle } set { SceneMore.of(self).subtitle = newValue } }
+    // The picture of it from before stays until the last one: here it has gone by then, as nothing of it takes time.
+    public func extendStateRestoration() {}
+    public func completeStateRestoration() {}
+}
 extension UIWindowScene {
     public var screenshotService: UIScreenshotService? { SceneMore.of(self).service }
-    public var pointerLockState: UIPointerLockState? { SceneMore.of(self).pointer }
     public var windowingBehaviors: UISceneWindowingBehaviors? { SceneMore.of(self).behaviors }
-    public var subtitle: String { get { SceneMore.of(self).subtitle } set { SceneMore.of(self).subtitle = newValue } }
     public var isFullScreen: Bool { true }
     public var focusSystem: UIFocusSystem? { nil }
 }

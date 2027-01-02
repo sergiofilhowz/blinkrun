@@ -136,8 +136,10 @@ extension UITimingCurveProvider {
     }
     open func addAnimations(_ animation: @escaping () -> Void) { addAnimations(animation, delayFactor: 0) }
     open func addCompletion(_ completion: @escaping (UIViewAnimatingPosition) -> Void) { ends.append(completion) }
+    /// What is due is done before and after its blocks.
+    open var flushUpdates = false
     private func move(_ body: () -> Void, since: Double) {
-        let p = Pace(self, since: since), m = Motion(duration, 0, [], meter: p)
+        let p = Pace(self, since: since), m = Motion(duration, 0, flushUpdates ? .flushUpdates : [], meter: p)
         m.held = isInterruptible && !isManualHitTestingEnabled ? .seen : .going
         paces.append(p)
         if let v = timing.springTimingParameters?.initialVelocity, v != .zero { let both = (Pace(self, since: since, .x), Pace(self, since: since, .y)); m.axes = both; paces += [both.0, both.1] }

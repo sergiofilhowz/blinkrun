@@ -46,7 +46,7 @@ import CoreGraphics
     open weak var prefetchDataSource: (any UICollectionViewDataSourcePrefetching)?
     /// How fast items make room for the one that is carried
     open var reorderingCadence = ReorderingCadence.immediate { didSet { if reorderingCadence != .immediate { unready("items that take their time to make room for one that is carried") as Void } } }
-    open var isPrefetchingEnabled = true, remembersLastFocusedIndexPath = false, selectionFollowsFocus = false, allowsFocus = false, selfSizingInvalidation = SelfSizingInvalidation.enabled
+    open var isPrefetchingEnabled = true, remembersLastFocusedIndexPath = false, selectionFollowsFocus = false, allowsFocus = false, allowsFocusDuringEditing = false, selfSizingInvalidation = SelfSizingInvalidation.enabled
     open weak var dragDelegate: (any UICollectionViewDragDelegate)? { didSet { docks() } }
     open weak var dropDelegate: (any UICollectionViewDropDelegate)? 
     open var dragInteractionEnabled = true { didSet { docks() } }
@@ -485,6 +485,7 @@ import CoreGraphics
     private var down: IndexPath?, isLit = false, waits: Timer?
     private(set) var sides: Asides?, carrier: Carrier?
     private lazy var menus = RowMenus(self)
+    open var contextMenuInteraction: UIContextMenuInteraction? { hasMenu ? menus.interaction : nil }
     private var hasMenu: Bool { toldSays.has("collectionView:contextMenuConfigurationForItemsAt:point:") || toldSays.has("collectionView:contextMenuConfigurationForItemAt:point:") }
     open override func hitTest(_ p: CGPoint, with e: UIEvent?) -> UIView? {
         let v = super.hitTest(p, with: e)
