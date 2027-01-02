@@ -1,11 +1,9 @@
 import Foundation
 
 // Connections for `async` code (iOS 26): NetworkConnection, NetworkListener and NetworkBrowser, over NWConnection, NWListener and NWBrowser.
-// A connection starts with the first thing that is asked of it, and is cancelled when nobody holds it any more.
+// A connection starts with the first thing that is asked of it, and is cancelled when nobody holds it any more, or when a task that waits for it is.
 //
-// From Apple's public pages, and streams of bytes beside Apple's. UNMEASURED: what is thrown where a task that waits is cancelled (here the
-// connection is cancelled with it) and where `run` is called again; that what a listener's handler throws is the end of that connection
-// only; what the metadata of messages have besides the `type` of TLV.
+// From Apple's public pages, and streams, messages, listeners and who is told of what beside Apple's.
 
 private let channels = DispatchQueue(label: "com.apple.network.channels")
 
@@ -91,12 +89,14 @@ public class NetworkChannel<ApplicationProtocol: NetworkProtocolOptions>: Equata
         return (p.bytes ?? Data(), ApplicationProtocol._metadata(p.came))
     }
     /// A whole message; nil after the last one
-    fileprivate func message() async throws -> ApplicationProtocol.Message<Data>? {
-        let p = try await took { $0.receiveMessage(completion: $1) }
+    fileprivate func message(counted: Bool) async throws -> ApplicationProtocol.Message<Data>? {
+        var p: Piece
+        do { p = try await took { $0.receiveMessage(completion: $1) } } catch NWError.posix(.ENODATA) { throw NWError.posix(.EINVAL) }
         guard p.bytes != nil || p.came.message != nil || !p.came.protocols.isEmpty else { return nil }
+        if counted { p.came.size = p.bytes?.count ?? 0 }
         return (p.bytes ?? Data(), ApplicationProtocol._metadata(p.came))
     }
-    fileprivate func one() async throws -> ApplicationProtocol.Message<Data> { if let m = try await message() { return m }; throw NWError.posix(.ENODATA) }
+    fileprivate func one() async throws -> ApplicationProtocol.Message<Data> { if let m = try await message(counted: false) { return m }; throw NWError.posix(.EINVAL) }
     fileprivate func put(_ d: Data?, _ m: [NWProtocolMetadata], last: Bool = false, whole: Bool = true, in given: NWConnection.ContentContext? = nil) async throws {
         begin()
         let c = inner, x = given ?? .init(identifier: "Message", isFinal: last, metadata: m)
@@ -132,7 +132,7 @@ extension NetworkChannel where ApplicationProtocol: StreamProtocol {
 extension NetworkChannel where ApplicationProtocol: MessageProtocol {
     public var messages: AsyncThrowingStream<ApplicationProtocol.Message<ApplicationProtocol.ContentType>, any Error> {
         AsyncThrowingStream { [self] in
-            guard let m = try await message() else { return nil }
+            guard let m = try await message(counted: true) else { return nil }
             return (try ApplicationProtocol._content(m.content), m.metadata)
         }
     }

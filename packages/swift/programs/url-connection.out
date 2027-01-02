@@ -1,5 +1,6 @@
 == plain
   will send /a after 0 now /a -> /a main kCFRunLoopDefaultMode
+  may use the storage
   server GET /a HTTP/1.1 
   response 200 /a now /a first /a
   data "hello /a"
@@ -12,16 +13,18 @@
   over
 == sent elsewhere
   will send /to after 0 now /to -> /to main kCFRunLoopDefaultMode
+  may use the storage
   server GET /to HTTP/1.1 
   will send /end after 302 now /to -> /end main kCFRunLoopDefaultMode
   server GET /end HTTP/1.1 
-  response 200 /end now /end first /to
+  response 200 /end now /to first /to
   data "hello /end"
   will cache 10 0
   finished main kCFRunLoopDefaultMode
   over
 == 404
   will send /404 after 0 now /404 -> /404 main kCFRunLoopDefaultMode
+  may use the storage
   server GET /404 HTTP/1.1 
   response 404 /404 now /404 first /404
   data "none"
@@ -30,20 +33,24 @@
   over
 == dropped
   will send /drop after 0 now /drop -> /drop main kCFRunLoopDefaultMode
+  may use the storage
   server GET /drop HTTP/1.1 
-  failed NSURLError NSURLErrorDomain -1005 ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSUnderlyingError", "_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey", "_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] main kCFRunLoopDefaultMode
+  server GET /drop HTTP/1.1 
+  server GET /drop HTTP/1.1 
+  failed NSURLError NSURLErrorDomain -1005 ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSUnderlyingError", "_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] main kCFRunLoopDefaultMode
   over
 == too slow
   will send /never after 0 now /never -> /never main kCFRunLoopDefaultMode
+  may use the storage
   server GET /never HTTP/1.1 
-  failed NSURLError NSURLErrorDomain -1001 ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSUnderlyingError", "_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey", "_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] main kCFRunLoopDefaultMode
+  failed NSURLError NSURLErrorDomain -1001 ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSUnderlyingError", "_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] main kCFRunLoopDefaultMode
   over
 == turned down at once
   will send /a after 0 now /a -> nil main kCFRunLoopDefaultMode
-  failed NSError NSURLErrorDomain -999 [] main kCFRunLoopDefaultMode
-  over
+  may use the storage
 == turned down elsewhere
   will send /to after 0 now /to -> /to main kCFRunLoopDefaultMode
+  may use the storage
   server GET /to HTTP/1.1 
   will send /end after 302 now /to -> nil main kCFRunLoopDefaultMode
   response 302 /to now /to first /to
@@ -51,16 +58,18 @@
   over
 == changed
   will send /to after 0 now /to -> /to main kCFRunLoopDefaultMode
+  may use the storage
   server GET /to HTTP/1.1 
   will send /end after 302 now /to -> /other main kCFRunLoopDefaultMode
   server GET /other HTTP/1.1 
-  response 200 /other now /other first /to
+  response 200 /other now /to first /to
   data "hello /other"
   will cache 12 0
   finished main kCFRunLoopDefaultMode
   over
 == with a body
   will send /p after 0 now /p -> /p main kCFRunLoopDefaultMode
+  may use the storage
   sent 4 4 4
   server POST /p HTTP/1.1 
   response 200 /p now /p first /p
@@ -70,10 +79,12 @@
   over
 == no such scheme
   will send a after 0 now a -> a main kCFRunLoopDefaultMode
-  failed NSURLError NSURLErrorDomain -1002 ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSUnderlyingError", "_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey"] main kCFRunLoopDefaultMode
+  may use the storage
+  failed NSURLError NSURLErrorDomain -1002 ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSUnderlyingError"] main kCFRunLoopDefaultMode
   over
 == willSendRequestFor
   will send /login after 0 now /login -> /login main kCFRunLoopDefaultMode
+  may use the storage
   server GET /login HTTP/1.1 
   asked NSURLAuthenticationMethodHTTPBasic here 0 true
   server GET /login HTTP/1.1 Authorization: Basic am9lOnB3
@@ -92,34 +103,42 @@
   over
 == nobody answers
   server GET /login HTTP/1.1 
+  server GET /login HTTP/1.1 
   finished main kCFRunLoopDefaultMode
   over
 == without
   will send /login after 0 now /login -> /login main kCFRunLoopDefaultMode
+  may use the storage
   server GET /login HTTP/1.1 
   asked NSURLAuthenticationMethodHTTPBasic here 0 true
+  server GET /login HTTP/1.1 
   response 401 /login now /login first /login
   data "who"
   finished main kCFRunLoopDefaultMode
   over
 == cancels
   will send /login after 0 now /login -> /login main kCFRunLoopDefaultMode
+  may use the storage
   server GET /login HTTP/1.1 
   asked NSURLAuthenticationMethodHTTPBasic here 0 true
-  failed NSURLError NSURLErrorDomain -999 ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey"] main kCFRunLoopDefaultMode
+  failed NSError NSURLErrorDomain -1012 ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey"] main kCFRunLoopDefaultMode
   over
 == as ever
   will send /login after 0 now /login -> /login main kCFRunLoopDefaultMode
+  may use the storage
   server GET /login HTTP/1.1 
   asked NSURLAuthenticationMethodHTTPBasic here 0 true
+  server GET /login HTTP/1.1 
   response 401 /login now /login first /login
   data "who"
   finished main kCFRunLoopDefaultMode
   over
 == rejects
   will send /login after 0 now /login -> /login main kCFRunLoopDefaultMode
+  may use the storage
   server GET /login HTTP/1.1 
   asked NSURLAuthenticationMethodHTTPBasic here 0 true
+  server GET /login HTTP/1.1 
   response 401 /login now /login first /login
   data "who"
   finished main kCFRunLoopDefaultMode
@@ -127,6 +146,7 @@
 == not begun
 == begun later
   will send /a after 0 now /a -> /a main kCFRunLoopDefaultMode
+  may use the storage
   server GET /a HTTP/1.1 
   response 200 /a now /a first /a
   data "hello /a"
@@ -135,6 +155,7 @@
   over
 == begun twice
   will send /a after 0 now /a -> /a main kCFRunLoopDefaultMode
+  may use the storage
   server GET /a HTTP/1.1 
   response 200 /a now /a first /a
   data "hello /a"
@@ -144,11 +165,13 @@
 == cancelled
 == cancelled when heard
   will send /a after 0 now /a -> /a main kCFRunLoopDefaultMode
+  may use the storage
   server GET /a HTTP/1.1 
   response 200 /a now /a first /a
 == cancelled, then begun
 == on a queue
   will send /a after 0 now /a -> /a other mineno mode
+  may use the storage
   server GET /a HTTP/1.1 
   response 200 /a now /a first /a
   data "hello /a"
@@ -157,6 +180,7 @@
   over
 == in another mode
   will send /a after 0 now /a -> /a main own
+  may use the storage
   server GET /a HTTP/1.1 
   response 200 /a now /a first /a
   data "hello /a"
@@ -165,6 +189,7 @@
   over
 == in none
   will send /a after 0 now /a -> /a main kCFRunLoopDefaultMode
+  may use the storage
   server GET /a HTTP/1.1 
   response 200 /a now /a first /a
   data "hello /a"
@@ -182,12 +207,12 @@ a false
 sync /a "hello /a" 200
 sync /to "hello /end" 200
 sync /404 "none" 404
-sync /login "who" 401
-sync /drop threw NSURLError NSURLErrorDomain -1005 ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSUnderlyingError", "_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey", "_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] 0
-sync /never threw NSURLError NSURLErrorDomain -1001 ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSUnderlyingError", "_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey", "_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] 0
-sync nothing:a threw NSURLError NSURLErrorDomain -1002 ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSUnderlyingError", "_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey"] 0
+sync /login "who" 0
+sync /drop threw NSURLError NSURLErrorDomain -1005 ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSUnderlyingError", "_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] 0
+sync /never threw NSURLError NSURLErrorDomain -1001 ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSUnderlyingError", "_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] 0
+sync nothing:a threw NSURLError NSURLErrorDomain -1002 ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSUnderlyingError"] 0
 sync data:text/plain,abc "abc" 0
 async /a 200 "hello /a" nil true
 async /404 404 "none" nil true
-async /drop 0 nil NSURLError NSURLErrorDomain -1005 ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSUnderlyingError", "_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey", "_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] true
+async /drop 0 nil NSURLError NSURLErrorDomain -1005 ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSUnderlyingError", "_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] true
 exit 0

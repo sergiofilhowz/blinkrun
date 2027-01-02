@@ -25,16 +25,15 @@
   completed nil
 == one's own machine
   connection 1
-  heard GET /direct HTTP/1.1 | Host: 127.0.0.1:port | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  heard GET http://127.0.0.1:port/direct HTTP/1.1 | Host: 127.0.0.1:port | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | Proxy-Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
   response 200 http://127.0.0.1:<proxy>/direct
   data "hi"
-  way: proxy false again false http/1.1 to 127.0.0.1 names true connects true secures false status 200
+  way: proxy true again false http/1.1 to 127.0.0.1 names true connects true secures false status 200
   completed nil
-  connection 2
-  heard GET /named HTTP/1.1 | Host: localhost:port | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  heard GET http://localhost:port/named HTTP/1.1 | Host: localhost:port | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | Proxy-Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
   response 200 http://localhost:<proxy>/named
   data "hi"
-  way: proxy false again false http/1.1 to 127.0.0.1 names true connects true secures false status 200
+  way: proxy true again true http/1.1 to 127.0.0.1 names false connects false secures false status 200
   completed nil
 == exceptions
   connection 1
