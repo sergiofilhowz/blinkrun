@@ -60,5 +60,5 @@ open class ProcessInfo: NSObject, @unchecked Sendable {
     open var automaticTerminationSupportEnabled: Bool { get { false } set {} }
 }
 extension ProcessInfo { public static let thermalStateDidChangeNotification = NSNotification.Name("NSProcessInfoThermalStateDidChangeNotification") }
-extension NSNotification.Name { public static let NSProcessInfoPerformanceProfileDidChange = NSNotification.Name("NSProcessInfoPerformanceProfileDidChangeNotification") }
+extension NSNotification.Name { public static let NSProcessInfoPerformanceProfileDidChange = NSNotification.Name("com.apple.system.performance_profile_changed") }
 extension NSNotification.Name { public static let NSProcessInfoPowerStateDidChange = NSNotification.Name("NSProcessInfoPowerStateDidChangeNotification") }

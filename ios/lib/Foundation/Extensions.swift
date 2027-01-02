@@ -1,7 +1,7 @@
 // What an app's extension is given and gives back. An app that is opened by itself has none.
 
 public let NSExtensionItemAttributedTitleKey = "NSExtensionItemAttributedTitleKey", NSExtensionItemAttributedContentTextKey = "NSExtensionItemAttributedContentTextKey", NSExtensionItemAttachmentsKey = "NSExtensionItemAttachmentsKey"
-public let NSExtensionItemsAndErrorsKey = "NSExtensionItemsAndErrorsKey", NSItemProviderPreferredImageSizeKey = "NSItemProviderPreferredImageSizeKey"
+public let NSExtensionItemsAndErrorsKey = "NSExtensionItemsAndErrorsKey", NSItemProviderPreferredImageSizeKey = "NSItemProviderPreferredImageSize"
 public let NSExtensionJavaScriptPreprocessingResultsKey = "NSExtensionJavaScriptPreprocessingResultsKey", NSExtensionJavaScriptFinalizeArgumentKey = "NSExtensionJavaScriptFinalizeArgumentKey"
 
 /// Something that is shared, with its words and what is attached to it, which are in `userInfo` too
