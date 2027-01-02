@@ -2,7 +2,7 @@
 
 // What scrolls: a scroll view of UIKit with the boxes of a tree in it.
 
-@MainActor protocol Scrolls: Node { var axes_: Axis.Set { get }; var scroll: UIScrollView? { get }; func spot(_ r: CGRect, _ anchor: UnitPoint?) -> CGPoint? }
+@MainActor protocol Scrolls: Node { var axes_: Axis.Set { get }; var scroll: UIScrollView? { get }; func spot(_ r: CGRect, _ anchor: UnitPoint?) -> CGPoint?; func lands(_ to: CGPoint, _ from: CGPoint, _ speed: CGPoint) -> CGPoint }
 extension Scrolls {
     /// What is in a lazy stack that says of its elements that one scrolls to them.
     var hasLazyTargets: Bool {
@@ -730,8 +730,8 @@ final class TargetsInSight<ID: Hashable>: Doing {
     var at: (at: CGPoint, size: CGSize)?
     /// Where what is named was, by the same measure.
     private var spot: CGPoint?
-    /// Others come and go, and what is named stays in sight. Of the targets in a lazy stack it is brought to its place if they moved it, or if all got
-    /// shorter; under a finger the scroll view goes along with it.
+    /// Others come and go, and what is named stays where it is seen: the scroll view goes along with it, and then to what it aligns to. In a lazy stack
+    /// that counts for what is near too. What is so far that the stack has let go of it is brought to its place.
     func keeps(_ id: AnyHashable, _ anchor: UnitPoint?, in node: Node, _ s: any Scrolls, _ v: UIScrollView, _ h: Host) {
         guard let p = node.place(of: id)?.at else { spot = nil; return }
         let was = spot, now = CGPoint(x: p.minX, y: p.minY)
@@ -739,9 +739,16 @@ final class TargetsInSight<ID: Hashable>: Doing {
         guard let old = at, !h.scrolls.staysPut else { return }
         guard s.hasLazyTargets else { if old.size != v.contentSize, !v.isTracking, !p.intersects(v.bounds.insetBy(dx: 0.5, dy: 0.5)) { node.scrollTo(id, anchor) }; return }
         guard h.others == h.turn, let was else { return }
-        let by = CGPoint(x: now.x - was.x, y: now.y - was.y), moved = abs(by.x) > 0.01 || abs(by.y) > 0.01
+        let by = CGPoint(x: now.x - was.x, y: now.y - was.y), moved = abs(by.x) > 0.01 || abs(by.y) > 0.01, to = CGPoint(x: old.at.x + by.x, y: old.at.y + by.y)
+        if v.isTracking { if moved { v.contentOffset = to }; return }
+        // One before the first that is in sight is there still, and some that come after the last.
+        func isNear(_ from: CGFloat, _ long: CGFloat, _ at: CGFloat, _ room: CGFloat) -> Bool { from + 2 * long > at + 0.01 && from < at + 2.25 * room }
+        guard isNear(was.x, p.width, old.at.x, v.bounds.width), isNear(was.y, p.height, old.at.y, v.bounds.height) else { return node.scrollTo(id, anchor ?? .topLeading) }
         guard moved || v.contentSize.width < old.size.width - 0.01 || v.contentSize.height < old.size.height - 0.01 else { return }
-        if v.isTracking { v.contentOffset = CGPoint(x: old.at.x + by.x, y: old.at.y + by.y) } else { node.scrollTo(id, anchor ?? .topLeading) }
+        let i = v.adjustedContentInset, most = CGPoint(x: max(-i.left, v.contentSize.width + i.right - v.bounds.width), y: max(-i.top, v.contentSize.height + i.bottom - v.bounds.height))
+        func within(_ p: CGPoint) -> CGPoint { CGPoint(x: max(-i.left, min(p.x, most.x)), y: max(-i.top, min(p.y, most.y))) }
+        guard within(to) == to else { return node.scrollTo(id, anchor ?? .topLeading) }
+        v.contentOffset = within(s.lands(to, to, .zero))
     }
 }
 /// Holds a scroll view where a binding says, by name, and the other way round.
@@ -757,7 +764,7 @@ final class ScrollTo<V: Hashable>: Doing {
             let began = was == nil
             was = .some(now)
             // Whoever watches the binding hears of it before it goes there.
-            if let now { let (a, m) = (h.scrolls.anchor ?? anchor ?? (s.hasLazyTargets ? .topLeading : nil), h.motion(for: s)); if began { node.scrollTo(AnyHashable(now), a, with: m) } else { h.settled { [weak node] in node?.scrollTo(AnyHashable(now), a, with: m) } } }
+            if let now { let (a, m) = (h.scrolls.anchor ?? anchor ?? (began && s.hasLazyTargets ? .topLeading : nil), h.motion(for: s)); if began { node.scrollTo(AnyHashable(now), a, with: m) } else { h.settled { [weak node] in node?.scrollTo(AnyHashable(now), a, with: m) } } }
             offset = nil
             h.settled { [footing, weak v] in if let v { footing.at = (v.contentOffset, v.contentSize) } }
             return

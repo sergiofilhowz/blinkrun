@@ -167,7 +167,7 @@ import XCTest
             @Bindable var lanes: Lanes
             let isTarget: Bool
             var body: some View {
-                ScrollView(.horizontal) { LazyHStack(spacing: 0) { ForEach(lanes.all, id: \.self) { _ in Color.red.frame(width: 150, height: 200) } }.scrollTargetLayout(isEnabled: isTarget) }.scrollPosition(id: $lanes.at)
+                ScrollView(.horizontal) { LazyHStack(spacing: 0) { ForEach(lanes.all, id: \.self) { _ in Color.red.frame(width: 150, height: 200) } }.scrollTargetLayout(isEnabled: isTarget) }.scrollTargetBehavior(.viewAligned).scrollPosition(id: $lanes.at)
             }
         }
         func goes(at id: Int?, by x: CGFloat? = nil, isTarget: Bool = true, _ change: (inout [Int]) -> Void) -> [CGFloat] {
@@ -196,6 +196,50 @@ import XCTest
         XCTAssertEqual(goes(at: 30, by: 40) { $0.removeLast() }, [40, 0])
         XCTAssertEqual(goes(at: nil) { $0.insert(40, at: 0) }, [0, 0])
         XCTAssertEqual(goes(at: 30, isTarget: false) { $0.insert(40, at: 0) }, [0, 0])
+    }
+    /// Code puts it elsewhere, and then others come: what is named stays where it is seen, and is brought to its place from further away.
+    func testWhatIsNamedAndElsewhere() {
+        @Observable @MainActor final class Lanes { var all = Array(30..<46); var at: Int? = 30 }
+        struct Row: View {
+            @Bindable var lanes: Lanes
+            let isAligned: Bool
+            var body: some View {
+                let s = ScrollView(.horizontal) { LazyHStack(spacing: 0) { ForEach(lanes.all, id: \.self) { _ in Color.red.frame(width: 300, height: 200) } }.scrollTargetLayout() }.scrollPosition(id: $lanes.at)
+                if isAligned { s.scrollTargetBehavior(.viewAligned) } else { s }
+            }
+        }
+        enum Step { case put(CGFloat), before, two, last, goes, name(Int) }
+        func goes(_ isAligned: Bool, _ steps: Step...) -> [CGFloat] {
+            let lanes = Lanes()
+            window.frame.size = CGSize(width: 402, height: 600)
+            window.rootViewController = UIHostingController(rootView: Row(lanes: lanes, isAligned: isAligned))
+            wait()
+            let v = scroll(in: window)!
+            var next = 50
+            return steps.map {
+                switch $0 {
+                case .put(let x): v.contentOffset.x = x
+                case .before: lanes.all.insert(next, at: 0); next += 1
+                case .two: lanes.all.insert(contentsOf: [next, next + 1], at: 0); next += 2
+                case .last: lanes.all.append(next); next += 1
+                case .goes: lanes.all.removeFirst()
+                case .name(let n): lanes.at = n
+                }
+                wait()
+                return v.contentOffset.x
+            }
+        }
+        for isAligned in [false, true] {
+            let one: CGFloat = isAligned ? 300 : 340
+            XCTAssertEqual(goes(isAligned, .put(40), .before, .before), [40, one, one + 300])
+            XCTAssertEqual(goes(isAligned, .put(300), .before, .before), [300, 600, 900])
+            XCTAssertEqual(goes(isAligned, .put(1000), .before, .before), [1000, 300, 600])
+            XCTAssertEqual(goes(isAligned, .before, .put(40), .before, .before), [300, 40, one, one + 300])
+            XCTAssertEqual(goes(isAligned, .put(1000), .last, .before), [1000, 0, 300])
+            XCTAssertEqual(goes(isAligned, .before, .put(1000), .name(33), .before, .before), [300, 1000, 1098, isAligned ? 1500 : 1398, isAligned ? 1800 : 1698])
+            XCTAssertEqual(goes(isAligned, .before, .put(1000), .before, .put(0), .goes, .before), [300, 1000, 600, 0, 300, 600])
+            XCTAssertEqual(goes(isAligned, .before, .put(1000), .two, .goes), [300, 1000, 900, 600])
+        }
     }
     /// What one window changes while it is laid out is in its place in another one before anybody else has the thread.
     func testAnotherWindowGoesAlong() {
