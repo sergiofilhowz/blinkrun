@@ -418,6 +418,7 @@ extension DragPicture {
     }
     private func end() {
         beats?.invalidate()
+        springs.ends()
         (beats, visited) = (nil, [])
         if Self.now === self { Self.now = nil }
     }

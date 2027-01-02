@@ -111,7 +111,11 @@ extension HostView: DropPlaces, Springing {
         while let (top, view) = on {
             on = nil
             guard let b = top.hit(convert(p, to: view)) else { break }
-            if let one = sequence(first: b, next: \.over).lazy.compactMap({ $0 as? PressBox }).first(where: { _ in true }), let n = one.pressed { found = n.isOff || one.env.springLoadingBehavior != .enabled ? nil : Sprung(n) { [weak n] in n?.fire() } }
+            if let one = sequence(first: b, next: \.over).lazy.compactMap({ $0 as? PressBox }).first(where: { _ in true }), let n = one.pressed {
+                // One of a row of segments is as UIKit's are: theirs is a line higher.
+                let chosen = one.env.told["inSegment"]?.first as? Bool, part = CGRect(x: one.frame.minX, y: one.frame.minY, width: one.frame.width, height: one.frame.height + 1)
+                found = n.isOff || n.opensMenu || chosen == true || one.env.springLoadingBehavior != .enabled ? nil : Sprung(n, chosen != nil && one.canvas != nil ? .shade(one.canvas!.view, part) : .pressed { [weak n] in n?.press($0) }) { [weak n] in n?.fire() }
+            }
             if let inner = ((b as? ScrollNode.ScrollBox)?.node as? ScrollNode)?.scroll as? HostingScrollView, let t = inner.top { on = (t, inner) }
         }
         return found

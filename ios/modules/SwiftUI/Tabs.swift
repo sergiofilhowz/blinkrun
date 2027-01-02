@@ -75,8 +75,8 @@ extension TabView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env
 /// What the row shows of a tab.
 struct TabFace: Equatable {
     var words = "", picture: String?, own: Image?, badge: String?, isSearch = false, isPinned = false
-    /// What is carried opens a tab that it rests over, unless the app says otherwise.
-    var springs = SpringLoadingBehavior.enabled
+    /// What is carried opens a tab that it rests over, if the app says so.
+    var springs = SpringLoadingBehavior.automatic
     /// What is told of its badge: a number is one of things.
     var told: String { badge.map { n in Int(n).map { String(system: "{0} items", one: "{0} item", $0) } ?? n } ?? "" }
 }
@@ -189,7 +189,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
         func look(_ b: Box) { if let t = b as? TextBox { f.words += t.string.string } else if let p = b as? PictureBox, f.picture == nil, f.own == nil { f.picture = p.image.symbolName; if f.picture == nil { f.own = p.image.barred } }; b.inside.forEach(look) }
         if let item = said(b, "tabItem"), let s = item.node as? any Sided { s.beside.forEach(look) }
         if let v = said(b, "badge")?.values.first { f.badge = (v as? Int).map { $0 == 0 ? nil : Text("\($0)").words } ?? (v as? Text)?.words ?? (v as? LocalizedStringKey)?.words(Whereabouts()) }
-        if b.env.springLoadingBehavior == .disabled { f.springs = .disabled }
+        f.springs = b.env.springLoadingBehavior
         f.isSearch = (said(b, "tabRole")?.values.first as? TabRole) == .search
         f.isPinned = (said(b, "tabPlacement")?.values.first as? TabPlacement) == .pinned
         return f
