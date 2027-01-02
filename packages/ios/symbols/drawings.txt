@@ -3,12 +3,24 @@
 // starts with = is another one, turned by a quarter for each >, or as in a mirror with |. A name that is no symbol is a part for others.
 // Run packages/ios/tools/symbols.py after a change.
 1.brakesignal #2 O 69.5 47.5 36 s A 69.5 47.5 60 145 215 s A 69.5 47.5 60 -35 35 s #1 T1 69.5 47.5 30 f
+1.lane #2 @lane.bare 0 0 90 74 #1 T1 45 38 43 f
+10.lane #2 @lane.bare 0 0 90 74 #1 T10 45 38 39 f
+11.lane #2 @lane.bare 0 0 90 74 #1 T11 45 38 39 f
+12.lane #2 @lane.bare 0 0 90 74 #1 T12 45 38 39 f
 2.brakesignal #2 O 69.5 47.5 36 s A 69.5 47.5 60 145 215 s A 69.5 47.5 60 -35 35 s #1 T2 69.5 47.5 30 f
+2.lane #2 @lane.bare 0 0 90 74 #1 T2 45 38 43 f
 2h & 47 118 0 55 T2h 0 0 70 f
+3.lane #2 @lane.bare 0 0 90 74 #1 T3 45 38 43 f
+4.lane #2 @lane.bare 0 0 90 74 #1 T4 45 38 43 f
 4a & 48 118 0 55 T4A 40 40 60 f
 4h & 47 118 0 55 U4H 40 40 60 f
 4k.tv #2 R 4 4 112 76 12 s M 36 92 H 84 s #1 T4K 60 42 30 f
 4l & 48 118 0 55 T4L 40 40 60 f
+5.lane #2 @lane.bare 0 0 90 74 #1 T5 45 38 43 f
+6.lane #2 @lane.bare 0 0 90 74 #1 T6 45 38 43 f
+7.lane #2 @lane.bare 0 0 90 74 #1 T7 45 38 43 f
+8.lane #2 @lane.bare 0 0 90 74 #1 T8 45 38 43 f
+9.lane #2 @lane.bare 0 0 90 74 #1 T9 45 38 43 f
 abs & 47 118 0 TABS 0 0 70 f
 abs.brakesignal #2 O 69.5 47.5 36 s A 69.5 47.5 60 145 215 s A 69.5 47.5 60 -35 35 s #1 TABS 69.5 47.5 18 f
 accessibility #2 O 50 50 46 s #1 O 50 24 6.5 f M 26 39 C 40 43 60 43 74 39 M 50 42 V 56 M 38 80 L 45 56 H 55 L 62 80 s
@@ -18,7 +30,7 @@ air.conditioner.vertical #2 R 4 4 54 107 12 s M 20 28 H 42 M 20 44 H 42 s #1 M 7
 air.purifier #2 R 4 4 88 107 16 s #1 M 24 26 H 72 M 24 44 H 72 s #2 M 24 62 H 72 s O 48 88 7 s
 air.purifier.fill R 15 0 66 92 14 f M 5 109 H 90 w 1.4 M 30 20 H 66 M 30 34 H 66 M 30 48 H 66 z 0.9 O 48 70 9 x O 48 70 4 f
 airplane & 54 118 0 M 104 49.5 C 104 44 98 41 88 41 H 70 L 46 6 Q 44 4 40 4 H 36 L 48 41 H 26 L 14 28 H 6 L 12 49.5 L 6 71 H 14 L 26 58 H 48 L 36 95 H 40 Q 44 95 46 93 L 70 58 H 88 C 98 58 104 55 104 49.5 Z g 5
-airplane.arrival =airplane.departure
+airplane.arrival #1 M 14 4.7 L 24.6 8.7 L 27 26 L 49.8 32.7 L 49.6 2 L 63.2 8.5 L 75.6 42.1 L 102.9 52.6 C 115 57.9 108.3 70 94.6 65.9 L 9.5 36.5 C 2 32.6 2.3 25.3 14 4.7 Z g 4 #2 M 6 96 H 111 s
 airplane.departure M 8 34 L 18 30 L 34 42 L 54 32 L 28 8 L 42 4 L 78 22 L 104 12 C 116 8 122 22 110 28 L 32 62 C 24 64 18 58 8 34 Z g 4 #2 M 6 88 H 118 s
 airplane.landed @airplane 10 0 96 74 #2 M 4 92 H 112 w 1.6
 airplane.ticket.perforated #2 M 4 14 Q 4 4 14 4 H 123 Q 133 4 133 14 V 28 C 118 30 118 54 133 56 V 70 Q 133 80 123 80 H 14 Q 4 80 4 70 V 56 C 19 54 19 30 4 28 Z s M 102 14 V 24 M 102 37 V 47 M 102 60 V 70 t #1 @airplane 28 21 64 42
@@ -126,7 +138,7 @@ apps.ipad.landscape =apps.ipad >
 apps.iphone #2 @iphone 0 0 63 103 #1 R 15 26 9 9 2 f R 28 26 9 9 2 f R 41 26 9 9 2 f R 15 42 9 9 2 f R 28 42 9 9 2 f R 41 42 9 9 2 f R 15 58 9 9 2 f R 28 58 9 9 2 f
 apps.iphone.landscape R 4 4 95 54 11 s R 17 15 14 14 3 R 36 15 14 14 3 R 55 15 14 14 3 R 74 15 14 14 3 R 17 34 14 14 3 R 36 34 14 14 3 f
 aqi.high %1/3 O 78 76 10.5 f O 50 72 8.2 f O 64 42 8.2 f %2/3 O 92 50 9.4 f O 36 40 10.5 f O 66 108 8.2 f O 108 82 8.2 f O 20 76 9.4 f O 74 14 8.2 f %3/3 O 36 104 9.4 f O 118 54 7.0 f O 94 108 7.0 f O 104 22 10.5 f O 44 10 9.4 f O 10 46 8.2 f O 18 16 8.2 f
-aqi.low %1/3 O 50.5 58 6.3 f %2/3 O 50.5 31.5 3.6 O 73.4 44.8 3.6 O 73.4 71.2 3.6 O 50.5 84.5 3.6 O 27.6 71.2 3.6 O 27.6 44.8 3.6 f %3/3 O 50.5 3.6 2.6 O 96.4 31.5 2.6 O 96.4 84.5 2.6 O 50.5 112.4 2.6 O 4.6 84.5 2.6 O 4.6 31.5 2.6 O 73.4 18.2 2.6 O 96.4 58 2.6 O 73.4 97.8 2.6 O 27.6 97.8 2.6 O 4.6 58 2.6 O 27.6 18.3 2.6 f
+aqi.low %1/3 O 50.5 58 7.8 f %2/3 O 50.5 31.5 4.4 O 73.4 44.8 4.4 O 73.4 71.2 4.4 O 50.5 84.5 4.4 O 27.6 71.2 4.4 O 27.6 44.8 4.4 f %3/3 O 50.5 3.6 3.2 O 96.4 31.5 3.2 O 96.4 84.5 3.2 O 50.5 112.4 3.2 O 4.6 84.5 3.2 O 4.6 31.5 3.2 O 73.4 18.2 3.2 O 96.4 58 3.2 O 73.4 97.8 3.2 O 27.6 97.8 3.2 O 4.6 58 3.2 O 27.6 18.3 3.2 f
 aqi.medium %1/3 O 51.5 59.5 8 f %2/3 O 51.5 32.5 7 f O 74.9 46 7 f O 74.9 73 7 f O 51.5 86.5 7 f O 28.1 73 7 f O 28.1 46 7 f %3/3 O 51.5 5.5 5 f O 98.3 32.5 5 f O 98.3 86.5 5 f O 51.5 113.5 5 f O 4.7 86.5 5 f O 4.7 32.5 5 f O 74.9 19 5 f O 98.3 59.5 5 f O 74.9 100 5 f O 28.1 100 5 f O 4.7 59.5 5 f O 28.1 19 5 f
 aqi.medium.gauge.open #2 A 54.5 54.5 50.5 140 400 s #1 O 54.5 54 7 f O 54.5 36 5 O 70.1 45 5 O 70.1 63 5 O 54.5 72 5 O 38.9 63 5 O 38.9 45 5 f
 arcade.stick O 28.5 22 18 w 1.38 M 28.5 40 V 74 w 1.38 #2 M 4 90 C 4 70 53 70 53 90 Q 53 99 44 99 H 13 Q 4 99 4 90 Z w 1.38
@@ -192,6 +204,7 @@ arrow.trianglehead.backward.viewfinder #2 M 4 30 V 20 Q 4 4 20 4 H 30 M 66 4 H 7
 arrow.trianglehead.bottomleft.capsulepath.clockwise M 44 99 C 68 99 68 82 68 69 V 36 C 68 15 54 4 36 4 C 18 4 4 15 4 36 V 69 C 4 82 8 88 16 93 s M 42 90 L 20 98 L 42 105 Z f
 arrow.trianglehead.branch M 46 92 V 50 C 46 36 20 40 20 22 M 46 50 C 46 36 72 40 72 22 s M 20 0 L 36 24 H 4 Z g 3 M 72 0 L 88 24 H 56 Z g 3
 arrow.trianglehead.clockwise A 50 60 45 2 268 s M 49 1 L 74 17 L 49 33 Z g 3 $ 24 36 52 48
+arrow.trianglehead.clockwise.heart #2 M 48.5 86 C 24 69 3.5 52 3.5 30 C 3.5 15 14 3.5 27 3.5 C 37 3.5 44.5 9 48.5 17 C 52.5 9 60 3.5 70 3.5 C 83 3.5 93.5 15 93.5 30 C 93.5 52 73 69 48.5 86 Z w 0.86 #1 A 48.5 46.5 14 -20 270 w 0.62 M 48 25 L 57 32 L 48 39 Z g 2
 arrow.trianglehead.clockwise.rotate.90 =arrow.trianglehead.clockwise >
 arrow.trianglehead.counterclockwise =arrow.trianglehead.clockwise |
 arrow.trianglehead.counterclockwise.rotate.90 =arrow.trianglehead.counterclockwise >>>
@@ -268,10 +281,10 @@ arrow.uturn.left & 56 86 0 M 32 4 L 5 31 L 32 58 M 6 31 H 60 C 78 31 88 42 88 58
 arrow.uturn.right =arrow.uturn.left |
 arrow.uturn.up =arrow.uturn.left >
 arrowkeys #2 R 36 4 34 34 7 w 1.26 R 4 48 34 34 7 w 1.26 #1 R 46 48 34 34 7 w 1.26 #2 R 88 48 34 34 7 w 1.26
-arrowkeys.down.filled #2 @arrowkeys 0 0 118 86 #1 R 42 44 42 42 11 f
-arrowkeys.left.filled #2 @arrowkeys 0 0 118 86 #1 R 0 44 42 42 11 f
-arrowkeys.right.filled #2 @arrowkeys 0 0 118 86 #1 R 84 44 42 42 11 f
-arrowkeys.up.filled #2 @arrowkeys 0 0 118 86 #1 R 32 0 42 42 11 f
+arrowkeys.down.filled #2 R 65 4 46 46 9 R 4 65 46 46 9 R 126 65 46 46 9 s #3 R 61 61 54 54 13 f #1 M 76 82 L 88 95 L 100 82 k 1.1
+arrowkeys.left.filled #2 R 65 4 46 46 9 R 65 65 46 46 9 R 126 65 46 46 9 s #3 R 0 61 54 54 13 f #1 M 33 76 L 20 88 L 33 100 k 1.1
+arrowkeys.right.filled =arrowkeys.left.filled |
+arrowkeys.up.filled #2 R 4 65 46 46 9 R 65 65 46 46 9 R 126 65 46 46 9 s #3 R 61 0 54 54 13 f #1 M 76 33 L 88 20 L 100 33 k 1.1
 arrowshape.backward =arrowshape.left
 arrowshape.bounce.forward M 6 84 C 6 30 26 6 44 6 C 58 6 68 20 74 36 C 78 24 86 14 94 12 V 4 L 126 28 L 94 52 V 40 C 86 42 82 58 80 84 H 62 C 60 50 54 30 44 30 C 34 30 28 50 26 84 Z w 0.82
 arrowshape.bounce.forward.fill M 6 84 C 6 30 26 6 44 6 C 58 6 68 20 74 36 C 78 24 86 14 94 12 V 4 L 126 28 L 94 52 V 40 C 86 42 82 58 80 84 H 62 C 60 50 54 30 44 30 C 34 30 28 50 26 84 Z g 8
@@ -371,10 +384,10 @@ batteryblock.stack M 24 4 H 106 Q 116 4 116 14 V 60 s @batteryblock 0 18 104 76
 beach.umbrella M 20 64 C 10 36 30 8 56 4 C 82 2 98 20 95 44 Z M 56 50 L 76 112 M 4 112 H 95 M 44 4 C 36 20 40 40 46 54 M 62 4 C 74 16 78 32 74 46 w 0.73
 beach.umbrella.fill M 18 66 C 8 36 28 6 56 2 C 84 0 100 20 97 46 Z f M 58 52 L 76 112 M 4 112 H 95 w 0.48 M 44 6 C 36 20 40 40 46 54 M 62 6 C 74 16 78 32 74 46 z 0.5
 beats.earphones #2 O 28 24 20 w 1.45 O 92 24 20 w 1.45 #1 M 28 46 C 28 80 48 91 60 91 C 72 91 92 80 92 46 w 1.45
-beats.fitpro =beats.studiobuds
+beats.fitpro #0 @beats.fitpro.left 0 0 73 79 @beats.fitpro.right 80 0 73 79
 beats.fitpro.chargingcase =beats.powerbeats.pro.chargingcase
-beats.fitpro.left =beats.studiobuds.left
-beats.fitpro.right =beats.studiobuds.left |
+beats.fitpro.left #2 M 13 73 L 28 62 w 3.3 #1 O 54 54 32 x O 54 54 28 f M 30 52 C 20 34 26 12 46 6 C 58 2 64 12 62 24 w 1.1 #3 O 62 48 8 i
+beats.fitpro.right =beats.fitpro.left |
 beats.headphones A 48.5 48.5 44.5 170 370 s #2 R 4 56 20 43 10 f R 73 56 20 43 10 f
 beats.pill R 4 4 120 42 21 s O 64 25 9 s
 beats.powerbeats O 30 60 22 s #3 O 90 60 22 s #1 M 14 44 C 4 10 44 0 48 30 M 106 44 C 116 10 76 0 72 30 s
@@ -396,9 +409,9 @@ beats.solobuds.chargingcase =beats.powerbeats.pro.chargingcase
 beats.solobuds.left =beats.studiobuds.left
 beats.solobuds.right =beats.studiobuds.left |
 beats.studio.pro A 48.5 48.5 44.5 170 370 w 1.27 #2 R 4 56 20 43 10 f R 73 56 20 43 10 f
-beats.studiobuds E 33 38 33 38 f M 57 18 L 67 6 Q 80 20 77 42 L 62 50 Z f O 31 38 10 x M 57 16 C 63 26 65 36 62 50 z 0.6 E 133 38 33 38 f M 109 18 L 99 6 Q 86 20 89 42 L 104 50 Z f O 135 38 10 x M 109 16 C 103 26 101 36 104 50 z 0.6
+beats.studiobuds #0 @beats.studiobuds.left 0 0 77 76 @beats.studiobuds.right 89 0 77 76
 beats.studiobuds.chargingcase =beats.powerbeats.pro.chargingcase
-beats.studiobuds.left E 36 42 36 38 f M 62 22 L 74 10 Q 88 24 84 46 L 68 56 Z f O 34 42 10 x M 62 20 C 68 30 70 40 68 56 z 0.6
+beats.studiobuds.left #2 M 22.5 75.1 L 39.5 55.1 C 50.3 42.4 31.3 26.2 20.5 38.9 L 3.5 58.9 C -7.3 71.6 11.7 87.8 22.5 75.1 Z f #1 M 25.9 31 L 53.9 64 C 69.9 82.8 98.1 58.8 82.1 40 L 54.1 7 C 38.1 -11.8 9.9 12.2 25.9 31 Z h f #3 O 41 37 8.5 i
 beats.studiobuds.plus =beats.studiobuds
 beats.studiobuds.plus.chargingcase =beats.powerbeats.pro.chargingcase
 beats.studiobuds.plus.left =beats.studiobuds.left
@@ -408,6 +421,7 @@ bed.double & 49 118 0 M 5 78 V 46 Q 5 36 15 36 H 125 Q 135 36 135 46 V 78 M 5 60
 bed.double.fill #2 M 18 46 V 14 Q 18 4 28 4 H 112 Q 122 4 122 14 V 46 Z g 6 M 31 50 V 29 Q 31 20 40 20 H 55 Q 64 20 64 29 V 50 Z M 76 50 V 29 Q 76 20 85 20 H 100 Q 109 20 109 29 V 50 Z x #1 M 5 62 V 46 Q 5 36 15 36 H 125 Q 135 36 135 46 V 62 Z h g 6 M 5 78 V 46 M 135 46 V 78 s
 bell & 55 67 0 M 12 77 Q 4.5 77 4.5 70 C 4.5 64 17 58 17 40 C 17 18 29 8 46 8 C 63 8 75 18 75 40 C 75 58 87.5 64 87.5 70 Q 87.5 77 80 77 Z s M 32 86 Q 34 102 46 102 Q 58 102 60 86 Z f $ 28 24 36 38
 bell.and.waves.left.and.right @bell 41 0 92 101 %1/2 #2 A 87 46 58 150 205 s A 87 46 58 -25 30 s %2/2 A 87 46 82 155 200 s A 87 46 82 -20 25 s
+bell.badge.waveform #2 @bell 0 7 99 108 #1 R 50 -4 64 57 14 x M 58 19 V 30 M 70 9 V 40 M 81.5 3.5 V 45 M 93 13 V 36 M 105 19 V 30 w 0.75
 beziercurve M 16 97 C 16 30 97 84 97 16 w 0.67 O 16 97 12 w 0.67 O 97 16 12 w 0.67 R 4 4 18 18 3 w 0.53 R 91 91 18 18 3 w 0.53 M 22 13 H 52 M 91 100 H 60 w 0.53
 bicycle & 44 40 -3 O 32 66 28 s O 126 66 28 s M 32 66 L 58 24 H 108 L 76 66 Z L 50 8 M 38 6 H 62 M 76 66 H 32 M 126 66 L 100 5 H 116 s
 bicycle.sensor.tag.radiowaves.left.and.right @bicycle 58 14 59 58 A 87.5 43 52 145 215 s #2 A 87.5 43 74 148 212 s A 87.5 43 52 -35 35 s A 87.5 43 74 -32 32 s
@@ -438,6 +452,7 @@ book.closed & 49 72 0 M 16 101 C 8 101 4 95 4 88 V 19 C 4 10 10 4 19 4 H 70 Q 78
 book.closed.fill M 16 101 C 8 101 4 95 4 88 V 19 C 4 10 10 4 19 4 H 70 Q 78 4 78 12 V 78 H 17 C 0 78 0 101 17 101 Z g 8 M 78 101 H 16 M 74 78 V 101 s M 20 89.5 H 66 y
 book.fill M 50 20 C 40 8 20 4 4.5 12 V 78 C 20 70 40 74 50 84 Z g 8 M 59 20 C 69 8 89 4 104.5 12 V 78 C 89 70 69 74 59 84 Z g 8
 book.pages M 12 4 H 76 Q 84 4 84 12 V 98 Q 84 106 76 106 H 12 Q 4 106 4 98 V 12 Q 4 4 12 4 Z s #2 M 22 26 H 66 t #1 M 22 42 H 66 M 22 58 H 66 t #2 M 22 74 H 48 t
+book.pages.fill #1 R 0 0 77 110 12 f M 16 26 H 61 M 16 44 H 61 M 16 62 H 61 M 16 80 H 40 z 0.9 #2 M 86 13 C 91 16 91 20 91 25 V 104 Q 91 118 77 118 H 47 s
 bookmark & 48 118 0 M 4 16 Q 4 4 16 4 H 50 Q 62 4 62 16 V 101 L 33 76 L 4 101 Z s
 books.vertical & 47 110 0 R 4 17 18 84 4 t R 33 34 20 67 4 t R 65 4 19 97 4 t M 92 22 L 108 20 L 119 98 L 103 101 Z M 35 49 H 51 M 35 86 H 51 t
 books.vertical.fill R 0 13 25 92 6 f R 29 30 28 75 6 f R 61 0 27 105 6 f M 92 22 L 109 19 L 121 100 L 104 103 Z g 6 M 37 44 H 49 M 37 91 H 49 y
@@ -461,7 +476,7 @@ bubble.middle.bottom M 54 97 C 51 97 47 93 42 88 C 18 85 4 70 4 47 C 4 20 24 4 5
 bubble.middle.top =bubble.middle.bottom >>
 bubble.right =bubble.left |
 bubbles.and.sparkles O 36 62 30 s #2 O 80 82 15 s #1 O 76 46 9 s #2 @sparkles 52 0 48 44
-bubbles.and.sparkles.fill #1 O 36 62 30 f #2 O 82 84 14 f #1 O 76 50 8 f #2 @sparkles 56 0 46 42
+bubbles.and.sparkles.fill #1 O 28 62 28 f O 85 85 14 f O 71 56 7 f #2 @sparkles 50 0 53 44
 building M 4 111 V 18 Q 4 4 18 4 H 52 Q 66 4 66 18 V 111 Z s M 24 22 H 26 M 44 22 H 46 M 24 40 H 26 M 44 40 H 46 M 24 58 H 26 M 44 58 H 46 w 1.4 M 25 110 V 82 H 45 V 110 s
 building.2 M 62 110 H 14 Q 4 110 4 100 V 14 Q 4 4 14 4 H 52 Q 62 4 62 14 Z s #2 M 64 42 H 82 Q 91 42 91 52 V 100 Q 91 110 81 110 H 64 s #1 M 22 24 H 24 M 42 24 H 44 M 22 42 H 24 M 42 42 H 44 M 22 60 H 24 M 42 60 H 44 w 1.4 #2 M 76 62 H 77 M 76 80 H 77 w 1.4 #1 M 24 109 V 84 H 42 V 109 s
 building.2.crop.circle O 50 50 46 s R 30 26 26 58 3 s R 58 44 20 38 3 s M 39 38 H 47 M 39 50 H 47 M 39 62 H 47 t
@@ -469,6 +484,7 @@ building.2.crop.circle.fill #3 O 50 50 50 f R 31 26 22 57 3 x R 58 44 17 39 3 x 
 building.2.fill M 58 110 H 46 V 86 H 20 V 110 H 14 Q 4 110 4 100 V 14 Q 4 4 14 4 H 48 Q 58 4 58 14 Z g 8 #2 M 70 44 H 82 Q 91 44 91 54 V 100 Q 91 110 81 110 H 70 Z g 8 #1 M 20 24 H 24 M 38 24 H 42 M 20 42 H 24 M 38 42 H 42 M 20 60 H 24 M 38 60 H 42 k 1.2 #2 M 79 62 H 81 M 79 80 H 81 k 1.2
 building.classical M 4 32 L 50 7 Q 54.5 4 59 7 L 105 32 V 38 H 4 Z M 16 40 V 84 M 93 40 V 84 M 4 100 H 105 M 10 87 H 99 s $ 31 44 47 38
 building.classical.columns M 4 32 L 51 6 Q 54.5 4 58 6 L 105 32 V 38 H 4 Z M 18 40 V 82 M 42 40 V 82 M 67 40 V 82 M 91 40 V 82 M 11 86 H 98 M 4 100 H 105 s O 54.5 24 4 f
+building.classical.columns.circle #2 O 50 50 46 s #1 M 50 23 L 76 36 V 39.5 H 24 V 36 Z f M 31 45 V 59 M 43.7 45 V 59 M 56.3 45 V 59 M 69 45 V 59 w 0.62 M 27 64 H 73 M 25.5 70.5 H 74.5 w 0.6
 building.classical.columns.fill M 3 31 Q 2 24 8 21 L 52 1 Q 56 -1 60 1 L 104 21 Q 110 24 109 31 Z f M 20 40 V 76 M 44 40 V 76 M 68 40 V 76 M 92 40 V 76 w 1.05 M 12 86 H 100 M 4 100 H 108 w 0.9 O 56 18 7 x
 building.classical.fill M 4 32 L 50 7 Q 54.5 4 59 7 L 105 32 V 39 H 96 V 84 H 13 V 39 H 4 Z g 4 M 4 100 H 105 M 10 90 H 99 s $ 31 44 47 36
 building.columns.fill M 3 31 Q 2 24 8 21 L 52 1 Q 56 -1 60 1 L 104 21 Q 110 24 109 31 Z f M 20 40 V 76 M 44 40 V 76 M 68 40 V 76 M 92 40 V 76 w 1.05 M 12 86 H 100 M 4 100 H 108 w 0.9 O 56 18 7 x
@@ -529,6 +545,7 @@ captions.bubble #2 @bubble 0 0 108 101 #1 M 26 42 H 46 M 58 42 H 82 M 26 58 H 58
 car & 46 99 -2 M 16 40 L 26 14 Q 29 4.5 40 4.5 H 76 Q 87 4.5 90 14 L 100 40 M 16 40 C 8 42 4.5 48 4.5 56 V 74 Q 4.5 78 8 78 H 108 Q 111.5 78 111.5 74 V 56 C 111.5 48 108 42 100 40 Z M 12 80 V 84 Q 12 87 15 87 H 20 Q 23 87 23 84 V 80 M 93 80 V 84 Q 93 87 96 87 H 101 Q 104 87 104 84 V 80 s O 26 58 6 f O 90 58 6 f M 42 62 H 74 t
 car.2 #2 @car 54 0 101 79 #1 h@car 0 12 101 78
 car.2.fill #2 @car.fill 54 0 101 79 #1 h@car.fill 0 12 101 78
+car.above M 5 20 Q 5 0 25 0 H 42 Q 62 0 62 20 V 85 Q 62 103 44 103 H 23 Q 5 103 5 85 Z f M 0 34 H 67 w 0.6 M 11 38 C 22 27 45 27 56 38 L 51 52 H 16 Z M 16 78 H 51 L 55 91 C 45 96 22 96 12 91 Z x M 12 50 V 76 M 55 50 V 76 z 0.55
 car.ferry #1 @car 22 0 69 54 #2 M 8 62 H 105 L 96 88 C 88 82 80 82 72 88 C 62 95 52 95 42 88 C 34 82 26 82 18 88 Z s M 4 104 C 16 96 26 96 36 104 C 48 112 64 112 76 104 C 86 96 98 96 109 104 s
 car.ferry.fill #1 @car.fill 22 0 69 54 #2 M 8 62 H 105 L 96 88 C 88 82 80 82 72 88 C 62 95 52 95 42 88 C 34 82 26 82 18 88 Z g 4 M 4 104 C 16 96 26 96 36 104 C 48 112 64 112 76 104 C 86 96 98 96 109 104 s
 car.fill M 14 36 L 24 12 Q 27 2 38 2 H 78 Q 89 2 92 12 L 102 36 C 110 39 114 46 114 54 V 84 Q 114 91 107 91 H 102 Q 95 91 95 84 V 80 H 21 V 84 Q 21 91 14 91 H 9 Q 2 91 2 84 V 54 C 2 46 6 39 14 36 Z f M 24 33 L 31 16 Q 33 11 38 11 H 78 Q 83 11 85 16 L 92 33 Z x O 24 57 7 x O 92 57 7 x M 42 60 H 74 y
@@ -598,18 +615,19 @@ car.top.lane.dashed.departure.left.fill #2 M 4 5.9399999999999995 V 23.76 M 4 40
 car.top.lane.dashed.departure.right =car.top.lane.dashed.departure.left |
 car.top.lane.dashed.departure.right.fill =car.top.lane.dashed.departure.left.fill |
 car.top.radiowaves.front #2 R 4 34 59 95 17 s M 13 65.02 C 24 57.81 43 57.81 54 65.02 L 50 75.32 H 17 Z M 17 106.22 H 50 L 53 114.46 C 43 119.61 24 119.61 14 114.46 Z w 0.7 #1 A 33.5 50 33 -125 -55 w 1 A 33.5 50 48 -125 -55 w 1
-car.top.radiowaves.front.fill #2 R 0 30 67 103 20 f M 13 65.02 C 24 57.81 43 57.81 54 65.02 L 50 75.32 H 17 Z M 17 106.22 H 50 L 53 114.46 C 43 119.61 24 119.61 14 114.46 Z x #1 A 33.5 50 33 -125 -55 w 0.6 A 33.5 50 48 -125 -55 w 0.6
+car.top.radiowaves.front.fill #1 @car.above 0 38 67 96 #2 A 33.5 58 41 -125 -55 w 0.9 A 33.5 58 53 -123 -57 w 0.9
 car.top.radiowaves.rear #2 R 4 4 59 95 17 s M 13 35.02 C 24 27.81 43 27.81 54 35.02 L 50 45.32 H 17 Z M 17 76.22 H 50 L 53 84.46 C 43 89.61 24 89.61 14 84.46 Z w 0.7 #1 A 33.5 82 33 55 125 w 1 A 33.5 82 48 55 125 w 1
-car.top.radiowaves.rear.fill #2 R 0 0 67 103 20 f M 13 35.02 C 24 27.81 43 27.81 54 35.02 L 50 45.32 H 17 Z M 17 76.22 H 50 L 53 84.46 C 43 89.61 24 89.61 14 84.46 Z x #1 A 33.5 82 33 55 125 w 0.6 A 33.5 82 48 55 125 w 0.6
+car.top.radiowaves.rear.fill #1 @car.above 0 0 67 96 #2 A 33.5 75 41 55 125 w 0.9 A 33.5 75 53 57 123 w 0.9
 car.top.radiowaves.rear.left #2 R 32 4 59 102 17 s M 41 37.4 C 52 29.7 71 29.7 82 37.4 L 78 48.4 H 45 Z M 45 81.4 H 78 L 81 90.2 C 71 95.7 52 95.7 42 90.2 Z w 0.7 #1 A 46 80 34 105 165 w 1 A 46 80 48 105 165 w 1
 car.top.radiowaves.rear.left.and.rear.right #2 R 32.5 4 59 102 17 s M 41.5 37.4 C 52.5 29.7 71.5 29.7 82.5 37.4 L 78.5 48.4 H 45.5 Z M 45.5 81.4 H 78.5 L 81.5 90.2 C 71.5 95.7 52.5 95.7 42.5 90.2 Z w 0.7 #1 A 46 80 34 105 165 w 1 A 46 80 48 105 165 w 1 A 78 80 34 15 75 w 1 A 78 80 48 15 75 w 1
-car.top.radiowaves.rear.left.and.rear.right.fill #2 R 28.5 0 67 110 20 f M 41.5 37.4 C 52.5 29.7 71.5 29.7 82.5 37.4 L 78.5 48.4 H 45.5 Z M 45.5 81.4 H 78.5 L 81.5 90.2 C 71.5 95.7 52.5 95.7 42.5 90.2 Z x #1 A 46 80 34 105 165 w 0.6 A 46 80 48 105 165 w 0.6 A 78 80 34 15 75 w 0.6 A 78 80 48 15 75 w 0.6
-car.top.radiowaves.rear.left.fill #2 R 28 0 67 110 20 f M 41 37.4 C 52 29.7 71 29.7 82 37.4 L 78 48.4 H 45 Z M 45 81.4 H 78 L 81 90.2 C 71 95.7 52 95.7 42 90.2 Z x #1 A 46 80 34 105 165 w 0.6 A 46 80 48 105 165 w 0.6
+car.top.radiowaves.rear.left.and.rear.right.fill #1 @car.above 28.5 0 67 96 #2 A 46 79 32 100 170 w 1.15 A 46 79 44 103 167 w 1.15 A 78 79 32 10 80 w 1.15 A 78 79 44 13 77 w 1.15
+car.top.radiowaves.rear.left.fill #1 @car.above 28 0 67 96 #2 A 46 79 32 100 170 w 1.15 A 46 79 44 103 167 w 1.15
 car.top.radiowaves.rear.right =car.top.radiowaves.rear.left |
 car.top.radiowaves.rear.right.fill =car.top.radiowaves.rear.left.fill |
 carbon.dioxide.cloud #2 @cloud 0 0 117 92 #1 TCO₂ 58 52 31 f
 carbon.monoxide.cloud #2 @cloud 0 0 117 92 #1 TCO 58 52 26 f
 carrot M 30 42 C 44 30 60 44 52 60 C 44 76 24 92 6 98 C 10 78 20 54 30 42 Z M 52 36 C 52 18 66 8 78 4 C 76 12 78 18 72 28 C 82 22 90 24 98 24 C 92 40 78 48 62 46 s
+carrot.fill M 32 44 C 50 24 82 48 72 72 C 58 94 30 110 9 116 Q -2 119 1 109 C 6 86 16 62 32 44 Z f M 18 70 L 32 82 M 48 86 L 58 96 z 0.6 M 64 42 C 50 18 70 4 88 0 C 84 12 87 20 82 29 C 92 22 106 24 117 30 C 108 52 86 60 73 52 Z f
 carseat.left M 30 30 C 26 14 34 4 44 4 C 54 4 58 10 60 20 L 68 62 H 98 Q 107 62 107 72 Q 107 82 98 82 H 52 Q 42 82 40 72 Z M 46 98 H 96 M 4 30 V 60 s
 carseat.right =carseat.left |
 cart & 51 91 3 M 4.5 5 H 17 Q 22 5 23 10 L 34 62 Q 36 70 44 70 H 96 M 25 18 H 103 Q 109.5 18 108 25 L 101 49 Q 99.5 54.5 94 55 L 33 58 s O 45 88 8 f O 89 88 8 f
@@ -623,7 +641,7 @@ centsign & 48 54 0 U¢ 0 0 70 f
 chair M 16 50 V 12 Q 16 4 24 4 H 56 Q 64 4 64 12 V 50 M 8 50 H 72 V 68 H 8 Z M 12 68 V 104 M 68 68 V 104 w 1.36
 chair.fill M 7 49 V 14 Q 7 0 21 0 H 49 Q 63 0 63 14 V 49 Z f R 0 53 70 20 5 f M 8 72 V 99 M 62 72 V 99 w 1.6
 chair.lounge M 0 8 Q -1 -1 8 0 Q 15 1 18 7 L 38 46 H 88 Q 97 46 97 55 Q 97 65 88 65 H 32 Q 25 65 22 59 Z f M 52 26 H 82 Q 88 26 88 32 V 48 s M 34 62 L 27 81 M 84 62 L 90 81 s
-chair.lounge.fill M 0 10 Q -1 0 9 0 H 28 Q 37 0 41 8 L 54 33 H 86 Q 97 33 97 44 V 57 Q 97 68 86 68 H 34 Q 25 68 22 60 Z f M 30 66 L 25 81 M 86 66 L 91 81 w 2.08
+chair.lounge.fill M 0 12 Q -1 0 11 0 H 42 Q 52 0 54 10 L 56 22 H 82 Q 96 22 96 36 V 62 Q 96 75 83 75 H 24 Q 13 75 11 64 Z f M 24 70 L 21 81 M 84 70 V 81 w 1.3
 chandelier M 75.5 4 V 40 M 75.5 40 C 75.5 92 20 92 20 60 M 75.5 40 C 75.5 92 131 92 131 60 M 75.5 40 V 110 M 8 60 H 32 M 119 60 H 143 M 20 56 V 40 M 131 56 V 40 M 62 112 H 89 s
 chandelier.fill M 75.5 4 V 40 M 75.5 40 C 75.5 92 20 92 20 60 M 75.5 40 C 75.5 92 131 92 131 60 M 75.5 40 V 110 M 6 60 H 34 M 117 60 H 145 M 20 56 V 40 M 131 56 V 40 M 62 112 H 89 w 1.45
 character & 64 88 0 M 4 69 L 29.5 4 L 55 69 M 13 46 H 46 s
@@ -765,6 +783,7 @@ cloud.heavyrain & 49 70 0 @cloud 0 0 112.3 73.9 #2 M 33 84 L 19 112 M 53 84 L 39
 cloud.moon & 47 56 0 M 29 80 C 14 80 4 71 4 60 C 4 50 12 42 22 41 C 26 24 38 15 53 15 C 67 15 78 23 82 37 C 96 36 108 45 108 58 C 108 71 98 80 84 80 Z s #2 M 78 12 C 82 4 90 4 92 4 C 90 20 104 34 122 30 C 122 42 116 50 110 52 t
 cloud.moon.bolt & 47 77 0 #0 @cloud.moon 0 0 128 90 #1 M 58 68 L 42 98 H 56 L 50 122 L 72 92 H 58 Z h g 3
 cloud.moon.rain & 46 41 0 #0 @cloud.moon 0 0 128 90 #3 M 36 98 L 28 119 M 58 98 L 50 119 M 80 98 L 72 119 s
+cloud.moon.rain.fill #2 M 100 2 C 94 28 110 46 132 42 C 128 52 118 57 107 57 C 90 57 77 45 77 28 C 77 15 86 5 100 2 Z f #1 h@cloud.fill 0 18 102 65 #3 M 26 95 L 19 118 M 53 95 L 46 118 M 80 95 L 73 118 s
 cloud.rain & 49 77 0 @cloud 0 0 112.3 73.9 #2 M 40 84 L 28 108 M 64 84 L 52 108 M 88 84 L 76 108 s
 cloud.rainbow.crop #2 @cloud 4 38 90 58 %1/5 #1p A 50 64 24 -50 0 w 0.8 %2/5 #1c A 50 64 33 -66 0 w 0.8 %3/5 #1j A 50 64 42 -76 0 w 0.8 %4/5 #1o A 50 64 51 -80 0 w 0.8 %5/5 #1r A 50 64 60 -82 0 w 0.8
 cloud.sleet & 47 83 -2 @cloud 0 0 112.3 73.9 #2 M 44 84 L 32 108 M 88 84 L 76 108 s #1 O 58 90 5 f O 54 106 5 f
@@ -783,6 +802,7 @@ compass.drawing O 50 12 8 s M 46 20 L 18 96 M 54 20 L 82 96 M 24 62 C 40 72 62 7
 computermouse R 4 4 60 99 30 s M 4 42 H 64 M 34 4 V 42 s
 cone M 49 4 L 94 84 C 94 96 74 102 49 102 C 24 102 4 96 4 84 Z M 4 84 C 4 72 24 68 49 68 C 74 68 94 72 94 84 w 0.75
 contact.sensor R 4 4 44 122 14 s R 62 26 20 78 8 s M 26 26 V 40 s
+contact.sensor.fill R 0 0 50 130 14 f R 58 24 28 82 9 f R 16 20 18 30 7 x M 72 50 V 80 z 0.8
 contextualmenu.and.pointer.arrow R 4 4 72 76 12 s #2 M 20 24 H 60 t #1 M 20 42 H 60 t #2 @pointer.arrow 52 54 42 54
 control M 4 44 L 42.5 4 L 81 44 s
 convertible.side M 4.5 40 C 4.5 32 20 30 44 30 L 52 22 H 62 L 70 30 H 104 L 90 10 M 104 30 C 150 30 175 38 175 50 V 56 Q 175 62 169 62 H 156 M 118 62 H 64 M 28 62 H 10 Q 4.5 62 4.5 56 Z s O 46 62 13 s O 137 62 13 s
@@ -826,8 +846,8 @@ delete.right =delete.left |
 deskclock #2 O 50 46 42 s #1 M 50 22 V 46 L 66 56 s #2 M 20 78 L 12 96 M 80 78 L 88 96 s
 desktopcomputer #3 R 8 8 100 51.2 6.1 i #1 R 4 4 108 74 13 s M 4 62 H 112 M 40 94 H 76 M 58 80 V 92 s
 desktopcomputer.and.arrow.down #2 R 4 4 108 68 13 w 1.15 M 4 54 H 112 M 36 88 H 58 w 1.15 #1 M 90 62 V 108 M 73 92 L 90 110 L 107 92 z 2.7 M 90 62 V 108 M 73 92 L 90 110 L 107 92 w 1.3
-deskview R 32 4 36 34 6 w 0.9 M 26 54 H 74 Q 78 54 80 58 L 96 106 Q 98 114 90 114 H 10 Q 2 114 4 106 L 20 58 Q 22 54 26 54 Z s
-deskview.fill R 32 4 36 34 6 w 0.54 M 26 50 H 74 Q 80 50 82 55 L 99 108 Q 101 118 92 118 H 8 Q -1 118 1 108 L 18 55 Q 20 50 26 50 Z f
+deskview #1 R 26 4 49 76 8 w 0.9 M 38 24 H 62 M 38 40 H 62 M 38 56 H 52 w 0.6 #2 M 4 114 H 96 w 0.9
+deskview.fill #1 R 22 0 57 84 10 f M 36 22 H 65 M 36 38 H 65 M 36 54 H 54 z 0.7 #2 M 4 114 H 96 s
 dial.high #2 O 58 54 34 s #1 M 67 43.3 78.6 29.5 s O 14.7 79 4 f #2 O 8.8 45.3 4 f #1 O 25.9 15.7 4 f #2 O 58 4 4 f #1 O 90.1 15.7 4 f #2 O 107.2 45.3 4 f O 101.3 79 4 f
 dial.high.fill #2 O 58 54 31 f #1 M 67 43.3 77.3 31 k 1 O 14.7 79 4 f #2 O 8.8 45.3 4 f #1 O 25.9 15.7 4 f #2 O 58 4 4 f #1 O 90.1 15.7 4 f #2 O 107.2 45.3 4 f O 101.3 79 4 f
 dial.low #2 O 58 54 34 s #1 M 49 43.3 37.4 29.5 s O 14.7 79 4 f #2 O 8.8 45.3 4 f #1 O 25.9 15.7 4 f #2 O 58 4 4 f #1 O 90.1 15.7 4 f #2 O 107.2 45.3 4 f O 101.3 79 4 f
@@ -926,8 +946,8 @@ drop.degreesign @drop 0 0 68 111 O 74 20 9 s
 drop.halffull @drop 0 0 68 99 M 12 62 H 56 C 54 78 46 88 34 88 C 22 88 14 78 12 62 Z f
 drop.keypad.rectangle #2 R 4 4 99 71 13 s #1 @drop.fill 18 20 27 39 #2 O 60 22 4.6 O 74 22 4.6 O 88 22 4.6 O 60 39 4.6 O 74 39 4.6 O 88 39 4.6 O 60 57 4.6 O 74 57 4.6 O 88 57 4.6 f
 drop.keypad.rectangle.fill #2 R 0 0 107 79 17 f #1 i@drop.fill 18 20 27 39 #2 O 60 22 4.6 O 74 22 4.6 O 88 22 4.6 O 60 39 4.6 O 74 39 4.6 O 88 39 4.6 O 60 57 4.6 O 74 57 4.6 O 88 57 4.6 x
-dryer & 49 94 0 #2 R 4 4 88 94 13 w 0.78 #1 M 5 26 H 91 w 0.78 O 48 60 23 w 0.78 #2 O 20 15 3.6 f O 32 15 3.6 f #1 M 42 50 C 36 58 48 62 42 72 M 54 50 C 48 58 60 62 54 72 w 0.63
-dryer.fill R 0 0 97 114 16 f M -4 25 H 101 z 0.9 O 48.5 71 29 x O 48.5 71 19 f O 18 11 4 x O 32 11 4 x
+dryer & 49 94 0 #2 R 4 4 82 102 12 s M 6 26 H 84 M 16 15 H 24 w 0.7 O 41 62 20 w 0.8 #1 O 74 90.5 28 x O 74 90.5 23 f M 67 81 C 61 88 73 93 67 100 M 79 81 C 73 88 85 93 79 100 z 0.6
+dryer.fill #2 R 0 0 90 110 14 f M -4 22 H 94 z 0.9 O 41 62 20 z 1 O 14 11 4 O 26 11 4 x #1 O 74 90.5 28 x O 74 90.5 23 f M 67 81 C 61 88 73 93 67 100 M 79 81 C 73 88 85 93 79 100 z 0.6
 duffle.bag M 12 36 H 124 Q 132 36 132 48 V 82 Q 132 93 120 93 H 16 Q 4 93 4 82 V 48 Q 4 36 12 36 Z M 36 93 V 30 C 36 -5 100 -5 100 30 V 93 s
 dumbbell M 42 36 H 81 s R 18 8 24 56 9 s R 81 8 24 56 9 s M 6 28 V 44 M 117 28 V 44 w 1.4
 dumbbell.fill M 42 36 H 81 w 1.3 R 16 0 24 72 9 f R 83 0 24 72 9 f M 5 26 V 46 M 118 26 V 46 w 1.3
@@ -950,6 +970,7 @@ entry.lever.keypad #2 R 4 4 44 94 11 w 1.55 #1 O 26 74 10 f M 28 74 H 70 w 2.33 
 envelope & 48 118 0 R 4.5 4.5 109 76 14 s M 9 11 L 51 47 Q 59 53.5 67 47 L 109 11 s
 envelope.and.arrow.3.down #2 @envelope 0 0 107 78 #1 M 20 88 V 116 M 11 108 L 20 119 L 29 108 M 53.5 88 V 116 M 44 108 L 53.5 119 L 63 108 M 87 88 V 116 M 78 108 L 87 119 L 96 108 s
 envelope.and.arrow.3.down.fill #2 @envelope.fill 0 0 107 78 #1 M 20 88 V 116 M 11 108 L 20 119 L 29 108 M 53.5 88 V 116 M 44 108 L 53.5 119 L 63 108 M 87 88 V 116 M 78 108 L 87 119 L 96 108 w 0.6
+envelope.and.arrow.trianglehead.branch #2 R 4 37 110 75 13 w 1.15 M 10 44 L 51 80 Q 59 86 67 80 L 108 44 w 1.15 #1 M 59 54 V 42 C 59 28 34 32 34 16 M 59 42 C 59 28 84 32 84 16 z 2.2 M 59 54 V 42 C 59 28 34 32 34 16 M 59 42 C 59 28 84 32 84 16 w 1.15 M 34 3 L 43 17 H 25 Z M 84 3 L 93 17 H 75 Z g 5
 envelope.fill R 4.5 4.5 109 76 14 g 8 M 6 11 L 50 48 Q 59 55.5 68 48 L 112 11 z 1
 envelope.front =mail
 envelope.open M 4 46 Q 4 40 9 36 L 50 7 Q 59 1 68 7 L 109 36 Q 114 40 114 46 V 94 Q 114 108 100 108 H 18 Q 4 108 4 94 Z s M 8 50 L 50 76 Q 59 82 68 76 L 110 50 M 10 102 L 44 72 M 108 102 L 74 72 t
@@ -962,6 +983,7 @@ eraser M 36 84 L 8 56 Q 2 50 8 44 L 46 8 Q 52 2 58 8 L 86 38 Q 92 44 86 50 L 54 
 eraser.line.dashed @eraser 10 0 86 84 M 4 93 H 20 M 36 93 H 52 s #2 M 66 93 H 82 M 96 93 H 112 s
 escape #2 A 50 50 46 -150 120 s #1 M 50 50 L 12 12 M 12 40 V 11 H 41 s
 esim #2 R 4 4 81 81 14 w 1.96 #1 Tesim 44.5 46 26 f
+esim.fill & 50 40 0 #3 R 0 0 90 89 17 f #1 Tesim 45 47 27 i Tesim 45 47 27 k 0.35
 eurosign & 49 53 0 U€ 0 0 70 f
 eurozonesign & 43 40 0 T₠ 0 0 70 f
 ev.charger M 8 104 V 16 Q 8 4 20 4 H 54 Q 66 4 66 16 V 104 M 4 104 H 70 M 66 56 H 76 Q 84 56 84 64 V 80 C 84 96 100 96 100 80 V 48 M 90 24 V 34 M 110 24 V 34 M 86 34 H 114 V 40 C 114 50 86 50 86 40 Z s M 40 26 L 24 52 H 36 L 32 74 L 50 46 H 38 Z g 2
@@ -982,7 +1004,9 @@ exclamationmark.triangle #2 M 43.9 16.1 Q 51.5 2 59.1 16.1 L 91.4 75.9 Q 99 90 8
 exclamationmark.triangle.fill #3 M 43.9 16.1 Q 51.5 2 59.1 16.1 L 91.4 75.9 Q 99 90 83 90 L 20 90 Q 4 90 11.6 75.9 Z g 8 #1 M 51.5 33 V 57 k 1 O 51.5 72 6 i
 exclamationmark.warninglight #2 @light.beacon.max 0 0 120 100
 externaldrive M 4 52 L 22 12 Q 26 4 35 4 H 80 Q 89 4 93 12 L 111 52 V 66 Q 111 79 98 79 H 17 Q 4 79 4 66 Z M 5 51 Q 8 47 15 47 H 100 Q 107 47 110 51 s O 93 63 4.5 f
+externaldrive.badge.timemachine #2 @externaldrive 33 0 107 90 #1 O 28 71.5 31 x @clock.arrow.trianglehead.counterclockwise.rotate.90 0 45 56 53
 externaldrive.connected.to.line.below @externaldrive 0 0 103 76 M 51.5 78 V 92 M 4 104 H 99 s O 51.5 102 6 f
+externaldrive.fill.badge.timemachine #2 @externaldrive.fill 34 0 104 88 #1 O 28 71.5 31 x @clock.arrow.trianglehead.counterclockwise.rotate.90 0 44 56 53
 eye & 48 118 0 M 4 42 C 20 18 42 4 67 4 C 92 4 114 18 130 42 C 114 67 92 81 67 81 C 42 81 20 67 4 42 Z w 1.1 O 67 42 25.5 f O 76 33 6 x
 eye.fill M 4 42 C 20 18 42 4 67 4 C 92 4 114 18 130 42 C 114 67 92 81 67 81 C 42 81 20 67 4 42 Z g 8 O 67 42 23 z 0.9 O 67 42 11 x
 eye.half.closed M 4 42 C 24 12 46 4 66.5 4 C 88 4 110 12 129 42 C 110 72 88 80 66.5 80 C 46 80 24 72 4 42 Z M 20 34 H 113 w 1.26 A 66.5 40 18 -5 185 w 1.26
@@ -1003,12 +1027,13 @@ faceid #2 M 4 30 V 20 Q 4 4 20 4 H 30 M 66 4 H 76 Q 92 4 92 20 V 30 M 92 66 V 76
 facemask #2 M 34 12 C 60 2 90 2 116 12 V 46 C 116 64 92 71 75 71 C 58 71 34 64 34 46 Z s #1 M 34 20 C 4 8 -6 40 34 50 M 116 20 C 146 8 156 40 116 50 M 50 28 H 100 M 50 44 H 100 s
 facemask.fill #3 M 34 12 C 60 2 90 2 116 12 V 46 C 116 64 92 71 75 71 C 58 71 34 64 34 46 Z g 8 #1 M 34 20 C 4 8 -6 40 34 50 M 116 20 C 146 8 156 40 116 50 s
 fan & 51 118 0 O 52.5 52.5 48 s O 52.5 52.5 7 s M 52.5 44 C 42 32 50 14 66 20 C 76 26 70 42 59 48 M 61 52.5 C 73 42 91 50 85 66 C 79 76 63 70 57 59 M 52.5 61 C 63 73 55 91 39 85 C 29 79 35 63 46 57 M 44 52.5 C 32 63 14 55 20 39 C 26 29 42 35 48 46 t
+fan.and.light.ceiling.fill M 52 4 H 92 s M 72 4 V 30 w 1.5 R 46 29 52 25 8 f M 50 36 L 10 30 C -3 28 -3 54 10 52 L 50 48 Z M 94 36 L 134 30 C 147 28 147 54 134 52 L 94 48 Z M 42 60 H 102 C 102 80 89 93 72 93 C 55 93 42 80 42 60 Z f M 72 104 V 114 M 46 97 L 40 105 M 98 97 L 104 105 s
 fan.ceiling M 65 4 V 40 M 46 4 H 84 M 48 42 H 82 V 62 H 48 Z M 48 50 L 8 56 C 0 66 8 74 18 70 L 48 60 M 82 50 L 122 56 C 130 66 122 74 112 70 L 82 60 M 52 72 C 54 90 76 90 78 72 M 65 104 V 106 s
-fan.ceiling.fill M 65 4 V 40 w 1.76 M 46 4 H 84 w 1.76 R 46 40 38 24 5 f M 42 46 L 10 52 C -4 60 2 80 20 74 L 42 62 Z f M 88 46 L 120 52 C 134 60 128 80 110 74 L 88 62 Z f M 48 72 C 48 98 82 98 82 72 Z f M 65 106 V 110 w 1.6
+fan.ceiling.fill M 52 4 H 92 s M 72 4 V 30 w 1.5 R 46 29 52 25 8 f M 50 36 L 10 30 C -3 28 -3 54 10 52 L 50 48 Z M 94 36 L 134 30 C 147 28 147 54 134 52 L 94 48 Z M 54 58 H 90 C 92 76 106 88 104 104 Q 102 118 90 118 H 54 Q 42 118 40 104 C 38 88 52 76 54 58 Z f
 fan.desk #2 O 49.5 44 39.5 w 1.15 #1 O 49.5 44 6 s M 49.5 37 C 41 26 47 13 58 17 C 68 22 63 35 55 40 Z M 56 44 C 67 35 80 41 76 52 C 71 62 58 57 53 50 Z M 49.5 51 C 58 62 52 75 41 71 C 31 66 36 53 44 48 Z M 43 44 C 32 53 19 47 23 36 C 28 26 41 31 46 38 Z f #2 M 49.5 84 V 106 M 7 107 H 92 w 1.5
-fan.desk.fill #2 O 49.5 44 43.5 f #1 M 49.5 37 C 41 26 47 13 58 17 C 68 22 63 35 55 40 Z M 56 44 C 67 35 80 41 76 52 C 71 62 58 57 53 50 Z M 49.5 51 C 58 62 52 75 41 71 C 31 66 36 53 44 48 Z M 43 44 C 32 53 19 47 23 36 C 28 26 41 31 46 38 Z x O 49.5 44 5 f #2 M 49.5 86 V 106 M 7 108 H 92 w 0.6
+fan.desk.fill #3 O 49.5 49.5 49.5 f #1 M 47.8 44.8 C 31 39.6 14.3 30.8 34 10.5 C 72.9 10.6 77.3 34.7 61.3 32.1 L 52.4 45.4 Z M 54.4 50.4 C 67.3 38.4 83.3 28.4 91.1 55.6 C 71.5 89.2 48.4 81 58.7 68.4 L 51.6 54 Z M 46.3 53.3 C 50.2 70.5 50.9 89.4 23.5 82.5 C 4.1 48.7 22.8 32.8 28.6 48 L 44.5 49.1 Z i O 49.5 49.5 5 w 0.5 #3 M 49.5 97 V 106 s M 26 110 H 73 w 0.9
 fan.floor =fan.desk
-fan.floor.fill #2 O 38.5 36 36 f #1 M 38.6 30.6 C 31.8 21.8 36.6 11.4 45.4 14.6 C 53.4 18.6 49.4 29 43 33 Z M 43.8 36.2 C 52.6 29 63 33.8 59.8 42.6 C 55.8 50.6 45.4 46.6 41.4 41 Z M 38.6 41.8 C 45.4 50.6 40.6 61 31.8 57.8 C 23.8 53.8 27.8 43.4 34.2 39.4 Z M 33.4 36.2 C 24.6 43.4 14.2 38.6 17.4 29.8 C 21.4 21.8 31.8 25.8 35.8 31.4 Z x O 38.5 36 4 f #2 M 38.5 72 V 106 M 14 109 H 63 w 0.6
+fan.floor.fill #3 O 39 39 39 f #1 M 37.3 34.3 C 24.4 31.3 11.3 24.3 26.8 8.3 C 57.4 8.5 60.9 27.4 48.3 25.3 L 41.9 34.9 Z M 43.9 39.9 C 53 30.3 65.6 22.4 71.7 43.8 C 56.3 70.2 38.1 63.7 46.2 53.8 L 41.1 43.5 Z M 35.8 42.8 C 39.6 55.5 40.1 70.3 18.5 64.9 C 3.4 38.4 18 25.9 22.5 37.8 L 34 38.6 Z i O 39 39 5 w 0.5 #3 M 39 76 V 108 M 17 111 H 61 w 0.7
 fan.oscillation @fan 0 0 100 96 #2 M 24 108 C 40 118 60 118 76 108 M 24 120 V 108 H 36 M 76 120 V 108 H 64 s
 faxmachine R 4 42 102 59 12 s M 24 42 V 4 H 86 V 42 M 24 20 H 60 s
 ferry M 51.5 4 V 16 M 30 40 V 24 Q 30 16 38 16 H 65 Q 73 16 73 24 V 40 M 10 78 L 16 44 L 51.5 34 L 87 44 L 93 78 M 51.5 36 V 84 M 4 92 C 14 84 22 84 32 92 C 42 100 60 100 70 92 C 80 84 88 84 98 92 M 4 114 C 14 106 22 106 32 114 C 42 120 60 120 70 114 C 80 106 88 106 98 114 s
@@ -1016,7 +1041,7 @@ ferry.fill M 51.5 4 V 16 w 1.2 M 28 36 V 24 Q 28 14 38 14 H 65 Q 75 14 75 24 V 3
 fibrechannel M 4 46 H 40 M 52 20 H 88 M 82 72 H 118 M 40 46 L 60 28 M 62 64 L 82 72 w 2.63 O 46 46 11 f O 90 20 11 f O 78 72 11 f O 61 5 1 f O 61 88 1 f
 figure O 42.5 14 10 w 1.34 M 4 36 C 30 42 55 42 81 36 M 42.5 42 V 66 M 42.5 66 L 26 104 M 42.5 66 L 59 104 w 1.34
 figure.2 & 46 41 0 O 40 12 8.5 f M 40 30 L 40 62 M 40 32 L 20 40 L 16 64 M 40 32 L 58 40 L 62 64 M 40 62 L 32 104 M 40 62 L 48 104 w 1.14 O 100 12 8.5 f M 100 30 V 62 M 100 32 L 82 40 L 78 64 M 100 32 L 120 40 L 124 64 M 100 62 L 92 104 M 100 62 L 108 104 w 1.14
-figure.2.and.child.holdinghands @figure.stand 0 0 46 113 @figure.stand 102 0 46 113 @figure.child 46 36 56 77
+figure.2.and.child.holdinghands O 23 10 8.5 f M 23 28 L 23 62 M 23 28 L 7 36 L 6 62 M 23 28 L 39 36 L 50 58 M 23 62 L 15 104 M 23 62 L 31 104 w 1.35 O 125 10 8.5 f M 125 28 L 125 62 M 125 28 L 141 36 L 142 62 M 125 28 L 109 36 L 98 58 M 125 62 L 133 104 M 125 62 L 117 104 w 1.35 O 74 46 7.5 f M 74 64 V 84 M 50 58 L 74 66 L 98 58 M 74 84 L 64 106 M 74 84 L 84 106 w 1.25
 figure.2.arms.open O 34 14 9 f M 4 34 H 62 M 34 34 V 70 M 34 70 L 22 106 M 34 70 L 46 106 w 1.6 O 90 30 8 f M 66 50 H 118 M 90 50 V 78 M 90 78 L 80 106 M 90 78 L 100 106 w 1.6
 figure.2.ascending #2 @figure.stand 0 24 44 85 #1 @figure.stand 50 0 48 109
 figure.2.descending @figure.stand 0 0 48 109 #2 @figure.stand 54 24 44 85
@@ -1144,10 +1169,12 @@ filemenu.and.pointer.arrow #2 R 4 4 76 98 11 w 0.79 M 4 26 H 80 M 18 44 H 62 M 1
 filemenu.and.pointer.arrow.rtl #2 R 4 4 76 98 11 w 0.78 M 4 26 H 80 M 18 44 H 62 M 18 60 H 54 M 18 76 H 46 w 0.62 #1 h@pointer.arrow 74 30 54 80
 filemenu.and.selection #2 M 4 4 H 111 M 20 20 H 95 V 76 Q 95 86 85 86 H 30 Q 20 86 20 76 Z s #1 M 34 36 H 80 s #2 M 34 68 H 66 s #1 R 28 46 59 12 3 f
 film & 49 40 0 R 4 4 107 82 14 s M 30 4 V 86 M 85 4 V 86 M 30 45 H 85 M 4 24.5 H 30 M 4 45 H 30 M 4 65.5 H 30 M 85 24.5 H 111 M 85 45 H 111 M 85 65.5 H 111 s
+film.circle #2 O 50 50 46 s #1 R 22 28 56 44 8 f R 36.5 32 27 16 2 R 36.5 52 27 16 2 R 27 33 5 6 1.5 R 27 47 5 6 1.5 R 27 61 5 6 1.5 R 68 33 5 6 1.5 R 68 47 5 6 1.5 R 68 61 5 6 1.5 x
 film.fill R 4 4 107 82 14 g 8 R 11 15 14 11 3 x R 11 32 14 11 3 x R 11 49 14 11 3 x R 11 66 14 11 3 x R 90 15 14 11 3 x R 90 32 14 11 3 x R 90 49 14 11 3 x R 90 66 14 11 3 x M 32 45 H 83 y
 film.stack @film 0 22 103 86 M 14 13 H 89 M 24 4 H 79 w 0.7
 fire.extinguisher R 14 38 44 79 10 w 0.82 M 24 38 V 22 H 48 V 38 M 36 22 V 8 M 20 8 H 54 M 48 22 H 62 C 70 22 74 28 75 40 V 62 M 14 66 H 58 w 0.82
 fireplace M 4 4 H 108 V 18 H 4 Z M 12 18 V 94 M 100 18 V 94 M 4 94 H 108 M 30 94 V 54 C 30 38 82 38 82 54 V 94 s @flame 46 58 20 30
+fireplace.fill R 0 0 112 19 4 f R 7 25 98 64 2 f R 0 87 112 11 4 f M 30 87 V 58 C 30 38 82 38 82 58 V 87 Z x @flame.fill 43 52 26 34
 firewall #2 @shield 0 0 81 99 M 6 34 H 75 M 5 54 H 76 M 14 74 H 67 M 30 14 V 34 M 52 14 V 34 w 0.5 #1 M 40.5 34 V 54 M 26 54 V 74 M 55 54 V 74 w 0.5
 fireworks M 50 36 50 4 M 57 37.9 73 10.2 M 62.1 43 89.8 27 M 64 50 96 50 w 0.66 #2 M 62.1 57 89.8 73 w 0.66 #1 M 57 62.1 73 89.8 w 0.66 #2 M 50 64 50 96 w 0.66 #1 M 43 62.1 27 89.8 w 0.66 #2 M 37.9 57 10.2 73 w 0.66 #1 M 36 50 4 50 M 37.9 43 10.2 27 w 0.66 #2 M 43 37.9 27 10.2 w 0.66 #1 O 50 50 5 f
 fish & 44 69 0 M 4 62 C 24 26 72 10 104 52 L 132 22 C 126 50 126 72 132 98 L 104 72 C 72 114 24 98 4 62 Z s O 30 54 5 f M 50 40 C 58 52 58 72 50 84 M 62 26 C 72 8 84 4 92 4 L 86 32 s
@@ -1158,15 +1185,19 @@ flag.fill M 5 93 V 10 M 5 12 C 20 2 32 4 44 9 C 56 14 68 14 82 8 V 58 C 68 64 56
 flag.filled.and.flag.crossed =flag.and.flag.filled.crossed |
 flag.pattern.checkered & 50 54 0 M 5 92 V 8 C 20 2 32 4 44 9 C 56 14 68 14 82 8 V 58 C 68 64 56 63 44 58 C 32 53 20 52 5 58 s M 5 8 L 24 5 V 21 H 5 Z f M 44 9 L 63 12 V 29 L 44 26 Z f M 24 21 L 44 26 V 42 L 24 37 Z f M 63 29 L 82 24 V 41 L 63 46 Z f M 5 38 L 24 37 V 53 L 5 56 Z f M 44 42 L 63 46 V 62 L 44 58 Z f
 flag.pattern.checkered.2.crossed #2 M 60 97 L 96 30 w 1.26 #1 M 114 97 L 78 30 M 76 28 L 30 4 L 4 36 L 46 66 Z w 1.26 #2 M 98 28 L 144 4 L 170 36 L 128 66 Z w 1.26 #1 M 53 16 L 30 4 L 17 20 L 38 34 Z M 121 16 L 144 4 L 157 20 L 136 34 Z f
+flag.slash.circle #2 O 50 50 46 s #1 @flag.fill 31 28 39 47 M 30 23 L 75 74 z 0.9 M 27 24 L 73 76 w 0.55
 flame & 53 118 0 M 38 5 C 42 28 70 36 76 64 C 80 86 62 102 41 102 C 19 102 4 86 5 66 C 5 52 12 44 18 36 C 20 46 24 52 31 52 C 42 48 30 24 38 5 Z s M 41 101 C 28 97 26 84 36 72 C 42 80 54 82 54 92 C 54 98 48 101 41 101 t
 flashlight M 4 4 H 44 V 20 C 44 32 36 34 36 44 V 100 Q 36 111 24 111 Q 12 111 12 100 V 44 C 12 34 4 32 4 20 Z M 4 20 H 44 M 24 52 V 62 s
 flashlight.off =flashlight
+flashlight.off.fill M 0 4 Q 0 0 4 0 H 44 Q 48 0 48 4 V 11 H 0 Z f M 0 18 H 48 V 23 C 48 34 37 38 37 48 V 106 Q 37 115 28 115 H 20 Q 11 115 11 106 V 48 C 11 38 0 34 0 23 Z f M 24 50 V 72 z 1.2
 flashlight.on =flashlight
 flask M 32 4 H 61 M 36 4 V 36 L 7 84 C 1 92 6 98 14 98 H 79 C 87 98 92 92 86 84 L 57 36 V 4 M 22 62 H 71 s
 flask.fill M 32 4 H 61 s M 36 4 V 36 L 7 84 C 1 92 6 98 14 98 H 79 C 87 98 92 92 86 84 L 57 36 V 4 Z g 8 M 25 60 H 68 y
 fleuron M 46 50 C 20 50 4 36 6 12 C 30 4 46 20 46 50 C 46 20 62 4 87 12 C 89 36 72 50 46 50 C 46 78 30 96 8 92 M 46 50 C 50 78 62 100 84 102 s
+fleuron.fill M 46.5 22 C 62 -6 93 -4 92.5 30 C 92 58 62 66 48 90 C 32 66 1 58 0.5 30 C 0 -4 31 -6 46.5 22 Z f M 46.5 40 V 72 M 46.5 52 L 64 36 M 46.5 60 L 29 42 z 0.65 M 47.5 82 C 47 98 34 106 18 102 w 0.95
 flipphone R 4 4 50 56 8 s R 4 66 50 50 8 s R 14 14 30 32 3 t M 18 84 H 20 M 38 84 H 40 M 18 100 H 20 M 38 100 H 40 s
 florinsign & 49 40 0 Tƒ 0 0 70 f
+florinsign.circle #2 O 50 50 46 s #1 M 66 32 C 56 27 52 34 51 44 L 47.5 62 C 45.5 71 40 73 34 69.5 M 39 47 H 62 w 0.65
 flowchart R 30 4 45 28 6 s R 4 76 36 30 6 s R 64 76 37 30 6 s M 52.5 32 V 54 M 22 74 V 54 H 82 V 74 s
 flowchart.fill R 16 0 73 45 9 f R 0 62 49 52 9 f R 55 62 49 52 9 f M 52 44 V 53 M 24 64 V 53 H 80 V 64 w 0.9
 fluid.brakesignal #2 O 69.5 47.5 41 s A 69.5 47.5 60 145 215 s A 69.5 47.5 60 -35 35 s #1 @drop.fill 54 14 31 42 M 40 62 C 48 56 54 56 60 62 C 66 68 73 68 79 62 C 85 56 91 56 99 62 w 0.9
@@ -1228,6 +1259,7 @@ graph.3d #2 M 53 4 V 54 L 4 88 M 53 54 L 103 88 s #1 M 16 62 C 34 20 48 60 62 44
 greaterthan & 60 97 0 M 4 4 L 63 33 L 4 62 s
 greaterthanorequalto =lessthanorequalto |
 greetingcard M 12 4 H 69 Q 77 4 77 12 V 98 Q 77 106 69 106 H 12 Q 4 106 4 98 V 12 Q 4 4 12 4 Z M 18 4 V 106 w 0.73 @heart 32 38 32 30
+greetingcard.fill R 0 0 78 112 12 f M 14 -4 V 116 z 0.8 x@heart.fill 28 32 38 35 M 32 86 H 62 z 0.9
 grid & 59 88 0 M 32 4 V 89 M 62 4 V 89 M 4 32 H 90 M 4 61 H 90 s
 guaranisign & 49 59 0 U₲ 0 0 70 f
 guitars M 66 52 L 96 22 L 112 8 L 120 16 L 104 32 L 76 62 C 82 76 72 84 62 84 C 56 98 36 104 20 96 C 4 84 2 66 14 54 C 24 46 32 52 38 44 C 44 36 58 40 66 52 Z s O 50 62 7 s M 26 74 L 38 86 s
@@ -1236,6 +1268,7 @@ hammer & 50 43 0 M 62 42 L 14 100 C 8 108 18 118 26 111 L 82 60 M 36 15 C 52 3 7
 hammer.fill M 62 46 L 16 101 C 11 107 17 114 23 109 L 77 61 Z g 2 M 36 16 C 50 5 66 7 78 18 L 88 28 L 97 22 L 117 42 L 103 57 L 82 50 L 64 32 C 56 23 48 19 36 16 Z h g 2
 hand.draw M 48 44 L 32 18 C 26 8 40 0 46 10 L 60 34 C 66 28 73 31 76 37 C 82 33 88 37 90 43 C 97 42 101 48 102 54 C 106 74 96 86 84 90 C 70 94 60 90 50 80 L 32 66 C 24 58 34 50 42 56 L 50 62 s #2 M 4 30 C 16 20 22 40 12 46 C 4 52 6 62 18 58 s
 hand.draw.fill #1 M 54.9 47.5 L 37.9 19.4 C 31.6 8.6 46.4 0 52.8 10.8 L 67.6 36.7 C 74 30.2 81.4 33.5 84.6 40 C 90.9 35.6 97.3 40 99.4 46.4 C 106.8 45.4 111.1 51.8 112.1 58.3 C 116.4 79.9 105.8 92.9 93 97.2 C 78.2 101.5 67.6 97.2 57 86.4 L 37.9 71.3 C 29.4 62.6 40 54 48.5 60.5 L 57 67 Z f #2 M 4 30 C 16 18 24 40 13 46 C 4 52 6 64 20 60 s
+hand.mirrored =hand.raised |
 hand.palm.facing @hand.raised 0 0 98 100
 hand.palm.facing.fill @hand.raised.fill 0 0 96 97
 hand.pinch M 56 30 L 26 8 C 16 0 8 12 18 19 L 48 42 s #2 M 54 50 L 16 34 C 6 30 2 42 12 46 L 50 64 s #1 M 50 64 C 60 84 84 96 100 78 L 111 64 M 48 24 C 66 16 84 22 96 34 L 111 46 s
@@ -1276,7 +1309,7 @@ hand.wave.fill M 20 62 L 8 42 C 3 32 14 26 20 35 L 16 22 C 11 12 23 6 29 16 L 32
 handbag & 49 52 -2 M 14 40 H 94 L 104 88 Q 106 100 94 100 H 14 Q 2 100 4 88 Z M 32 52 V 26 C 32 -3 76 -3 76 26 V 52 s
 handbag.sensor.tag.radiowaves.left.and.right @handbag 58 14 59 58 A 87.5 43 52 145 215 s #2 A 87.5 43 74 148 212 s A 87.5 43 52 -35 35 s A 87.5 43 74 -32 32 s
 handbag.sensor.tag.radiowaves.left.and.right.fill #1 @handbag.fill 52 8 71 70 A 87.5 43 52 145 215 w 1.45 #2 A 87.5 43 76 146 214 w 1.45 #1 A 87.5 43 52 -35 35 w 1.45 #2 A 87.5 43 76 -34 34 w 1.45
-hands.and.sparkles #2 @hand.raised 20 32 76 99 M 14 10 C 15.4 19.8 18.2 22.6 28 24 C 18.2 25.4 15.4 28.2 14 38 C 12.6 28.2 9.8 25.4 0 24 C 9.8 22.6 12.6 19.8 14 10 Z f #1 M 102 10 C 103.4 19.8 106.2 22.6 116 24 C 106.2 25.4 103.4 28.2 102 38 C 100.6 28.2 97.8 25.4 88 24 C 97.8 22.6 100.6 19.8 102 10 Z f #2 M 58 1 C 58.9 7.3 60.7 9.1 67 10 C 60.7 10.9 58.9 12.7 58 19 C 57.1 12.7 55.3 10.9 49 10 C 55.3 9.1 57.1 7.3 58 1 Z f
+hands.and.sparkles #2 @hand.raised 0 42 56 89 @hand.mirrored 59 42 56 89 #1 @sparkle 20 6 24 30 @sparkle 72 6 24 30 #2 @sparkle 50 0 16 20
 hands.and.sparkles.fill #2 @hand.raised.fill 20 32 76 99 M 14 10 C 15.4 19.8 18.2 22.6 28 24 C 18.2 25.4 15.4 28.2 14 38 C 12.6 28.2 9.8 25.4 0 24 C 9.8 22.6 12.6 19.8 14 10 Z f #1 M 102 10 C 103.4 19.8 106.2 22.6 116 24 C 106.2 25.4 103.4 28.2 102 38 C 100.6 28.2 97.8 25.4 88 24 C 97.8 22.6 100.6 19.8 102 10 Z f #2 M 58 1 C 58.9 7.3 60.7 9.1 67 10 C 60.7 10.9 58.9 12.7 58 19 C 57.1 12.7 55.3 10.9 49 10 C 55.3 9.1 57.1 7.3 58 1 Z f
 hands.clap =hand.wave
 hands.clap.fill #1 @hand.wave.fill 22 26 98 104 #2 M 26 10 L 34 24 M 58 4 L 60 20 M 90 6 L 84 20 w 0.9 M 6 40 L 18 46 M 133 40 L 122 48 w 0.9
@@ -1298,14 +1331,15 @@ hearingdevice.ear #2 @ear 0 0 75 104
 hearingdevice.ear.fill =ear.fill
 heart & 52 118 0 M 48.5 86 C 48.5 86 4.5 58 4.5 30 C 4.5 15 14.5 4.5 27 4.5 C 36 4.5 44 9.5 48.5 18 C 53 9.5 61 4.5 70 4.5 C 82.5 4.5 92.5 15 92.5 30 C 92.5 58 48.5 86 48.5 86 Z s $ 22 24 53 40
 heart.gauge.open #2 A 54.5 54.5 50.5 140 400 w 1.48 #1 @heart.fill 35 40 39 35
+heart.slash.circle #2 O 50 50 46 s #1 @heart.fill 29 32 42 38 M 30 23 L 75 74 z 0.9 M 27 24 L 73 76 w 0.55
 heart.text.clipboard #2 @clipboard 0 0 82 118 #1 @heart 24 36 34 30 M 20 80 H 62 M 20 95 H 50 w 0.54
 heart.text.clipboard.fill #3 @clipboard.fill 0 0 82 118 #1 i@heart 24 36 34 30 M 20 80 H 62 M 20 95 H 50 j
 heart.text.square #2 R 4 4 82 82 14 s #1 @heart.fill 18 20 30 27 #2 M 58 26 H 72 M 58 40 H 72 t #1 M 20 58 H 70 M 20 70 H 52 t
 heart.text.square.fill #3 R 0 0 90 90 18 f #1 i@heart.fill 18 20 30 27 M 58 26 H 72 M 58 40 H 72 M 20 58 H 70 M 20 70 H 52 j
 heat.element.windshield #2 @windshield.front 0 0 143 75 #1 M 30 36 C 34 28 40 28 44 36 C 48 44 54 44 58 36 C 62 28 68 28 72 36 C 76 44 82 44 86 36 C 90 28 96 28 100 36 C 104 44 108 44 112 36 w 0.8
 heat.waves & 53 75 0 M 16 92 C 0 70 34 50 20 28 Q 14 18 16 4 M 46 92 C 30 70 64 50 50 28 Q 44 18 46 4 M 76 92 C 60 70 94 50 80 28 Q 74 18 76 4 w 1.35
-heater.vertical #2 M 12 4 V 96 w 0.78 #1 M 35 4 V 96 w 0.78 #2 M 58 4 V 96 w 0.78 #1 M 81 4 V 96 M 104 4 V 96 M 12 20 H 104 M 12 80 H 104 w 0.78 #2 M 24 96 V 113 w 0.78 #1 M 92 96 V 113 w 0.78
-heater.vertical.fill #2 R 0 0 115 96 12 f M 22 12 V 84 M 40 12 V 84 M 58 12 V 84 M 76 12 V 84 M 94 12 V 84 z 0.75 M 22 96 V 112 M 93 96 V 112 w 0.72
+heater.vertical #2 R 4 4 44 109 10 s M 17 20 V 80 M 35 20 V 80 w 0.6 O 26 97 4.5 f #1 M 63 40 C 72 32 80 48 89 40 C 98 32 104 48 111 40 M 63 59 C 72 51 80 67 89 59 C 98 51 104 67 111 59 M 63 78 C 72 70 80 86 89 78 C 98 70 104 86 111 78 w 0.9
+heater.vertical.fill #2 R 0 0 52 117 12 f M 17 18 V 80 M 35 18 V 80 z 0.7 O 26 98 5 x #1 M 63 40 C 72 32 80 48 89 40 C 98 32 104 48 111 40 M 63 59 C 72 51 80 67 89 59 C 98 51 104 67 111 59 M 63 78 C 72 70 80 86 89 78 C 98 70 104 86 111 78 w 0.9
 helm O 59.5 59.5 30 s O 59.5 59.5 8 s M 59.5 4 V 50 M 59.5 69 V 115 M 4 59.5 H 50 M 69 59.5 H 115 M 20 20 L 53 53 M 66 66 L 99 99 M 99 20 L 66 53 M 53 66 L 20 99 s
 helmet M 8 80 C -4 30 26 4 58 4 C 94 4 110 34 109 64 H 62 L 56 94 H 24 C 14 94 10 88 8 80 Z M 62 64 L 54 40 H 104 w 0.77
 helmet.fill M 4 84 C -8 30 24 0 58 0 C 98 0 114 34 113 50 H 54 L 62 74 H 110 L 104 92 Q 102 98 96 98 H 20 Q 8 96 4 84 Z f M 46 42 H 116 V 74 H 56 Z x M 20 30 C 40 14 70 12 92 22 M 14 66 L 44 92 z 1.2
@@ -1332,7 +1366,7 @@ hourglass.bottomhalf.filled #0 @hourglass 0 0 57 91 #1 M 15 83 C 15 68 24 64 28.
 hourglass.tophalf.filled #0 @hourglass 0 0 57 91 #1 M 16 20 H 41 C 40 30 32 34 28.5 42 C 25 34 17 30 16 20 Z f
 house & 52 97 0 M 4.5 50 L 53 8 Q 58.5 3.5 64 8 L 112.5 50 M 19 42 V 86 Q 19 98.5 31 98.5 H 86 Q 98 98.5 98 86 V 42 s M 45 98 V 66 Q 45 61 50 61 H 67 Q 72 61 72 66 V 98 Z f M 87 9 H 97 V 32 L 87 24 Z f $ 36 42 45 42
 house.and.flag & 38 40 0 42 @house 0 18 108 89 @flag 114 26 43 81
-house.and.flag.fill @house.fill 0 22 102 85 @flag.fill 110 34 47 73
+house.and.flag.fill M 4 52 L 47 15 Q 51 12 55 15 L 98 52 s M 17 56 L 51 27 L 85 56 V 97 Q 85 107 75 107 H 27 Q 17 107 17 97 Z f M 39 110 V 74 H 63 V 110 Z x M 112 4 V 103 s M 112 6 C 124 -2 138 14 157 4 V 42 C 138 52 124 36 112 44 Z f
 house.bare M 4.5 50 L 53 8 Q 58.5 3.5 64 8 L 112.5 50 s M 19 42 V 86 Q 19 98.5 31 98.5 H 86 Q 98 98.5 98 86 V 42 s M 87 9 H 97 V 32 L 87 24 Z f
 house.circle #2 O 50 50 46 s #1 @house 23 22 54 48
 house.fill M 4.5 50 L 53 8 Q 58.5 3.5 64 8 L 112.5 50 s M 58.5 20 L 98 54 V 86 Q 98 98.5 86 98.5 H 31 Q 19 98.5 19 86 V 54 Z g 8 M 46 108 V 66 Q 46 62 50 62 H 67 Q 71 62 71 66 V 108 Z x M 87 9 H 97 V 32 L 87 24 Z f
@@ -1341,9 +1375,10 @@ house.lodge.fill M 4 54 L 102 5 Q 110 1 118 5 L 216 54 w 1.1 M 110 20 L 190 58 V
 hryvniasign & 48 40 0 U₴ 0 0 70 f
 humidifier R 4 24 82 67 14 s M 4 70 H 86 M 30 12 C 30 4 40 4 44 8 C 50 2 62 4 62 12 s
 humidifier.and.droplets #1 R 4 46 70 62 12 s M 4 86 H 74 s #2 @drop.fill 14 18 13 18 @drop.fill 33 0 13 20 @drop.fill 52 18 13 18
-humidifier.and.droplets.fill #1 R 5 46 68 62 12 f M 0 86 H 78 z 0.9 #2 @drop.fill 14 18 13 18 @drop.fill 33 0 13 20 @drop.fill 52 18 13 18
+humidifier.and.droplets.fill #1 R 0 30 79 82 14 f M -4 86 H 83 z 0.9 R 11 41 57 36 7 x #2 M 15.5 5 C 15.5 5 9.5 13 9.5 17 C 9.5 21 12 23 15.5 23 C 19 23 21.5 21 21.5 17 C 21.5 13 15.5 5 15.5 5 Z M 39.5 0 C 39.5 0 33.5 8 33.5 12 C 33.5 16 36 18 39.5 18 C 43 18 45.5 16 45.5 12 C 45.5 8 39.5 0 39.5 0 Z M 63.5 5 C 63.5 5 57.5 13 57.5 17 C 57.5 21 60 23 63.5 23 C 67 23 69.5 21 69.5 17 C 69.5 13 63.5 5 63.5 5 Z f
 humidifier.fill R 7 28 76 66 12 f M 4 66 H 88 z 0.9 #2 M 30 12 C 30 4 40 4 44 8 C 50 2 62 4 62 12 s
-humidity #2 M 26 4 C 26 4 5 30 5 46 C 5 60 14 68 26 68 C 38 68 47 60 47 46 C 47 30 26 4 26 4 Z s #1 %1/3 M 52 76 H 88 s %2/3 M 62 50 H 100 M 62 32 H 88 s %3/3 M 62 14 H 100 s
+humidity #2 M 4 10 C 18 0 30 20 44 10 C 58 0 70 20 84 10 Q 90 6 96 8 M 4 44 C 18 34 30 54 44 44 Q 50 40 55 41 M 4 78 C 18 68 30 88 44 78 Q 50 74 54 75 w 0.85 #1 M 89.5 31 C 89.5 31 71 54 71 69 C 71 81 79 88 89.5 88 C 100 88 108 81 108 69 C 108 54 89.5 31 89.5 31 Z s
+humidity.fill #2 M 4 10 C 18 0 30 20 44 10 C 58 0 70 20 84 10 Q 90 6 96 8 M 4 44 C 18 34 30 54 44 44 Q 50 40 55 41 M 4 78 C 18 68 30 88 44 78 Q 50 74 54 75 w 0.8 #1 M 89.5 26 C 89.5 26 67 54 67 70 C 67 83 77 92 89.5 92 C 102 92 112 83 112 70 C 112 54 89.5 26 89.5 26 Z f
 hurricane & 62 86 0 O 31 51 14 w 1.23 M 8 51 C 8 20 30 4 58 4 C 48 10 44 16 44 24 M 54 51 C 54 82 32 98 4 98 C 14 92 18 86 18 78 w 1.23
 hydrogen & 59 118 0 TH₂ 0 0 70 f
 icloud & 49 92 0 M 32 81 C 15 81 4 71 4 57 C 4 46 11 37 21 35 C 22 24 32 17 42 19 C 49 9 59 4 70 4 C 89 4 103 17 104 36 C 113 39 119 47 119 57 C 119 71 108 81 92 81 Z s $ 34 34 56 38
@@ -1453,6 +1488,7 @@ inset.left.half.filled.square.dashed.micro #2 @square.dashed 0 0 90 90 #1 R 20 2
 inset.left.half.square.dashed.micro #2 @square.dashed 0 0 90 90 #1 R 20 24 24 42 5 w 0.6
 inset.square.dashed.micro #2 @square.dashed 0 0 90 90 #1 R 26 26 38 38 5 w 0.6
 interface.window #1 R 7 7 101 76 11 i #2 R 4 4 107 82 14 s #1 M 4 25 H 111 s #2 O 16 15 3.6 f O 27 15 3.6 f O 38 15 3.6 f $ 28 34 60 42
+interface.window.badge.plus #2 R 26 4 113 88 13 s M 26 24 H 139 w 0.6 O 38 14 2.6 O 46.5 14 2.6 O 55 14 2.6 f #1 O 26 79.5 31 x O 26 79.5 26 f M 26 66 V 93 M 12.5 79.5 H 39.5 z 0.85
 interface.window.dashed #2 @rectangle.dashed 0 0 115 90 #1 O 20 20 4 f O 32 20 4 f O 44 20 4 f
 interface.window.on.rectangle #2 @rectangle.on.rectangle 0 0 121 98 #1 R 31 31 81 58 9 i M 28 47 H 116 s O 40 39.5 2.9 f O 49 39.5 2.9 f O 58 39.5 2.9 f
 interface.window.stack M 22 18 V 14 Q 22 4 34 4 H 102 Q 114 4 114 16 V 76 Q 114 88 102 88 H 100 s R 7 29 82 80 10 i R 4 26 88 86 13 s M 4 48 H 92 s O 18 37 3.5 f O 29 37 3.5 f
@@ -1513,12 +1549,14 @@ ivfluid.bag.fill #1l M 18 0 H 54 L 72 20 V 84 Q 72 102 54 102 H 18 Q 0 102 0 84 
 jacket & 46 82 0 @tshirt 0 0 129 107 M 64.5 14 V 102 w 1.14
 jacket.sensor.tag.radiowaves.left.and.right @jacket 58 14 59 58 A 87.5 43 52 145 215 s #2 A 87.5 43 74 148 212 s A 87.5 43 52 -35 35 s A 87.5 43 74 -32 32 s
 jacket.sensor.tag.radiowaves.left.and.right.fill #1 @jacket.fill 52 8 71 70 A 87.5 43 52 145 215 w 1.45 #2 A 87.5 43 76 146 214 w 1.45 #1 A 87.5 43 52 -35 35 w 1.45 #2 A 87.5 43 76 -34 34 w 1.45
+k & 65 92 0 M 4 4 V 68 M 46 4 L 6 44 M 20 32 L 48 68 w 1.13
 key & 51 77 0 O 32 32 28 s O 32 21 6 f M 25 58 V 108 L 33 117 L 46 104 L 39 95 L 46 88 L 39 80 V 58 s
 key.2.on.ring O 46 30 26 s O 30 74 14 s M 26 88 L 22 132 M 30 88 O 62 74 14 s M 66 88 L 72 132 s
 key.card #2 R 4 4 55 97 9 s #1 O 31.5 30 10 s M 31.5 40 V 78 H 40 M 31.5 66 H 38 s
 key.horizontal O 32 32 28 s O 21 32 6 f M 59 25 H 108 L 117 33 L 106 44 L 97 38 L 89 46 L 80 39 H 59 s
 key.radiowaves.forward @key 0 0 64 123 A 50 50 24 -45 45 w 0.82 #2 %1/2 A 50 50 42 -45 45 w 0.82 %2/2 A 50 50 58 -40 40 w 0.82
 keyboard R 4 4 115 69 13 s M 20 22 H 24 M 36 22 H 40 M 52 22 H 56 M 68 22 H 72 M 84 22 H 88 M 100 22 H 103 M 20 38 H 24 M 36 38 H 40 M 52 38 H 56 M 68 38 H 72 M 84 38 H 88 M 100 38 H 103 M 20 55 H 24 M 38 55 H 85 M 100 55 H 103 s
+keyboard.badge.eye #2 @keyboard 0 0 129 84 #1 h@eye.fill 90 45 67 43
 keyboard.chevron.compact.down @keyboard 0 0 123 77 M 42 90 L 61.5 99 L 81 90 s
 keyboard.chevron.compact.left @keyboard 34 0 123 77 M 16 20 L 6 38.5 L 16 57 s
 keyboard.onehanded.left =keyboard.onehanded.right |
@@ -1550,14 +1588,16 @@ lamp.floor.fill M 18 0 H 59 L 77 54 H 0 Z f M 38.5 54 V 112 M 14 114 H 63 w 1.1
 lamp.table M 18 4 H 57 L 71 46 H 4 Z M 37.5 46 V 66 C 18 74 18 98 26 112 H 49 C 57 98 57 74 37.5 66 w 0.84
 lamp.table.fill M 17 0 H 61 L 78 50 H 0 Z f M 28 56 H 50 C 68 74 68 98 58 118 H 20 C 10 98 10 74 28 56 Z f
 lane M 4 4 V 70 M 86 4 V 70 w 0.8 M 45 6 V 16 M 45 32 V 42 M 45 58 V 68 w 0.7 $ 20 12 50 50
+lane.bare M 4 4 V 70 M 86 4 V 70 w 0.75 M 45 3 V 8 M 45 66 V 71 w 0.6
 lanyardcard M 38 4 V 14 M 20 20 H 56 Q 72 20 72 34 V 88 Q 72 101 58 101 H 18 Q 4 101 4 88 V 34 Q 4 20 20 20 Z M 26 20 C 26 2 50 2 50 20 s E 38 46 9 10 f M 20 78 C 20 66 28 62 38 62 C 48 62 56 66 56 78 Z g 2
 lanyardcard.fill R 0 0 76 104 18 f M 30 13 H 46 z 0.8 E 38 48 7.5 8.5 x M 23 79 C 23 67 30 62 38 62 C 46 62 53 67 53 79 Z x
 laptopcomputer #3 R 24.1 7.7 92.9 61.2 7.3 i #1 M 20 60 V 16 Q 20 4 32 4 H 109 Q 121 4 121 16 V 60 M 4 64 H 137 V 67 Q 137 76 127 76 H 14 Q 4 76 4 67 Z s $ 34 14 73 42
 laptopcomputer.display.clean #2 @laptopcomputer 0 0 141 79 #1 M 56 19 C 57.5 29.5 60.5 32.5 71 34 C 60.5 35.5 57.5 38.5 56 49 C 54.5 38.5 51.5 35.5 41 34 C 51.5 32.5 54.5 29.5 56 19 Z f M 84 16 C 85 23 87 25 94 26 C 87 27 85 29 84 36 C 83 29 81 27 74 26 C 81 25 83 23 84 16 Z f
-larisign & 49 40 -2 U₾ 0 0 70 f
+larisign & 49 40 -2 & 49 40 -2 M 4 94 H 78 M 78 54 C 78 30 62 16 41 16 C 20 16 4 32 4 54 C 4 76 18 90 40 92 M 30 4 V 52 M 52 4 V 52 w 0.93
 lasso E 55 40 50 36 s M 24 68 C 10 74 14 92 28 90 C 44 86 36 66 22 68 M 26 90 C 24 100 16 106 6 106 s
 lasso.badge.sparkles @lasso 0 0 106 110 O 86 92 24 x @sparkles 62 66 49 52
 latch.2.case R 4 18 105 72 13 s M 36 18 V 14 Q 36 4 46 4 H 67 Q 77 4 77 14 V 18 M 4 46 H 109 M 28 40 V 56 M 85 40 V 56 s
+latch.2.case.fill R 0 16 113 78 13 f M 37 16 V 13 Q 37 4 46 4 H 67 Q 76 4 76 13 V 16 s M -4 48 H 22 M 40 48 H 73 M 91 48 H 117 M 31 38 V 58 M 82 38 V 58 z 0.9
 laurel.leading M 44 102 C 14 92 4 60 16 28 M 16 28 C 4 20 8 8 14 4 C 24 12 24 22 16 28 M 10 56 C -2 46 4 34 4 32 M 18 80 C 6 78 2 66 2 62 M 30 94 C 18 98 10 92 8 88 M 20 48 C 32 46 36 34 34 28 M 24 72 C 36 68 38 56 36 50 w 0.55
 laurel.trailing =laurel.leading |
 lb.button.roundedbottom.horizontal #2 M 12 4 H 101 Q 109 4 109 12 V 40 C 109 68 90 81 56.5 81 C 23 81 4 68 4 40 V 12 Q 4 4 12 4 Z s #1 TLB 56.5 40 34 f
@@ -1584,7 +1624,7 @@ light.min O 58 40 10 w 1.34 #2 M 20 40 H 22 M 94 40 H 96 M 31 14 L 32 15 M 85 14
 light.overhead.left M 84 4 C 44 4 30 20 26 40 H 96 C 96 20 92 4 84 4 Z s #2 M 24 58 L 8 84 M 52 58 L 44 84 M 80 58 V 84 s
 light.overhead.right =light.overhead.left |
 light.panel #2 R 4 4 112 24 8 w 1.28 #1 M 20 44 L 10 84 M 46 44 L 42 84 w 1.28 #2 M 74 44 L 78 84 w 1.28 #1 M 100 44 L 110 84 w 1.28
-light.panel.fill R 0 0 119 91 16 f M 18 22 H 101 z 0.7
+light.panel.fill #2 R 4 4 112 83 13 s #1 R 14 15 91 62 6 f
 light.recessed M 4 4 H 134 M 44 4 V 18 Q 44 28 54 28 H 84 Q 94 28 94 18 V 4 M 40 46 L 24 80 M 69 46 V 80 M 98 46 L 114 80 w 1.44
 light.recessed.3 M 4 4 H 134 M 16 4 V 20 H 36 V 4 M 59 4 V 20 H 79 V 4 M 102 4 V 20 H 122 V 4 M 26 38 V 60 M 69 38 V 60 M 112 38 V 60 s
 light.recessed.3.fill M 5 5 H 154 w 1.25 M 10 5 H 44 V 22 Q 44 34 34 34 H 20 Q 10 34 10 22 Z f M 62 5 H 96 V 22 Q 96 34 86 34 H 72 Q 62 34 62 22 Z f M 115 5 H 149 V 22 Q 149 34 139 34 H 125 Q 115 34 115 22 Z f M 27 52 V 88 M 79.5 52 V 88 M 132 52 V 88 w 1.3
@@ -1596,10 +1636,11 @@ light.ribbon.fill M 8 20 C 34 -6 50 48 76 20 C 92 5 104 7 116 17 M 8 55 C 34 29 
 light.strip.2 R 4 4 77 26 8 s R 4 92 77 26 8 s M 20 46 V 76 M 42 46 V 76 M 64 46 V 76 s
 light.tube.rays R 4 30 100 20 10 w 1.35 #2 %1/6 M 20 14 V 4 w 1.35 %2/6 M 54 14 V 4 w 1.35 %3/6 M 88 14 V 4 w 1.35 %4/6 M 20 66 V 76 w 1.35 %5/6 M 54 66 V 76 w 1.35 %6/6 M 88 66 V 76 w 1.35
 lightbulb & 53 103 0 M 20 76 C 20 62 4 54 4 34 C 4 16 16 4 32.5 4 C 49 4 61 16 61 34 C 61 54 45 62 45 76 Z M 22 88 H 43 M 26 100 H 39 s M 32.5 76 V 52 M 24 42 L 32.5 52 L 41 42 t
-lightbulb.2 #2 @lightbulb 0 0 60 107 #1 @lightbulb 46 12 54 95
+lightbulb.2 #2 @lightbulb 0 7 50 94 #1 h@lightbulb.fill 38 0 62 107 x@lightbulb.fill 38 0 62 107 @lightbulb 38 0 62 107
 lightbulb.fill M 18 74 C 18 60 2 54 2 33 C 2 14 15 2 32.5 2 C 50 2 63 14 63 33 C 63 54 47 60 47 74 Z f #2 M 22 86 H 43 M 26 99 H 39 s
 lightbulb.led M 4 50 C 4 22 14 4 32.5 4 C 51 4 61 22 61 50 C 61 66 52 72 50 84 H 15 C 13 72 4 66 4 50 Z M 20 98 H 45 M 26 110 H 39 M 15 70 H 50 s
-lightbulb.led.wide M 4 44 C 4 20 20 4 40 4 C 60 4 76 20 76 44 C 76 60 62 66 58 80 H 22 C 18 66 4 60 4 44 Z M 26 96 H 54 M 32 108 H 48 M 22 66 H 58 s
+lightbulb.led.wide #1 M 4 24 C 6 12 20 4 40 4 C 60 4 74 12 76 24 Z s #3 M 7 32 C 10 46 24 52 26 82 H 54 C 56 52 70 46 73 32 s #2 M 29 95 H 51 M 33 107 H 47 s
+lightbulb.led.wide.fill #1 M 0 23 C 2 8 18 0 40 0 C 62 0 78 8 80 23 Z f #3 M 3 29 H 77 C 74 50 60 56 58 86 H 22 C 20 56 6 50 3 29 Z f #2 M 29 95 H 51 M 33 107 H 47 s
 lightbulb.max @lightbulb 28 24 60 108 #2 M 57.5 4 V 10 M 14 22 L 20 28 M 101 22 L 95 28 M 4 64 H 12 M 111 64 H 103 s
 lightbulb.min @lightbulb 20 18 62 109 #2 M 51 4 V 8 M 8 20 L 12 24 M 94 20 L 90 24 M 4 54 H 9 M 98 54 H 93 s
 lightspectrum.horizontal #1y M 4 14 V 50 w 0.7 #1j M 20 4 V 60 w 0.91 #1g M 36 4 V 60 w 0.7 #1c M 52 4 V 60 w 0.7 #1b M 68 4 V 60 w 0.7 #1i M 84 14 V 50 w 0.7
@@ -1612,7 +1653,7 @@ lightswitch.on.square.fill #2 R 0 0 89 89 18 f #1 R 31 20 27 49 6 k 0.8 R 38 27 
 line.2.horizontal.decrease M 4 4 H 95 M 24 31 H 75 s
 line.3.crossed.swirl M 50 50 C 60 30 90 40 96 60 M 50 50 C 38 32 14 46 12 70 M 50 50 C 72 52 74 82 54 96 s O 50 50 5 f
 line.3.crossed.swirl.circle #2 O 50 50 46 w 1.34 #1 @line.3.crossed.swirl 17 17 66 66
-line.3.crossed.swirl.circle.fill #2 O 50 50 50 f #1 i@line.3.crossed.swirl 17 17 66 66
+line.3.crossed.swirl.circle.fill #2 O 50 50 50 f #1 i@line.3.crossed.swirl 12 12 76 76 A 50 50 44 100 170 A 50 50 44 -60 20 k 0.5
 line.3.horizontal & 57 84 0 80 M 4 4 H 95 M 4 25.5 H 95 M 4 47 H 95 s
 line.3.horizontal.decrease & 61 87 2 M 4 4 H 95 M 20 29.5 H 79 M 36 55 H 63 s
 line.diagonal M 4 74 L 74 4 w 1.48
@@ -1685,6 +1726,7 @@ macpro.gen3 M 10 16 H 91 V 108 H 10 Z M 24 16 V 4 H 77 V 16 M 18 108 V 119 M 83 
 macpro.gen3.server R 4 4 130 40 6 s O 28 24 6 s O 48 24 6 s O 68 24 6 s O 88 24 6 s O 108 24 6 s
 macstudio R 4 4 112 57 11 s M 16 42 H 46 t O 104 44 3.6 f
 magazine M 4 14 Q 4 4 14 4 H 60 Q 70 4 70 14 V 100 Q 70 110 60 110 H 14 Q 4 110 4 100 Z M 70 12 L 81 18 V 98 L 70 104 M 18 24 H 56 M 18 88 H 42 s
+magazine.fill R 0 0 72 114 10 f M 77 8 L 86 14 V 100 L 77 106 Z f M 14 20 H 58 z 1.5 M 14 78 H 58 M 14 92 H 40 z 0.8
 magicmouse R 4 4 52 102 26 s M 30 20 V 44 t
 magnifyingglass & 53 88 0 O 39 39 34.5 s M 66 67 L 89 90 w 1.7 $ 20 20 38 38
 magnifyingglass.circle #2 O 50 50 46 s #1 O 45 45 17 s M 58 58 L 71 71 s
@@ -1699,11 +1741,13 @@ map & 51 118 0 M 6 24 L 32 8 Q 35 6 38 8 L 64 22 Q 67 24 70 22 L 91 9 Q 98 5 98 
 mappin & 57 86 0 O 18 20 16 g 2 M 18 36 V 100 s
 mappin.and.ellipse & 52 77 0 O 47 16 14 g 3 M 47 30 V 82 s #2 M 30 64 C 12 68 4 74 4 82 C 4 94 24 104 47 104 C 70 104 90 94 90 82 C 90 74 82 68 64 64 s
 mappin.and.ellipse.circle #2 @circle 0 0 100 100 #1 @mappin.and.ellipse 30 22 40 50
+mappin.slash.circle #2 O 50 50 46 s #1 O 50 33 12 f M 50 44 V 76 w 0.7 M 30 23 L 75 74 z 0.9 M 27 24 L 73 76 w 0.55
 medal M 8 4 L 34 42 M 85 4 L 59 42 M 34 4 L 46.5 24 L 59 4 s O 46.5 74 33 s O 46.5 74 16 t
 medal.fill M 20 0 H 38 L 56 32 L 50 37 L 40 37 Z f M 73 0 H 55 L 49 11 L 60 32 L 70 34 L 92 4 Q 93 0 88 0 Z f O 46.5 74 36 f O 46.5 74 20 x O 46.5 74 12 f
 medal.star M 18 4 L 28 42 M 52 4 L 42 42 w 1.55 O 35 74 33 w 1.55 @star.fill 20 58 30 29
 mediastick R 0 0 99 50 12 f R 95 7 34 36 5 f M 101 4 V 46 z 0.5
 medical.thermometer M 72 12 C 84 0 106 20 94 34 L 46 82 L 22 84 L 24 60 Z M 24 84 L 4 103 M 50 46 L 60 56 M 62 34 L 72 44 s
+medical.thermometer.fill M 91 18 L 38 71 w 4.3 M 42 67 L 21 88 w 2.5 M 20 89 L 4 105 w 1 M 52 57 L 80 29 z 1.1
 megaphone M 10 36 L 92 5 V 88 L 10 66 Z M 24 72 L 28 90 C 30 102 52 100 50 84 L 48 78 M 93 34 C 108 38 108 56 93 60 M 30 30 V 71 s
 megaphone.fill M 34 27 L 92 4 V 90 L 34 72 Z g 4 M 6 38 L 26 30 V 70 L 6 64 Z g 4 M 26 74 L 30 90 C 32 102 54 100 52 84 L 50 80 M 97 34 C 110 38 110 56 97 60 s
 memories A 60 50 45 -165 150 s M 0 34 L 24 38 L 9 57 Z g 3 M 50 28 L 84 50 L 50 72 Z g 4
@@ -1711,23 +1755,29 @@ memorychip R 4 16 97 52 9 s M 20 4 V 15 M 36 4 V 15 M 52 4 V 15 M 69 4 V 15 M 85
 menubar.arrow.down.rectangle #2 R 4 4 107 82 14 s R 7 7 101 14 5 f #1 M 57.5 36 V 70 M 43 55 L 57.5 70 L 72 55 s
 menubar.arrow.up.rectangle #2 R 4 4 107 82 14 s R 7 7 101 14 5 f #1 M 57.5 70 V 36 M 43 51 L 57.5 36 L 72 51 s
 menubar.dock.rectangle #2 R 4 4 107 82 14 s #1 R 7 7 101 15 5 f R 27 62 61 13 4 f
+menubar.dock.rectangle.badge.record #2 @menubar.dock.rectangle 0 0 121 96 #1 O 116.5 79.5 31 x O 116.5 79.5 26.5 f O 116.5 79.5 16.5 z 0.65
 menubar.rectangle R 4 4 107 82 14 s M 4 22 H 111 s
 menucard M 12 4 H 69 Q 77 4 77 12 V 98 Q 77 106 69 106 H 12 Q 4 106 4 98 V 12 Q 4 4 12 4 Z s M 22 28 H 58 M 22 46 H 58 M 22 64 H 58 M 22 82 H 42 t
+menucard.fill R 0 0 78 112 12 f M 17 27 H 61 z 1.7 M 17 51 H 61 M 17 69 H 61 M 17 87 H 46 z 1.25
 message & 47 118 0 M 4 44 C 4 19 25 4 57 4 C 89 4 110 19 110 44 C 110 69 89 84 57 84 C 52 84 47 83.6 42 82.7 C 36 87 29 91 22 91 C 17 91 17 87 19 84 C 21 81 22 78 22 74 C 11 67 4 57 4 44 Z s $ 26 22 62 44
+message.badge.waveform #2 @message 0 0 120 102 #1 R 79 61 64 58 14 x M 86 84 V 95 M 98 74 V 105 M 110 68.5 V 110 M 122 78 V 101 M 134 84 V 95 w 0.75
 metronome M 30 4 H 62 L 88 78 Q 90 89 78 89 H 24 Q 12 89 14 78 L 30 4 Z M 16 66 H 84 M 50 66 L 98 20 s
+metronome.fill M 28 6 Q 30 0 36 0 H 55 Q 61 0 63 6 L 90 80 Q 93 93 80 93 H 11 Q -2 93 1 80 Z f M 10 68 H 82 z 0.8 M 46 68 L 103 16 z 2.3 M 46 66 L 103 14 s O 82 33 6.5 f
 microbe & 55 50 0 O 55 55 33 w 0.66 M 89 55 104 55 M 79 79 89.6 89.6 M 55 89 55 104 M 31 79 20.4 89.6 M 21 55 6 55 M 31 31 20.4 20.4 M 55 21 55 6 M 79 31 89.6 20.4 w 0.66 O 46 46 6 f O 66 54 5 f O 52 68 6 f
 microphone & 55 58 0 R 20 4 30 64 15 s M 4 44 V 52 C 4 72 16 84 35 84 C 54 84 66 72 66 52 V 44 M 35 84 V 101 M 18 101 H 52 s
 microphone.and.signal.meter @microphone 0 0 66 104 %1/4 M 82 86 H 92 s %2/4 M 82 64 H 94 s %3/4 M 82 42 H 97 s %4/4 M 82 20 H 99 s
 microphone.dynamic.on.stand & 51 68 0 O 74 28 24 s M 52 18 L 58 44 L 84 50 t M 50 30 L 8 86 Q 2 96 10 97 Q 13 98 17 94 L 72 52 s
 microphone.fill R 20 4 30 64 15 g 8 M 4 44 V 52 C 4 72 16 84 35 84 C 54 84 66 72 66 52 V 44 M 35 84 V 101 M 18 101 H 52 s
+microphone.slash.circle #2 O 50 50 46 s #1 R 42 23 16 31 8 f M 33 48 V 51 C 33 61 40 67 50 67 C 60 67 67 61 67 51 V 48 M 50 67 V 76 M 41 76 H 59 w 0.55 M 30 23 L 75 74 z 0.9 M 27 24 L 73 76 w 0.55
 microwave R 4 4 112 68 12 s R 18 18 62 40 6 s O 98 24 3.6 f O 98 38 3.6 f O 98 52 3.6 f
-millsign & 49 40 0 U₥ 0 0 70 f
+millsign & 49 40 0 & 49 40 0 M 5 87 V 32 M 5 46 C 10 28 35 26 35.5 46 V 87 M 35.5 46 C 40 28 66 26 66 46 V 87 w 1.1 M 56 4 L 14 109 w 0.8
 minus & 58 111 0 M 4 5 L 77 5 s
 minus.forwardslash.plus M 4 24 H 44 M 78 8 L 14 84 M 68 50 V 88 M 48 69 H 88 w 0.68
 minus.magnifyingglass #2 @magnifyingglass 0 0 95 96 #1 M 24 39 H 54 s
 minus.plus.and.fluid.batteryblock =batteryblock
 minus.plus.batteryblock =batteryblock
 minus.plus.batteryblock.exclamationmark #2 M 4 26 Q 4 14 16 14 H 99 Q 111 14 111 26 V 68 Q 111 80 99 80 H 16 Q 4 80 4 68 Z M 20 14 V 4 H 36 V 14 M 79 14 V 4 H 95 V 14 M 20 46 H 42 M 73 46 H 95 M 84 35 V 57 w 0.8 #1 M 57.5 31 V 51 w 1.1 O 57.5 64 5.5 f
+minus.plus.batteryblock.exclamationmark.fill #3 R 0 24 115 72 14 f R 13 15 25 14 4 f R 77 15 25 14 4 f M 16 58 H 38 M 77 58 H 99 M 88 47 V 69 z 1 #1 M 57.5 2 V 48 z 2.5 O 57.5 68 11.5 x M 57.5 6 V 47 w 1.4 O 57.5 68 7 f
 minus.plus.batteryblock.stack =batteryblock.stack
 mirror.side.left #3 R 22.5 8.7 86.9 56 6.7 i #1 M 30 14 C 50 2 100 2 122 12 Q 132 16 132 28 V 48 Q 132 62 118 62 H 44 C 28 62 18 50 20 34 Q 20 20 30 14 Z M 98 62 V 71 H 126 s
 mirror.side.right =mirror.side.left |
@@ -1763,6 +1813,7 @@ moped O 24 80 14 s O 114 80 14 s M 38 80 H 92 C 92 60 104 48 112 44 L 100 6 H 84
 mosaic R 4 4 36 50 6 s R 50 4 36 26 6 s R 4 64 36 22 6 s R 50 40 36 46 6 s
 motorcycle O 28 70 24 s O 136 70 24 s M 28 70 L 52 38 H 104 L 136 70 M 52 70 H 96 L 116 26 L 106 8 H 90 M 30 30 H 56 L 66 40 C 78 20 96 22 110 34 s
 mount M 47 4 L 90 48 H 4 Z M 47 48 V 86 M 14 110 C 20 92 74 92 80 110 Z s
+mount.fill M 39 4 Q 45.5 -3 52 4 L 88 46 Q 94 56 82 56 H 9 Q -3 56 3 46 Z f M 45.5 56 V 84 w 1.7 M 0 114 C 4 78 87 78 91 114 Z f
 mountain.2 & 38 40 -2 M 4 74 L 50 14 Q 56 6 62 14 L 88 50 L 106 28 Q 112 20 118 28 L 166 74 Q 170 82 162 82 H 12 Q 0 82 4 74 Z s M 36 34 L 46 44 L 56 34 L 66 44 L 76 34 t
 mouth M 4 30 C 24 4 48 2 58 12 C 68 2 92 4 112 30 C 92 62 24 62 4 30 Z M 4 30 C 30 26 86 26 112 30 s
 move.3d M 46 56 V 8 M 46 56 L 8 84 M 46 56 L 90 78 M 34 18 L 46 5 L 58 18 M 8 68 L 5 86 L 24 86 M 74 82 L 92 80 L 86 62 s
@@ -1835,13 +1886,13 @@ peacesign O 50 50 46 s M 50 4 V 96 M 50 50 L 18 82 M 50 50 L 82 82 s
 pedal.accelerator #2 M 14 4 H 50 Q 58 4 59 14 L 66 96 Q 66 108 56 108 H 12 Q 4 108 5 96 L 6 14 Q 6 4 14 4 Z s #1 M 22 28 H 46 M 20 50 H 50 M 20 72 H 52 s
 pedal.brake #2 M 12 4 H 85 Q 93 4 92 12 L 86 66 Q 84 81 72 81 H 25 Q 13 81 11 66 L 5 12 Q 4 4 12 4 Z s #1 M 30 24 V 62 M 48.5 24 V 62 M 67 24 V 62 s
 pedal.clutch =pedal.brake
-pedestrian.gate.closed #2 R 0 6 22 97 5 f R 95 6 22 97 5 f #1 R 26 12 65 84 4 f M 42 22 V 86 M 58.5 22 V 86 M 75 22 V 86 z 0.6
-pedestrian.gate.open #2 R 0 6 22 97 5 f R 95 6 22 97 5 f #1 M 27 12 L 52 2 V 84 L 27 96 Z f
+pedestrian.gate.closed #2 M 3 100 V 13 Q 3 3 13 3 H 104 Q 114 3 114 13 V 100 w 0.72 #1 R 16 16 85 80 5 f O 90 57 5.5 x
+pedestrian.gate.open #2 M 3 100 V 13 Q 3 3 13 3 H 104 Q 114 3 114 13 V 100 w 0.72 #1 M 55 15 Q 55 9 61 11 L 96 23 Q 102 25 102 31 V 88 Q 102 95 96 93 L 61 80 Q 55 78 55 72 Z f O 93 62 4.5 x
 pencil & 60 71 0 M 5 74 L 10 55 L 58 7 Q 62 3 66 7 L 72 13 Q 76 17 72 21 L 24 69 Z M 49 16 L 63 30 t
 pencil.and.list.clipboard #2 @list.clipboard 0 0 82 118 #1 @pencil 46 12 50 52
 pencil.and.outline @pencil 24 0 77 80 #2 M 62 88 C 50 100 24 100 14 88 C 2 76 2 56 12 44 M 30 30 C 24 32 18 36 14 42 s
 pencil.and.ruler M 72 6 L 81 15 L 26 84 L 14 90 L 14 76 Z w 1.33 M 4 24 L 18 6 L 81 86 L 67 104 Z h w 1.33 M 28 20 L 20 30 M 41 36 L 31 48 M 54 53 L 46 63 M 67 70 L 57 82 w 1.06
-pencil.and.ruler.fill #1 M 0 9 Q 0 0 9 0 H 24 Q 33 0 33 9 V 13 H 0 Z f M 0 19 H 33 V 78 L 19 107 Q 16.5 111 14 107 L 0 78 Z f #2 R 46 0 38 109 7 f M 42 20 H 62 M 42 37 H 56 M 42 54 H 62 M 42 71 H 56 M 42 88 H 62 z 0.7
+pencil.and.ruler.fill #1 M 0 9 Q 0 0 9 0 H 21 Q 30 0 30 9 V 13 H 0 Z f M 0 19 H 30 V 78 L 17.5 106 Q 15 111 12.5 106 L 0 78 Z f #2 R 49 0 36 109 7 f M 45 18 H 66 M 45 32.5 H 60 M 45 47 H 66 M 45 61.5 H 60 M 45 76 H 66 M 45 90.5 H 60 z 0.85
 pencil.and.scribble @pencil 50 0 76 78 #2 M 4 60 C 14 40 30 34 30 48 C 30 62 14 66 20 76 C 28 86 44 66 52 74 C 58 82 70 84 84 80 s
 pencil.line M 5 72 L 10 54 L 56 8 Q 60 4 64 8 L 69 13 Q 73 17 69 21 L 23 67 Z M 48 16 L 61 29 t #2 M 36 76 H 92 s
 pencil.slash #2 @pencil 4 2 90 92 M 12 12 L 86 86 z 3 #1 M 12 12 L 86 86 s
@@ -1862,7 +1913,7 @@ person.and.arrow.left.and.arrow.right.outward @person 32 0 65 90 M 4 45 H 26 M 1
 person.and.background.dotted @person.fill 16 8 84 91 #2 O 4 4 3.5 O 4 22 3.5 O 4 40 3.5 O 4 58 3.5 O 4 76 3.5 O 4 94 3.5 O 22 4 3.5 O 22 94 3.5 O 94 4 3.5 O 94 94 3.5 O 112 4 3.5 O 112 22 3.5 O 112 40 3.5 O 112 58 3.5 O 112 76 3.5 O 112 94 3.5 f
 person.and.background.striped.horizontal @person.fill 17 6 84 91 #2 M 4 6 H 30 M 87 6 H 113 M 4 26 H 26 M 91 26 H 113 M 4 46 H 28 M 89 46 H 113 M 4 66 H 12 M 105 66 H 113 M 4 86 H 10 M 107 86 H 113 w 0.95
 person.bust & 50 40 -2 56 M 30 50 C 22 42 20 32 20 24 C 20 12 30 4 43 4 C 56 4 66 12 66 24 C 66 32 64 42 56 50 V 60 C 70 64 82 72 82 92 C 82 98 78 101 72 101 H 14 C 8 101 4 98 4 92 C 4 72 16 64 30 60 Z w 1.42
-person.bust.fill M 31 54 C 22 44 19 34 19 24 C 19 9 29 0 42.5 0 C 56 0 66 9 66 24 C 66 34 63 44 54 54 V 60 C 72 64 85 74 85 95 Q 85 104 76 104 H 9 Q 0 104 0 95 C 0 74 13 64 31 60 Z f
+person.bust.fill E 42.5 24 20 24 f M 33 46 H 52 V 56 C 74 60 85 70 85 89 H 0 C 0 70 11 60 33 56 Z f M 22 100 H 63 s
 person.checkmark.and.xmark #2 @person 0 0 82 91 #1 M 96 24 L 106 34 L 124 12 M 100 58 L 122 80 M 122 58 L 100 80 s
 person.checkmark.and.xmark.rtl @person 0 0 82 91 M 96 24 L 106 34 L 124 12 M 100 58 L 122 80 M 122 58 L 100 80 s
 person.circle #2 O 50 50 46 s #1 @person 27 23 46 50
@@ -1929,6 +1980,7 @@ photo.artframe & 51 69 0 R 4 4 107 82 4 s #2 R 19 19 77 52 3 t #1 O 38 33 5 f M 
 photo.fill R 4.5 4.5 106 82 14 g 8 O 35 32 9.5 x M 10 76 L 33 55 Q 38 50 43 55 L 55 66 L 77 45 Q 82 40 87 45 L 105 62 V 70 Q 105 80 95 80 H 20 Q 10 80 10 76 Z x
 photo.on.rectangle #2 @rectangle.on.rectangle 0 0 121 99 #1 O 52 48 7.5 f M 30 82 L 54 65 Q 58 62 62 65 L 72 74 L 90 57 Q 94 53 98 57 L 115 73 V 84 Q 115 94 105 94 H 40 Q 30 94 30 84 Z f
 photo.on.rectangle.angled #0 @rectangle.on.rectangle.angled 0 0 124 102 #1 O 53 56 7 f M 32 86 L 56 68 Q 60 65 64 68 L 74 78 L 92 61 Q 96 57 100 61 L 119 76 V 88 Q 119 98 109 98 H 42 Q 32 98 32 88 Z f
+photo.on.rectangle.angled.fill #2 M 19 79 L 14 77.5 Q 2 74 5 62 L 17 17 Q 20 2 34 5.5 L 87 19 Q 98 22 99 34 w 1.1 #1 R 29 28 103 83 14 h f O 55 50 7 x M 37 99 L 58 82 Q 63 78 68 82 L 78 90 L 100 72 Q 105 68 110 72 L 124 84 V 94 Q 124 103 115 103 H 46 Q 37 103 37 99 Z x
 photo.stack @rectangle.stack 0 0 102 108 O 28 56 7.5 f M 6 90 L 32 71 Q 36 68 40 71 L 50 81 L 68 63 Q 72 60 76 63 L 96 78 V 94 Q 96 104 86 104 H 16 Q 6 104 6 94 Z f
 pi & 64 85 0 M 4 14 C 6 6 12 4 20 4 H 74 M 27 5 C 27 30 24 50 14 66 M 54 5 V 52 C 54 64 64 68 72 60 s
 pianokeys R 4 4 110 84 10 s M 31 50 V 88 M 59 50 V 88 M 87 50 V 88 s R 24 4 14 46 2 f R 52 4 14 46 2 f R 80 4 14 46 2 f
@@ -1936,6 +1988,7 @@ pianokeys.inverse R 0 0 115 90 14 f M 31 50 V 86 M 59 50 V 86 M 87 50 V 86 y R 2
 pill & 51 92 0 M 52 14 C 64 2 78 2 87 9 C 94 18 94 32 82 44 L 44 82 C 32 94 18 94 9 87 C 2 78 2 64 14 52 Z M 33 33 L 63 63 s
 pill.fill #1v M 48 14 L 30 32 L 64 66 L 82 48 C 96 34 96 20 87 9 C 76 0 62 0 48 14 Z f #1t M 25 37 L 59 71 L 48 82 C 34 96 20 96 9 87 C 0 76 0 62 14 48 Z f
 pills & 50 57 0 #2 O 86 72 27 s M 69 54 L 103 90 s #1 M 46 12 C 54 2 66 2 73 9 C 80 16 80 28 72 36 L 36 72 C 28 80 16 80 9 73 C 2 66 2 54 12 46 Z M 28 30 L 54 54 s
+pills.fill #1 M 20.8 60 L 60 21 w 5.2 M 26 27 L 54 55 z 0.6 #2 O 91.5 74.5 25.5 f M 74 60 L 109 89 z 0.7
 pin & 48 118 0 M 16 5 H 60 M 24 6 L 27 42 Q 5 54 5 71 H 71 Q 71 54 49 42 L 52 6 M 38 72 V 110 s
 pin.fill M 16 5 H 60 s M 24 6 L 27 42 Q 5 54 5 71 H 71 Q 71 54 49 42 L 52 6 Z g 8 M 38 72 V 110 s
 pip #2 M 50 84 H 18 Q 4 84 4 70 V 18 Q 4 4 18 4 H 94 Q 108 4 108 18 V 42 s #1 R 64 56 58 42 9 s
@@ -1950,8 +2003,8 @@ pizza.slice M 8 22 C 30 0 92 0 114 22 L 61 118 Z M 18 40 C 40 24 82 24 104 40 s 
 pizza.slice.fill M 4 18 C 28 -6 84 -6 108 18 Q 110 24 106 26 C 80 8 32 8 6 26 Q 2 24 4 18 Z f M 11 36 C 34 20 78 20 101 36 L 56 112 Z g 4 O 46 48 7 x O 68 54 7 x O 56 78 5 x
 pl.button.horizontal #2 R 4 4 112 80 22 s #1 TPL 60 44 34 f
 placeholdertext.fill R 0 0 62 89 12 f TA 31 44 30 x
-platter.2.filled.ipad #2 R 4 4 74 102 12 s #1 R 15 25 52 23 6 f R 15 62 52 23 6 f
-platter.2.filled.ipad.landscape =platter.2.filled.ipad >
+platter.2.filled.ipad #2 R 4 4 74 102 12 w 0.9 #1 R 19 26 44 25 6 R 19 59 44 25 6 f
+platter.2.filled.ipad.landscape #2 R 4 4 107 82 12 s #1 R 17 33 37.5 24 6 R 60 33 37.5 24 6 f
 platter.2.filled.iphone #2 R 4 4 55 95 13 s #1 R 15 20 33 27 6 f R 15 56 33 27 6 f
 platter.2.filled.iphone.landscape =platter.2.filled.iphone >
 platter.bottom.applewatch.case #2 R 4 4 72 88 20 s #1 R 18 58 44 20 7 f
@@ -2002,6 +2055,7 @@ point.topright.arrow.triangle.backward.to.point.bottomleft.scurvepath O 66 20 15
 point.topright.arrow.triangle.backward.to.point.bottomleft.scurvepath.fill O 66 20 20 f #2 M 48 20 C 2 20 84 88 42 88 w 1.35 M 40 68 L 0 88 L 40 108 Z f
 point.topright.filled.arrow.triangle.backward.to.point.bottomleft.scurvepath O 66 20 20 f #2 M 48 20 C 2 20 84 88 42 88 w 1.35 M 40 68 L 0 88 L 40 108 Z f
 pointer.arrow & 55 110 0 M 4 6 V 71 Q 4 77 9 72 L 20 61 L 33 94 L 43 90 L 30 57 H 46 Q 52 57 48 52 L 9 6 Q 4 0 4 6 Z g 3
+pointer.arrow.and.square.on.square.dashed #2 @square.on.square.dashed 0 0 112 109 #1 h@pointer.arrow 86 64 34 60
 pointer.arrow.click M 40 38 L 58 88 L 66 70 L 84 88 L 92 80 L 74 62 L 90 56 Z t #2 A 40 38 34 120 330 t A 40 38 17 120 320 w 0.6
 pointer.arrow.click.2 #2 @pointer.arrow.click 0 0 100 100 #1 A 42 42 38 120 330 w 1.39
 pointer.arrow.ipad & 66 118 0 M 0 9 Q 0 -3 10 4 L 60 46 Q 69 55 57 58 L 38 61 Q 31 62 28 68 L 17 84 Q 8 92 5 80 Z f
@@ -2018,7 +2072,7 @@ powermeter #2 A 54 54 50 145 395 s #1 M 54 58 V 30 s O 54 58 8 f M 20 62 H 28 t 
 poweroff O 50 50 45 s
 poweron M 4 4 V 90 s
 poweroutlet.strip #2 R 4 4 183 49 13 s #1 M 28 20 V 37 M 42 20 V 37 M 72 20 V 37 M 86 20 V 37 M 116 20 V 37 M 130 20 V 37 s #2 O 162 28.5 5 f
-poweroutlet.strip.fill #2 R 0 0 191 55 16 f #1 M 30 17 V 38 M 46 17 V 38 M 74 17 V 38 M 90 17 V 38 M 118 17 V 38 M 134 17 V 38 k 1.15 O 164 27.5 8 i
+poweroutlet.strip.fill #3 R 0 0 191 56 16 f #1 O 30 28 16 O 75.5 28 16 O 121 28 16 k 0.9 M 25 22 V 34 M 35 22 V 34 M 70.5 22 V 34 M 80.5 22 V 34 M 116 22 V 34 M 126 22 V 34 k 0.6 #3 M 164 19 V 37 z 1
 poweroutlet.type.a & 53 54 0 #2 R 4 4 97 76 13 s #1 M 38 28 V 56 M 67 28 V 56 s
 poweroutlet.type.b & 51 118 0 #2 R 4 4 85 82 13 s #1 M 32 24 V 42 M 61 24 V 42 s A 46.5 62 9 180 360 s M 37.5 62 V 70 H 55.5 V 62 s
 poweroutlet.type.c & 50 81 0 #2 O 50 50 46 s #1 O 33 50 8.5 f O 67 50 8.5 f
@@ -2062,6 +2116,7 @@ purchased & 59 59 0 O 35.5 35.5 31.5 w 0.75 M 23 36 L 32 46 L 48 25 w 0.75 M 10 
 puzzlepiece M 4 30 Q 4 18 16 18 H 46 C 38 8 44 4 56 4 C 68 4 74 8 66 18 H 94 Q 106 18 106 30 V 44 C 122 36 140 40 140 54 C 140 68 122 72 106 64 V 78 Q 106 90 94 90 H 70 C 76 78 70 72 56 72 C 42 72 36 78 42 90 H 16 Q 4 90 4 78 V 64 C 18 70 28 66 28 54 C 28 42 18 38 4 44 Z s
 puzzlepiece.extension M 30 24 V 16 Q 30 4 42 4 H 54 M 30 24 C 24 20 4 18 4 34 C 4 50 24 48 30 44 V 78 Q 30 90 42 90 H 58 C 52 78 56 68 68 68 C 80 68 84 78 78 90 H 96 Q 108 90 108 78 V 60 C 114 64 116 60 116 50 C 116 40 112 38 108 42 V 16 Q 108 4 96 4 H 80 C 84 16 80 24 68 24 C 56 24 50 16 54 4 s
 puzzlepiece.extension.fill M 30 24 V 16 Q 30 4 42 4 H 54 C 50 16 56 24 68 24 C 80 24 84 16 80 4 H 96 Q 108 4 108 16 V 42 C 112 38 116 40 116 50 C 116 60 112 62 108 58 V 78 Q 108 90 96 90 H 78 C 84 78 80 68 68 68 C 56 68 52 78 58 90 H 42 Q 30 90 30 78 V 44 C 24 48 4 50 4 34 C 4 18 24 20 30 24 Z g 4
+puzzlepiece.fill M 12 18 H 36 C 43 18 44 14 42 11 C 36 4 42 0 52 0 C 62 0 68 4 62 11 C 60 14 61 18 68 18 H 92 Q 104 18 104 30 V 41 C 104 46 108 47 112 43 C 124 34 141 39 141 55 C 141 71 124 77 112 67 C 108 64 104 65 104 70 V 82 Q 104 94 92 94 H 70 C 63 94 62 90 65 86 C 71 76 62 71 52 71 C 42 71 33 76 39 86 C 42 90 41 94 34 94 H 12 Q 0 94 0 82 V 72 C 0 66 4 65 8 68 C 18 75 27 68 27 56 C 27 44 18 37 8 44 C 4 47 0 46 0 40 V 30 Q 0 18 12 18 Z f
 pyramid M 50 4 L 96 74 L 58 104 Q 54 107 50 104 L 4 74 Z M 50 4 L 54 104 s
 qrcode R 4 4 30 30 5 s R 56 4 30 30 5 s R 4 56 30 30 5 s R 14.5 14.5 9 9 1 f R 66.5 14.5 9 9 1 f R 14.5 66.5 9 9 1 f R 52 52 10 10 1 f R 66 66 10 10 1 f R 80 52 10 10 1 f R 52 80 10 10 1 f R 80 80 10 10 1 f
 qrcode.viewfinder #2 @viewfinder 0 0 96 96 #1 R 25 25 17 17 3 w 0.7 #2 R 54 25 17 17 3 w 0.7 R 25 54 17 17 3 w 0.7 #1 R 51 51 7 7 1 f #2 R 67 51 7 7 1 f #1 R 59 59 7 7 1 f #2 R 51 67 7 7 1 f R 67 67 7 7 1 f
@@ -2112,11 +2167,12 @@ rectangle.bottomhalf.filled R 4 4 107 83 14 s M 4 45.5 V 73 Q 4 87 18 87 H 97 Q 
 rectangle.compress.vertical M 52.5 4 V 34 M 38 22 L 52.5 36 L 67 22 M 52.5 117 V 87 M 38 99 L 52.5 85 L 67 99 s #2 M 4 50 H 101 M 4 71 H 101 s
 rectangle.connected.to.line.below R 4 4 81 62 12 s M 44.5 66 V 90 M 4 102 H 85 s O 44.5 101 6 f
 rectangle.dashed M 4 26 V 18 Q 4 4 18 4 H 26 M 42 4 H 73 M 89 4 H 97 Q 111 4 111 18 V 26 M 111 38 V 52 M 111 64 V 72 Q 111 86 97 86 H 89 M 73 86 H 42 M 26 86 H 18 Q 4 86 4 72 V 64 M 4 52 V 38 s $ 30 24 55 42
+rectangle.dashed.badge.record #2 @rectangle.dashed 0 0 121 96 #1 O 116.5 79.5 31 x O 116.5 79.5 26.5 f O 116.5 79.5 16.5 z 0.65
 rectangle.expand.diagonal M 46 80 H 18 Q 4 80 4 66 V 18 Q 4 4 18 4 H 102 Q 116 4 116 18 V 44 s #2 M 66 52 L 112 80 M 62 66 V 50 H 80 s #1 M 114 66 V 80 H 98 s
 rectangle.expand.vertical #2 M 55 34 V 5 t #1 M 42 17 L 55 4 L 68 17 t #2 M 55 82 V 111 t #1 M 42 99 L 55 112 L 68 99 t #2 R 4 46 102 24 6 t
 rectangle.fill.on.rectangle.angled.fill #2 M 20 64 L 15 63 Q 4 60 7 48 L 17 15 Q 21 2 33 5 L 92 20 Q 101 22 102 30 H 48 Q 24 30 20 54 Z g 8 #1 R 34 38 86 61 13 g 8
 rectangle.fill.on.rectangle.fill & 46 77 0 #2 M 22 66 H 17 Q 4 66 4 53 V 17 Q 4 4 17 4 H 79 Q 92 4 92 16 H 41 Q 22 16 22 37 Z g 8 #1 R 32 28 85 67 13 g 8
-rectangle.filled.and.hand.point.up.left #2 R 0 0 100 68 12 f #1 h@hand.point.up.left.fill 52 34 72 78
+rectangle.filled.and.hand.point.up.left #2 R 0 0 98 81 13 f #1 h@hand.point.up.left.fill 36 15 89 98 x@hand.point.up.left.fill 36 15 89 98 @hand.point.up.left 36 15 89 98
 rectangle.grid.1x2 R 4 4 97 34 8 s R 4 52 97 34 8 s
 rectangle.grid.1x3 R 4 4 97 20 6 s R 4 36 97 20 6 s R 4 68 97 20 6 s
 rectangle.grid.2x2 R 4 4 44 34 7 s R 61 4 44 34 7 s R 4 52 44 34 7 s R 61 52 44 34 7 s
@@ -2191,9 +2247,9 @@ road.lanes.curved.left M 4 4 C 30 8 46 40 44 69 M 60 4 C 84 20 96 44 100 69 M 32
 road.lanes.curved.right =road.lanes.curved.left |
 robotic.vacuum M 4 36 C 4 14 28 4 55.5 4 C 83 4 107 14 107 36 V 48 Q 107 60 95 60 H 16 Q 4 60 4 48 Z M 4 38 H 107 M 22 60 V 67 M 89 60 V 67 s
 roller.shade.closed R 0 0 108 15 6 f R 4 18 100 81 3 f M 46 88 H 62 z 0.6
-roller.shade.open R 0 0 105 15 6 f M 8 15 V 24 H 97 V 15 M 52 26 V 40 w 0.36
-roman.shade.closed R 0 0 103 17.6 3 R 0 20.3 103 17.6 3 R 0 40.6 103 17.6 3 R 0 60.9 103 17.6 3 R 0 81.2 103 17.6 3 f
-roman.shade.open R 0 0 103 15 3 R 0 18 103 15 3 R 0 36 103 12 3 f M 92 48 V 96 w 0.3
+roller.shade.open #1 R 0 0 105 14.5 5 f #2 M 9 23 V 92 w 0.4 O 9 96 3.6 f
+roman.shade.closed #2 R 0 0 104 8 4 f M 6 14 V 58 w 0.5 O 6 61 4.5 f #1 R 13 13 87 14.5 2 R 13 31.1 87 14.5 2 R 13 49.2 87 14.5 2 R 13 67.3 87 14.5 2 R 13 85.5 87 14.5 2 f
+roman.shade.open #2 R 0 0 104 8 4 f M 6 14 V 90 w 0.5 O 6 95 4.5 f #1 R 13 13 87 10 2 R 13 26.5 87 10 2 R 13 40 87 10 2 f
 rosette O 39 40 35 s O 39 40 17 t M 18 70 L 14 104 L 39 90 L 64 104 L 60 70 s
 rotate.3d & 57 118 0 E 50 50 46 18 w 1.23 E 50 50 18 46 w 1.23
 rotate.left #2 R 4 44 62 59 10 s #1 M 20 26 C 30 14 44 10 58 14 C 78 20 92 36 92 60 s M 26 6 L 16 30 L 42 30 Z g 3
@@ -2250,8 +2306,8 @@ shoe.2 #1 M 58.1 9.4 C 65.9 18.7 81.5 17.2 89.3 3.1 C 103.4 20.3 120.5 26.5 145.
 shoeprints.fill E 21 31 20 29 f E 21 78 14 13 f E 71 50 20 29 f E 71 99 14 13 f
 shower M 18 100 V 24 C 18 0 56 0 58 22 M 34 42 C 34 14 84 14 84 42 Z w 0.8 %1/3 M 42 56 V 62 M 59 56 V 62 M 76 56 V 62 w 0.8 %2/3 M 42 76 V 82 M 59 76 V 82 M 76 76 V 82 w 0.8 %3/3 M 42 96 V 102 M 59 96 V 102 M 76 96 V 102 w 0.8
 shower.fill #1 M 16 100 V 24 C 16 -1 58 -1 60 20 w 1.06 M 32 42 C 32 12 86 12 86 42 Z f #2 M 46 56 L 44.92 63 M 59 56 L 59 63 M 72 56 L 73.08 63 M 43.6 73 L 42.52 80 M 59 73 L 59 80 M 74.4 73 L 75.48 80 M 41.2 90 L 40.12 97 M 59 90 L 59 97 M 76.8 90 L 77.88 97 w 1
-shower.handheld #1 M 4 102 L 50 46 M 46 26 C 54 8 76 4 90 18 C 104 32 100 54 82 62 Z w 0.72 #2 M 52 70 L 46 78 M 66 74 L 62 84 M 80 78 L 78 88 M 42 90 L 38 98 M 58 92 L 55 100 M 75 96 L 73 104 w 0.7
-shower.handheld.fill #1 M 6 100 L 48 50 w 0.78 M 42 26 C 52 4 78 -2 94 14 C 110 30 104 58 82 66 Z f #2 M 52 72 L 46 80 M 66 76 L 62 86 M 80 80 L 78 90 M 42 92 L 38 100 M 58 94 L 55 102 M 75 98 L 73 106 w 0.43
+shower.handheld #1 M 18 102 C 10 72 24 52 42 38 w 0.9 M 32 4 L 72 60 C 56 70 36 62 28 46 C 22 34 22 16 32 4 Z w 0.9 #2 M 72 24 L 80 18 M 84 40 L 92 34 M 96 56 L 104 50 M 90 15 L 98 9 M 101 31 L 109 25 M 84 64 L 92 58 w 0.6
+shower.handheld.fill #1 M 16 100 C 10 72 24 52 42 38 w 1.35 M 31 1 L 77 62 C 58 74 34 66 26 48 C 19 34 20 12 31 1 Z f #2 M 72 24 L 80 18 M 84 40 L 92 34 M 96 56 L 104 50 M 90 15 L 98 9 M 101 31 L 109 25 M 84 64 L 92 58 w 0.6
 shower.sidejet #1 R 4 4 15 58 6 s M 20 12 C 40 16 40 50 20 54 s #2 M 50 18 H 60 M 74 14 H 84 M 98 10 H 110 M 50 33 H 60 M 74 33 H 84 M 100 33 H 113 M 50 48 H 60 M 74 52 H 84 M 98 56 H 110 w 0.85
 shower.sidejet.fill #1 R 0 0 18 66 6 f M 22 8 C 46 14 46 52 22 58 Z f #2 M 50 18 H 60 M 74 14 H 84 M 98 10 H 110 M 50 33 H 60 M 74 33 H 84 M 100 33 H 113 M 50 48 H 60 M 74 52 H 84 M 98 56 H 110 w 0.85
 shuffle & 53 90 0 M 5 18 H 20 C 46 18 54 71 80 71 H 92 M 5 71 H 20 C 30 71 36 64 42 54 M 58 35 C 64 25 70 18 80 18 H 92 s M 90 2 L 112 18 L 90 34 Z g 2 M 90 55 L 112 71 L 90 87 Z g 2
@@ -2309,10 +2365,11 @@ snowboard.fill M 84 6 C 104 -8 132 22 118 40 L 40 118 C 22 132 -8 102 6 84 Z f M
 snowflake & 61 80 0 M 43.5 50.0 L 43.5 4.0 M 32.5 13.2 L 43.5 23.8 L 54.5 13.2 M 43.5 50.0 L 83.3 27.0 M 69.9 22.1 L 66.2 36.9 L 80.9 41.1 M 43.5 50.0 L 83.3 73.0 M 80.9 58.9 L 66.2 63.1 L 69.9 77.9 M 43.5 50.0 L 43.5 96.0 M 54.5 86.8 L 43.5 76.2 L 32.5 86.8 M 43.5 50.0 L 3.7 73.0 M 17.1 77.9 L 20.8 63.1 L 6.1 58.9 M 43.5 50.0 L 3.7 27.0 M 6.1 41.1 L 20.8 36.9 L 17.1 22.1 w 0.75
 snowflake.road.lane #2 M 26 4 L 4 69 M 116 4 L 138 69 w 1.1 #1 @snowflake 39 0 64 73
 snowflake.road.lane.dashed #2 M 26 4 L 20 21 M 14 40 L 4 69 M 116 4 L 122 21 M 128 40 L 138 69 w 0.81 #1 @snowflake 39 0 64 73
+snowflake.slash #2 M 55 55 L 55 6.5 M 43 14 L 55 26 L 67 14 M 55 55 L 97 30.8 M 84.5 24.1 L 80.1 40.5 L 96.5 44.9 M 55 55 L 97 79.2 M 96.5 65.1 L 80.1 69.5 L 84.5 85.9 M 55 55 L 55 103.5 M 67 96 L 55 84 L 43 96 M 55 55 L 13 79.2 M 25.5 85.9 L 29.9 69.5 L 13.5 65.1 M 55 55 L 13 30.7 M 13.5 44.9 L 29.9 40.5 L 25.5 24.1 w 0.95 #1 M 11 2 L 109 100 z 1 M 4 4 L 106 106 s
 soccerball & 50 90 0 O 50 50 46 s M 50 32 L 68 45 L 61 66 H 39 L 32 45 Z g 4 M 50 32 V 14 M 68 45 L 86 38 M 61 66 L 72 82 M 39 66 L 28 82 M 32 45 L 14 38 t
 soccerball.circle.fill.inverse =soccerball.inverse
 soccerball.circle.inverse #2 O 49.5 49.5 45.2 s #1 @soccerball.inverse 24 24 51 51
-soccerball.inverse O 50 50 50 f M 50 32 L 68 45 L 61 66 H 39 L 32 45 Z x M 50 32 V 12 M 68 45 L 88 38 M 61 66 L 73 83 M 39 66 L 27 83 M 32 45 L 12 38 y
+soccerball.inverse O 50 50 50 f M 50 30 L 69 44 L 62 67 H 38 L 31 44 Z x M 50 32 V 14 M 68 45 L 88 38 M 61 66 L 74 84 M 39 66 L 26 84 M 32 45 L 12 38 z 0.9 M 34 2 H 66 L 50 15 Z M 98 28 L 101 58 L 86 39 Z M 92 78 L 64 98 L 73 82 Z M 8 78 L 36 98 L 27 82 Z M 2 28 L -1 58 L 14 39 Z x
 sofa M 18 34 V 20 Q 18 4 34 4 H 117 Q 133 4 133 20 V 34 M 42 48 V 56 H 109 V 48 C 109 28 146 28 146 48 V 64 Q 146 72 138 72 H 13 Q 5 72 5 64 V 48 C 5 28 42 28 42 48 Z M 20 72 V 82 M 131 72 V 82 s
 sofa.fill M 16 33 V 16 Q 16 0 32 0 H 116 Q 132 0 132 16 V 33 C 120 35 112 42 112 52 H 36 C 36 42 28 35 16 33 Z f M 0 48 C 0 34 30 34 30 50 V 58 H 118 V 50 C 118 34 148 34 148 48 V 66 Q 148 76 138 76 H 10 Q 0 76 0 66 Z f M 20 74 V 81 M 128 74 V 81 s
 sos & 40 118 0 M 44 22 C 42 12 34 7 25 7 C 14 7 8 14 8 23 C 8 43 46 36 46 58 C 46 69 37 74 27 74 C 16 74 9 69 7 59 w 1.75 E 81.5 40.5 19 33.5 w 1.75 M 154 22 C 152 12 144 7 135 7 C 124 7 118 14 118 23 C 118 43 156 36 156 58 C 156 69 147 74 137 74 C 126 74 119 69 117 59 w 1.75
@@ -2417,6 +2474,7 @@ square.stack.3d.down.forward.fill %1/3 M 104 40 V 110 Q 104 129 88 129 H 38 w 0.
 square.stack.3d.down.right %1/3 M 91 34 V 92 Q 91 106 79 106 H 34 s %2/3 M 78 18 V 72 Q 78 84 66 84 H 18 s %3/3 #2 R 4 4 62 68 11 s
 square.stack.3d.down.right.fill %1/3 M 104 40 V 110 Q 104 129 88 129 H 38 w 0.9 %2/3 M 89 22 V 88 Q 89 106 74 106 H 20 w 0.9 %3/3 R 0 0 72 82 15 f
 square.stack.3d.forward.dottedline #2 R 4 4 74 78 13 s #1 O 20 97 4.2 O 37 97 4.2 O 54 97 4.2 O 71 97 4.2 O 87 94 4.2 O 94 80 4.2 O 94 64 4.2 O 94 48 4.2 O 94 32 4.2 O 46 121 4.2 O 64 121 4.2 O 82 121 4.2 O 100 119 4.2 O 114 109 4.2 O 117 93 4.2 O 117 75 4.2 O 117 57 4.2 f
+square.stack.3d.forward.dottedline.fill #1 R 0 0 70 76 13 f O 16 86 3.9 O 30 86 3.9 O 44 86 3.9 O 58 86 3.9 O 72 83 3.9 O 79 71 3.9 O 79 57 3.9 O 79 43 3.9 O 79 29 3.9 O 36 103 3.9 O 51 103 3.9 O 66 103 3.9 O 81 102 3.9 O 93 94 3.9 O 97 81 3.9 O 97 67 3.9 O 97 53 3.9 O 97 39 3.9 O 60 121.6 3.9 O 75 121.6 3.9 O 90 121.6 3.9 O 105 120 3.9 O 115 111 3.9 O 117.7 97 3.9 O 117.7 83 3.9 O 117.7 69 3.9 O 117.7 55 3.9 f
 square.stack.3d.up #2 %1/3 M 8 76 Q 2 80 8 84 L 46 103 Q 50 105 54 103 L 92 84 Q 98 80 92 76 s %2/3 M 8 50 Q 2 54 8 58 L 46 77 Q 50 79 54 77 L 92 58 Q 98 54 92 50 s %3/3 #1 M 50 4 L 92 24 Q 98 28 92 32 L 54 51 Q 50 53 46 51 L 8 32 Q 2 28 8 24 Z s
 square.stack.3d.up.fill #2 %1/3 M 5 79 L 46 100 Q 50 102 54 100 L 95 79 s %2/3 M 5 53 L 46 74 Q 50 76 54 74 L 95 53 s %3/3 #1 M 50 4 L 92 24 Q 98 28 92 32 L 54 51 Q 50 53 46 51 L 8 32 Q 2 28 8 24 Z g 8
 square.text.square #2 R 4 4 82 82 14 w 0.85 #1 R 22 22 46 46 7 w 0.85 M 32 38 H 58 M 32 51 H 50 w 0.68
@@ -2431,7 +2489,7 @@ squareshape.dotted.squareshape M 4 18 V 4 H 18 M 32 4 H 58 M 72 4 H 86 V 18 M 86
 squareshape.on.pattern.diagonalline M 30 24 L 50 4 M 50 24 L 70 4 w 0.61 #2 M 70 24 L 94 2 w 0.61 #1 M 78 36 L 96 18 w 0.61 #2 M 78 56 L 96 38 w 0.61 #1 M 78 72 L 96 56 w 0.61 #2 M 4 30 H 70 V 95 H 4 Z w 0.76
 squareshape.split.2x2 M 4 4 H 86 V 86 H 4 Z M 45 4 V 86 M 4 45 H 86 s
 squareshape.split.2x2.dotted.inside M 4 4 H 86 V 86 H 4 Z M 45 12 V 24 M 45 39 V 51 M 45 66 V 78 M 12 45 H 24 M 66 45 H 78 s
-squareshape.split.2x2.dotted.inside.and.outside O 4 4 4 O 17.2 4 4 O 31.1 4 4 O 45 4 4 O 58.9 4 4 O 72.8 4 4 O 86 4 4 O 86 17.2 4 O 86 31.1 4 O 86 45 4 O 86 58.9 4 O 86 72.8 4 O 86 86 4 O 72.8 86 4 O 58.9 86 4 O 45 86 4 O 31.1 86 4 O 17.2 86 4 O 4 86 4 O 4 72.8 4 O 4 58.9 4 O 4 45 4 O 4 31.1 4 O 4 17.2 4 O 45 17.2 4 O 45 31.1 4 O 45 45 4 O 45 58.9 4 O 45 72.8 4 O 17.2 45 4 O 31.1 45 4 O 58.9 45 4 O 72.8 45 4 f
+squareshape.split.2x2.dotted.inside.and.outside O 4.7 4.7 4.65 O 4.7 18.1 4.65 O 4.7 31.6 4.65 O 4.7 45.1 4.65 O 4.7 58.6 4.65 O 4.7 72.2 4.65 O 4.7 85.7 4.65 O 18.1 4.7 4.65 O 18.1 45.1 4.65 O 18.1 85.7 4.65 O 31.6 4.7 4.65 O 31.6 45.1 4.65 O 31.6 85.7 4.65 O 45.1 4.7 4.65 O 45.1 18.1 4.65 O 45.1 31.6 4.65 O 45.1 45.1 4.65 O 45.1 58.6 4.65 O 45.1 72.2 4.65 O 45.1 85.7 4.65 O 58.6 4.7 4.65 O 58.6 45.1 4.65 O 58.6 85.7 4.65 O 72.2 4.7 4.65 O 72.2 45.1 4.65 O 72.2 85.7 4.65 O 85.7 4.7 4.65 O 85.7 18.1 4.65 O 85.7 31.6 4.65 O 85.7 45.1 4.65 O 85.7 58.6 4.65 O 85.7 72.2 4.65 O 85.7 85.7 4.65 f
 squareshape.split.2x2.dotted.outside M 4 18 V 4 H 18 M 32 4 H 58 M 72 4 H 86 V 18 M 86 32 V 58 M 86 72 V 86 H 72 M 58 86 H 32 M 18 86 H 4 V 72 M 4 58 V 32 w 0.76 #2 M 45 4 V 86 M 4 45 H 86 w 0.76
 squareshape.split.3x3 R 4 4 92 92 10 s M 35 4 V 96 M 65 4 V 96 M 4 35 H 96 M 4 65 H 96 s
 squareshape.squareshape.dotted M 22 22 H 68 V 68 H 22 Z s #2 M 4 4 H 12 M 24 4 H 32 M 41 4 H 49 M 58 4 H 66 M 78 4 H 86 V 12 M 86 24 V 32 M 86 41 V 49 M 86 58 V 66 M 86 78 V 86 H 78 M 66 86 H 58 M 49 86 H 41 M 32 86 H 24 M 12 86 H 4 V 78 M 4 66 V 58 M 4 49 V 41 M 4 32 V 24 M 4 12 V 4 s
@@ -2508,7 +2566,8 @@ swift M 4 14 C 26 20 44 30 56 46 C 64 26 84 8 106 4 C 92 22 86 42 84 60 L 102 74
 swirl.circle.righthalf.filled O 50 50 46 s M 50 4 C 82 20 82 46 50 50 C 18 54 18 80 50 96 A 50 50 46 90 -90 Z f
 swirl.circle.righthalf.filled.inverse O 50 50 50 f M 50 9 C 80 22 80 46 50 50 C 20 54 20 78 50 91 C 104 89 104 11 50 9 Z x
 switch.2 #2 R 4 4 85 36 18 s #1 R 0 52 93 44 22 f O 24 22 9 f O 69 74 13 x
-switch.programmable & 46 40 0 R 0 0 71 107 15 f R 21 25 29 57 7 k 1.2
+switch.programmable & 46 40 0 #2 R 4 4 64 100 12 w 0.92 #1 R 15 15 42 36 6 R 15 57 42 36 6 f
+switch.programmable.fill #3 R 0 0 72 108 15 f #1 R 18 17 36 74 7 k 1.35
 syringe M 74 4 L 104 34 M 90 20 L 78 32 M 56 26 L 84 54 L 42 96 Q 36 102 28 98 L 14 84 Q 10 76 16 68 L 56 28 M 48 18 L 92 62 M 20 92 L 4 107 M 44 44 L 54 54 M 32 56 L 42 66 s
 syringe.fill M 74 4 L 104 34 M 90 20 L 78 32 w 0.63 M 56 26 L 84 54 L 42 96 Q 36 102 28 98 L 14 84 Q 10 76 16 68 Z g 7 M 48 18 L 92 62 M 20 92 L 4 107 w 0.63 M 42 42 L 54 54 M 30 54 L 42 66 y
 table.furniture M 4 4 H 120 V 20 H 4 Z M 14 20 V 86 M 110 20 V 86 w 1.23
@@ -2519,8 +2578,10 @@ tag & 47 82 0 M 5 15 Q 5 5 15 5 H 46 Q 52 5 56 9 L 101 54 Q 108 61 101 68 L 68 1
 taillight.fog #2 M 48 4 C 14 4 4 22 4 45 C 4 68 14 86 48 86 C 54 64 54 26 48 4 Z s #1 M 68 16 H 124 M 68 45 H 124 M 68 74 H 124 w 0.9 M 98 4 C 106 18 90 32 98 46 C 106 60 92 74 98 88 z 2.2 M 98 4 C 106 18 90 32 98 46 C 106 60 92 74 98 88 w 0.9
 taillight.fog.fill #2 M 54 0 C 14 0 0 22 0 45 C 0 68 14 90 54 90 C 62 66 62 24 54 0 Z f #1 M 72 16 H 124 M 72 45 H 124 M 72 74 H 124 w 1.34 M 98 4 C 106 18 90 32 98 46 C 106 60 92 74 98 88 z 2.4 M 98 4 C 106 18 90 32 98 46 C 106 60 92 74 98 88 w 1.34
 takeoutbag.and.cup.and.straw #2 M 4 30 H 66 V 102 Q 66 110 58 110 H 12 Q 4 110 4 102 Z M 20 30 V 22 C 20 2 50 2 50 22 V 30 w 0.83 #1 M 78 50 H 119 L 113 110 H 82 L 78 50 M 74 50 H 119 M 98 50 L 104 22 H 114 w 0.83
+takeoutbag.and.cup.and.straw.fill #2 R 0 24 92 87 10 f M 26 28 V 22 C 26 -2 62 -2 62 22 V 28 w 0.85 #1 M 72 47 H 130 V 58 H 129 L 125 112 Q 124 120 116 120 H 87 Q 79 120 78 112 L 74 58 H 72 Z h f M 70 63 H 134 z 0.5 M 102 50 L 108 26 H 118 w 0.9
 target %1/3 O 50 50 9 f %2/3 O 50 50 27 s %3/3 O 50 50 46 s
 teddybear O 52 40 27 s O 24 18 13 s O 80 18 13 s E 52 48 10 8 s O 42 34 3 f O 62 34 3 f M 32 62 C 16 74 18 100 34 110 C 46 120 58 120 70 110 C 86 100 88 74 72 62 s
+teddybear.fill O 22 15 15 O 86 15 15 f E 54 33 34 30 z 0.9 E 54 33 34 30 f O 42 27 3.6 O 66 27 3.6 x E 54 41 13 9.5 z 0.55 E 54 38 4.5 3 x M 30 62 H 78 C 92 66 104 80 108 92 C 108 102 98 104 92 98 C 92 112 78 119 54 119 C 30 119 16 112 16 98 C 10 104 0 102 0 92 C 4 80 16 66 30 62 Z f O 54 88 14 z 0.6
 teletype & 53 118 0 M 0 32 C 4 10 28 0 54.5 0 C 81 0 105 10 109 32 Q 110 43 100 43 H 87 Q 80 43 79 36 L 78 28 H 31 L 30 36 Q 29 43 22 43 H 9 Q -1 43 0 32 Z f M 38 37 H 71 L 98 74 Q 106 91 90 91 H 19 Q 3 91 11 74 Z f O 40 58 4.5 x O 54.5 58 4.5 x O 69 58 4.5 x O 36 75 4.5 x O 54.5 75 4.5 x O 73 75 4.5 x
 teletype.answer & 48 95 6 #2 @teletype 0 10 110 81 #1 M 115 26 L 135 6 M 113 6 V 28 H 135 w 0.54
 tengesign & 49 40 0 U₸ 0 0 70 f
@@ -2529,7 +2590,7 @@ tennisball & 53 118 0 O 50 50 46 w 0.79 M 20 16 C 42 36 42 64 20 84 M 80 16 C 58
 tent & 36 118 -3 53 M 73 10 L 138 90 Q 142 96 134 96 H 12 Q 4 96 8 90 L 73 10 M 66 4 L 73 12 L 80 4 M 73 44 L 46 96 M 73 44 L 100 96 s
 tent.2 & 45 56 -2 #2 M 54 14 L 104 90 H 4 Z s #1 M 54 46 L 36 90 M 54 46 L 72 90 M 66 20 L 84 6 L 136 90 H 108 s
 tent.fill M 73 12 L 138 90 Q 142 96 134 96 H 12 Q 4 96 8 90 Z g 6 M 66 4 L 73 12 L 80 4 s M 73 46 L 48 102 H 98 Z x
-testtube.2 #3 M 13.4 26 H 24.6 V 84 C 24.6 96 13.4 96 13.4 84 Z M 71.5 23 L 83 21 L 92 85 C 93 97 81 98 80 87 Z i #1 M 4 4 H 34 M 9 4 V 84 C 9 102 29 102 29 84 V 4 M 62 10 L 90 4 M 67 10 L 76 88 C 78 104 98 101 96 84 L 85 6 w 0.9 M 12 34 H 26 M 72 30 L 86 28 w 0.5
+testtube.2 #3 M 13.4 26 H 24.6 V 84 C 24.6 96 13.4 96 13.4 84 Z M 71.5 23 L 83 21 L 92 85 C 93 97 81 98 80 87 Z i #1 M 4 4 H 34 M 9 4 V 84 C 9 102 29 102 29 84 V 4 M 62 10 L 90 4 M 67 10 L 76 88 C 78 104 98 101 96 84 L 85 6 w 1.2 M 12 34 H 26 M 72 30 L 86 28 w 0.6
 text.aligncenter M 4 4 H 95 M 21 29.5 H 78 M 4 55 H 95 M 21 80.5 H 78 s
 text.alignleft M 4 4 H 95 M 4 29.5 H 60 M 4 55 H 95 M 4 80.5 H 60 s
 text.alignright =text.alignleft |
@@ -2599,7 +2660,7 @@ thermometer.sun & 52 62 0 #0 @thermometer.variable 0 16 52 104 #2 A 50 50 24 -12
 thermometer.transmission #2 O 54.5 54 37 w 0.9 M 91.5 54.0 L 100.5 54.0 M 86.5 72.5 L 94.3 77.0 M 73.0 86.0 L 77.5 93.8 M 54.5 91.0 L 54.5 100.0 M 36.0 86.0 L 31.5 93.8 M 22.5 72.5 L 14.7 77.0 M 17.5 54.0 L 8.5 54.0 M 22.5 35.5 L 14.7 31.0 M 36.0 22.0 L 31.5 14.2 M 54.5 17.0 L 54.5 8.0 M 73.0 22.0 L 77.5 14.2 M 86.5 35.5 L 94.3 31.0 w 1.3 #1 M 54.5 32 V 64 w 1.4 O 54.5 70 9 f M 66 36 H 72 M 66 48 H 72 w 0.8
 thermometer.variable #3 M 16 64 V 16 C 16 9 20 4 26 4 C 32 4 36 9 36 16 V 64 C 43 68 47 75 47 82 C 47 93 38 102 26 102 C 14 102 5 93 5 82 C 5 75 9 68 16 64 Z w 0.69 #1 O 26 82 12.5 f M 26 82 V 18 w 0.69
 ticket & 49 40 0 M 4 14 Q 4 4 14 4 H 107 Q 117 4 117 14 V 28 C 104 30 104 54 117 56 V 70 Q 117 80 107 80 H 14 Q 4 80 4 70 V 56 C 17 54 17 30 4 28 Z w 1.1 M 42 12 V 22 M 42 32 V 42 M 42 52 V 62 M 42 70 V 74 s $ 54 24 48 36
-ticket.fill M 0 14 Q 0 0 14 0 H 106 Q 120 0 120 14 V 28 C 106 30 106 54 120 56 V 70 Q 120 84 106 84 H 14 Q 0 84 0 70 V 56 C 14 54 14 30 0 28 Z f M 42 -2 V 10 M 42 24 V 34 M 42 50 V 60 M 42 74 V 86 z 1.5
+ticket.fill M 0 14 Q 0 0 14 0 H 106 Q 120 0 120 14 V 28 C 106 30 106 54 120 56 V 70 Q 120 84 106 84 H 14 Q 0 84 0 70 V 56 C 14 54 14 30 0 28 Z f M 42 -2 V 10 M 42 24 V 34 M 42 50 V 60 M 42 74 V 86 z 1.5 x@star.fill 58 21 44 42
 ticket.perforated @ticket 0 0 137 84 M 92 14 V 24 M 92 34 V 44 M 92 54 V 64 t
 ticket.perforated.fill @ticket.fill 0 0 136 84 M 92 14 V 24 M 92 34 V 44 M 92 54 V 64 y
 timelapse O 54.0 4.0 2.8 O 66.9 5.7 2.8 O 79.0 10.7 2.8 O 89.4 18.6 2.8 O 97.3 29.0 2.8 O 102.3 41.1 2.8 O 104.0 54.0 2.8 O 102.3 66.9 2.8 O 97.3 79.0 2.8 O 89.4 89.4 2.8 O 79.0 97.3 2.8 O 66.9 102.3 2.8 O 54.0 104.0 2.8 O 41.1 102.3 2.8 O 29.0 97.3 2.8 O 18.6 89.4 2.8 O 10.7 79.0 2.8 O 5.7 66.9 2.8 O 4.0 54.0 2.8 O 5.7 41.1 2.8 O 10.7 29.0 2.8 O 18.6 18.6 2.8 O 29.0 10.7 2.8 O 41.1 5.7 2.8 f O 54 54 30 w 0.42 M 54 54 V 24 A 54 54 30 -90 45 L 54 54 Z f
@@ -2625,6 +2686,7 @@ transmission #2 O 54.5 54 37 w 0.9 M 91.5 54.0 L 100.5 54.0 M 86.5 72.5 L 94.3 7
 trapezoid.and.line.horizontal M 32 4 H 86 L 110 60 H 8 Z M 4 82 H 114 w 0.84
 trapezoid.and.line.horizontal.fill M 32 4 H 86 L 110 60 H 8 Z g 8 M 4 82 H 114 s
 trapezoid.and.line.vertical M 4 4 V 113 M 24 30 L 96 8 V 109 L 24 87 Z w 0.84
+trapezoid.and.line.vertical.fill M 4 4 V 113 s M 28 35 Q 28 29 34 27 L 92 10 Q 102 7 102 17 V 100 Q 102 110 92 107 L 34 90 Q 28 88 28 82 Z f
 trash & 53 103 0 M 4.5 22 H 90.5 M 32 21 V 13 Q 32 4.5 41 4.5 H 54 Q 63 4.5 63 13 V 21 M 13 23 L 18 94 Q 19 105.5 30 105.5 H 65 Q 76 105.5 77 94 L 82 23 s M 33 39 L 35 88 M 47.5 39 V 88 M 62 39 L 60 88 t
 trash.fill M 4.5 22 H 90.5 M 32 21 V 13 Q 32 4.5 41 4.5 H 54 Q 63 4.5 63 13 V 21 s M 13 30 L 18 94 Q 19 105.5 30 105.5 H 65 Q 76 105.5 77 94 L 82 30 Z g 8 M 33 43 L 35 88 M 47.5 43 V 88 M 62 43 L 60 88 y
 tray & 50 64 0 M 4.5 45 L 17 14 Q 21 4.5 31 4.5 H 84 Q 94 4.5 98 14 L 110.5 45 V 66 Q 110.5 79.5 97 79.5 H 18 Q 4.5 79.5 4.5 66 Z M 4.5 45 H 36 Q 41 45 42 50 C 45 61 70 61 73 50 Q 74 45 79 45 H 110.5 s
@@ -2689,8 +2751,8 @@ wand.and.rays M 54 42 L 98 86 Q 102 92 97 97 Q 92 102 86 98 L 42 54 Q 38 48 43 4
 wand.and.rays.inverse M 54 42 L 98 86 Q 102 92 97 97 Q 92 102 86 98 L 42 54 Q 38 48 43 43 Q 48 38 54 42 Z M 60 64 L 68 56 w 0.74 #2 %1/7 M 44 66 44 84 w 0.59 %2/7 M 28.4 59.6 15.7 72.3 w 0.59 %3/7 M 22 44 4 44 w 0.59 %4/7 M 28.4 28.4 15.7 15.7 w 0.59 %5/7 M 44 22 44 4 w 0.59 %6/7 M 59.6 28.4 72.3 15.7 w 0.59 %7/7 M 66 44 84 44 w 0.59
 wand.and.sparkles #2 M 8 82 L 62 28 L 70 36 L 16 90 Q 12 94 8 90 Q 4 86 8 82 Z s #1 M 50 40 L 58 48 s #2 @sparkle.small 56 0 20 20 #1 @sparkle.small 78 40 18 18 #2 @sparkle.small 76 8 20 20 #1 @sparkle.small 34 6 14 14
 wand.and.sparkles.inverse #0 @wand.and.sparkles 0 0 96 97 #1
-washer & 45 92 0 52 #2 R 4 4 88 94 13 w 0.8 M 5 26 H 91 w 0.8 #1 O 48 60 23 w 0.8 #2 O 20 15 3.6 f O 32 15 3.6 f #1 M 27 62 C 40 54 54 70 69 60 w 0.6
-washer.fill R 0 0 102 108 16 f M -4 25 H 106 z 0.9 O 51 68 29 x O 51 68 19 f O 18 11 4 x O 32 11 4 x
+washer & 45 92 0 52 #2 R 4 4 83 100 12 s M 6 26 H 85 M 16 15 H 24 w 0.7 O 41 62 20 w 0.8 #1 M 49 78 C 57 68 65 88 75 78 C 84 68 92 88 100 78 M 49 91 C 57 81 65 101 75 91 C 84 81 92 101 100 91 M 49 104 C 57 94 65 114 75 104 C 84 94 92 114 100 104 z 1.8 M 50 78 C 58 69 66 87 75 78 C 84 69 92 87 99 78 M 50 91 C 58 82 66 100 75 91 C 84 82 92 100 99 91 M 50 104 C 58 95 66 113 75 104 C 84 95 92 113 99 104 w 0.7
+washer.fill #2 R 0 0 91 108 14 f M -4 22 H 95 z 0.9 O 41 62 20 z 1 O 14 11 4 O 26 11 4 x #1 M 49 78 C 57 68 65 88 75 78 C 84 68 92 88 100 78 M 49 91 C 57 81 65 101 75 91 C 84 81 92 101 100 91 M 49 104 C 57 94 65 114 75 104 C 84 94 92 114 100 104 z 1.8 M 50 78 C 58 69 66 87 75 78 C 84 69 92 87 99 78 M 50 91 C 58 82 66 100 75 91 C 84 82 92 100 99 91 M 50 104 C 58 95 66 113 75 104 C 84 95 92 113 99 104 w 0.7
 watch.analog #2 O 41 58 37 s #1 M 41 36 V 58 L 54 66 s #2 M 24 22 L 28 4 H 54 L 58 22 M 24 94 L 28 112 H 54 L 58 94 s
 watchface.applewatch.case #2 R 4.5 4.5 69 84 19 s M 82.5 29 V 45 w 0.8 #1 M 39 25 V 47 H 54 s
 water.waves %1/3 M 4 64 C 16 56 24 56 36 64 C 46 70 58 70 68 64 C 80 56 88 56 99 64 s %2/3 M 4 38 C 16 30 24 30 36 38 C 46 44 58 44 68 38 C 80 30 88 30 99 38 s %3/3 M 4 12 C 16 4 24 4 36 12 C 46 18 58 18 68 12 C 80 4 88 4 99 12 s
@@ -2716,6 +2778,7 @@ waveform.path.ecg.text.clipboard.fill.rtl #3 @clipboard.fill 0 0 82 118 #1 M 16 
 waveform.path.ecg.text.clipboard.rtl #2 @clipboard 0 0 82 118 #1 M 16 54 H 28 L 34 40 L 44 68 L 52 44 L 56 54 H 66 M 20 80 H 62 M 20 95 H 50 w 0.59
 waveform.path.ecg.text.rtl M 4 30 H 20 L 30 8 L 42 52 L 54 4 L 64 38 L 70 30 H 84 M 4 76 H 84 M 32 104 H 84 s
 web.camera #2 O 39 39 35 s #1 O 39 39 14 s #2 M 39 74 V 92 M 14 94 H 64 s
+web.camera.fill #3 O 39 39 39 f #1 O 39 39 19.5 k 1.3 #3 M 39 78 V 92 M 14 94 H 64 s
 wheelchair O 48 12 9 f M 48 28 V 58 H 78 L 92 88 L 106 84 M 48 42 H 74 w 1.4 A 46 64 30 60 230 s
 widget.extralarge #2 R 4 4 152 110 18 s #1 R 20 22 52 32 6 s M 86 28 H 138 M 86 46 H 122 M 22 72 H 138 M 22 90 H 110 t
 widget.grid.2x1.rectangle R 4 4 36 36 9 s R 51 4 36 36 9 s R 4 51 83 36 9 s
@@ -2759,7 +2822,7 @@ windshield.rear.and.wiper.and.spray #2 @windshield.rear.and.wiper 0 30 115 86 #1
 windshield.rear.and.wiper.intermittent #2 @windshield.rear.and.wiper 0 30 115 86 #1 O 26 12 7 O 47 6 5 O 68 6 5 O 89 12 7 f
 windsock M 6 4 V 92 M 6 14 L 100 26 V 46 L 6 56 M 36 18 V 52 M 68 22 V 50 w 1.24
 wineglass M 8 4 H 56 C 62 32 54 56 32 56 C 10 56 2 32 8 4 Z M 32 56 V 100 M 12 102 H 52 M 8 28 H 56 w 0.82
-wonsign & 48 40 0 U₩ 0 0 70 f
+wonsign & 48 40 0 & 48 40 0 M 4 4 L 30 85 L 55 8 L 80 85 L 106 4 w 0.96 M 1 34 H 109 M 1 54 H 109 w 0.73
 wrench.adjustable M 104 14 L 84 34 L 74 24 L 96 6 C 76 0 54 14 58 40 L 10 88 C 0 98 16 116 28 106 L 76 58 C 100 62 114 36 104 14 Z w 0.8 O 19 97 4 f
 wrench.adjustable.fill M 102 16 L 84 34 L 75 25 L 93 7 C 76 2 56 15 60 40 L 12 89 C 2 98 17 114 28 104 L 76 56 C 98 60 112 36 102 16 Z f O 20 96 5 x
 wrench.and.screwdriver @wrench.adjustable 20 0 96 98 #2 M 4 12 L 12 4 L 26 14 L 28 24 L 52 48 L 46 54 L 22 30 L 12 28 Z h s M 74 66 L 108 98 C 114 106 104 116 96 110 L 62 78 h s
