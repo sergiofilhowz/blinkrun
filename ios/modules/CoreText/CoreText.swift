@@ -81,7 +81,6 @@ public func CTFontCreateForString(_ f: CTFont, _ s: CFString, _ r: CFRange) -> C
 }
 public func CTFontCreatePathForGlyph(_ f: CTFont, _ glyph: CGGlyph, _ t: UnsafePointer<CGAffineTransform>?) -> CGPath? { let p = f.outlines([glyph])[0]; guard !p.isEmpty else { return nil }; guard let t else { return p }; return p.copy(using: t) }
 public func CTFontDrawGlyphs(_ f: CTFont, _ glyphs: UnsafePointer<CGGlyph>, _ at: UnsafePointer<CGPoint>, _ count: Int, _ ctx: CGContext) { ctx.add(.glyphs(Array(UnsafeBufferPointer(start: glyphs, count: count)), Array(UnsafeBufferPointer(start: at, count: count)), font: f)) }
-public typealias UniChar = UInt16
 
 /// One line, whatever its text says of breaks. Its runs are letters written alike with one font.
 public final class CTLine: @unchecked Sendable {

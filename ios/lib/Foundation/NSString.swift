@@ -91,6 +91,7 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
     public override init() { own = "" }
     convenience init(holding s: String) { self.init(); own = s }
     public convenience init(string: String) { self.init(); own = string }
+    @nonobjc public convenience init(string: NSString) { self.init(); own = string as String }
     public required convenience init(stringLiteral value: StaticString) { self.init(string: value.description) }
     public convenience init(characters: UnsafePointer<unichar>, length: Int) { self.init(string: String(utf16CodeUnits: characters, count: length)) }
     public convenience init(format: String, _ args: any CVarArg...) { self.init(string: String(format: format, arguments: args)) }
@@ -230,6 +231,24 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
     // MARK: Bytes
 
     open func data(using e: UInt, allowLossyConversion l: Bool = false) -> Data? { held.data(using: .init(rawValue: e), allowLossyConversion: l) }
+    /// As many whole letters as there is room for.
+    open func getBytes(_ to: UnsafeMutableRawPointer?, maxLength most: Int, usedLength used: UnsafeMutablePointer<Int>?, encoding e: UInt, options o: EncodingConversionOptions = [], range r: NSRange, remaining left: UnsafeMutablePointer<NSRange>?) -> Bool {
+        // Without a mark of which byte comes first
+        let way = String.Encoding(rawValue: e), code: String.Encoding = way == .utf16 || way == .unicode ? .utf16LittleEndian : way == .utf32 ? .utf32LittleEndian : way, lossy = o.contains(.allowLossy), words = substring(with: r)
+        var all = words.data(using: code, allowLossyConversion: lossy), units = r.length
+        if (all?.count ?? .max) > most {
+            (all, units) = (Data(), 0)
+            for c in words.unicodeScalars {
+                guard let one = String(c).data(using: code, allowLossyConversion: lossy), all!.count + one.count <= most else { break }
+                all!.append(one)
+                units += c.utf16.count
+            }
+        }
+        if let to { all!.copyBytes(to: to.assumingMemoryBound(to: UInt8.self), count: all!.count) }
+        used?.pointee = all!.count
+        left?.pointee = NSRange(location: r.location + units, length: r.length - units)
+        return units > 0
+    }
     open func canBeConverted(to e: UInt) -> Bool { held.canBeConverted(to: .init(rawValue: e)) }
     open func lengthOfBytes(using e: UInt) -> Int { held.lengthOfBytes(using: .init(rawValue: e)) }
     open func maximumLengthOfBytes(using e: UInt) -> Int { held.maximumLengthOfBytes(using: .init(rawValue: e)) }
