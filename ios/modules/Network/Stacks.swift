@@ -292,10 +292,14 @@ extension NWParametersProvider {
     public func serviceClass(_ c: NWParameters.ServiceClass) -> Self { but { $0.serviceClass = c } }
 }
 public struct NWParametersBuilder<Top: NetworkProtocolOptions, each P: NetworkProtocolOptions>: NWParametersProvider {
+    /// Without the protocols, which are put on when a connection is made of it. Those that were given to begin with are changed, not a copy.
     public let parameters: NWParameters
-    private init(_ all: (Top, repeat each P), _ p: NWParameters) { parameters = p; all.0._stack.put(on: p) }
+    let protocols: [any NetworkProtocolOptions]
+    let legacyParameters = false
+    var whole: NWParameters { let p = parameters.copy(); protocols[0]._stack.put(on: p); return p }
+    private init(_ all: (Top, repeat each P), _ p: NWParameters) { parameters = p; var l: [any NetworkProtocolOptions] = [all.0]; for one in repeat each all.1 { l.append(one) }; protocols = l }
     public init(@ProtocolStackBuilder<Top, repeat each P> _ b: () -> (Top, repeat each P)) { self.init(b(), NWParameters()) }
     public init(auto b: () -> (Top, repeat each P)) { self.init(b(), NWParameters()) }
     public static func parameters(@ProtocolStackBuilder<Top, repeat each P> _ b: () -> (Top, repeat each P)) -> NWParametersBuilder<Top, repeat each P> { .init(b(), NWParameters()) }
-    public static func parameters(initialParameters p: NWParameters, @ProtocolStackBuilder<Top, repeat each P> _ b: () -> (Top, repeat each P)) -> NWParametersBuilder<Top, repeat each P> { .init(b(), p.copy()) }
+    public static func parameters(initialParameters p: NWParameters, @ProtocolStackBuilder<Top, repeat each P> _ b: () -> (Top, repeat each P)) -> NWParametersBuilder<Top, repeat each P> { .init(b(), p) }
 }

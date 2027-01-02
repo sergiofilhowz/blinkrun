@@ -54,4 +54,29 @@ import XCTest
         XCTAssertEqual(size(Color.red.frame(width: 50, height: 40).contentShape(.containerRelative).containerShape(.rect(cornerRadius: 20))), CGSize(width: 50, height: 40))
         show(Chart { LineMark(x: .value("x", 1), y: .value("y", 2)); LineMark(x: .value("x", 2), y: .value("y", 3)) }.chartYAxis { AxisMarks(values: .automatic(desiredCount: 3)) { AxisGridLine().foregroundStyle(Color.red); AxisValueLabel().font(.caption) } }.frame(width: 200, height: 200))
     }
+    private struct Box3: Shape {
+        var a = 1.0, b: CGFloat = 2, c: CGFloat = 3
+        var animatableData: AnimatableValues<Double, CGFloat, CGFloat> { get { AnimatableValues(a, b, c) } set { (a, b, c) = newValue.value } }
+        func path(in r: CGRect) -> Path { Path(r) }
+    }
+    func testManyValuesMoveAsOne() {
+        var s = Box3(), v = s.animatableData
+        v.scale(by: 2)
+        v += AnimatableValues(1, 1, 1)
+        s.animatableData = v
+        XCTAssertEqual([s.a, s.b, s.c], [3, 5, 7])
+        XCTAssertEqual(v.magnitudeSquared, 83)
+        XCTAssertEqual(AnimatableValues(1.0, CGFloat(2)) - AnimatableValues(1.0, CGFloat(2)), .zero)
+        XCTAssertNotEqual(AnimatableValues(1.0, CGFloat(2)), .zero)
+    }
+    private struct Row: Identifiable { let id: Int, name: String }
+    /// What only other devices show, or who hears the screen, leaves a view as it is.
+    func testWhatIsSaidToOthers() {
+        @Namespace var space
+        let rows = [Row(id: 1, name: "One"), Row(id: 2, name: "Two")], plain = Text("Words")
+        XCTAssertEqual(size(plain.accessibilityRotor("Rows", entries: rows, entryLabel: \.name).accessibilityRotor(.headings) { ForEach(rows) { AccessibilityRotorEntry($0.name, id: $0.id) }; AccessibilityRotorEntry("Last", id: 9) }), size(plain))
+        XCTAssertEqual(size(plain.accessibilityRotor("Parts", textRanges: []).accessibilityRotorEntry(id: 1, in: space).accessibilityScrollStatus("Page 1").speechAdjustedPitch(0.5)), size(plain))
+        XCTAssertEqual(size(plain.dialogIcon(Image(systemName: "star")).dialogSuppressionToggle("Never again", isSuppressed: .constant(false)).textSelectionAffinity(.upstream)), size(plain))
+        XCTAssertEqual(size(plain.findNavigator(isPresented: .constant(false)).findDisabled().replaceDisabled().writingToolsAffordanceVisibility(.hidden).glassEffectTransition(.identity)), size(plain))
+    }
 }

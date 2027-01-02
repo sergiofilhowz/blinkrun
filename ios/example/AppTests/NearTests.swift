@@ -18,6 +18,8 @@ import XCTest
         func session(_ s: MCSession, didReceive d: Data, fromPeer p: MCPeerID) { got.append("\(p.displayName): \(String(decoding: d, as: UTF8.self))"); heard?.fulfill() }
         func session(_ s: MCSession, didReceive i: InputStream, withName n: String, fromPeer p: MCPeerID) {
             i.open()
+            // Meanwhile more comes than a stream holds.
+            usleep(100_000)
             var all = 0, room = [UInt8](repeating: 0, count: 5000)
             while case let k = i.read(&room, maxLength: 5000), k > 0 { all += k; if slow > 0 { usleep(slow) } }
             got.append("\(n) of \(p.displayName): \(all)")

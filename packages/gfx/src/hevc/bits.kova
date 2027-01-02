@@ -1,0 +1,267 @@
+import gfx::codec
+import std::math
+
+// The bits of an H.265 file: plain numbers in its heads, and guessed ones in its pictures.
+
+// One part of a file without the bytes that keep what is in it from looking like the start of the
+// next one.
+struct Bits {
+    data: List<u8>,
+    // In bits.
+    at: usize,
+}
+
+fn Bits.new(part: []u8) Bits {
+    var data = List<u8>.new()
+    var zeros: u32 = 0
+    for i in 0..<part.len() {
+        let b: u8 = part[i]
+        if zeros >= 2 && b == 3 {
+            zeros = 0
+            continue
+        }
+        if b == 0 {
+            zeros += 1
+        } else {
+            zeros = 0
+        }
+        data->push(b)
+    }
+    return Bits{ data: own data, at: 0 }
+}
+
+fn (b: mut Bits)->flag() bool {
+    let byte: usize = b.at / 8
+    let bit: u32 = 7 - u32(b.at % 8)
+    b.at += 1
+    return byte < b.data.len() && ((b.data[byte] >> u8(bit)) & 1) == 1
+}
+
+fn (b: mut Bits)->number(bits: u32) u32 {
+    var out: u32 = 0
+    for _ in 0..<bits {
+        out = (out << 1) | u32(one_if(b->flag()))
+    }
+    return out
+}
+
+// A number that says itself how long it is: so many zeros, a one, and as many bits more.
+fn (b: mut Bits)->any() u32 {
+    var zeros: u32 = 0
+    for !b->flag() {
+        zeros += 1
+        if zeros > 31 {
+            return 0
+        }
+    }
+    return ((1 << zeros) - 1) + b->number(zeros)
+}
+
+fn (b: mut Bits)->signed() i32 {
+    let v: u32 = b->any()
+    if v % 2 == 1 {
+        return i32(v / 2) + 1
+    }
+    return -i32(v / 2)
+}
+
+fn (b: Bits).is_over() bool {
+    return b.at > b.data.len() * 8
+}
+
+// How many bits it takes to tell so many things apart.
+fn bits_for(count: u32) u32 {
+    var bits: u32 = 0
+    for bits < 31 && (1 << bits) < count {
+        bits += 1
+    }
+    return bits
+}
+
+// Where the states of each kind of bit begin.
+const SAO_MERGES: usize = 0
+const SAO_KINDS: usize = 1
+const SPLITS: usize = 2
+const PLAIN_BLOCKS: usize = 5
+const SKIPPED_BLOCKS: usize = 6
+const STEP_CHANGES: usize = 9
+const ALONE: usize = 11
+const PARTS: usize = 12
+const USUAL_WAYS: usize = 16
+const COLOR_WAYS: usize = 17
+const MERGES: usize = 18
+const MERGE_PLACES: usize = 19
+const SIDES: usize = 20
+const REFERENCES: usize = 25
+const MOVES: usize = 27
+const MOVES_FAR: usize = 28
+const GUESS_PLACES: usize = 29
+const ANY_RESTS: usize = 30
+const TREE_SPLITS: usize = 31
+const LIGHT_RESTS: usize = 34
+const COLOR_RESTS: usize = 36
+const UNTURNED: usize = 41
+const LAST_ACROSS: usize = 43
+const LAST_DOWN: usize = 61
+const GROUPS: usize = 79
+const NOT_ZERO: usize = 83
+const ABOVE_ONE: usize = 125
+const ABOVE_TWO: usize = 149
+const ALL_STATES: usize = 155
+
+struct Tables {
+    starts: List<u8>,
+    ranges: List<u8>,
+    likely: List<u8>,
+    unlikely: List<u8>,
+}
+
+fn Tables.new() Tables {
+    return Tables{
+        starts: codec::from_hex(START_STATES),
+        ranges: codec::from_hex(UNLIKELY_RANGES),
+        likely: codec::from_hex(AFTER_LIKELY),
+        unlikely: codec::from_hex(AFTER_UNLIKELY),
+    }
+}
+
+// Bits that take less room the better they were guessed. Each kind has a state: how sure the guess
+// is, times two, and one more when it is a 1.
+struct Guesses {
+    at: usize,
+    // What was read and isn't decided yet: nine bits that are looked at, and `spare` ones below.
+    held: u64,
+    spare: i32,
+    range: u32,
+    states: [ALL_STATES]u8,
+}
+
+fn Guesses.new() Guesses {
+    return Guesses{ at: 0, held: 0, spare: 0, range: 510, states: [ALL_STATES]u8.filled(0) }
+}
+
+// From a byte on, with the states as they are.
+fn (g: mut Guesses)->start(data: []u8, at: usize) {
+    g.at = at
+    g.held = 0
+    g.spare = -9
+    g.range = 510
+    g->fill(data)
+}
+
+fn (g: mut Guesses)->fill(data: []u8) {
+    for g.spare <= 40 {
+        g.held <<= 8
+        if g.at < data.len() {
+            g.held |= u64(data[g.at])
+        }
+        g.at += 1
+        g.spare += 8
+    }
+}
+
+// The states that a slice begins with: `kind` is 0 where it leans on no other picture.
+fn (g: mut Guesses)->forget(t: Tables, kind: usize, step: i32) {
+    let q: i32 = math::clamp(step, 0, 51)
+    for i in 0..<ALL_STATES {
+        let v: i32 = i32(t.starts[kind * ALL_STATES + i])
+        let slope: i32 = (v >> 4) * 5 - 45
+        let sure: i32 = math::clamp(((slope * q) >> 4) + ((v & 15) << 3) - 16, 1, 126)
+        if sure > 63 {
+            g.states[i] = u8((sure - 64) * 2 + 1)
+        } else {
+            g.states[i] = u8((63 - sure) * 2)
+        }
+    }
+}
+
+fn (g: mut Guesses)->bit(t: Tables, data: []u8, kind: usize) bool {
+    let s: usize = usize(g.states[kind])
+    let less: u32 = u32(t.ranges[(s >> 1) * 4 + usize((g.range >> 6) & 3)])
+    let more: u32 = g.range - less
+    let edge: u64 = u64(more) << u64(g.spare)
+    var out: bool = (s & 1) == 1
+    if g.held < edge {
+        g.states[kind] = t.likely[s]
+        if more < 256 {
+            g.range = more << 1
+            g.spare -= 1
+        } else {
+            g.range = more
+        }
+    } else {
+        g.held -= edge
+        g.states[kind] = t.unlikely[s]
+        out = !out
+        // The exponent of a float says where the highest bit is, which has to be the ninth.
+        let up: u32 = 135 - (f32.to_bits(f32(less)) >> 23)
+        g.range = less << up
+        g.spare -= i32(up)
+    }
+    if g.spare < 0 {
+        g->fill(data)
+    }
+    return out
+}
+
+// One that is as likely 1 as 0.
+fn (g: mut Guesses)->even(data: []u8) bool {
+    g.spare -= 1
+    if g.spare < 0 {
+        g->fill(data)
+    }
+    let edge: u64 = u64(g.range) << u64(g.spare)
+    if g.held >= edge {
+        g.held -= edge
+        return true
+    }
+    return false
+}
+
+fn (g: mut Guesses)->evens(data: []u8, bits: u32) u32 {
+    var out: u32 = 0
+    for _ in 0..<bits {
+        out = (out << 1) | u32(one_if(g->even(data)))
+    }
+    return out
+}
+
+// Whether something ends here.
+fn (g: mut Guesses)->ends(data: []u8) bool {
+    g.range -= 2
+    let edge: u64 = u64(g.range) << u64(g.spare)
+    if g.held >= edge {
+        return true
+    }
+    if g.range < 256 {
+        g.range <<= 1
+        g.spare -= 1
+        if g.spare < 0 {
+            g->fill(data)
+        }
+    }
+    return false
+}
+
+// The byte after what ended.
+fn (g: Guesses).next_byte() usize {
+    return (g.at * 8 - usize(g.spare) + 7) / 8
+}
+
+// A number of which the length is told by ones.
+fn (g: mut Guesses)->growing(data: []u8, first: u32) u32 {
+    var bits: u32 = first
+    var out: u32 = 0
+    for bits < 20 && g->even(data) {
+        out += 1 << bits
+        bits += 1
+    }
+    return out + g->evens(data, bits)
+}
+
+fn one_if(b: bool) i32 {
+    if b {
+        return 1
+    }
+    return 0
+}

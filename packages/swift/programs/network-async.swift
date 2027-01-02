@@ -73,8 +73,8 @@ do {
     try await c.close(reason: "done")
 }
 
-// What a stack comes to
+// What a stack comes to: what it is made of isn't seen in its parameters, on Apple's either
 let p = NWParametersBuilder.parameters { TLS { TCP { IP().version(.v4) }.noDelay(true) }.applicationProtocols(["h2"]) }.expensivePathsProhibited(true).parameters
-print(p.defaultProtocolStack.applicationProtocols.count, (p.defaultProtocolStack.transportProtocol as! NWProtocolTCP.Options).noDelay, (p.defaultProtocolStack.internetProtocol as! NWProtocolIP.Options).version, p.prohibitExpensivePaths)
+print(p.defaultProtocolStack.applicationProtocols.count, p.defaultProtocolStack.transportProtocol as Any, (p.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options)?.version as Any, p.prohibitExpensivePaths)
 for s in [stream, typed, things, lists, single, socket] { await s.stop() }
 print("over")

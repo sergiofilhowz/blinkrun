@@ -42,6 +42,7 @@ public final class CGColorSpace: CustomStringConvertible, Hashable, @unchecked S
         case "SRGB", "ExtendedSRGB": "sRGB IEC61966-2.1"
         case "GenericGrayGamma2_2": "Generic Gray Gamma 2.2 Profile"
         case "DisplayP3", "ExtendedDisplayP3": "Display P3"
+        case "LinearSRGB", "ExtendedLinearSRGB": "sRGB IEC61966-2.1 Linear"
         case "GenericCMYK": "Generic CMYK Profile"
         case "GenericRGBLinear", "GenericRGB": "Generic RGB Profile"
         case "AdobeRGB1998": "Adobe RGB (1998)"
@@ -50,7 +51,7 @@ public final class CGColorSpace: CustomStringConvertible, Hashable, @unchecked S
     }
     public var description: String {
         let n = name as String? ?? "", kind = switch model { case .rgb: "RGB"; case .monochrome: "Monochrome"; case .cmyk: "CMYK"; case .lab: "Lab"; case .indexed: "Indexed"; case .pattern: "Pattern"; default: "XYZ" }
-        return "<CGColorSpace \(place(of: self))> (" + (n.contains("Device") ? n + ")" : "\(model == .indexed || model == .pattern ? "kCGColorSpace" + kind : "kCGColorSpaceICCBased"); kCGColorSpaceModel\(kind)\(title.isEmpty ? "" : "; " + title))")
+        return "<CGColorSpace \(place(of: self))> (" + (n.contains("Device") ? n + ")" : "\(model == .indexed || model == .pattern ? "kCGColorSpace" + kind : "kCGColorSpaceICCBased"); kCGColorSpaceModel\(kind)\(title.isEmpty ? "" : "; " + title)\(isExtended ? "; extended range" : ""))")
     }
     public var colorTable: [UInt8]? { if case .indexed(_, _, let t)? = own { t } else { nil } }
     /// A device's own space has none.
@@ -260,7 +261,7 @@ public final class CGColor: Hashable, CustomStringConvertible, @unchecked Sendab
     public static let black = CGColor(gray: 0, alpha: 1), white = CGColor(gray: 1, alpha: 1), clear = CGColor(gray: 0, alpha: 0)
     public static func == (a: CGColor, b: CGColor) -> Bool { a === b || a.colorSpace == b.colorSpace && a.components == b.components && a.pattern === b.pattern }
     public func hash(into h: inout Hasher) { h.combine(components) }
-    public var description: String { "<CGColor \(place(of: self))> [\(colorSpace?.description ?? "(null)")]\(colorSpace?.model == .rgb ? " headroom = 1.000000" : "") ( \((components ?? []).map { String(format: "%g", Double($0)) }.joined(separator: " ")) )" }
+    public var description: String { "<CGColor \(place(of: self))> [\(colorSpace?.description ?? "(null)")]\(colorSpace?.model != .rgb ? "" : colorSpace!.isExtended ? " headroom unknown" : " headroom = 1.000000") ( \((components ?? []).map { String(format: "%g", Double($0)) }.joined(separator: " ")) )" }
 }
 
 @_foreign public struct CGGradientDrawingOptions: OptionSet, Sendable {

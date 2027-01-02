@@ -610,7 +610,7 @@ fn (x: mut Sheets)->read_inside(
 // one.
 fn (x: mut Sheets)->read_declaration(r: mut Reader, t: mut StyleTables, end: usize) bool {
     let name_start: usize = r.s.start
-    let custom: bool = r.s.byte(name_start) == '-' && r.s.byte(name_start + 1) == '-'
+    var custom: bool = r.s.byte(name_start) == '-' && r.s.byte(name_start + 1) == '-'
     var name: u32 = 0
     var property: u16 = 0
     if custom {
@@ -620,6 +620,10 @@ fn (x: mut Sheets)->read_declaration(r: mut Reader, t: mut StyleTables, end: usi
         name = t->text(r.s.name())
     } else {
         property = find_property(r.s.name())
+        if property == 0 && t.in_app && same_ignoring_case(r.s.name(), TOUCH_CALLOUT[1..]) {
+            custom = true
+            name = t->text(TOUCH_CALLOUT)
+        }
     }
     r.s->next()
     if r.s.kind != Token.Colon {

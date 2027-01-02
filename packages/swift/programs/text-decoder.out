@@ -1,0 +1,26 @@
+text ["text", "12", "true", "2.5", "nil", "nil"]
+bool 1 true
+bool 0 false
+bool false false
+bool TRUE true
+bool yes true
+bool  threw InvalidValue InvalidValue(key: "b", value: "")
+number threw FailedConvertion FailedConvertion(key: "n")
+none threw MissingRequiredKey MissingRequiredKey(key: "n")
+no value threw FailedConvertion FailedConvertion(key: "e")
+bytes threw NotSupported NotSupported(function: "decode(_:forKey:)"
+list threw NotSupported NotSupported(function: "decode(_:forKey:)"
+dictionary 0
+kind threw NotSupported NotSupported(function: "decode(_:forKey:)"
+too big threw NotSupported NotSupported(function: "decode(_:forKey:)"
+single threw NotSupported NotSupported(function: "singleValueContainer()"
+state setup
+establishment ["ready", "0", "false", "1", "0"]
+transfer ["1", "0", "0", "true"]
+id 1 false false true
+NWParametersBuilder<TCP, Pack{}> {parameters: NWParameters, protocols: Array<NetworkProtocolOptions>, legacyParameters: Bool} NWParametersBuilder<TCP, Pack{IP}>
+after the listener ready
+0 Optional(::.4711) true true Optional(0) nil
+true true false
+false false
+exit 0

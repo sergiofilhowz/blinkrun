@@ -50,7 +50,7 @@ public func sec_protocol_options_get_default_max_tls_protocol_version() -> tls_p
 public func sec_protocol_options_add_tls_application_protocol(_ o: sec_protocol_options_t, _ p: UnsafePointer<CChar>) { o.protocols.append(String(cString: p)) }
 public func sec_protocol_options_set_tls_server_name(_ o: sec_protocol_options_t, _ n: UnsafePointer<CChar>) { o.name = String(cString: n) }
 public func sec_protocol_options_set_peer_authentication_required(_ o: sec_protocol_options_t, _ b: Bool) { (o.asks, o.needs) = (b, b) }
-public func sec_protocol_options_set_peer_authentication_optional(_ o: sec_protocol_options_t, _ b: Bool) { if b { (o.asks, o.needs) = (true, false) } else { o.needs = true } }
+@available(iOS, unavailable) public func sec_protocol_options_set_peer_authentication_optional(_ o: sec_protocol_options_t, _ b: Bool) { fatalError() }
 public func sec_protocol_options_set_verify_block(_ o: sec_protocol_options_t, _ block: @escaping sec_protocol_verify_t, _ q: DispatchQueue) { o.judge = (block, q) }
 /// Nothing of an earlier connection is used again here: each one is as the first.
 public func sec_protocol_options_set_tls_resumption_enabled(_ o: sec_protocol_options_t, _ b: Bool) {}

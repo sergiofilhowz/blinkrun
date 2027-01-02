@@ -1,0 +1,429 @@
+// Where a declaration may stand. Our parser reads any of them wherever it finds one, and nothing
+// looks at an `extension` in the middle of a type any more: what it declares would not be there,
+// with no word of it. Apple's refuses those, and says so here as ours does.
+
+const AT_FILE: String = "declaration is only valid at file scope"
+
+// Looks at what modules declare, once it is known what each extension extends. What comes with
+// blinkrun is only looked at where it is what is asked about.
+fn (w: mut Program)->check_all_standing(modules: []u32) {
+    if modules.len() == 0 {
+        return
+    }
+    for f in 0..<w.files.len() {
+        if modules.contains(w.files[f].module) {
+            w->check_standing(u32(f))
+        }
+    }
+    for id in u32(1)..<u32(w.decls.len()) {
+        let d: Decl = w.decl(id)
+        if d.kind == Dk.Extension && modules.contains(w.files[usize(d.file)].module) {
+            w->check_extension(id)
+        }
+    }
+}
+
+fn (w: mut Program)->check_standing(file: u32) {
+    for item in w.p.tree.items(w.node(w.files[usize(file)].block).a).clone() {
+        let n: Node = w.node(item)
+        match n.kind {
+            Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Protocol => {
+                w->check_members(item, n.kind, 0, false)
+            }
+            Nk.Associated, Nk.Deinit => w->refuse_place(item)
+            Nk.Function, Nk.Var => w->refuse_static(item, n)
+            _ => {}
+        }
+    }
+}
+
+// The same for the members of an extension
+fn (w: mut Program)->check_extension(id: u32) {
+    let d: Decl = w.decl(id)
+    let generic: bool = w.is_generic_type(d.info) && !w.is_constrained(d.node, d.info)
+    w->check_members(d.node, Nk.Extension, d.info, generic)
+}
+
+// `extension All.Iterator`, where `All` nowhere says which type that is: extensions are bound
+// before that is found out, and only what comes from another module has it written down.
+fn (w: mut Program)->check_named_by_use(node: u32, n: Node, file: u32) {
+    let outer: u32 = w->extended(n.c, file)
+    if outer == 0 || w.module_of(outer) != w.files[usize(file)].module {
+        return
+    }
+    let type: u32 = w->member_type(w->self_type(outer), n.a, w->generics_of(outer))
+    let named = "${w->told_type(w->self_type(outer))}.${w.name_of(n.a)}"
+    let plain: String = w->show_whole(type, false)
+    w->refuse(
+        node,
+        "extension of type '${named}' (aka '${plain}') must be declared as an extension of '${plain}'",
+        How.Hard,
+    )
+}
+
+// Looks at the members of a type, or of an extension of `subject`.
+fn (w: mut Program)->check_members(node: u32, kind: Nk, subject: u32, around: bool) {
+    let whole: Node = w.node(node)
+    // Whether there are type parameters that its members are for
+    let generic: bool = (
+        around || (kind != Nk.Extension && w.p.tree.count(w.field(whole.c, TY_GENERICS)) > 0)
+    )
+    for item in w.p.tree.items(w.field(whole.c, TY_MEMBERS)).clone() {
+        let n: Node = w.node(item)
+        match n.kind {
+            Nk.Import, Nk.Extension, Nk.Operator, Nk.PrecedenceGroup => w->refuse_place(item)
+            Nk.EnumCase => {
+                if kind != Nk.Enum {
+                    w->refuse_place(item)
+                }
+            }
+            Nk.Associated => {
+                if kind != Nk.Protocol {
+                    w->refuse_place(item)
+                }
+            }
+            Nk.Deinit => {
+                if kind == Nk.Protocol || (kind == Nk.Extension && !w.is_for_header(whole.b)) {
+                    w->refuse_place(item)
+                } else if kind == Nk.Struct || kind == Nk.Enum {
+                    w->check_copies(item, node, kind, generic)
+                }
+            }
+            Nk.Macro => {
+                let name: String = w.name_of(n.a).clone()
+                let text = "macro '${name}' can only be declared at file scope"
+                w->refuse_at(item, w.place_of_node(item), text, How.Hard)
+            }
+            Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Protocol => {
+                w->check_nested(item, node, kind, subject, generic)
+                w->check_members(item, n.kind, 0, generic)
+            }
+            Nk.Var => w->check_stored(item, n, node, kind, subject, generic)
+            Nk.Function, Nk.Subscript => {
+                if n.b != 0 && (w.node(n.b).a & MOD_CLASS) != 0 {
+                    w->refuse_class(item, kind, subject)
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+// Refuses what stands where nothing of its kind may.
+fn (w: mut Program)->refuse_place(node: u32) {
+    var text: String = AT_FILE
+    match w.node(node).kind {
+        Nk.Operator => text = "'operator' may only be declared at file scope"
+        Nk.EnumCase => text = "enum 'case' is not allowed outside of an enum"
+        Nk.Associated => {
+            text = "associated types can only be defined in a protocol; define a type or introduce a 'typealias' to satisfy an associated type requirement"
+        }
+        Nk.Deinit => {
+            text = "deinitializers may only be declared within a class, actor, or noncopyable type"
+        }
+        _ => {}
+    }
+    w->refuse_at(node, w.place_of_node(node), text, How.Hard)
+}
+
+// A `deinit` of a struct or an enum, whose values can be copied if it doesn't say `~Copyable`
+fn (w: mut Program)->check_copies(node: u32, of: u32, kind: Nk, generic: bool) {
+    let n: Node = w.node(of)
+    let file: u32 = w.file_with(n.at)
+    for one in w.p.tree.items(w.field(n.c, TY_INHERITS)).clone() {
+        let named: Node = w.node(one)
+        if named.kind != Nk.TypeName || named.c != 0 {
+            return
+        }
+        let decl: u32 = w->type_named(named.a, 0, file)
+        if decl == 0 || w.decl(decl).kind != Dk.Protocol {
+            return
+        }
+    }
+    var what = "struct"
+    if kind == Nk.Enum {
+        what = "enum"
+    }
+    if generic {
+        what = "generic ${what}"
+    }
+    let name: String = w.name_of(n.a).clone()
+    let text = "deinitializer cannot be declared in ${what} '${name}' that conforms to 'Copyable'"
+    w->refuse_at(node, w.place_of_node(node), text, How.Hard)
+}
+
+// `static let x` of a file, or among statements
+fn (w: mut Program)->refuse_static(node: u32, n: Node) {
+    if n.b == 0 || (w.node(n.b).a & (MOD_STATIC | MOD_CLASS)) == 0 {
+        return
+    }
+    var which = "static"
+    if (w.node(n.b).a & MOD_CLASS) != 0 {
+        which = "class"
+    }
+    var what = "properties"
+    if n.kind == Nk.Function {
+        what = "methods"
+    }
+    let text = "${which} ${what} may only be declared on a type"
+    w->refuse_at(node, w.place_of_word(node), text, How.Hard)
+}
+
+// Looks at what is declared among statements.
+fn (w: mut Program)->check_local(node: u32) {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.Import, Nk.Extension, Nk.Operator, Nk.PrecedenceGroup, Nk.Associated, Nk.Deinit => {
+            w->refuse_place(node)
+        }
+        Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Protocol => {
+            w->check_members(node, n.kind, 0, false)
+        }
+        Nk.Function, Nk.Var => w->refuse_static(node, n)
+        _ => {}
+    }
+}
+
+// ---- types in others ----
+
+// A type `node` in `around`, which is a type or an extension of `subject`
+fn (w: mut Program)->check_nested(node: u32, around: u32, kind: Nk, subject: u32, generic: bool) {
+    let n: Node = w.node(node)
+    let name: String = w.name_of(n.a).clone()
+    var protocol: u32 = 0
+    if kind == Nk.Protocol {
+        protocol = w.node(around).a
+    } else if kind == Nk.Extension && w.decl(subject).kind == Dk.Protocol {
+        protocol = w.decl(subject).name
+    }
+    var text = ""
+    if protocol != 0 {
+        let outer: String = w.name_of(protocol).clone()
+        if n.kind == Nk.Protocol {
+            text = "protocol '${name}' cannot be nested in protocol '${outer}'"
+        } else if kind == Nk.Protocol {
+            text = "type '${name}' cannot be nested in protocol '${outer}'"
+        } else {
+            text = "type '${name}' cannot be nested in protocol extension of '${outer}'"
+        }
+    } else if n.kind == Nk.Protocol && generic {
+        text = "protocol '${name}' cannot be nested in a generic context"
+    } else {
+        return
+    }
+    w->refuse_at(node, w.place_of_node(node), text, How.Hard)
+}
+
+// Whether a type, or one that it stands in, has type parameters
+fn (w: Program).is_generic_type(decl: u32) bool {
+    var at: u32 = decl
+    for at != 0 {
+        let d: Decl = w.decl(at)
+        if d.kind == Dk.Extension {
+            at = d.info
+            continue
+        }
+        if !d.kind.is_type() {
+            return false
+        }
+        if w.p.tree.count(w.field(w.node(d.node).c, TY_GENERICS)) > 0 {
+            return true
+        }
+        at = d.parent
+    }
+    return false
+}
+
+// A type that is declared in a body, or in a closure there, where that has type parameters
+fn (w: mut Program)->check_in_generic(decl: u32, closure: bool) {
+    let d: Decl = w.decl(decl)
+    let around: u32 = w->generics_of(d.parent)
+    if around == NO_GENERICS || w.generics[usize(around)].all.len() == 0 {
+        return
+    }
+    let name: String = w.name_of(d.name).clone()
+    var text = "type '${name}' cannot be nested in closure in generic context"
+    if !closure {
+        text = "type '${name}' cannot be nested in generic function '${w->told_name(d.parent)}'"
+    }
+    w->refuse_at(d.node, w.place_of_node(d.node), text, How.Hard)
+}
+
+// ---- variables that keep something ----
+
+fn (w: mut Program)->check_stored(
+    node: u32,
+    n: Node,
+    around: u32,
+    kind: Nk,
+    subject: u32,
+    generic: bool,
+) {
+    var mods: u32 = 0
+    if n.b != 0 {
+        mods = w.node(n.b).a
+    }
+    if (mods & MOD_CLASS) != 0 && w->refuse_class(node, kind, subject) {
+        return
+    }
+    // What attributes make of it isn't known yet: a macro may say how it is got.
+    if (
+        kind == Nk.Protocol
+        || (n.b != 0 && (w.has_wrapper(n.b) || w.is_managed(n.b) || w.is_replacing(n.b)))
+        || (mods & MOD_LAZY) != 0
+        || w.is_elsewhere(n.b)
+    ) {
+        return
+    }
+    var text = ""
+    if (mods & (MOD_STATIC | MOD_CLASS)) == 0 {
+        if kind == Nk.Enum {
+            text = "enums must not contain stored properties"
+        } else if kind == Nk.Extension && !w.is_for_header(w.node(around).b) {
+            text = "extensions must not contain stored properties"
+        }
+    } else {
+        var which = "static"
+        if (mods & MOD_CLASS) != 0 {
+            which = "class"
+        }
+        if kind == Nk.Extension && w.decl(subject).kind == Dk.Protocol {
+            text = "${which} stored properties not supported in protocol extensions"
+        } else if generic {
+            text = "${which} stored properties not supported in generic types"
+        } else if (mods & MOD_CLASS) != 0 {
+            text = "class stored properties not supported in classes; did you mean 'static'?"
+        }
+    }
+    if text.len() == 0 {
+        return
+    }
+    for bind in w.p.tree.items(n.a).clone() {
+        let b: Node = w.node(bind)
+        if (w.accessor_flags(b.c) & D_COMPUTED) != 0 {
+            continue
+        }
+        var names = List<u32>.new()
+        w.names_in(b.a, mut names)
+        for name in names {
+            w->refuse_at(name, w.node(name).at, text, How.Hard)
+        }
+    }
+}
+
+// `class func`, `class var` in what has no subclasses; whether that was refused
+fn (w: mut Program)->refuse_class(node: u32, kind: Nk, subject: u32) bool {
+    var of: Dk = w.decl(subject).kind
+    if kind != Nk.Extension {
+        of = kind.type_kind()
+    }
+    if of == Dk.Class || (kind == Nk.Extension && subject == 0) {
+        return false
+    }
+    var what = "property"
+    var many = "properties"
+    var at: u32 = w.place_of_word(node)
+    match w.node(node).kind {
+        Nk.Function => {
+            what = "method"
+            many = "methods"
+            if kind == Nk.Extension || kind == Nk.Actor {
+                at = w.place_of_node(node)
+            }
+        }
+        Nk.Subscript => {
+            what = "subscript"
+            many = "subscripts"
+        }
+        _ => {}
+    }
+    var use = "static"
+    if kind == Nk.Protocol {
+        use = "requirement fulfilled by either a static or class"
+    }
+    let text = "class ${many} are only allowed within classes; use 'static' to declare a ${use} ${what}"
+    w->refuse_at(node, at, text, How.Hard)
+    return true
+}
+
+// Whether an extension may say which types the parameters of its subject are: `where T == Int`,
+// `S<Int>`, or an alias for one of these
+fn (w: Program).is_constrained(node: u32, subject: u32) bool {
+    let n: Node = w.node(node)
+    let named: Node = w.node(w.field(n.c, TY_SUBJECT))
+    return (
+        named.kind != Nk.TypeName
+        || named.a != w.decl(subject).name
+        || w.p.tree.count(named.b) > 0
+        || w.p.tree.count(w.field(n.c, TY_WHERE)) > 0
+    )
+}
+
+// `@implementation extension`: the body of what a header declares
+fn (w: Program).is_for_header(mods: u32) bool {
+    return (
+        mods != 0
+        && (
+            w.has_attribute(mods, W_IMPLEMENTATION)
+            || w.has_attribute(mods, W_X_OBJC_IMPLEMENTATION)
+        )
+    )
+}
+
+fn (w: Program).is_replacing(mods: u32) bool {
+    return w.has_attribute(mods, W_X_DYNAMIC_REPLACEMENT)
+}
+
+// What is kept once, by a type or by a file that isn't the program's first, has nobody to give it
+// its value later.
+fn (w: mut Program)->check_beginnings(modules: []u32) {
+    for one in u32(1)..<u32(w.decls.len()) {
+        let d: Decl = w.decl(one)
+        let away: u32 = (
+            D_COMPUTED | D_REQUIREMENT | D_SYNTHETIC | D_WRAPPED | D_LOCAL | D_LAZY | D_ARGUMENT
+        )
+        if d.kind != Dk.Var || (d.flags & away) != 0 || !modules.contains(w.module_of(one)) {
+            continue
+        }
+        let n: Node = w.node(d.node)
+        if n.kind != Nk.Bind || n.b != 0 || w.node(n.a).kind != Nk.PatternTyped {
+            continue
+        }
+        let of_type: bool = w.holder(one) != 0
+        if (
+            (of_type && (d.flags & D_STATIC) == 0)
+            || (!of_type && (d.parent != 0 || w.files[usize(d.file)].main))
+        ) {
+            continue
+        }
+        if (
+            d.mods != 0 && (w.has_wrapper(d.mods) || w.is_elsewhere(d.mods) || w.is_managed(d.mods))
+        ) {
+            continue
+        }
+        let type: u32 = w->type_of(one)
+        if type == T_ERROR || ((d.flags & D_LET) == 0 && w.types.kind(type) != Kd.Nominal) {
+            continue
+        }
+        if (d.flags & D_LET) == 0 && w.unwrapped(type) != 0 {
+            // It is `nil` at first.
+            continue
+        }
+        var which = "var"
+        if (d.flags & D_LET) != 0 {
+            which = "let"
+        }
+        var text = "global '${which}' declaration requires an initializer expression"
+        if of_type {
+            var word = "static"
+            if (w.node(d.mods).a & MOD_CLASS) != 0 {
+                word = "class"
+            }
+            text = "'${word} ${which}' declaration requires an initializer expression"
+        }
+        if of_type || (d.flags & D_LET) == 0 {
+            text = "${text} or an explicitly stated getter"
+        }
+        w->refuse_at(d.node, w.node(w.node(n.a).a).at, text, How.Hard)
+    }
+}

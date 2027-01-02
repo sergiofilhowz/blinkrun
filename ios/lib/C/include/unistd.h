@@ -154,6 +154,7 @@ uid_t getuid(void);
 uid_t geteuid(void);
 int gethostname(char *, size_t);
 char *getlogin(void);
+char *getpass(const char *);
 int getopt(int, char *const[], const char *);
 int getpagesize(void);
 pid_t getpid(void);

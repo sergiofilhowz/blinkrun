@@ -121,6 +121,8 @@ extension View {
     public nonisolated func colorScheme(_ s: ColorScheme) -> some View { kept("environment", Env { $0.colorScheme = s }) }
     public nonisolated func redacted(reason: RedactionReasons) -> some View { kept("redacted", reason) }
     public nonisolated func unredacted() -> some View { kept("unredacted") }
+    /// A widget dims it while it waits for what comes next. An app's own views never wait.
+    public nonisolated func invalidatableContent(_ on: Bool = true) -> some View { self }
     public nonisolated func privacySensitive(_ on: Bool = true) -> some View { kept("privacySensitive", on) }
     public nonisolated func imageScale(_ s: Image.Scale) -> some View { kept("imageScale", s) }
     public nonisolated func statusBarHidden(_ h: Bool = true) -> some View { kept("statusBarHidden", h) }
@@ -224,6 +226,10 @@ extension View {
     public nonisolated func scrollIndicatorsFlash(onAppear: Bool) -> some View { kept("scrollIndicatorsFlash", Flashes(0, first: onAppear)) }
     public nonisolated func scrollIndicatorsFlash(trigger: some Equatable) -> some View { kept("scrollIndicatorsFlash", Self.flashes(trigger)) }
     private nonisolated static func flashes<V: Equatable>(_ v: V) -> Doing { Flashes(v, first: false) }
+    /// The bar that finds words in an editor in it.
+    public nonisolated func findNavigator(isPresented: Binding<Bool>) -> some View { kept("findNavigator", isPresented) }
+    public nonisolated func findDisabled(_ off: Bool = true) -> some View { kept("findDisabled", off) }
+    public nonisolated func replaceDisabled(_ off: Bool = true) -> some View { kept("replaceDisabled", off) }
     public nonisolated func scrollDisabled(_ d: Bool) -> some View { kept("scrollDisabled", d) }
     public nonisolated func scrollClipDisabled(_ d: Bool = true) -> some View { kept("scrollClipDisabled", d) }
     public nonisolated func scrollBounceBehavior(_ b: ScrollBounceBehavior, axes: Axis.Set = [.vertical]) -> some View { kept("scrollBounceBehavior", b, axes) }
@@ -285,16 +291,6 @@ extension View {
     public nonisolated func presentationCompactAdaptation(_ a: PresentationAdaptation) -> some View { presentationCompactAdaptation(horizontal: a, vertical: a) }
     public nonisolated func presentationCompactAdaptation(horizontal: PresentationAdaptation, vertical: PresentationAdaptation) -> some View { kept("presentationCompactAdaptation", horizontal, vertical) }
     public nonisolated func interactiveDismissDisabled(_ d: Bool = true) -> some View { kept("interactiveDismissDisabled", d) }
-    public nonisolated func fileImporter(isPresented: Binding<Bool>, allowedContentTypes: [UTType], onCompletion: @escaping (Result<URL, any Error>) -> Void) -> some View { kept("fileImporter", PicksFiles(isPresented, { UIDocumentPickerViewController(forOpeningContentTypes: allowedContentTypes) }) { if let one = $0.first { onCompletion(.success(one)) } }) }
-    public nonisolated func fileImporter(isPresented: Binding<Bool>, allowedContentTypes: [UTType], allowsMultipleSelection: Bool, onCompletion: @escaping (Result<[URL], any Error>) -> Void) -> some View { kept("fileImporter", PicksFiles(isPresented, { let c = UIDocumentPickerViewController(forOpeningContentTypes: allowedContentTypes); c.allowsMultipleSelection = allowsMultipleSelection; return c }) { onCompletion(.success($0)) }) }
-    public nonisolated func fileExporter<D: FileDocument>(isPresented: Binding<Bool>, document: D?, contentType: UTType, defaultFilename: String? = nil, onCompletion: @escaping (Result<URL, any Error>) -> Void) -> some View { kept("fileExporter", PicksFiles(isPresented, {
-        // The document is written to a file of its own first, which the picker then takes where one says.
-        guard let document, let data = try? document.fileWrapper(configuration: .init(contentType: contentType, existingFile: nil)).regularFileContents else { return nil }
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), ending = contentType.preferredFilenameExtension.map { ".\($0)" } ?? "", name = defaultFilename ?? "Document"
-        let file = folder.appendingPathComponent(name.hasSuffix(ending) ? name : name + ending)
-        do { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true); try data.write(to: file) } catch { onCompletion(.failure(error)); return nil }
-        return UIDocumentPickerViewController(forExporting: [file])
-    }) { if let one = $0.first { onCompletion(.success(one)) } }) }
     public nonisolated func navigationTitle(_ k: LocalizedStringKey) -> some View { kept("navigationTitle", Text(k)) }
     public nonisolated func navigationTitle(_ t: Text) -> some View { kept("navigationTitle", t) }
     @_disfavoredOverload public nonisolated func navigationTitle<S: StringProtocol>(_ s: S) -> some View { kept("navigationTitle", Text(verbatim: String(s))) }
@@ -303,7 +299,7 @@ extension View {
     public nonisolated func navigationBarHidden(_ h: Bool) -> some View { kept("navigationBarHidden", h) }
     public nonisolated func navigationBarBackButtonHidden(_ h: Bool = true) -> some View { kept("navigationBarBackButtonHidden", h) }
     public nonisolated func navigationDestination<D: Hashable, C: View>(for: D.Type, @ViewBuilder destination: @escaping (D) -> C) -> some View { kept("navigationDestination", { (v: AnyHashable) -> (any View)? in (v.base as? D).map { destination($0) } }) }
-    public nonisolated func navigationDestination<C: View>(isPresented: Binding<Bool>, @ViewBuilder destination: @escaping () -> C) -> some View { kept("navigationDestination", Leads({ isPresented.wrappedValue ? destination() : nil }, off: { isPresented.wrappedValue = false })) }
+    public nonisolated func navigationDestination<C: View>(isPresented: Binding<Bool>, @ViewBuilder destination: () -> C) -> some View { let there = destination(); return kept("navigationDestination", Leads({ isPresented.wrappedValue ? there : nil }, off: { isPresented.wrappedValue = false })) }
     public nonisolated func navigationDestination<D: Hashable, C: View>(item: Binding<D?>, @ViewBuilder destination: @escaping (D) -> C) -> some View { kept("navigationDestination", Leads({ item.wrappedValue.map { destination($0) } }, off: { item.wrappedValue = nil })) }
     public nonisolated func toolbar<V: View>(@ViewBuilder content: () -> V) -> some View { kept("toolbar", content()) }
     public nonisolated func toolbar<V: View>(id: String, @ViewBuilder content: () -> V) -> some View { kept("toolbar", content()) }
@@ -325,10 +321,3 @@ public enum PopoverAttachmentAnchor { case rect(Anchor<CGRect>.Source), point(Un
 public struct PresentationDetent: Hashable, Sendable { let own: Int, value: CGFloat; public static let medium = Self(own: 0, value: 0), large = Self(own: 1, value: 0); public static func fraction(_ f: CGFloat) -> Self { Self(own: 2, value: f) }; public static func height(_ h: CGFloat) -> Self { Self(own: 3, value: h) } }
 public struct PresentationAdaptation: Sendable { let own: Int; public static let automatic = Self(own: 0), none = Self(own: 1), popover = Self(own: 2), sheet = Self(own: 3), fullScreenCover = Self(own: 4) }
 public struct SensoryFeedback: Equatable, Sendable { let name: String, strength: Double; init(_ n: String, _ s: Double = 1) { (name, strength) = (n, s) }; public enum Flexibility: Sendable { case rigid, solid, soft }; public enum Weight: Sendable { case light, medium, heavy }; public static let success = Self("success"), warning = Self("warning"), error = Self("error"), selection = Self("selection"), increase = Self("increase"), decrease = Self("decrease"), start = Self("start"), stop = Self("stop"), alignment = Self("alignment"), levelChange = Self("levelChange"), impact = Self("impact"); public static func impact(weight: Weight = .medium, intensity: Double = 1) -> Self { Self("impact \(weight)", intensity) }; public static func impact(flexibility: Flexibility, intensity: Double = 1) -> Self { Self("impact \(flexibility)", intensity) } }
-
-// MARK: Files
-
-public struct FileDocumentReadConfiguration { public let contentType: UTType, file: FileWrapper }
-public struct FileDocumentWriteConfiguration { public let contentType: UTType, existingFile: FileWrapper? }
-public protocol FileDocument { typealias ReadConfiguration = FileDocumentReadConfiguration; typealias WriteConfiguration = FileDocumentWriteConfiguration; static var readableContentTypes: [UTType] { get }; static var writableContentTypes: [UTType] { get }; init(configuration: ReadConfiguration) throws; func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper }
-extension FileDocument { public static var writableContentTypes: [UTType] { readableContentTypes } }

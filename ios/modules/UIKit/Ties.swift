@@ -89,7 +89,7 @@ struct Side {
     private func open(in up: Int? = nil) -> (at: [Sum], long: [Sum]) {
         var at = [Sum(), Sum()]
         for a in 0...1 { let v = solvers[a].unknown(free: true); if let up, up >= 0 { at[a] = items[up].at[a] }; at[a].add(v, 1) }
-        return (at, [Sum(solvers[0].unknown(free: false)), Sum(solvers[1].unknown(free: false))])
+        return (at, [Sum(solvers[0].unknown(free: false, length: true)), Sum(solvers[1].unknown(free: false, length: true))])
     }
     /// Something with no view: a guide, or the room between two views.
     func gap(_ guide: UILayoutGuide? = nil, in space: Int, of up: Int? = nil) -> Int { let o = open(in: up); items.append(Item(guide: guide, at: o.at, long: o.long, space: space)); return items.count - 1 }
@@ -274,7 +274,7 @@ struct Side {
         func size(_ i: Int) -> CGSize { CGSize(width: snap(solvers[0].value(items[i].long[0])), height: snap(solvers[1].value(items[i].long[1]))) }
         func rect(_ i: Int, in up: UIView, _ e: UIEdgeInsets) -> CGRect {
             let x = edges(i, 0, e.left, e.right), y = edges(i, 1, e.top, e.bottom), b = up.bounds
-            var r = CGRect(x: x.0, y: y.0, width: x.1 - x.0, height: y.1 - y.0)
+            var r = CGRect(x: x.0, y: y.0, width: snap(x.1 - x.0), height: snap(y.1 - y.0))
             if !(up is UIScrollView), let n = number(up), n > 0 { r.origin.x += b.minX - edges(n, 0).0; r.origin.y += b.minY - edges(n, 1).0 }
             return r
         }

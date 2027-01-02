@@ -22,6 +22,20 @@ public func _messageTrying(_ object: AnyObject, _ name: String) -> ((AnyObject, 
     return _findTrying(&found, object, name, 4) ? found : nil
 }
 
+@_native("rt.message") func _findOfClass(_ out: inout (AnyClass, Any?, Any?) -> Any?, _ type: Int, _ name: String, _ what: Int) -> Bool
+/// The method of this name that a class has itself: `class func` or `static func`
+public func _classMessage(_ type: AnyClass, _ name: String) -> ((AnyClass, Any?, Any?) -> Any?)? {
+    var found: (AnyClass, Any?, Any?) -> Any? = { _, _, _ in nil }
+    return _findOfClass(&found, unsafeBitCast(type, to: Int.self), name, 5) ? found : nil
+}
+
+@_native("rt.message") func _findOfObjects(_ out: inout (AnyObject, Any?, Any?) -> Any?, _ type: Int, _ name: String, _ what: Int) -> Bool
+/// Whether the objects of a class have a method of this name
+public func _answers(_ type: AnyClass, _ name: String) -> Bool {
+    var found: (AnyObject, Any?, Any?) -> Any? = { _, _, _ in nil }
+    return _findOfObjects(&found, unsafeBitCast(type, to: Int.self), name, 6)
+}
+
 @_native("rt.message_holder") func _holder(_ object: AnyObject, _ name: String) -> Int
 /// The class that has the method of this name, the object's own or one above it
 public func _messageHolder(_ object: AnyObject, _ name: String) -> Any.Type? {

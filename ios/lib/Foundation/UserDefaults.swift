@@ -103,8 +103,10 @@ open class UserDefaults: NSObject, @unchecked Sendable {
         let d = UserDefaults.domain(name)
         if v == nil, d.values[k] == nil { return }
         willChange(k)
+        willChangeValue(forKey: k)
         d.values[k] = v
         d.touch()
+        didChangeValue(forKey: k)
         didChange(k)
         NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: self)
     }

@@ -40,6 +40,13 @@ pub fn (p: mut Page)->navigator_clipboard(vm: mut jsvm::Vm) jsvm::Value {
 }
 
 fn (p: mut Page)->check_clipboard(vm: mut jsvm::Vm, writes: bool, where: u32) !jsvm::Thrown {
+    if p.options.in_app {
+        // WebKit goes by what somebody has just touched, and the phone asks no more for who has.
+        if !p.has_activation() {
+            return p->fail(mut vm, where, "NotAllowedError", "")
+        }
+        return
+    }
     if writes && !p.is_permitted("clipboard-write") {
         return p->fail(mut vm, where, "NotAllowedError", "Write permission denied.")
     }
