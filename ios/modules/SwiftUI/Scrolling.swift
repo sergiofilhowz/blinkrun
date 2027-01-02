@@ -421,9 +421,9 @@ extension Node {
         }
         return nil
     }
-    /// Makes what nobody has seen of elements that have others in them, as sections do, until there is one of this name.
+    /// Makes what nobody has seen of elements that have others in their body, as a view with a section in it does, until there is one of this name.
     private func uncovers(_ id: AnyHashable) -> Bool {
-        for s in kids.flatMap(\.allSleepers) where s.all.count + s.rested.count < s.ids.count && s.all.contains(where: { $0.sleepersBelow.contains { $0.lazyAbove === s.lazyAbove } }) {
+        for s in kids.flatMap(\.allSleepers) where !s.isOpen && s.all.count + s.rested.count < s.ids.count && s.all.contains(where: { $0.sleepersBelow.contains { $0.lazyAbove === s.lazyAbove } }) {
             for i in s.ids.indices where s.node(at: i) == nil && !s.rested.contains(where: { $0.at == i }) {
                 s.wake([i])
                 if s.node(at: i)?.named(id) != nil { return true }
@@ -464,8 +464,11 @@ extension Node {
             // How long those on the way are is known as they come: where it goes is looked up at each step.
             return p.view.glide(a.rests, along: a.value) { [weak self] in self?.place(of: id).flatMap { $0.own.spot($0.at, anchor) } } done: { [weak self] in self?.scrollTo(id, anchor) }
         }
+        // Nothing in sight has to stay there, and where it goes is what those before it say.
+        var at = p.at
+        if p.lazy, let h = host, let n = named(id), let stack = (n.late?.box.node ?? n.node).ups().lazy.compactMap({ $0 as? any Averaging }).first, stack.lazyBox?.canvas?.view === p.view { at.origin[stack.lazyAxis] -= stack.stands(h) }
         let was = p.view.contentOffset
-        p.own.show(p.at, anchor)
+        p.own.show(at, anchor)
         // Those that come into sight on the way are as long as they are, which moves it: it goes there again.
         if again > 0, p.late || p.view.contentOffset != was, p.lazy { host?.unplaced(); host?.settled { [weak self] in self?.scrollTo(id, anchor, again: again - 1) } }
     }
