@@ -22,9 +22,9 @@ struct FalseFirst: SortComparator {
 
 public struct SortDescriptor<Compared>: SortComparator, Codable, @unchecked Sendable {
     private var own: KeyPathComparator<Compared>
-    public let stringComparator: String.StandardComparator?
+    public private(set) var stringComparator: String.StandardComparator?
     public var keyPath: PartialKeyPath<Compared>? { own.keyPath }
-    public var order: SortOrder { get { own.order } set { own.order = newValue } }
+    public var order: SortOrder { get { own.order } set { own.order = newValue; stringComparator?.order = newValue } }
     /// The names on the way to what is compared
     public var _key: String { own.keyPath._path }
 
@@ -54,11 +54,19 @@ public struct SortDescriptor<Compared>: SortComparator, Codable, @unchecked Send
     public func encode(to encoder: any Encoder) throws { throw EncodingError.invalidValue(self, .init(codingPath: encoder.codingPath, debugDescription: "blinkrun can't write a SortDescriptor<\(Compared.self)> yet")) }
 }
 
+/// Shown with the parts that Apple's has
+extension SortDescriptor: CustomReflectable {
+    enum AllowedComparison { case comparable((Any, Any) -> ComparisonResult, PartialKeyPath<Compared>), comparableString(String.StandardComparator, PartialKeyPath<Compared>) }
+    public var customMirror: Mirror {
+        let how: AllowedComparison = stringComparator.map { .comparableString($0, own.keyPath) } ?? .comparable({ [own] in own.compare($0 as! Compared, $1 as! Compared) }, own.keyPath)
+        return Mirror(self, children: ["order": order, "keyString": String?.none as Any, "comparison": how], displayStyle: .struct)
+    }
+}
 extension NSSortDescriptor {
     public convenience init<Compared: NSObject>(_ d: SortDescriptor<Compared>) { self.init(_named: d) }
     /// Any type's, for a store that knows its properties by their names
     public convenience init<Compared>(_named d: SortDescriptor<Compared>) {
-        let name: String? = d.stringComparator.map { $0.options == 3 ? "compare:" : $0.options == 2 ? "localizedCompare:" : "localizedStandardCompare:" }
+        let name: String? = d.stringComparator.map { !$0.isLocalized ? "compare:" : $0.options.isEmpty ? "localizedCompare:" : "localizedStandardCompare:" }
         if let name { self.init(key: d._key, ascending: d.order == .forward, selector: Selector(name)) } else { self.init(key: d._key, ascending: d.order == .forward) }
     }
 }
