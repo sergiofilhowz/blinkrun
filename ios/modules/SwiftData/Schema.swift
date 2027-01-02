@@ -128,7 +128,7 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
 
     public final class Relationship: SchemaProperty, @unchecked Sendable {
         public enum DeleteRule: String, Hashable, Codable, Sendable { case noAction, nullify, cascade, deny }
-        public struct Option: Hashable, Codable, Sendable { let name: String; public static let unique = Self(name: "unique") }
+        public struct Option: Hashable, Codable, Sendable, CustomDebugStringConvertible { let name: String; public static let unique = Self(name: "unique"); public var debugDescription: String { name } }
         public var name = "", originalName: String, options: [Option], valueType: any Any.Type = Any.self, destination = "", inverseName: String?, inverseKeyPath: AnyKeyPath?, keypath: AnyKeyPath?
         public var deleteRule: DeleteRule, minimumModelCount: Int?, maximumModelCount: Int?, hashModifier: String?
         private var isMany = false, mayBeNothing = false
@@ -164,12 +164,48 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
     }
 
     /// What `#Index` and `#Unique` say, as values
-    public final class Unique<T: PersistentModel>: @unchecked Sendable {
+    public final class Unique<T: PersistentModel>: SchemaProperty, @unchecked Sendable {
         public enum CodingKeys: CodingKey { case constraints }
         public let constraints: [[PartialKeyPath<T>]]
         public init(_ constraints: [PartialKeyPath<T>]...) { self.constraints = constraints }
+        public init(from d: any Decoder) throws { constraints = try Self.paths(d.container(keyedBy: CodingKeys.self).decode([[String]].self, forKey: .constraints)) }
+        public func encode(to e: any Encoder) throws { var c = e.container(keyedBy: CodingKeys.self); try c.encode(names, forKey: .constraints) }
+        private var names: [[String]] { constraints.map { $0.map { _named($0) } } }
+        public var name = "", originalName = "", hashModifier: String?, valueType: any Any.Type = [[PartialKeyPath<T>]].self
+        public var isAttribute: Bool { false }
+        public var isRelationship: Bool { false }
+        public var isTransient: Bool { false }
+        public var isOptional: Bool { false }
+        public var isUnique: Bool { true }
+        public var debugDescription: String { "Unique - constraints: \(names)" }
+        public static func == (a: Unique, b: Unique) -> Bool { a.constraints == b.constraints }
+        public func hash(into h: inout Hasher) { h.combine(constraints) }
+        fileprivate static func paths(_ all: [[String]]) throws -> [[PartialKeyPath<T>]] {
+            try all.map { try $0.map { n in
+                guard let p = T._$model.all.first(where: { $0.name == n })?.path as? PartialKeyPath<T> else { throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "\(T.self) has no variable \(n)")) }
+                return p
+            } }
+        }
     }
-    public final class Index<T: PersistentModel>: @unchecked Sendable {
+    public final class Index<T: PersistentModel>: SchemaProperty, @unchecked Sendable {
+        public enum CodingKeys: CodingKey { case indices }
+        public init(from d: any Decoder) throws {
+            indices = try d.container(keyedBy: CodingKeys.self).decode([[String]].self, forKey: .indices).map { all in
+                let p = try Unique<T>.paths([Array(all.dropFirst())])[0]
+                return all.first == "rtree" ? .rtree(p) : .binary(p)
+            }
+        }
+        public func encode(to e: any Encoder) throws { var c = e.container(keyedBy: CodingKeys.self); try c.encode(names, forKey: .indices) }
+        private var names: [[String]] { indices.map { [$0.parts.kind] + $0.parts.paths.map { _named($0) } } }
+        public var name = "", originalName = "", hashModifier: String?, valueType: any Any.Type = [Types<T>].self
+        public var isAttribute: Bool { false }
+        public var isRelationship: Bool { false }
+        public var isTransient: Bool { false }
+        public var isOptional: Bool { false }
+        public var isUnique: Bool { false }
+        public var debugDescription: String { "Index - indices: \(names)" }
+        public static func == (a: Index, b: Index) -> Bool { a.names == b.names }
+        public func hash(into h: inout Hasher) { h.combine(names) }
         public let indices: [Types<T>]
         public init(_ indices: [PartialKeyPath<T>]...) { self.indices = indices.map { .binary($0) } }
         public init(_ indices: Types<T>...) { self.indices = indices }

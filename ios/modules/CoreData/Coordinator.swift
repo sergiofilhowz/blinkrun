@@ -406,7 +406,7 @@ open class NSPersistentCloudKitContainer: NSPersistentContainer, @unchecked Send
     public static let eventChangedNotification = Notification.Name("NSPersistentCloudKitContainerEventChangedNotification"), eventNotificationUserInfoKey = "event"
     public enum EventType: Int, Sendable { case setup, `import`, export }
     public typealias SchemaInitializationOptions = NSPersistentCloudKitContainerSchemaInitializationOptions
-    open class Event: NSObject, @unchecked Sendable { public let identifier = UUID(), storeIdentifier = "", type = EventType.setup, startDate = Date(), endDate: Date? = nil, succeeded = false, error: (any Error)? = nil }
+    open class Event: NSObject, NSCopying, @unchecked Sendable { open func copy(with zone: NSZone? = nil) -> Any { self }; public let identifier = UUID(), storeIdentifier = "", type = EventType.setup, startDate = Date(), endDate: Date? = nil, succeeded = false, error: (any Error)? = nil }
     override func _ready(_ d: NSPersistentStoreDescription) { d.setOption(NSNumber(value: true), forKey: NSPersistentHistoryTrackingKey) }
     open func initializeCloudKitSchema(options: SchemaInitializationOptions = []) throws { unready("CloudKit: initializeCloudKitSchema") }
     open func canUpdateRecord(forManagedObjectWith id: NSManagedObjectID) -> Bool { true }
