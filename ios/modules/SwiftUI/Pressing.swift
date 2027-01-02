@@ -161,7 +161,25 @@ extension NavigationLink: Made {
             .modifier(Led(open: kept, to: to))
     }
 }
-extension PasteButton: Made { func made(_ n: Node) -> some View { let f = given, types = types; return Button(action: { f(UIPasteboard.general.itemProviders.filter { p in types.contains { p.hasItemConforming(to: $0) } }) }) { SwiftUI.Label(String(system: "Paste"), systemImage: "doc.on.clipboard").padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12)) } } }
+/// One plate in the tint with white on it, as UIKit's own, and pale while there is nothing for it. A test finds no more of it than a button.
+extension PasteButton: Made {
+    func made(_ n: Node) -> some View {
+        let f = given, types = types
+        func there() -> [NSItemProvider] { UIPasteboard.general.itemProviders.filter { p in types.contains { p.hasItemConforming(to: $0) } } }
+        return Button(action: { f(there()) }) { PasteLook(has: { !there().isEmpty }).accessibilityHidden(true) }.accessibilityLabel(Text(verbatim: String(system: "Paste")))
+    }
+}
+private struct PasteLook: View {
+    let has: () -> Bool
+    @State private var turn = 0
+    var body: some View {
+        let on = turn >= 0 && has()
+        HStack(spacing: 4) { Image(systemName: "doc.on.clipboard").imageScale(.small); Text(verbatim: String(system: "Paste")) }
+            .foregroundStyle(.white).padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12))
+            .background(.tint.opacity(on ? 1 : 0.25), in: .rect(cornerRadius: 5.95))
+            .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in turn += 1 }
+    }
+}
 extension ContentUnavailableView: Made { func made(_ n: Node) -> some View {
         // Where there is no room for it, it scrolls, and goes without its picture.
         ViewThatFits(in: .vertical) {

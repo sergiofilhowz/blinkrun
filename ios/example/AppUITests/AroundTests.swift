@@ -230,6 +230,17 @@ final class AroundTests: XCTestCase {
         app.menuItems["Delete"].tap()
         XCTAssertTrue(app.staticTexts["Deleted"].waitForExistence(timeout: 2))
     }
+    /// The words of a label are as large as the button that they are in, and come before its picture; a button that pastes is one thing.
+    func testALabelsWordsAreAsLargeAsTheirButton() {
+        barred("labelled")
+        for name in ["Rename", "Ready", "Share…"] {
+            let b = app.buttons[name], words = b.staticTexts.firstMatch
+            XCTAssertEqual(words.frame, b.frame, name)
+            XCTAssertEqual(b.children(matching: .any).allElementsBoundByIndex.map(\.elementType), [.staticText, .image], name)
+        }
+        XCTAssertEqual(app.buttons["Paste"].frame.height, 34.3, accuracy: 0.1)
+        XCTAssertEqual(app.buttons["Paste"].children(matching: .any).count, 0)
+    }
     /// Each of a stepper's buttons has half of it, however wide it is.
     func testAWideStepperIsHalfAndHalf() {
         barred("suggested")

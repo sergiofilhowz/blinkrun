@@ -30,6 +30,7 @@ struct BarredView: View {
         case "floats": Floating().ignoresSafeArea()
         case "prompted": Prompted().ignoresSafeArea()
         case "suggested": Suggested().ignoresSafeArea()
+        case "labelled": VStack { PasteButton(payloadType: String.self) { _ in }; RenameButton(); Button("Ready", systemImage: "star") {}; ShareLink(item: "x") }
         case "pages":
             VStack(spacing: 0) {
                 TabView { ForEach(0..<4) { Text("Page \($0)") } }.tabViewStyle(.page)
