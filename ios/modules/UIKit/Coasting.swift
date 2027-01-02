@@ -112,6 +112,7 @@ extension UIScrollView {
     var isInSheet: Bool { !(self is Wheel) && sheet?.way == .sheet }
     /// How far a finger goes on it: in a sheet that is smaller than it is laid out, further than on the screen.
     func own(_ d: CGPoint) -> CGPoint {
+        let d = layer.isMirrored ? CGPoint(x: -d.x, y: d.y) : d
         guard let sheet, let size = sheet.shrinks, size != 1 else { return d }
         return CGPoint(x: d.x / size, y: d.y / size)
     }
@@ -214,7 +215,7 @@ extension UIScrollView {
     }
     func place() {
         guard isSeen else { return }
-        let v = view, b = v.bounds, (beside, under) = v.barRoom(), e = v.ends, k = max(1, v.traitCollection.displayScale), dark = v.indicatorStyle == .white || v.indicatorStyle == .default && v.traitCollection.userInterfaceStyle == .dark
+        let v = view, b = v.bounds, (beside, under) = v.barRoom(), left = v.hasBarAtLeft, e = v.ends, k = max(1, v.traitCollection.displayScale), dark = v.indicatorStyle == .white || v.indicatorStyle == .default && v.traitCollection.userInterfaceStyle == .dark
         func bar(_ from: CGFloat, _ to: CGFloat, _ at: CGFloat, _ ends: ClosedRange<CGFloat>, _ room: CGFloat) -> (CGFloat, CGFloat) {
             let track = to - from, all = ends.upperBound - ends.lowerBound + room, free = ends.upperBound - ends.lowerBound
             var long = min(track, max(36, track * room / max(1, all)))
@@ -228,7 +229,7 @@ extension UIScrollView {
         upright.isHidden = !v.showsVerticalScrollIndicator || e.y.upperBound <= e.y.lowerBound + 0.5
         if !upright.isHidden {
             let (y, long) = bar(beside.top + Self.off, b.height - beside.bottom - Self.off, b.minY, e.y, b.height)
-            upright.frame = CGRect(x: b.maxX - beside.right - Self.off - Self.wide, y: b.minY + snap(y), width: Self.wide, height: snap(long))
+            upright.frame = CGRect(x: left ? b.minX + beside.left + Self.off : b.maxX - beside.right - Self.off - Self.wide, y: b.minY + snap(y), width: Self.wide, height: snap(long))
             upright.backgroundColor = color
         }
         level.isHidden = !v.showsHorizontalScrollIndicator || e.x.upperBound <= e.x.lowerBound + 0.5
@@ -256,13 +257,15 @@ extension UIScrollView {
         /// How far a round corner reaches into an edge, by how far its ends are from those of the screen.
         func clear(_ corner: CGFloat, _ gap: CGFloat, _ side: CGFloat) -> CGFloat { max(0, corner - max(0, gap, side)) }
         func past(_ n: CGFloat, _ free: CGFloat) -> CGFloat { n > free + 0.5 || isOut ? n : 0 }
-        let over = r.minY - whole.minY, left = r.minX - whole.minX, right = whole.maxX - r.maxX, under = whole.maxY - r.maxY, isOut = sheet == nil && min(over, left, right, under) < -0.5, lies = isRows || self is UITableView || self is UICollectionView
+        let over = r.minY - whole.minY, left = r.minX - whole.minX, right = whole.maxX - r.maxX, under = whole.maxY - r.maxY, isOut = sheet == nil && min(over, left, right, under) < -0.5, lies = isRows || self is UITableView || self is UICollectionView, back = hasBarAtLeft
         let bottom = isUnderTools ? 0 : max(past(i.bottom, safe.bottom), under < -0.5 && isOut ? safe.bottom : 0), side = part != nil ? 0 : max(past(i.right, safe.right), lies && !hasShownBars && !hasTools && abs(right) < 0.5 ? safe.right : 0) + own.right
         // The camera is in the middle of the upper edge, 126 points wide.
         let bar = r.maxX - side - 18, camera: CGFloat = sheet == nil && whole.height > whole.width && abs(bar - whole.midX) < 78 ? max(0, 50.667 - max(0, over)) : 0
-        return (UIEdgeInsets(top: max(past(i.top, safe.top), clear(high, over, right), camera) + own.top, left: 0, bottom: max(bottom, clear(low, under, right)) + own.bottom, right: side),
+        return (UIEdgeInsets(top: max(past(i.top, safe.top), clear(high, over, back ? left : right), camera) + own.top, left: back ? past(i.left, safe.left) + own.left : 0, bottom: max(bottom, clear(low, under, back ? left : right)) + own.bottom, right: side),
                 UIEdgeInsets(top: 0, left: max(past(i.left, safe.left), clear(low, left, under)) + across.left, bottom: bottom + across.bottom, right: max(past(i.right, safe.right), clear(low, right, under)) + across.right))
     }
+    /// It is where a line ends. A space that is turned over itself has it there by that.
+    final var hasBarAtLeft: Bool { effectiveUserInterfaceLayoutDirection == .rightToLeft && !layer.isMirrored }
     /// Tools at the bottom float over what scrolls.
     @_spi(Modules) open var hasTools: Bool { isUnderTools }
     private var isUnderTools: Bool { for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.navigationController?.toolbar.isHidden == false } }; return false }

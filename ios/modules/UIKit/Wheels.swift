@@ -289,7 +289,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         if hasWheels { return CGSize(width: 320, height: Phone.current.isLying ? 162 : 216) }
         if isInline { return CGSize(width: 320, height: inlineHeight(room)) }
         let all = [day, time].compactMap { $0?.fit }
-        return CGSize(width: all.reduce(-4) { $0 + $1 + 4 }, height: 34.333)
+        return CGSize(width: all.reduce(-4) { $0 + $1 + 4 }, height: [day, time].contains { $0?.isTall == true } ? 38 : 34.333)
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize {
         guard isInline, size.width > 0, size.width < 10_000 else { return intrinsicContentSize }
@@ -322,7 +322,9 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         plates()
         guard hasWheels else { view?.removeFromSuperview(); view = nil; show(animated: false); setNeedsLayout(); return }
         halves = Self.halves(own.locale ?? .current)
-        let time: [Part] = halves ? [.hour, .minute, .half] : [.hour, .minute]
+        (zero, wasTurned) = (nil, isTurned)
+        // From right to left a time is written as ever, and what half of the day it is stands at its other side.
+        let time: [Part] = !halves ? [.hour, .minute] : isTurned ? [.half, .hour, .minute] : [.hour, .minute, .half]
         switch datePickerMode {
         case .time: wheels.parts = time
         case .date:
@@ -339,6 +341,16 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         show(animated: false)
         setNeedsLayout()
     }
+    private var wasTurned = false
+    override func traitsMayHaveChanged() { super.traitsMayHaveChanged(); if hasWheels, isTurned != wasTurned { build() } }
+    private var isTurned: Bool { datePickerMode == .time && effectiveUserInterfaceLayoutDirection == .rightToLeft }
+    /// The first digit of its language, which the others follow
+    private var zero: UInt32?
+    private func number(_ n: Int, pads: Bool = false) -> String {
+        let first = zero ?? { let f = NumberFormatter(); f.locale = own.locale ?? .current; return f.string(from: 0)?.unicodeScalars.first?.value ?? 48 }(), s = pads && n < 10 ? "0\(n)" : "\(n)"
+        zero = first
+        return first == 48 ? s : String(String.UnicodeScalarView(s.unicodeScalars.map { Unicode.Scalar($0.value - 48 + first) ?? $0 }))
+    }
     /// What a wheel needs for the widest of its words
     private func wide(_ p: Part) -> CGFloat {
         let font = UIFont.systemFont(ofSize: 23.5), alone = datePickerMode == .time
@@ -350,8 +362,8 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         case .day: 135
         case .hours: 80
         case .minute where datePickerMode == .countDownTimer: 80
-        case .hour: alone ? 55 : 45
-        case .half: alone ? 65 : 51
+        case .hour: isTurned ? 49 : alone ? 55 : 45
+        case .half: isTurned ? 57 : alone ? 65 : 51
         default: 50
         }
     }
@@ -387,13 +399,13 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
             guard let d = own.date(byAdding: .day, value: r - 10_000, to: origin) else { return "" }
             if own.isDateInToday(d) { let f = DateFormatter(); (f.locale, f.dateStyle, f.doesRelativeDateFormatting) = (own.locale ?? .current, .medium, true); return f.string(from: d) }
             return say(d, "EEE") + " " + say(d, "MMMd")
-        case .hour: let h = r % 24; return halves ? "\((h + 11) % 12 + 1)" : String(format: "%02d", h)
-        case .minute: let m = r % round(p) * max(1, min(30, minuteInterval)); return datePickerMode == .countDownTimer ? "\(m)" : String(format: "%02d", m)
+        case .hour: let h = r % 24; return halves ? number((h + 11) % 12 + 1) : number(h, pads: true)
+        case .minute: let m = r % round(p) * max(1, min(30, minuteInterval)); return number(m, pads: datePickerMode != .countDownTimer)
         case .half: return r == 0 ? own.amSymbol : own.pmSymbol
         case .month: return own.standaloneMonthSymbols[r % 12]
-        case .dayOfMonth: return "\(r % 31 + 1)"
-        case .year: return "\(r + 1)"
-        case .hours: return "\(r)"
+        case .dayOfMonth: return number(r % 31 + 1)
+        case .year: return number(r + 1)
+        case .hours: return number(r)
         }
     }
     /// Where a wheel's words stand, from the middle of all: 0 what they start at, 0.5 their middle, 1 their end; and the same for the pale ones.
@@ -403,6 +415,9 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         case (.date, .month): return wheels.parts.first == .month ? (0, -133, -126.3) : (0, -79, -75)
         case (.date, .dayOfMonth): return wheels.parts.first == .month ? (1, 34, 30.7) : (1, -104, -100.7)
         case (.date, .year): return wheels.parts.first == .year ? (0.5, -106, -106) : (0.5, 96.2, 96.2)
+        case (.time, .hour) where isTurned: return (1, 6, 2.3)
+        case (.time, .minute) where isTurned: return (0.5, 57.7, 57.5)
+        case (.time, .half) where isTurned: return (0.5, -54.7, -54.5)
         case (.time, .hour): return (1, -61 + 26 * short, -64.7 + 26 * short)
         case (.time, .minute): return (0.5, -4.5 + 30 * short, -5.3 + 30 * short)
         case (.time, _): return (0.5, 57.5, 57.7)
@@ -444,12 +459,12 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         if let month {
             let h = month.high(bounds.width)
             month.frame = CGRect(x: 0, y: 0, width: bounds.width, height: h)
-            if let time { time.frame = CGRect(x: bounds.width - 5 / 3 - 8 - time.fit + 1 / 3, y: h - 4, width: time.fit, height: 36) }
+            if let time { time.frame = mirrored(CGRect(x: bounds.width - 5 / 3 - 8 - time.fit + 1 / 3, y: h - 4, width: time.fit, height: 36)) }
             return
         }
         // They end where it ends.
         var x = bounds.maxX
-        for p in [time, day] { if let p { p.frame = CGRect(x: x - p.fit, y: 0, width: p.fit, height: bounds.height); x -= p.fit + 4 } }
+        for p in [time, day] { if let p { p.frame = mirrored(CGRect(x: x - p.fit, y: 0, width: p.fit, height: bounds.height)); x -= p.fit + 4 } }
     }
     private func inlineHeight(_ w: CGFloat) -> CGFloat { (month?.high(w) ?? 0) + (datePickerMode == .date ? 0 : 42) }
     func pick(_ d: Date) {

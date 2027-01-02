@@ -259,14 +259,16 @@ final class AskedPiece: UIAccessibilityElement {
         let (beside, under) = s.barRoom(), k = s.bounds.width > 0 ? r.width / s.bounds.width : 1, rows = s is UITableView || s is UITextView
         for _ in 0..<(rows ? 1 : 2) {
             if s.showsVerticalScrollIndicator, size.height > 0 || s is UITableView, (s as? UITextView)?.isField != true {
-                let x = r.maxX - beside.right * k, y = r.minY + beside.top * k
+                let w = min(30 * k, r.width / 2), y = r.minY + beside.top * k
+                // All of it is as far to the left of the bar as ever, be that outside of what it belongs to; that of a text is there altogether.
+                let x = turned ? r.minX + ((s.layer.isMirrored ? beside.right : beside.left) + (s is UITextView ? -6 : 3)) * k : r.maxX - (beside.right + 6) * k
                 // That of rows that begin below the top of the screen doesn't heed the corners yet.
                 let past = (s.isRows || s is UICollectionView) && s.convert(s.bounds, to: nil).minY > 0.5 ? max(0, beside.bottom - i.bottom) * k : 0
-                bar(String(system: "Vertical scroll bar"), size.height / room.height, size.height + r.height - room.height, r.height, s.contentOffset.y + i.top, CGRect(x: x - 3 * k - min(30 * k, r.width / 2), y: y, width: min(30 * k, r.width / 2), height: r.height - (beside.top + beside.bottom) * k), { CGRect(x: x - 6 * k, y: y + $0, width: 3 * k, height: $1) }, past: past)
+                bar(String(system: "Vertical scroll bar"), size.height / room.height, size.height + r.height - room.height, r.height, s.contentOffset.y + i.top, CGRect(x: x + 3 * k - w, y: y, width: w, height: r.height - (beside.top + beside.bottom) * k), { CGRect(x: x, y: y + $0, width: 3 * k, height: $1) }, past: past)
             }
             if s.showsHorizontalScrollIndicator, size.width > 0 {
-                let x = r.minX + under.left * k, y = r.maxY - under.bottom * k
-                bar(String(system: "Horizontal scroll bar"), across: true, size.width / room.width, size.width + r.width - room.width, r.width, s.contentOffset.x + i.left, CGRect(x: x, y: y - 3 * k - min(30 * k, r.height / 2), width: r.width - (under.left + under.right) * k, height: min(30 * k, r.height / 2)), { CGRect(x: x + $0, y: y - 6 * k, width: $1, height: 3 * k) }, short: under.right == 0 && s.showsVerticalScrollIndicator && (size.height > room.height || !(s is UITextView)) ? 3 : 0)
+                let short: CGFloat = under.right == 0 && s.showsVerticalScrollIndicator && (size.height > room.height || !(s is UITextView)) ? 3 : 0, x = r.minX + under.left * k, y = r.maxY - under.bottom * k
+                bar(String(system: "Horizontal scroll bar"), across: true, size.width / room.width, size.width + r.width - room.width, r.width, s.contentOffset.x + i.left, CGRect(x: x, y: y - 3 * k - min(30 * k, r.height / 2), width: r.width - (under.left + under.right) * k, height: min(30 * k, r.height / 2)), { CGRect(x: x + (turned ? short : 0) + $0, y: y - 6 * k, width: $1, height: 3 * k) }, short: short)
             }
         }
     }

@@ -236,6 +236,8 @@ final class DatePlate: UIControl {
     private static let font = UIFont.systemFont(ofSize: 17)
     private var text: (NSAttributedString, TextLines) { let s = NSAttributedString(string: picker.words(day: isDay), attributes: [.font: Self.font]); return (s, s.lines(font: Self.font)) }
     var fit: CGFloat { (text.1.size.width * 3).rounded(.up) / 3 + 24 }
+    /// The digits of some languages need more room.
+    var isTall: Bool { text.1.size.height > 20.5 }
     /// While what it opened is there, its words are in the tint.
     var isOpen = false { didSet { setNeedsDisplay() } }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (picker.words(day: isDay), nil, picker.isEnabled ? .button : [.button, .notEnabled]) }

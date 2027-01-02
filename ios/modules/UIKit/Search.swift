@@ -42,7 +42,7 @@ extension UISearchBarDelegate {
 @MainActor @preconcurrency open class UISearchTextField: UITextField {
     /// Glass of its own; only a ground, as it comes out under a title; or nothing, where its bar was told of pictures.
     enum Ground { case glass, flat, none }
-    var bed = Ground.flat { didSet { if bed != oldValue { setNeedsDisplay() } } }
+    var bed = Ground.glass { didSet { if bed != oldValue { setNeedsDisplay() } } }
     weak var bar: UISearchBar? { didSet { leftView?.frame.size.width = (bar == nil ? 61 : 62) / 3.0 } }
     /// How much of its words is seen, while it gets its height.
     var clear: CGFloat = 1 { didSet { if clear != oldValue { setNeedsDisplay(); leftView?.alpha = clear; rightView?.alpha = clear } } }
@@ -90,7 +90,7 @@ extension UISearchBarDelegate {
         let words = (text?.isEmpty == false ? text : prompted) ?? "", f = font ?? .systemFont(ofSize: 17), room = CGRect(x: 0, y: 0, width: 300, height: 34)
         return CGSize(width: mirrored(inner(room), in: room).minX + (NSAttributedString(string: words, attributes: [.font: f]).size().width * 3).rounded(.up) / 3 + 21, height: 34)
     }
-    override var wipeLook: (Symbol.Look, UIColor) { (Symbol.Look(size: 17), .label) }
+    override var wipeLook: (Symbol.Look, UIColor) { bar == nil ? super.wipeLook : (Symbol.Look(size: 17), .label) }
 
     override func bed(into list: DisplayList) {
         let dark = traitCollection.userInterfaceStyle == .dark

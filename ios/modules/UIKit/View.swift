@@ -746,8 +746,8 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     var vibrance: CGFloat?
     /// The lines that there is room for, smaller or closer together where that is allowed.
     private func fitted(_ m: NSMutableAttributedString, _ r: CGSize) -> (TextLines, UIFont) {
-        let all = NSRange(location: 0, length: m.length), least = r.height + 0.1
-        func laid(_ most: Int, _ f: UIFont) -> TextLines { m.lines(width: r.width + 0.002, atMost: most, font: f) { $0.isLabel = true; $0.cutting = lineBreakMode; $0.keepsWords = numberOfLines != 1 } }
+        let all = NSRange(location: 0, length: m.length), least = r.height + 0.1, ends = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        func laid(_ most: Int, _ f: UIFont) -> TextLines { m.lines(width: r.width + 0.002, atMost: most, font: f) { $0.isLabel = true; $0.ends = ends; $0.cutting = lineBreakMode; $0.keepsWords = numberOfLines != 1 } }
         func fits(_ t: TextLines) -> Bool { !t.truncated && !t.breaksWords && (t.lines.count < 2 || t.size.height <= least) }
         var font = font!, t = laid(numberOfLines, font)
         if adjustsFontSizeToFitWidth, !fits(t) {
