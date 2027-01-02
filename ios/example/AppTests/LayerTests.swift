@@ -335,4 +335,77 @@ import XCTest
         check(p, 5, 5, [255, 255, 255])
         check(p, 70, 70, [255, 255, 255])
     }
+    /// What shows of a layer shows all that is in it, and a picture of that has what its animations say: a clock that stands shows one moment of them.
+    func testAPictureOfWhatShows() throws {
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 60, height: 20)), v = UIView(frame: w.bounds), one = CAShapeLayer(), hole = CALayer()
+        one.path = CGPath(rect: CGRect(x: 0, y: 0, width: 20, height: 20), transform: nil)
+        one.fillColor = UIColor.red.cgColor
+        (hole.frame, hole.backgroundColor) = (CGRect(x: 0, y: 0, width: 20, height: 10), UIColor.black.cgColor)
+        one.mask = hole
+        v.layer.addSublayer(one)
+        let move = CABasicAnimation(keyPath: "position.x"), blue = CAKeyframeAnimation(keyPath: "fillColor"), down = CABasicAnimation(keyPath: "position.y")
+        (move.fromValue, move.toValue) = (0, 40)
+        blue.values = [UIColor.red.cgColor, UIColor.blue.cgColor]
+        blue.calculationMode = .discrete
+        (down.fromValue, down.toValue) = (5, 15)
+        for a in [move, blue, down] { (a.beginTime, a.duration, a.fillMode, a.isRemovedOnCompletion) = (.leastNonzeroMagnitude, 10, .both, false) }
+        one.add(move, forKey: "move"); one.add(blue, forKey: "blue"); hole.add(down, forKey: "down")
+        (v.layer.speed, v.layer.timeOffset) = (0, 5)
+        w.isHidden = false
+        w.addSubview(v)
+        CATransaction.flush()
+        let shown = try XCTUnwrap(v.layer.presentation()), its = try XCTUnwrap(shown.sublayers?.first as? CAShapeLayer)
+        XCTAssertEqual(its.position.x, 20, accuracy: 0.01)
+        XCTAssertEqual(its.fillColor, UIColor.blue.cgColor)
+        XCTAssertEqual(its.mask?.position.y ?? 0, 10, accuracy: 0.01)
+        XCTAssertEqual(its.superlayer, shown)
+        XCTAssertEqual([one.position.x, one.superlayer === v.layer ? 1 : 0, hole.superlayer === one ? 1 : 0], [0, 1, 1])
+        func colours(_ l: CALayer) -> [String] {
+            let f = UIGraphicsImageRendererFormat()
+            f.scale = 1
+            let i = UIGraphicsImageRenderer(bounds: v.bounds, format: f).image { l.render(in: $0.cgContext) }.cgImage!
+            var px = [UInt8](repeating: 0, count: 60 * 20 * 4)
+            CGContext(data: &px, width: 60, height: 20, bitsPerComponent: 8, bytesPerRow: 240, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.draw(i, in: CGRect(x: 0, y: 0, width: 60, height: 20))
+            return [(10, 2), (10, 7), (30, 2), (30, 7), (30, 12), (30, 17), (50, 7)].map { x, y in let p = (y * 60 + x) * 4; return px[p + 3] == 0 ? "-" : px[p] > 128 ? "red" : px[p + 2] > 128 ? "blue" : "?" }
+        }
+        XCTAssertEqual(colours(shown), ["-", "-", "-", "blue", "blue", "-", "-"])
+        XCTAssertEqual(colours(v.layer), ["red", "red", "-", "-", "-", "-", "-"])
+    }
+    /// What an app's own class draws is asked for after the layout, also if nobody takes a picture.
+    func testDrawsInItsTurn() {
+        final class Own: CALayer {
+            var did: [String] = [], isSet = false
+            override func layoutSublayers() { super.layoutSublayers(); did.append("layout"); if !isSet { isSet = true; setNeedsDisplay() } }
+            override func display() {
+                did.append("display")
+                let a = CABasicAnimation(keyPath: "position.x"), g = CAAnimationGroup()
+                (a.fromValue, a.toValue, a.duration) = (0, 40, 10)
+                (g.animations, g.duration, g.fillMode, g.isRemovedOnCompletion) = ([a], 10, .both, false)
+                speed = 0
+                let one = sublayers![0]
+                g.beginTime = one.convertTime(CACurrentMediaTime(), from: nil) - .leastNonzeroMagnitude
+                one.add(g, forKey: "x")
+                timeOffset = 5
+            }
+        }
+        final class Drawn: UIView { var sizes: [CGSize] = []; override func draw(_ r: CGRect) { sizes.append(r.size) } }
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 60, height: 20)), own = Own(), one = CALayer(), v = Drawn(frame: CGRect(x: 0, y: 0, width: 30, height: 20))
+        own.frame = w.bounds
+        own.addSublayer(one)
+        w.layer.addSublayer(own)
+        w.isHidden = false
+        v.isHidden = true
+        w.addSubview(v)
+        CATransaction.flush()
+        XCTAssertEqual(own.did, ["layout", "display"])
+        XCTAssertEqual(w.layer.presentation()?.sublayers?.first?.sublayers?.first?.position.x ?? 0, 20, accuracy: 0.01)
+        XCTAssertEqual(v.sizes, [])
+        v.isHidden = false
+        CATransaction.flush()
+        XCTAssertEqual(v.sizes, [CGSize(width: 30, height: 20)])
+        v.setNeedsDisplay(); v.setNeedsDisplay()
+        CATransaction.flush()
+        CATransaction.flush()
+        XCTAssertEqual(v.sizes.count, 2)
+    }
 }

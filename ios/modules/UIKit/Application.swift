@@ -410,15 +410,21 @@ extension UIApplication {
     var ownHolds: [Any] = [], ownLate: [Any] = []
     open func sendEvent(_ event: UIEvent) { deliver(event) }
     /// As much of what the screen keeps clear at its edges as the window goes under. Without a scene it knows of none.
-    open override var safeAreaInsets: UIEdgeInsets {
+    open override var safeAreaInsets: UIEdgeInsets { saysItself = false; return plainInsets }
+    private var plainInsets: UIEdgeInsets {
         guard windowScene != nil else { return .zero }
         let all = Phone.current.safeArea, screen = UIScreen.main.bounds
         func part(_ n: CGFloat, _ off: CGFloat) -> CGFloat { max(0, min(n, n - off)) }
         return UIEdgeInsets(top: part(all.top, frame.minY), left: part(all.left, frame.minX), bottom: part(all.bottom, screen.maxY - frame.maxY), right: part(all.right, screen.maxX - frame.maxX))
     }
-    /// The view of a controller keeps clear of the top wherever the window lies, and of the hour's height even without a scene.
+    /// Whether a window of an app's own said it without asking this one
+    private var saysItself = false
+    /// The view of a controller keeps clear of the top wherever the window lies, and of the hour's height even without a scene; but where
+    /// an app's own window says what is clear, as those do that make pictures of screens for tests, it is that.
     var rootInsets: UIEdgeInsets {
+        saysItself = true
         var s = safeAreaInsets
+        if saysItself || s != plainInsets { return s }
         s.top = windowScene == nil ? Phone.current.statusBar : Phone.current.safeArea.top
         return s
     }

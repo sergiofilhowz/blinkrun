@@ -254,6 +254,7 @@ import CoreGraphics
             hears(.layout, { $0.setNeedsLayout() }, lays)
         }
     }
+    public func drawsOwn(_ layer: CALayer) -> Bool { layer === self.layer && Frame.isApps(type(of: self)) }
     open func turns(_ layer: CALayer) { if layer === self.layer { seen { begins() } } }
     /// The first thing in its turn, before it lays out what is in it: measured, each view does all of this before those in it do any.
     private func begins() {
