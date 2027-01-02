@@ -11,7 +11,7 @@ final class WKScrollView: UIScrollView {
     override var contentOffset: CGPoint { didSet { if contentOffset != oldValue { web?.looksElsewhere() } } }
     override var part: AskedPart? { AskedPart(.webView) }
     override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { super.gestureRecognizerShouldBegin(g) && (web?.content.fingers.lets(g, in: self, 0) ?? true) }
-    override func adjustedContentInsetDidChange() { super.adjustedContentInsetDidChange(); web?.measures() }
+    override func adjustedContentInsetDidChange() { super.adjustedContentInsetDidChange(); web?.setNeedsLayout() }
     /// What the app itself has said of the room around the page is left alone.
     var isSet = false
     override var contentInsetAdjustmentBehavior: ContentInsetAdjustmentBehavior { didSet { isSet = true; web?.measures() } }

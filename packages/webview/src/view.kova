@@ -381,11 +381,13 @@ fn (v: mut View)->reload(r: mut Reader) {
 
 fn (v: mut View)->take_size(r: mut Reader) {
     let size = web::Size{ width: r->real(), height: r->real() }
+    let screen = web::Size{ width: r->real(), height: r->real() }
+    let held: i32 = i32.wrap(r->word())
     v.screen_scale = r->real()
     v.is_opaque = r->flag()
     v.tab->take_edges(r->edges())
     if size.width > 0 && size.height > 0 {
-        v.tab->set_viewport(size)
+        v.tab->resize(size, screen, held)
     }
 }
 
@@ -400,13 +402,17 @@ fn (v: mut View)->take_scroll(r: mut Reader) {
     v.tab->scrolled_to(at)
     v.at = v.tab.page.scroll_offset(v.tab.page.document)
     // The phone's keys let the app scroll on where the page itself is at its end.
-    v.tab->shows_part(
-        web::SeenPart{
-            past: web::Point{ x: math::max(at.x - v.at.x, 0.0), y: math::max(at.y - v.at.y, 0.0) },
-            size: web::Size{ width: r->real(), height: r->real() },
-            scale: r->real(),
-        },
-    )
+    let part = web::SeenPart{
+        past: web::Point{ x: math::max(at.x - v.at.x, 0.0), y: math::max(at.y - v.at.y, 0.0) },
+        size: web::Size{ width: r->real(), height: r->real() },
+        scale: r->real(),
+    }
+    // As the page itself has it: then it knows better, and sooner, how much that is.
+    if r->flag() && part.past.x == 0.0 && part.past.y == 0.0 {
+        v.tab->shows_part(null)
+    } else {
+        v.tab->shows_part(part)
+    }
 }
 
 fn (v: mut View)->take_looks(r: mut Reader) {

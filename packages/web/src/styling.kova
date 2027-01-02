@@ -66,9 +66,9 @@ pub struct ViewState implements std::Cleanup, std::Clone {
     moves: u64,
     // The size of the window changed since the last frame.
     resized: bool,
-    // What the app shows of the window did, or it is elsewhere in it.
-    part_resized: bool,
-    part_moved: bool,
+    // Whether somebody shows parts of the window, and what the page has heard of that last.
+    tells_part: bool,
+    part_told: ?SeenPart,
     // Set while the document is laid out for paper.
     on_screen: ?OnScreen,
     layers: Layers,
@@ -96,8 +96,8 @@ pub fn ViewState.new() ViewState {
         placed: 0,
         moves: 0,
         resized: false,
-        part_resized: false,
-        part_moved: false,
+        tells_part: false,
+        part_told: null,
         on_screen: null,
         layers: Layers.new(),
         boxes_seen: 0,
@@ -112,8 +112,9 @@ fn (o: TabOptions).environment() css::Environment {
         f32(o.viewport.height),
         f32(o.scale),
     )
-    it.screen_width = f32(o.screen.width)
-    it.screen_height = f32(o.screen.height)
+    let screen: Size = o.own_screen()
+    it.screen_width = f32(screen.width)
+    it.screen_height = f32(screen.height)
     it.dark = o.media.color_scheme == ColorScheme.Dark
     it.reduced_motion = o.media.reduced_motion
     it.forced_colors = o.media.forced_colors
