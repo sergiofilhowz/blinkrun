@@ -5,9 +5,15 @@ import Native
 /// it is another one beside it, `paint` of packages/ios, which stays open as long as the app runs. The px of a picture stay with the painter,
 /// under a number; what the requests are is in packages/ios/src/paint/answer.kova and screen.kova.
 public enum Painter {
-    enum Request: UInt32 { case paint = 1, decode = 3, encodePNG, encodeJPEG, header, frames, outlines, pixels, keep, forget, give, take, paintThere, shape, decodeSmaller, levels, symbol, zlib, show = 20, tell, clusters, rest, photo, encodePhoto }
+    enum Request: UInt32 { case paint = 1, decode = 3, encodePNG, encodeJPEG, header, frames, outlines, pixels, keep, forget, give, take, paintThere, shape, decodeSmaller, levels, symbol, zlib, show = 20, tell, clusters, rest, photo, encodePhoto, colours }
     /// Whether the painter sees this program's memory, so that an address is enough.
     static let isHere = _native_host(0, []) != nil
+    /// The colours of a frame, for who has its memory: what is asked is in packages/ios/colours.c. False where the painter can't see it.
+    @_spi(Modules) public static func colours(_ asked: [UInt64]) -> Bool {
+        guard isHere else { return false }
+        var problem = ""
+        return ask(.colours, asked.withUnsafeBytes { Array($0) }, problem: &problem) != nil
+    }
     private static let lock = NSRecursiveLock()
     nonisolated(unsafe) private static var program: (to: Int32, from: Int32)?
 

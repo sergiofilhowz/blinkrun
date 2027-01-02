@@ -10,13 +10,16 @@
     private var canvas: UIView? { box?.canvas?.view }
     func sits() {
         guard let own else { return }
+        for b in node?.boxes ?? [] { b.isListened = true }
         if let canvas, own.view !== canvas { canvas.addGestureRecognizer(own) }
         own.takes = { [weak self] touch in self?.has(touch) == true }
     }
     private func has(_ touch: UITouch) -> Bool {
         guard let box, let canvas, node?.env.isEnabled == true else { return false }
         let top = sequence(first: box, next: \.over).prefix { $0.canvas === box.canvas }.reduce(box) { $1 }
-        return top.hit(touch.location(in: canvas)).map { sequence(first: $0, next: \.over).contains { b in node!.boxes.contains { $0 === b } } } == true
+        let at = touch.location(in: canvas), boxes = node!.boxes
+        if top.hit(at).map({ sequence(first: $0, next: \.over).contains { b in boxes.contains { $0 === b } } }) == true { return true }
+        return node?.host?.isNear(at, touch, top, to: boxes) == true
     }
     /// A place on the UIView, as one of these spaces has it.
     private func place(_ p: CGPoint, _ s: CoordinateSpace) -> CGPoint? { box.map { Point(phase: .moved, at: p, start: p, time: .distantPast, began: .distantPast, speed: .zero, box: $0).place(p, s) } }

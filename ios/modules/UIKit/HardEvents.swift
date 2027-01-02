@@ -57,16 +57,17 @@ final class HardEvent: NSObject {
     static func come(_ e: HardEvent) {
         let time = seconds(e.time)
         if e.kind == .key { key(e.code, e.isDown, time); return }
-        guard let window = UIWindow.seen.first(where: { $0.contextId == e.window }) else { return }
+        // A finger that is down stays with the window that it came down on, and lifts from it also when that is hidden.
+        let window = UIWindow.seen.first { $0.contextId == e.window }
         var (down, moved, up): ([Finger], [(Finger, CGPoint)], [Finger]) = ([], [], [])
         for f in e.kind == .finger ? [e] : e.fingers {
             if let old = fingers[f.code] {
                 if !f.isDown { if f.news != 0 { fingers[f.code] = nil; up.append(old) } } else if f.news & 4 != 0 { moved.append((old, f.at)) }
-            } else if f.isDown, f.news != 0 {
+            } else if f.isDown, f.news != 0, let window {
                 let again = last.map { $0.window == e.window && time - $0.time < 0.35 && hypot($0.at.x - f.at.x, $0.at.y - f.at.y) < 45 } ?? false
                 let taps = again ? last!.taps + 1 : 1
                 last = (f.at, time, taps, e.window)
-                let new = Finger(f.at, in: window, taps: taps)
+                let new = Finger(f.at, in: window, taps: taps, straight: true)
                 new.wide = f.radius.map { CGFloat($0) }
                 fingers[f.code] = new
                 down.append(new)

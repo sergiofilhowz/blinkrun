@@ -1,3 +1,4 @@
+@_spi(Modules) import AudioToolbox
 import Foundation
 
 // Nodes that change what goes through them.

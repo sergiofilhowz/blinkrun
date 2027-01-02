@@ -353,7 +353,8 @@ extension UITouch {
     /// How much of the glass it covers, where somebody says so
     var wide: CGFloat?
     public override var majorRadius: CGFloat { phase == .ended || phase == .cancelled ? 0 : wide ?? super.majorRadius }
-    public init(_ p: CGPoint, in window: UIWindow, taps: Int = 1, kind k: UITouch.TouchType = .direct) { (glass, whose, start) = (window, UIApplication.shared.deaf > 0 ? .none : window.windowScene == nil ? .app : Glass.owner(of: p), p); isAtClock = whose != .none && window.windowScene != nil && Glass.isAtClock(p); super.init(); kind = k; Self.count += 1; let p = window.inside(p); (now, before, self.taps, order) = (p, p, taps, Self.count) }
+    /// `straight`: to that window, which whoever sent it named, and not by way of the glass, whose edges and hour are the system's.
+    public init(_ p: CGPoint, in window: UIWindow, taps: Int = 1, kind k: UITouch.TouchType = .direct, straight: Bool = false) { (glass, whose, start) = (window, UIApplication.shared.deaf > 0 ? .none : straight || window.windowScene == nil ? .app : Glass.owner(of: p), p); isAtClock = !straight && whose != .none && window.windowScene != nil && Glass.isAtClock(p); super.init(); kind = k; Self.count += 1; let p = window.inside(p); (now, before, self.taps, order) = (p, p, taps, Self.count) }
     private func go(_ p: CGPoint) { before = now; now = glass?.inside(p) ?? p }
     private func send(_ p: Phase, _ at: TimeInterval?) { Self.send([self], p, at) }
     private static func send(_ these: [Finger], _ p: Phase, _ at: TimeInterval?) {

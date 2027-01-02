@@ -220,6 +220,8 @@ pub enum Nt implements std::Equality {
     Function,
     // A declaration whose type is still to be put in: a: declaration
     Local,
+    // Of an optional that goes to one of an optional, what is in it goes: `FACT_WITHIN`
+    Within,
     // The value is unwrapped: an implicitly unwrapped optional
     Forced,
     // a: the operator's declaration
@@ -1169,6 +1171,7 @@ fn (w: mut Program)->run(con: u32) bool {
                 }
                 b = T_VOID
             }
+            w->note_within(b, c.node)
             // `let x: Int?? = n.map { $0 }`: where it goes says that the closure gives an `Int?`.
             var open: u32 = b
             if w.unwrapped(b) != 0 {
@@ -1942,6 +1945,74 @@ fn (w: mut Program)->meets(v: u32, type: u32) bool {
         }
     }
     return true
+}
+
+// Says of a closure that gives a `T?`, of whose `T` nobody around it says what it is, that an
+// optional goes there by what is in it, should the `T` be an optional too.
+fn (w: mut Program)->note_within(gives: u32, node: u32) {
+    if w.unwrapped(gives) == 0 {
+        return
+    }
+    let of: u32 = w->head(w.unwrapped(gives))
+    if w.types.kind(of) != Kd.Var {
+        return
+    }
+    let bounds: Bounds = w->bounds_of(of)
+    if bounds.upper != 0 {
+        return
+    }
+    for i in 0..<w.s.cons.len() {
+        // `let all: [String?] = names.compactMap { $0 }` says it.
+        let c: Con = w.s.cons[i]
+        if c.kind == Ck.Element && !c.done && w->head(c.a) == of && w.unwrapped(c.b) != 0 {
+            return
+        }
+    }
+    w->note(Nt.Within, node, 0, 0, 0, 0)
+}
+
+// Whether the type of a value in a closure, an optional of `held`, is known only once it was chosen
+// among some: between two operators, or the `first` that is there and the one that looks for
+// something. Apple's compiler then has the closure give that optional itself, a none in an
+// optional.
+pub fn (w: Program).is_known_late(node: u32, held: u32) bool {
+    var at: u32 = node
+    for {
+        let n: Node = w.node(at)
+        match n.kind {
+            Nk.Paren, Nk.Await, Nk.Chain, Nk.Force, Nk.Subscript => at = n.a
+            Nk.Try => {
+                if n.a == 1 {
+                    return true
+                }
+                at = n.b
+            }
+            Nk.Closure, Nk.Ternary, Nk.Sequence, Nk.Infix, Nk.If, Nk.Switch => return true
+            Nk.Call => {
+                let called: Node = w.node(n.a)
+                if called.kind == Nk.Name && w.is_known_type(held, called.a) {
+                    return true
+                }
+                at = n.a
+            }
+            Nk.Member => {
+                if w.name_of(n.b) == "first" || w.name_of(n.b) == "last" {
+                    return true
+                }
+                at = n.a
+            }
+            _ => return false
+        }
+        if at == 0 {
+            return false
+        }
+    }
+}
+
+// Whether a type is one of the library's and has that name: `Int("5")`
+fn (w: Program).is_known_type(type: u32, name: u32) bool {
+    let t: Ty = w.types.at(type)
+    return t.kind == Kd.Nominal && w.decl(t.a).name == name && w.module_of(t.a) == w.core
 }
 
 // Whether a variable goes somewhere as what is in an optional: `U?` to an `Int??`

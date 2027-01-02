@@ -41,7 +41,11 @@ extension SignedNumeric {
     }
     mutating func negate() { self = 0 - self }
 }
-func abs<T: SignedNumeric & Comparable>(_ x: T) -> T { return x < (0 as T) ? -x : x }
+func abs<T: SignedNumeric & Comparable>(_ x: T) -> T {
+    // What is its own size says it, a nothing below nothing too.
+    if T.self == T.Magnitude.self { return unsafeBitCast(x.magnitude, to: T.self) }
+    return x < (0 as T) ? -x : x
+}
 
 protocol Strideable<Stride>: Comparable {
     associatedtype Stride: Comparable, SignedNumeric

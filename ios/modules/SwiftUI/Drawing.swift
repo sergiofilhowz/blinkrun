@@ -116,7 +116,7 @@ extension EnvironmentValues {
     var foregrounds: [any ShapeStyle] { told["inSegment"] != nil ? [Color(uiColor: segmentInk)] : told["foregroundStyle"]?.compactMap { $0 as? any ShapeStyle } ?? [] }
     var tint_: any ShapeStyle { told["tint"]?.first as? any ShapeStyle ?? Color.accentColor }
     /// How things are where this holds, for what UIKit is asked.
-    var traits: UITraitCollection { UITraitCollection.current.modifyingTraits { $0.userInterfaceStyle = colorScheme == .dark ? .dark : .light; $0.displayScale = displayScale; $0[UITraitAccessibilityContrast.self] = colorSchemeContrast == .increased ? .high : .normal } }
+    var traits: UITraitCollection { UITraitCollection.current.modifyingTraits { $0.userInterfaceStyle = colorScheme == .dark ? .dark : .light; $0.displayScale = displayScale; $0[UITraitAccessibilityContrast.self] = colorSchemeContrast == .increased ? .high : .normal; for b in bridges.values { b(&$0) } } }
 
     /// What `.foregroundStyle(.secondary)` says here: a paler first, whatever was said for the second level.
     func named(_ level: Int) -> Deeper {

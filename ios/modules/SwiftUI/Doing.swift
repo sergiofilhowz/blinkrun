@@ -8,6 +8,8 @@
     /// What those inside it see of the environment.
     func environment(_ e: inout EnvironmentValues) {}
     func began(after old: Doing?) {}
+    /// The preference that it says something of
+    var key: ObjectIdentifier? { nil }
     /// Every place is known, and the frame isn't over.
     func settle(_ host: Host) {}
     /// Says that a value changed, if it did, before anything that came or went is told of.
@@ -87,7 +89,7 @@ final class KeptNode<Content: View>: Node {
         (name, values, self.env) = (v.name, v.values, env)
         if !same { toldTurn += 1 }
         if other { kid?.each { if $0 is any Sleeper { $0.reshaped() } } }
-        if let doing { doing.node = self; doing.began(after: old); host?.watch(self) }
+        if let doing { doing.node = self; doing.began(after: old); if let k = doing.key { Node.said.insert(k) }; host?.watch(self) }
         var inner = env
         (doing.map { $0.environment(&inner) }) ?? tell(name, values, &inner, content: v.content)
         if name == "transition", case let t = AnyTransition.of(values[0]), t.isMade {
@@ -452,6 +454,7 @@ final class Hears<P: Publisher>: Doing where P.Failure == Never {
 final class Prefers<Key: PreferenceKey>: Doing, Preferring {
     let own: (inout Key.Value?) -> Void
     nonisolated init(_ k: Key.Type, _ f: @escaping (inout Key.Value?) -> Void) { own = f }
+    override var key: ObjectIdentifier? { ObjectIdentifier(Key.self) }
     func change<K: PreferenceKey>(_ key: K.Type, _ now: K.Value?) -> K.Value? {
         guard K.self == Key.self else { return now }
         var v = now as! Key.Value?
@@ -464,7 +467,7 @@ final class HearsPreference<K: PreferenceKey>: Doing where K.Value: Equatable {
     private var was: K.Value?
     nonisolated init(_ k: K.Type, _ f: @escaping (K.Value) -> Void) { tell_ = f }
     override func began(after old: Doing?) { was = (old as? HearsPreference<K>)?.was }
-    override func settle(_ h: Host) { guard let node else { return }; let now = node.kids.first?.preference(K.self) ?? K.defaultValue; if was != now { let first = was == nil; was = now; if !first || now != K.defaultValue || node.kids.contains(where: \.hasGrid) { tell_(now) } } }
+    override func settle(_ h: Host) { guard let node else { return }; let now = node.kids.first?.said(K.self) ?? K.defaultValue; if was != now { let first = was == nil; was = now; if !first || now != K.defaultValue || node.kids.contains(where: \.hasGrid) { tell_(now) } } }
 }
 /// A view made out of what those inside said, behind or before them.
 final class WithPreference<K: PreferenceKey, V: View>: Doing {
@@ -476,7 +479,7 @@ final class WithPreference<K: PreferenceKey, V: View>: Doing {
     private var stale = true, was: K.Value?
     override func settle(_ h: Host) {
         guard let node else { return }
-        let now = node.kids.first?.preference(K.self) ?? K.defaultValue
+        let now = node.kids.first?.said(K.self) ?? K.defaultValue
         if !stale, let was, alike(was, now) { return }
         (stale, was) = (false, now)
         var view: V?

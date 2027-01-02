@@ -75,7 +75,15 @@ extension UIMutableTraits {
 
 private nonisolated struct TraitValues: UIMutableTraits {
     var own: [ObjectIdentifier: Any] = [:]
-    subscript<T: UITraitDefinition>(trait: T.Type) -> T.Value { get { own[ObjectIdentifier(trait)] as? T.Value ?? T.defaultValue } set { own[ObjectIdentifier(trait)] = newValue } }
+    subscript<T: UITraitDefinition>(trait: T.Type) -> T.Value { get { own[ObjectIdentifier(trait)] as? T.Value ?? T.defaultValue } set { own[ObjectIdentifier(trait)] = newValue; if T.affectsColorAppearance { Self.dyes.insert(ObjectIdentifier(trait)) } } }
+    /// Those of an app's own that its colours go by
+    nonisolated(unsafe) static var dyes: Set<ObjectIdentifier> = []
+    func dyes(as o: TraitValues) -> Bool {
+        Self.dyes.allSatisfy { k in
+            switch (own[k], o.own[k]) { case (nil, nil): true; case (let a?, let b?): (a as? any Equatable).map { same($0, b) } ?? false; default: false }
+        }
+    }
+    private func same<T: Equatable>(_ a: T, _ b: Any) -> Bool { a == b as? T }
 }
 public nonisolated final class UITraitCollection: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     public func copy(with zone: NSZone? = nil) -> Any { self }
@@ -108,7 +116,7 @@ public nonisolated final class UITraitCollection: NSObject, NSCopying, NSSecureC
     public var legibilityWeight: UILegibilityWeight { values[UITraitLegibilityWeight.self] }
     public var listEnvironment: UIListEnvironment { values[UITraitListEnvironment.self] }
     public var tabAccessoryEnvironment: UITabAccessory.Environment { values[UITraitTabAccessoryEnvironment.self] }
-    public func hasDifferentColorAppearance(comparedTo other: UITraitCollection?) -> Bool { userInterfaceStyle != other?.userInterfaceStyle || accessibilityContrast != other?.accessibilityContrast || userInterfaceLevel != other?.userInterfaceLevel }
+    public func hasDifferentColorAppearance(comparedTo other: UITraitCollection?) -> Bool { userInterfaceStyle != other?.userInterfaceStyle || accessibilityContrast != other?.accessibilityContrast || userInterfaceLevel != other?.userInterfaceLevel || !TraitValues.dyes.isEmpty && !values.dyes(as: other?.values ?? TraitValues()) }
     /// Where no view is being drawn or laid out it is the screen's, in tests without an app too. Each thread has its own.
     public nonisolated static var current: UITraitCollection {
         get { Thread.isMainThread ? now ?? MainActor.assumeIsolated { UIScreen.main.traitCollection } : Thread.current.threadDictionary[place] as? UITraitCollection ?? usual }

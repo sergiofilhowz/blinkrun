@@ -17,38 +17,113 @@ struct Cover {
 fn weighed(picture: gfx::Surface, part: raster::Rect, width: u32, height: u32) gfx::Surface {
     let left: usize = usize(part.left)
     let top: usize = usize(part.top)
-    let columns: List<Cover> = covers(usize(part.right) - left, usize(width))
-    let rows: List<Cover> = covers(usize(part.bottom) - top, usize(height))
-    let wide: usize = usize(width)
+    let from: usize = usize(part.right) - left
     let high: usize = usize(part.bottom) - top
-    // Each row by itself first.
-    var narrow = List<f32>.filled(wide * high * 4, 0.0)
-    for y in 0..<high {
-        let line: usize = (top + y) * usize(picture.width) + left
-        for x, c in columns {
-            var sum: f32x4 = f32x4.filled(0.0)
-            for i, share in c.shares {
-                let p: u32 = picture.pixels[line + c.first + i]
-                if p != 0 {
-                    sum = sum + lights(p) * f32x4.filled(share)
-                }
-            }
-            let at: usize = (y * wide + x) * 4
-            sum.store(mut narrow[at..<(at + 4)])
+    let columns: List<Cover> = covers(from, usize(width))
+    let rows: List<Cover> = covers(high, usize(height))
+    let wide: usize = usize(width)
+    // Most rows of a screen are as the one above: those have one number, and are worked out once.
+    var names = List<usize>.filled(high, 0)
+    for y in 1..<high {
+        let above: usize = (top + y - 1) * usize(picture.width) + left
+        let line: usize = above + usize(picture.width)
+        let same: bool = same_row(
+            picture.pixels[above..<(above + from)],
+            picture.pixels[line..<(line + from)],
+        )
+        names[y] = names[y - 1]
+        if !same {
+            names[y] += 1
         }
     }
+    var most: usize = 1
+    for c in rows {
+        most = math::max(most, c.shares.len())
+    }
+    // The rows that are in use as numbers that can be weighed, each in the place of its own number.
+    let span: usize = (from * 4 + 7) / 8 * 8
+    var lines = List<f32>.filled(most * span, 0.0)
+    var held = List<usize>.filled(most, 0)
+    var blend = List<f32>.filled(span, 0.0)
     var out = gfx::Surface.new(width, height)
+    var last: usize = 0
     for y, c in rows {
-        for x in 0..<wide {
+        let first: usize = names[c.first]
+        let end: usize = names[c.first + c.shares.len() - 1]
+        if first == end && last == first + 1 {
+            for x in 0..<wide {
+                out.pixels[y * wide + x] = out.pixels[(y - 1) * wide + x]
+            }
+            continue
+        }
+        last = 0
+        if first == end {
+            last = first + 1
+        }
+        for x in mut blend {
+            x.* = 0.0
+        }
+        var i: usize = 0
+        for i < c.shares.len() {
+            let name: usize = names[c.first + i]
+            let row: usize = (top + c.first + i) * usize(picture.width) + left
+            var share: f32 = 0.0
+            for i < c.shares.len() && names[c.first + i] == name {
+                share += c.shares[i]
+                i += 1
+            }
+            let at: usize = name % most * span
+            if held[name % most] != name + 1 {
+                held[name % most] = name + 1
+                for x in 0..<from {
+                    let p: u32 = picture.pixels[row + x]
+                    lines[at + x * 4] = f32(p & 0xFF)
+                    lines[at + x * 4 + 1] = f32((p >> 8) & 0xFF)
+                    lines[at + x * 4 + 2] = f32((p >> 16) & 0xFF)
+                    lines[at + x * 4 + 3] = f32(p >> 24)
+                }
+            }
+            add_share(mut blend[0..<span], lines[at..<(at + span)], share)
+        }
+        for x, k in columns {
             var sum: f32x4 = f32x4.filled(0.0)
-            for i, share in c.shares {
-                let at: usize = ((c.first + i) * wide + x) * 4
-                sum = sum + f32x4.load(narrow[at..<(at + 4)]) * f32x4.filled(share)
+            var at: usize = k.first * 4
+            for share in k.shares {
+                sum = sum + f32x4.load(blend[at..<(at + 4)]) * f32x4.filled(share)
+                at += 4
             }
             out.pixels[y * wide + x] = px_of(sum)
         }
     }
     return out
+}
+
+// So much of one row more, both as span as some eights
+fn add_share(to: mut []f32, from: []f32, share: f32) {
+    let much: f32x8 = f32x8.filled(share)
+    var at: usize = 0
+    for at < to.len() {
+        let sum: f32x8 = f32x8.load(to[at..<(at + 8)]) + f32x8.load(from[at..<(at + 8)]) * much
+        sum.store(mut to[at..<(at + 8)])
+        at += 8
+    }
+}
+
+fn same_row(a: []u32, b: []u32) bool {
+    var at: usize = 0
+    for at + 8 <= a.len() {
+        if (u32x8.load(a[at..<(at + 8)]) != u32x8.load(b[at..<(at + 8)])).any() {
+            return false
+        }
+        at += 8
+    }
+    for at < a.len() {
+        if a[at] != b[at] {
+            return false
+        }
+        at += 1
+    }
+    return true
 }
 
 fn covers(from: usize, to: usize) List<Cover> {

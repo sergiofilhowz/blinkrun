@@ -435,8 +435,8 @@ fn (m: mut Maker)->return_from(n: lang::Node) {
         return
     }
     if n.a != 0 {
-        let v: Val = m->expr_to(n.a, f.result)
-        m->settle(v, f.out)
+        let v: Val = m->expr(n.a)
+        m->settle(m->give_as(n.a, v, f.result, f.within), f.out)
     } else {
         m->settle_nothing(f)
     }
@@ -1525,8 +1525,8 @@ fn (m: mut Maker)->run_block(body: u32) Val {
                 m->forget(v)
                 v = Val.nothing(lang::T_VOID)
             } else {
-                m.node = gives
-                v = m->take(m->convert(v, f.result))
+                let within: bool = (m.w.facts.at(gives).flags & lang::FACT_WITHIN) != 0
+                v = m->take(m->give_as(gives, v, f.result, within))
             }
             m->close(f.base)
             return v

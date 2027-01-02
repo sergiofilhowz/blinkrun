@@ -31,6 +31,120 @@ import XCTest
         try find("BKSHIDEventSetDigitizerInfo", Says.self)(hand, id, 0, 0, nil, 0, 0)
         send(hand)
     }
+    /// A finger that lifts as its window goes is off the glass all the same: the next one is heard.
+    func testAFingerLiftsFromAWindowThatIsHidden() async throws {
+        var taps = 0
+        for _ in 0..<2 {
+            window.isHidden = true
+            window = UIWindow(windowScene: UIApplication.shared.connectedScenes.first as! UIWindowScene)
+            window.rootViewController = UIHostingController(rootView: Color.gray.contentShape(Rectangle()).onTapGesture { taps += 1 })
+            window.makeKeyAndVisible()
+            window.layoutIfNeeded()
+            let p = CGPoint(x: 200, y: 400)
+            try await tap(p, 20)
+            try finger(p, true, 20)
+            try await Task.sleep(for: .milliseconds(30))
+            try finger(p, false, 20)
+        }
+        XCTAssertGreaterThanOrEqual(taps, 2)
+    }
+
+    /// Between two lines that hear of a finger that stays there is a gap which the whole page hears taps in: the finger is as wide as it is.
+    func testAFingerBetweenTwoLinesIsOnOneOfThem() async throws {
+        var taps = 0, longs = 0
+        window.rootViewController = UIHostingController(rootView: VStack(spacing: 12) {
+            ForEach(0..<2, id: \.self) { _ in Color.gray.frame(width: 200, height: 60).contentShape(Rectangle()).onTapGesture {}.onLongPressGesture(minimumDuration: 0.3) { longs += 1 } }
+        }.frame(width: 300, height: 400).contentShape(Rectangle()).onTapGesture { taps += 1 })
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        let p = CGPoint(x: window.bounds.midX, y: (window.safeAreaInsets.top + window.bounds.height - window.safeAreaInsets.bottom) / 2)
+        try finger(p, true, 20)
+        try await Task.sleep(for: .seconds(1))
+        try finger(p, false, 20)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(longs, 1)
+        XCTAssertEqual(taps, 0)
+        try await tap(CGPoint(x: p.x, y: p.y + 160), 20)
+        XCTAssertEqual(taps, 1)
+    }
+
+    /// So has a recognizer of UIKit's on a view that is lower than the finger is wide.
+    func testAFingerBesideALowViewIsItsRecognizers() async throws {
+        struct Taps: UIGestureRecognizerRepresentable {
+            let told: () -> Void
+            func makeUIGestureRecognizer(context: Context) -> UITapGestureRecognizer { UITapGestureRecognizer() }
+            func handleUIGestureRecognizerAction(_ g: UITapGestureRecognizer, context: Context) { told() }
+        }
+        var told = 0
+        window.rootViewController = UIHostingController(rootView: Color.gray.frame(width: 200, height: 20).contentShape(Rectangle()).gesture(Taps { told += 1 }))
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        let p = CGPoint(x: window.bounds.midX, y: (window.safeAreaInsets.top + window.bounds.height - window.safeAreaInsets.bottom) / 2)
+        try await tap(CGPoint(x: p.x, y: p.y + 14), 20)
+        XCTAssertEqual(told, 1)
+        try await tap(CGPoint(x: p.x, y: p.y + 60), 20)
+        XCTAssertEqual(told, 1)
+    }
+
+    private var middle: CGPoint { CGPoint(x: window.bounds.midX, y: (window.safeAreaInsets.top + window.bounds.height - window.safeAreaInsets.bottom) / 2) }
+    private func holds(_ p: CGPoint, _ seconds: Double, _ meanwhile: () -> Void = {}) async throws {
+        try finger(p, true, 20)
+        try await Task.sleep(for: .seconds(seconds))
+        meanwhile()
+        try finger(p, false, 20)
+        try await Task.sleep(for: .milliseconds(50))
+    }
+    /// What is around a scroll view hears of a finger on that: a tap at once, and one that stays as soon as it has gone.
+    func testWhatScrollsLeavesTapsToWhatIsAroundIt() async throws {
+        for wide in [100.0, 900] {
+            var told: [String] = []
+            window.rootViewController = UIHostingController(rootView: VStack(spacing: 0) {
+                ScrollView(.horizontal) { Color.gray.frame(width: wide, height: 60) }.frame(width: 300, height: 60).contentShape(Rectangle()).onTapGesture(coordinateSpace: .local) { told.append("tap \(Int($0.x))") }
+                ScrollView(.horizontal) { Color.gray.frame(width: wide, height: 60) }.frame(width: 300, height: 60).contentShape(Rectangle()).onLongPressGesture { told.append("long") }
+                ScrollView(.horizontal) { Button { told.append("button") } label: { Color.gray.frame(width: 300, height: 60) } }.frame(width: 300, height: 60).contentShape(Rectangle()).onTapGesture { told.append("around") }
+            })
+            window.makeKeyAndVisible()
+            window.layoutIfNeeded()
+            let p = middle
+            try await tap(CGPoint(x: p.x + 40, y: p.y - 60), 20)
+            XCTAssertEqual(told, ["tap 190"])
+            try await holds(CGPoint(x: p.x, y: p.y - 60), 1)
+            XCTAssertEqual(told, ["tap 190"])
+            try await holds(p, 1) { XCTAssertEqual(told, ["tap 190"]) }
+            XCTAssertEqual(told, ["tap 190", "long"])
+            try await tap(CGPoint(x: p.x, y: p.y + 60), 20)
+            XCTAssertEqual(told, ["tap 190", "long", "button"])
+        }
+    }
+    /// The window's own recognizers hear of a finger that nobody in SwiftUI has; a button keeps it to itself.
+    func testAButtonKeepsAFingerFromTheWindowsRecognizers() async throws {
+        @MainActor final class Ears: NSObject {
+            var told: [String] = []
+            @objc func tap() { told.append("window tap") }
+            @objc func long(_ g: UIGestureRecognizer) { if g.state == .began { told.append("window long") } }
+        }
+        let ears = Ears(), long = UILongPressGestureRecognizer(target: ears, action: #selector(Ears.long))
+        long.minimumPressDuration = 0.45
+        window.addGestureRecognizer(long)
+        window.addGestureRecognizer(UITapGestureRecognizer(target: ears, action: #selector(Ears.tap)))
+        window.rootViewController = UIHostingController(rootView: VStack(spacing: 0) {
+            Color.gray.frame(width: 300, height: 60)
+            Button { ears.told.append("button") } label: { Color.gray.frame(width: 300, height: 60) }
+            Color.gray.frame(width: 300, height: 60).onTapGesture { ears.told.append("tap") }
+        })
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        let p = middle
+        func said(_ dy: Double, _ seconds: Double) async throws -> [String] {
+            ears.told = []
+            try await holds(CGPoint(x: p.x, y: p.y + dy), seconds)
+            return ears.told
+        }
+        var got = [[String]]()
+        for dy in [-60.0, 0, 60] { for s in [0.05, 1.5] { got.append(try await said(dy, s)) } }
+        XCTAssertEqual(got, [["window tap"], ["window long"], ["button"], ["button"], ["tap"], ["window long"]])
+    }
+
     private func tap(_ p: CGPoint, _ radius: Double) async throws {
         try finger(p, true, radius)
         try await Task.sleep(for: .milliseconds(20))

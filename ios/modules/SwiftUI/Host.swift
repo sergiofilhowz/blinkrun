@@ -445,7 +445,7 @@
     /// What has nothing to show, an empty `ForEach` say, never appears.
     func appears(_ n: Node) -> Bool { !n.boxes.isEmpty && shows(n) }
     /// On the screen: its view is in a window, and if it is in a lazy stack, near what shows of it.
-    func shows(_ n: Node) -> Bool { !n.gone && view.window != nil && !n.ups().contains { $0.folded || ($0 as? any Lazy)?.hides(n) ?? ($0 as? any Covers).map { $0.covers(n) && !$0.lingers(n) } ?? false } }
+    func shows(_ n: Node) -> Bool { !n.gone && view.window != nil && !n.ups().contains { $0.folded || $0.mayHide && ($0 as? any Lazy)?.hides(n) ?? ($0 as? any Covers).map { $0.covers(n) && !$0.lingers(n) } ?? false } }
     /// Who is behind another tab or screen hears that after all who came. A page that is turned hears it first.
     func goesLast(_ n: Node) -> Bool { !n.gone && n.ups().contains { ($0 as? any Covers).map { $0.covers(n) && ($0 as? any Tabbed)?.hasRow != false } ?? false } }
     /// The room that `containerRelativeFrame` is part of.
@@ -480,6 +480,7 @@ final class RootNode: OneNode {
 extension EnvironmentValues {
     init(traits t: UITraitCollection) {
         self.init()
+        outside = t
         if let s = ColorScheme(t.userInterfaceStyle) { colorScheme = s }
         if let s = UserInterfaceSizeClass(t.horizontalSizeClass) { horizontalSizeClass = s }
         if let s = UserInterfaceSizeClass(t.verticalSizeClass) { verticalSizeClass = s }
@@ -488,6 +489,7 @@ extension EnvironmentValues {
         if t.accessibilityContrast == .high { _colorSchemeContrast = .increased }
         if t.legibilityWeight == .bold { legibilityWeight = .bold }
         if t.displayScale > 0 { displayScale = t.displayScale }
+        if t.sceneCaptureState == .active { isSceneCaptured = true }
     }
 }
 
@@ -515,6 +517,7 @@ final class HostView: UIView, AskedHost {
         return host.shown.under(p, self, event)
     }
     override var isMultipleTouchEnabled: Bool { get { true } set {} }
+    override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { !host.keeps(g) && super.gestureRecognizerShouldBegin(g) }
     override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { host.finger(t, self, host.shown) }
     override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { host.finger(t, self, host.shown) }
     override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { host.finger(t, self, host.shown) }
@@ -620,6 +623,7 @@ final class HostContent: UIView, UIContentView, LineStarts {
         return host.shown.under(p, self, event)
     }
     override var isMultipleTouchEnabled: Bool { get { true } set {} }
+    override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { !host.keeps(g) && super.gestureRecognizerShouldBegin(g) }
     override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { host.finger(t, self, host.shown) }
     override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { host.finger(t, self, host.shown) }
     override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { host.finger(t, self, host.shown) }
@@ -861,6 +865,7 @@ final class Anchors<A, Key: PreferenceKey>: Doing, Preferring {
     private weak var box: Box?
     nonisolated init(_ s: Anchor<A>.Source, _ f: @escaping (inout Key.Value?, Anchor<A>) -> Void) { (source, put) = (s, f) }
     override func began(after old: Doing?) { box = (old as? Anchors<A, Key>)?.box }
+    override var key: ObjectIdentifier? { ObjectIdentifier(Key.self) }
     override func wrap(_ b: Box, _ n: Node) -> Box { let s = Said(b, n); box = s; return s }
     func change<K: PreferenceKey>(_ key: K.Type, _ now: K.Value?) -> K.Value? {
         guard K.self == Key.self, let box = box ?? node?.boxes.first, box.over != nil || box.canvas != nil else { return now }

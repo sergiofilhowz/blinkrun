@@ -145,6 +145,19 @@ fn (s: Settings).is_on(name: String) bool {
     return s.get(name) == "YES"
 }
 
+// The name of each that is said without a condition.
+fn (s: Settings).names() Set<String> {
+    var all = Set<String>.new()
+    for layer in s.layers {
+        for one in layer.entries() {
+            if !one.key.contains("[") {
+                all->add(one.key.clone())
+            }
+        }
+    }
+    return all
+}
+
 // What the layers under `top` say.
 fn (s: Settings).below(name: String, top: usize, turns: usize) String {
     if turns > MOST_TURNS {

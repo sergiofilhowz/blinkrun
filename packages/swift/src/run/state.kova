@@ -123,9 +123,9 @@ pub const NEWS: u64 = 196608
 pub const MOST_NEWS: u64 = 8000
 
 // What was found for a type and a question: 32 bytes for each of `KNOWN_COUNT`
-pub const KNOWN: u64 = 65536
+pub const KNOWN: u64 = (1 << 18) + (1 << 20) + (4 << 20)
 
-pub const KNOWN_COUNT: u64 = 4096
+pub const KNOWN_COUNT: u64 = 65536
 
 // For each chunk of the heap, the class of the blocks in it
 pub const CLASS_OF: u64 = 1 << 18
@@ -133,7 +133,7 @@ pub const CLASS_OF: u64 = 1 << 18
 // For the first chunk of a block that has chunks of its own, how many times 16 KiB it was asked for
 pub const PAGES_OF: u64 = (1 << 18) + (1 << 20)
 
-pub const STATE_BYTES: u64 = (1 << 18) + (1 << 20) + (4 << 20)
+pub const STATE_BYTES: u64 = KNOWN + KNOWN_COUNT * 32
 
 pub const CHUNK: u64 = 65536
 

@@ -3342,6 +3342,7 @@ fn (w: mut Program)->write(notes: []Note) {
                 w.facts->of(n.node).pick = u32(w.picks.len()) - 1
             }
             Nt.Forced => w.facts->of(n.node).flags |= FACT_FORCED
+            Nt.Within => w.facts->of(n.node).flags |= FACT_WITHIN
             Nt.Splat => w.facts->of(n.node).flags |= FACT_SPLAT
             Nt.Does => w->keep_effects(n)
             Nt.Later => {

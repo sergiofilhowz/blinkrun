@@ -96,6 +96,20 @@ pub fn (m: mut Maker)->expr_to(node: u32, type: u32) Val {
     return out
 }
 
+// What a closure gives, as the type that it is to give. `within`: an optional goes by what is in
+// it.
+pub fn (m: mut Maker)->give_as(node: u32, v: Val, type: u32, within: bool) Val {
+    let held: u32 = m.w.unwrapped(v.type)
+    let before: u32 = m.node
+    let was: bool = m.passing
+    m.node = node
+    m.passing = within && held != 0 && !m.w.is_known_late(node, held)
+    let out: Val = m->convert(v, type)
+    m.passing = was
+    m.node = before
+    return out
+}
+
 // A part of a chain, or of a place: not made optional.
 fn (m: mut Maker)->link(node: u32) Val {
     let before: u32 = m.node

@@ -265,6 +265,10 @@ fn (x: Xcode).module(t: Target, io: std::Io) Module!ProjectError {
             }
             continue
         }
+        if p.text_at("isa") == "PBXShellScriptBuildPhase" {
+            x.run_script(p, t, mut m, io)
+            continue
+        }
         if (
             p.text_at("isa") != "PBXSourcesBuildPhase"
             && p.text_at("isa") != "PBXResourcesBuildPhase"

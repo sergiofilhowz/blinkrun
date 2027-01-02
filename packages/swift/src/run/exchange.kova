@@ -163,7 +163,9 @@ fn (r: mut Runner)->forget_found() {
         raw::set64(cell, 1)
     }
     for i in 0..<KNOWN_COUNT {
-        raw::set64(raw::here() + KNOWN + i * 32, 0)
+        if raw::get64(raw::here() + KNOWN + i * 32) != 0 {
+            raw::set64(raw::here() + KNOWN + i * 32, 0)
+        }
     }
 }
 

@@ -277,7 +277,11 @@ extension Node {
 }
 extension Node {
     /// All that may have elements without a view, from here down to the next scroll view
-    var sleepersBelow: [any Sleeper] { ((self as? any Sleeper).map { [$0] } ?? []) + kids.flatMap { $0 is any Scrolls ? [] : $0.sleepersBelow } }
+    var sleepersBelow: [any Sleeper] { var all: [any Sleeper] = []; sleepers(into: &all); return all }
+    final func sleepers(into all: inout [any Sleeper]) {
+        if let s = self as? any Sleeper { all.append(s) }
+        for k in kids where !(k is any Scrolls) { k.sleepers(into: &all) }
+    }
 }
 extension Box {
     /// Where it is, or in a lazy grid all of its row
@@ -381,7 +385,7 @@ extension Lazy {
         }
         if sleepers?.at != h.changes {
             var all: [any Sleeper] = []
-            for k in kids { all += k.sleepersBelow }
+            for k in kids { k.sleepers(into: &all) }
             sleepers = (h.changes, all)
         }
         var woke = false, first: (of: any Sleeper, at: Int)?

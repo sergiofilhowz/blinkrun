@@ -645,7 +645,7 @@ extension CALayerDelegate {
     /// One without a key is in none of them.
     open func animationKeys() -> [String]? { let all = animations.map(\.key).filter { !$0.hasPrefix(Self.nameless) }; return all.isEmpty ? nil : all }
     private static let nameless = "\u{0}"
-    open func action(forKey event: String) -> (any CAAction)? { MainActor.assumeIsolated { delegate?.action(for: self, forKey: event) } ?? actions?[event] ?? Self.defaultAction(forKey: event) ?? own(event) }
+    open func action(forKey event: String) -> (any CAAction)? { unasked { delegate?.action(for: self, forKey: event) } ?? actions?[event] ?? Self.defaultAction(forKey: event) ?? own(event) }
     open class func defaultAction(forKey event: String) -> (any CAAction)? { nil }
     open class func needsDisplay(forKey key: String) -> Bool { false }
     open class func defaultValue(forKey key: String) -> Any? { key == "opacity" ? 1 as NSNumber : nil }
@@ -910,3 +910,5 @@ extension CALayerDelegate {
     open override func value(forKeyPath path: String) -> Any? { Self.isPart(path) ? shown(path) : super.value(forKeyPath: path) }
     open override func setValue(_ value: Any?, forKeyPath path: String) { if Self.isPart(path) { show(value, path) } else { super.setValue(value, forKeyPath: path) } }
 }
+/// What is the main actor's, for who says by itself that it is there: a function of an app that is for no actor and runs on the main thread, in a task or not, changes a layer as the phone lets it.
+nonisolated private func unasked<T>(_ f: @MainActor () throws -> T) rethrows -> T { try withoutActuallyEscaping(f) { try unsafeBitCast($0, to: (() throws -> T).self)() } }

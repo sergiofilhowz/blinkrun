@@ -1,0 +1,96 @@
+import ios::plist
+import std
+import std::ascii
+import std::crypto
+import std::fs
+import std::hex
+import std::path
+import std::process
+import std::stderr
+
+// What a target runs while it is built: its "Run Script" phases. What they leave where the bundle
+// is made goes into it. One that fails is told of and the build goes on: those that look a source
+// over or send something off ask for programs that are only on a Mac.
+fn (x: Xcode).run_script(phase: plist::Value, t: Target, m: mut Module, io: std::Io) {
+    if phase.text_at("runOnlyForDeploymentPostprocessing") == "1" {
+        return
+    }
+    let script: String = phase.text_at("shellScript")
+    if script == "" {
+        return
+    }
+    let products: String = "${scripts_folder(io)}/${hex::encode(crypto::sha1("${x.folder}\n${t.id}".bytes()))}"
+    var ending: String = "app"
+    if t.kind.contains("bundle") {
+        ending = "xctest"
+    } else if t.kind.contains("framework") {
+        ending = "framework"
+    }
+    let wrapper: String = "${t.settings.get("PRODUCT_NAME")}.${ending}"
+    let bundle: String = "${products}/${wrapper}"
+    let derived: String = "${products}/derived"
+    for folder in [bundle, derived] {
+        let made: !std::IoError = fs::mkdir(folder, io)
+        if made.error != null {
+            warn("${folder}: ${made.error}", io)
+            return
+        }
+    }
+    var shell: String = phase.text_at("shellPath")
+    if shell == "" {
+        shell = "/bin/sh"
+    }
+    var c = process::Command.new(shell, ["-c", script])
+    c.cwd = x.folder.clone()
+    for name in t.settings.names().items() {
+        c.env->put(name, t.settings.get(name))
+    }
+    for pair in [
+        ["ACTION", "build"],
+        ["TARGETNAME", t.name],
+        ["PROJECT_DIR", x.folder],
+        ["TARGET_BUILD_DIR", products],
+        ["BUILT_PRODUCTS_DIR", products],
+        ["CONFIGURATION_BUILD_DIR", products],
+        ["WRAPPER_NAME", wrapper],
+        ["CONTENTS_FOLDER_PATH", wrapper],
+        ["UNLOCALIZED_RESOURCES_FOLDER_PATH", wrapper],
+        ["DERIVED_FILE_DIR", derived],
+        ["TARGET_TEMP_DIR", derived],
+        ["TEMP_DIR", derived],
+        ["PLATFORM_NAME", "iphonesimulator"],
+        ["EFFECTIVE_PLATFORM_NAME", "-iphonesimulator"],
+    ] {
+        c.env->put(pair[0], pair[1])
+    }
+    for what in ["input", "output"] {
+        let paths: List<String> = phase.texts_at("${what}Paths")
+        let name: String = "SCRIPT_${ascii::upper(what)}_FILE"
+        c.env->put("${name}_COUNT", "${paths.len()}")
+        for i, one in paths {
+            let at: String = t.settings.filled(one, "", t.settings.layers.len(), 0)
+            c.env->put("${name}_${i}", at)
+        }
+    }
+    var title: String = phase.text_at("name")
+    if title == "" {
+        title = "Run Script"
+    }
+    let out: process::Output!std::IoError = c.run(process::Stdin.Empty, io)
+    if out.error != null {
+        warn("${t.name}: ${title}: ${out.error}", io)
+        return
+    }
+    if out.exit != (process::Exit.Exited{ code: 0 }) {
+        warn("${t.name}: ${title} failed, ${out.exit}: ${out.stderr.trim()}", io)
+    }
+    m->take_folder(bundle, "", Set<String>.new(), io)
+}
+
+fn warn(what: String, io: std::Io) {
+    stderr::print("blinkrun: ${what}\n", io)
+}
+
+fn scripts_folder(io: std::Io) String {
+    return path::resolve("../scripts", cache_folder(io))
+}

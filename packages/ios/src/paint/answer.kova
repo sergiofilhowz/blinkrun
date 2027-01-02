@@ -1,3 +1,4 @@
+import c
 import gfx
 import gfx::codec
 import gfx::deflate
@@ -69,6 +70,11 @@ fn rest_of(bytes: []u8, from: usize) []u8 in bytes {
 
 fn push_word(out: mut List<u8>, word: u32) {
     out->append(u32.to_little_endian(word))
+}
+
+#c(never_blocks)
+fn colours_of(asked: []u8) {
+    c::ios_colours(asked, asked.len())
 }
 
 // The answer, or what is wrong in `problem`.
@@ -295,6 +301,7 @@ pub fn (e: mut Easel)->answer(kind: u32, bytes: []u8, problem: mut String, io: s
                 return packed_photo(picture, bytes, cpu)
             }
         }
+        26 => colours_of(bytes)
         _ => problem.* = "no such request: ${kind}"
     }
     return List<u8>.new()

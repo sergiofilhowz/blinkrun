@@ -230,12 +230,19 @@ import CoreGraphics
         func height(_ i: Int) -> CGFloat { let f = fonts.first { $0.end > i } ?? fonts.last; return f.map { $0.ascent + $0.descent } ?? 0 }
         func begin() { if let around = way.around, row.isEmpty { (top, row) = around(top, height(at)) } }
         let n = units.count, may = (styles.isEmpty ? way.byLetter : styles.allSatisfy { $0.way.byLetter }) || way.width == .infinity && way.around == nil ? [] : Breaks.all(units)
+        /// The word that was looked at last, from where on it was: one of many lines is looked for once.
+        var word = 0..<0
         /// The last place before `i` where the word at `from` may be cut with a hyphen that there is still room for, and how wide the hyphen is.
         func cut(_ from: Int, _ i: Int, asked: Bool) -> (at: Int, sign: CGFloat, end: CGFloat)? {
             guard ways == nil, !may.isEmpty, from < n, let run = one(at: from), asked || run.hyphenates || one(at: start)?.hyphenates == true else { return nil }
-            var end = from + 1
-            while end < n, !may[end] || units[end - 1] == 0xAD, ![9, 10, 13, 0x20, 0x2028, 0x2029].contains(units[end]) { end += 1 }
-            let cuts = run.language.flatMap { Breaks.hyphens(Array(units[from..<end]), $0) } ?? []
+            if !word.contains(from) {
+                var end = from + 1
+                while end < n, !may[end] || units[end - 1] == 0xAD, ![9, 10, 13, 0x20, 0x2028, 0x2029].contains(units[end]) { end += 1 }
+                word = from..<end
+            }
+            let end = word.upperBound
+            // What comes long after the line's end says nothing of where the word is cut in it.
+            let cuts = run.language.flatMap { Breaks.hyphens(Array(units[from..<min(end, max(i, from + 1) + 64)]), $0) } ?? []
             for k in stride(from: min(i, end - 1), to: from, by: -1) where units[k - 1] == 0xAD || !cuts.isEmpty && cuts[k - from] && way.mayEnd?(k, true) != false {
                 let w = sign(k)
                 if pens[k] + w.from + w.width <= room { return (k, pens[k] + w.from, pens[k] + w.from + w.width) }

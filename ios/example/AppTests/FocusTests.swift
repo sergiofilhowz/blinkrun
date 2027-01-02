@@ -259,3 +259,35 @@ private struct Inside: View {
         XCTAssertEqual(said.all, ["c1", "c2"])
     }
 }
+
+/// The return key takes the focus from a field, but for one that an app gives it back to as it hears of that.
+@MainActor final class ReturnTests: XCTestCase {
+    private struct One: View {
+        let stays: Bool, told: (String) -> Void
+        @State private var text = "a"
+        @FocusState private var focused: Bool
+        var body: some View {
+            TextField("Name", text: $text).focused($focused)
+                .onSubmit { told("submit"); if stays { focused = true } }
+                .onAppear { focused = true }
+        }
+    }
+    func testAFieldThatIsGivenTheFocusBackKeepsIt() throws {
+        for stays in [true, false] {
+            var told: [String] = []
+            let w = UIWindow.ofThePhone()
+            w.rootViewController = UIHostingController(rootView: One(stays: stays) { told.append($0) })
+            w.makeKeyAndVisible()
+            defer { w.isHidden = true }
+            func wait() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3)) }
+            func field(_ v: UIView) -> UITextField? { v as? UITextField ?? v.subviews.lazy.compactMap { field($0) }.first }
+            wait()
+            let f = try XCTUnwrap(field(w))
+            XCTAssertTrue(f.isFirstResponder)
+            _ = f.delegate?.textFieldShouldReturn?(f)
+            wait()
+            XCTAssertEqual(told, ["submit"])
+            XCTAssertEqual(f.isFirstResponder, stays)
+        }
+    }
+}

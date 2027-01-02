@@ -1,3 +1,4 @@
+@_spi(Modules) import AudioToolbox
 import Foundation
 
 // The engine of sound. Nobody hears it, so it goes by the clock: players come to the end of what they were given when Apple's would, and

@@ -628,7 +628,7 @@ import CoreGraphics
         let from = (superview ?? madeFor)?.traitCollection ?? (self as? UIWindow).map { $0.windowScene?.traitCollection ?? UIScreen.main.traitCollection } ?? around ?? UIScreen.main.traitCollection
         guard let s = surroundings else { return from }
         if let m = s.mixed, m.of === from { return m.to }
-        let to = from.modifyingTraits { t in t.userInterfaceStyle = s.style; t[UITraitLayoutDirection.self] = s.way == .rightToLeft ? .rightToLeft : .leftToRight }
+        let to = from.modifyingTraits { t in t.userInterfaceStyle = s.style; t[UITraitLayoutDirection.self] = s.way == .rightToLeft ? .rightToLeft : .leftToRight; for b in s.more { b(&t) } }
         s.mixed = (from, to)
         return to
     }
@@ -673,10 +673,12 @@ import CoreGraphics
     /// Where it is in SwiftUI's tree other colours may hold, or words may go the other way, than in the view it is in.
     @_spi(Modules) public final class Surroundings {
         let style: UIUserInterfaceStyle, way: UIUserInterfaceLayoutDirection
+        /// Traits of an app's own, and which ones they are
+        let more: [(inout any UIMutableTraits) -> Void], stamp: Int
         fileprivate var mixed: (of: UITraitCollection, to: UITraitCollection)?
-        public init(_ s: UIUserInterfaceStyle, _ w: UIUserInterfaceLayoutDirection) { (style, way) = (s, w) }
+        public init(_ s: UIUserInterfaceStyle, _ w: UIUserInterfaceLayoutDirection, _ more: [(inout any UIMutableTraits) -> Void] = [], _ stamp: Int = 0) { (style, way, self.more, self.stamp) = (s, w, more, stamp) }
     }
-    @_spi(Modules) public final var surroundings: Surroundings? { didSet { if oldValue?.style != surroundings?.style || oldValue?.way != surroundings?.way { traitsMayHaveChanged(); setNeedsDisplay() } } }
+    @_spi(Modules) public final var surroundings: Surroundings? { didSet { if oldValue?.style != surroundings?.style || oldValue?.way != surroundings?.way || oldValue?.stamp != surroundings?.stamp { traitsMayHaveChanged(); setNeedsDisplay() } } }
     /// What it was like when it was told last
     private final var lastTraits: UITraitCollection?
     private var watches: [TraitWatch] = []

@@ -1,3 +1,4 @@
+@_spi(Modules) import CoreVideo
 @_spi(Modules) import CoreGraphics
 @_exported import CoreVideo
 @_exported import ImageIO
@@ -89,29 +90,11 @@ public class CIImage: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     public convenience init(cvPixelBuffer b: CVPixelBuffer, options: [CIImageOption: Any]?) {
         let row = CVPixelBufferGetBytesPerRow(b), h = CVPixelBufferGetHeight(b), size = CGSize(width: CVPixelBufferGetWidth(b), height: h), kind = CVPixelBufferGetPixelFormatType(b)
         let given = options?[.colorSpace], space = given is NSNull ? nil : (given as AnyObject?) as? CGColorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)
-        if let (d, row) = CIImage.lit(b) { self.init(bitmapData: d, bytesPerRow: row, size: size, format: .RGBA8, colorSpace: space) } else {
+        if let (d, row) = _lit(b) { self.init(bitmapData: d, bytesPerRow: row, size: size, format: .RGBA8, colorSpace: space) } else {
             guard let f = CIFormat(video: kind), [.BGRA8, .RGBA8, .ARGB8, .R8].contains(f), let at = CVPixelBufferGetBaseAddress(b) else { unready("pictures of Core Image from frames of video of the kind \(kind)") }
             self.init(bitmapData: Data(bytes: at, count: row * h), bytesPerRow: row, size: size, format: f, colorSpace: space)
         }
         (pixelBuffer, cgImage) = (b, nil)
-    }
-    /// A frame that has its light and its colours apart, in a half of the rows and columns, as cameras and films give them.
-    private static func lit(_ b: CVPixelBuffer) -> (Data, Int)? {
-        let kind = CVPixelBufferGetPixelFormatType(b), full = kind == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
-        guard full || kind == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, let ys = CVPixelBufferGetBaseAddressOfPlane(b, 0), let cs = CVPixelBufferGetBaseAddressOfPlane(b, 1) else { return nil }
-        let w = CVPixelBufferGetWidth(b), h = CVPixelBufferGetHeight(b), yRow = CVPixelBufferGetBytesPerRowOfPlane(b, 0), cRow = CVPixelBufferGetBytesPerRowOfPlane(b, 1)
-        let (r, g): (Float, Float) = switch CVBufferCopyAttachment(b, kCVImageBufferYCbCrMatrixKey, nil) as? String { case "ITU_R_601_4": (0.299, 0.587); case "ITU_R_2020": (0.2627, 0.678); default: (0.2126, 0.7152) }
-        let bl = 1 - r - g, up: Float = full ? 1 : 255 / 219, low: Float = full ? 0 : 16, far: Float = full ? 1 : 255 / 224
-        var out = Data(count: w * h * 4)
-        out.withUnsafeMutableBytes { o in
-            let o = o.bindMemory(to: UInt8.self), ys = ys.assumingMemoryBound(to: UInt8.self), cs = cs.assumingMemoryBound(to: UInt8.self)
-            for y in 0..<h { for x in 0..<w {
-                let c = cs + y / 2 * cRow + x / 2 * 2, l = (Float(ys[y * yRow + x]) - low) * up, u = (Float(c[0]) - 128) * far, v = (Float(c[1]) - 128) * far
-                let red = l + 2 * (1 - r) * v, blue = l + 2 * (1 - bl) * u, green = (l - r * red - bl * blue) / g, at = (y * w + x) * 4
-                (o[at], o[at + 1], o[at + 2], o[at + 3]) = (UInt8(max(0, min(255, red)) + 0.5), UInt8(max(0, min(255, green)) + 0.5), UInt8(max(0, min(255, blue)) + 0.5), 255)
-            } }
-        }
-        return (out, w * 4)
     }
     public convenience init(color c: CIColor) { self.init(.all) { b, r in let p = Piece(b), v = r.color(c); for i in 0..<p.count { p.px[i] = v }; return p }; isOpaque = c.alpha == 1 }
     public override convenience init() { self.init(.none) { b, _ in Piece(b) } }

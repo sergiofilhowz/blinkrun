@@ -411,6 +411,13 @@ extension Box {
 @MainActor final class Touching {
     private var rivals: [Rival], start: CGPoint, began = Date(), last: CGPoint, lastTime = Date(), pace = Pace(), timer: Timer?, lifted = false, after: [() -> Void] = []
     private weak var host: Host?
+    private weak var home: UIView?
+    /// Where it came down, in the window: what is in there may scroll.
+    private var whence = CGPoint.zero
+    /// Somebody has the finger for himself, and knows what it is; a button has it; it may be a tap.
+    private(set) var isTaken = false
+    var isPress: Bool { rivals.contains { $0.press != nil && $0.state == .waiting } }
+    var mayTap: Bool { rivals.contains { $0.taps > 0 && $0.alone && $0.state == .waiting } }
     /// What touches: a finger, mostly.
     fileprivate(set) static var kind = UITouch.TouchType.direct
     /// The second finger on a gesture that is made by two.
@@ -429,8 +436,10 @@ extension Box {
     /// Somebody here drags with it, and wants it for himself.
     func drags(_ far: CGFloat) -> Bool { rivals.contains { $0.alone && ($0.state == .waiting || $0.state == .on) && $0.drags(far) } }
     /// `row`: of a list, that the finger is on. `late`: in what scrolls, which keeps a finger to itself for a moment.
-    init(_ box: Box, _ p: CGPoint, _ h: Host, row: RowBox? = nil, late: Bool = false, _ now: Date = Date()) {
-        (start, last, host) = (p, p, h)
+    /// `home`: the view that `p` is a place of, which what scrolls has for itself. What is around that hears of the finger too.
+    init(_ box: Box, _ p: CGPoint, _ h: Host, home: UIView? = nil, row: RowBox? = nil, late: Bool = false, _ now: Date = Date()) {
+        let home = home ?? box.canvas?.view
+        (start, last, host, self.home, whence) = (p, p, h, home, home?.convert(p, to: nil) ?? p)
         var high: [Rival] = [], usual: [Rival] = []
         // One button has a finger: the innermost. One that is off has it too, and does nothing: the button that holds it isn't pressed.
         var kept = false, inRow = row != nil, menus = false
@@ -445,7 +454,7 @@ extension Box {
         }
         if row == nil, let list = box.node as? ListNode, box === list.boxes.first, let open = list.menuOpens(nil, p) { menu(box, open) }
         for b in sequence(first: box, next: \.over) {
-            guard b.canvas === box.canvas else { continue }
+            guard b.canvas === box.canvas || Self.isAround(b) else { continue }
             if b === row {
                 // Nobody in the row took it: it is for all the buttons that have no style of their own, wherever they are in it.
                 if !kept { if let list = row!.node as? ListNode, row!.isOpen || list.taps(row!) != nil { usual.append(Rival(press: Chooser(list, row!), row!, row: true)) } else { for q in row!.buttons { usual.append(Rival(press: q.pressed!, q, row: true)) } }; kept = true }
@@ -486,6 +495,8 @@ extension Box {
                 usual.append(rival(LongPressGesture(minimumDuration: 0.5).onEnded { [open = m.values[0] as! @MainActor () -> Void] _ in open() }, ""))
             case "onLongPressGesture":
                 let f = m.values[2] as! () -> Void, pressing = m.values[3] as? (Bool) -> Void
+                // A button in it keeps the finger, however long that stays.
+                let theirs = usual.contains { $0.press != nil }, scrolls = home != nil && b.canvas?.view !== home
                 var off = false, on = false, waits = late
                 let r = rival(LongPressGesture(minimumDuration: m.values[0] as! Double, maximumDistance: m.values[1] as! CGFloat, inputKinds: m.values.last as? GestureInputKinds ?? .all).onEnded { _ in f() }, "")
                 // It is pressed for as long as the finger is down, also when it was long enough, or went too far.
@@ -495,12 +506,15 @@ extension Box {
                     if off { return lifts ? .failed : .waiting }
                     // Nobody has to be sure for that.
                     if !on, !waits && p.phase == .down || waits && (lifts || p.time.timeIntervalSince(p.began) > Rival.late - 0.001) { on = true; waits = false; pressing?(true) }
+                    if theirs { return lifts ? .failed : .waiting }
+                    // Around what scrolls it waits for that to have no use for the finger: until that has gone.
+                    if scrolls, !lifts, hypot(p.at.x - p.start.x, p.at.y - p.start.y) <= m.values[1] as! CGFloat { return .waiting }
                     let s = feel(p)
                     guard s == .failed, !lifts else { return s }
                     off = true
                     return .waiting
                 }
-                r.wants = { off ? nil : waits ? min(Rival.late, wants() ?? Rival.late) : wants() }
+                r.wants = { off || (theirs || scrolls) && !waits ? nil : waits ? min(Rival.late, wants() ?? Rival.late) : wants() }
                 r.after = { if on { on = false; pressing?(false) } }
                 r.stop = { [weak r] in stop(); r?.after?() }
                 usual.append(r)
@@ -535,6 +549,7 @@ extension Box {
         if waits(r, i) { r.kept = r.state == .done; return }
         r.kept = false
         if r.alone, r.state == .on || r.state == .done {
+            if r.press == nil { isTaken = true }
             for other in rivals where other !== r && other.alone && !(r.row && other.row) && (other.state == .waiting || other.state == .on || other.kept) { (other.state, other.says, other.kept) = (.failed, [], false); other.stop() }
         }
         if r.state == .done, let f = r.after { r.after = nil; lifts ? f() : after.append(f) }
@@ -542,16 +557,29 @@ extension Box {
         (r.says, r.told) = ([], r.told || !r.says.isEmpty)
         for f in all { f() }
     }
+    /// Somebody around what scrolls who hears of a finger on that.
+    private static func isAround(_ b: Box) -> Bool {
+        guard b.canvas != nil else { return false }
+        return b is PressBox || (b as? Marked).map { ["onTapGesture", "onLongPressGesture"].contains($0.name) } == true
+    }
+    /// Where the finger is, and where it came down, for one of them.
+    private func places(_ p: CGPoint, for b: Box) -> (CGPoint, CGPoint) {
+        guard let home, let view = b.canvas?.view, view !== home else { return (p, start) }
+        return (view.convert(home.convert(p, to: nil), from: nil), view.convert(whence, from: nil))
+    }
     func go(_ phase: Point.Phase, _ p: CGPoint, _ now: Date = Date()) {
         timer?.invalidate(); timer = nil
         // Lifting is a step too.
         if phase == .moved || phase == .up { pace.goes(from: last, to: p, in: now.timeIntervalSince(lastTime)) }
-        if phase == .down { start = p; began = now; lifted = false; pace = Pace() }
+        if phase == .down { start = p; whence = home?.convert(p, to: nil) ?? p; began = now; lifted = false; pace = Pace() }
         if phase == .up { lifted = true }
         if phase != .waited { (last, lastTime) = (p, now) }
+        // A view that is no more hears nothing of the finger that came down on it, whoever is there now.
+        if phase != .down { for r in rivals where r.press == nil && r.box.node?.gone != false { r.stop(); (r.state, r.says, r.kept) = (.failed, [], false) } }
         for (i, r) in rivals.enumerated() where (r.state == .waiting || r.state == .on) && !r.kept {
             Saying.kept = []
-            r.state = r.feel(Point(phase: phase, at: p, start: start, time: now, began: began, speed: pace.speed, box: r.box, two: two))
+            let (at, from) = places(p, for: r.box)
+            r.state = r.feel(Point(phase: phase, at: at, start: from, time: now, began: began, speed: pace.speed, box: r.box, two: two))
             r.says += Saying.kept ?? []
             Saying.kept = nil
             if r.state == .failed {
@@ -599,6 +627,26 @@ extension Host {
         look(holds ?? top)
         return best?.box
     }
+    /// What there is for a gesture under the rest of a finger, where there is nothing under its middle but what holds that or lies behind it: it may come down between two lines of one.
+    private func near(_ p: CGPoint, _ f: UITouch, _ on: Box?, _ top: Box) -> Box? { near(p, f, on, top) { _ in true } }
+    /// Whether a finger is that wide that one of UIKit's recognizers on these boxes hears of it, which it isn't on.
+    func isNear(_ p: CGPoint, _ f: UITouch, _ top: Box, to boxes: [Box]) -> Bool {
+        near(p, f, top.hit(p), top) { b in sequence(first: b, next: \.over).contains { b in boxes.contains { $0 === b } } } != nil
+    }
+    private func near(_ p: CGPoint, _ f: UITouch, _ on: Box?, _ top: Box, _ which: (Box) -> Bool) -> Box? {
+        func ear(_ b: Box) -> Box? { sequence(first: b, next: \.over).first { $0 is PressBox || ($0 as? Marked).map { $0.name.hasSuffix("esture") && $0.env.isEnabled && !$0.isDeaf } == true || $0.isListened } }
+        guard f.type == .direct, !(on is TextBox || on is PictureBox || on is HostedBox || on is ScrollNode.ScrollBox) else { return nil }
+        let holds = on.flatMap(ear)
+        var from = holds ?? top
+        if var b = on, holds != nil {
+            while let up = b.over, up.canvas === top.canvas { if let l = up as? Layered, !l.front, l.own !== b { from = l.own; break }; b = up }
+        }
+        let far = f._wide.map { $0 / 2 } ?? 20
+        for (x, y) in [(0, -0.5), (0, 0.5), (-0.5, 0), (0.5, 0), (0, -1), (0, 1), (-1, 0), (1, 0)] as [(CGFloat, CGFloat)] {
+            if let b = from.hit(CGPoint(x: p.x + x * far, y: p.y + y * far)), let e = ear(b), e !== holds, which(b) { return b }
+        }
+        return nil
+    }
     /// A tap at a point of the canvas that this box is in.
     func tapped(_ p: CGPoint, from box: Box) -> Bool {
         let t = Touching(box, p, self)
@@ -609,6 +657,15 @@ extension Host {
         return true
     }
     func drags(_ far: CGFloat) -> Bool { fingers.values.contains { $0.drags(far) } }
+    /// Whether one of UIKit's recognizers that sits around all this has to leave a finger to what has it here. A button leaves only those
+    /// that drag to others, and a tap is the innermost's.
+    func keeps(_ g: UIGestureRecognizer) -> Bool {
+        guard g is UITapGestureRecognizer || g is UILongPressGestureRecognizer || type(of: g) == UIPanGestureRecognizer.self, let around = g.view, !(around is UIScrollView), around !== view, view.isDescendant(of: around) else { return false }
+        guard g.delegate?.gestureRecognizer(g, shouldRecognizeSimultaneouslyWith: Self.ours) != true else { return false }
+        return fingers.values.contains { $0.isTaken || !(g is UIPanGestureRecognizer) && $0.isPress || g is UITapGestureRecognizer && $0.mayTap }
+    }
+    /// What stands for all gestures of SwiftUI's where a delegate is asked about them
+    private static let ours = UIGestureRecognizer()
     /// When this computer started, which a finger's time counts from.
     private static let birth = Date(timeIntervalSinceNow: -ProcessInfo.processInfo.systemUptime)
     /// Fingers that do the same at the same moment.
@@ -631,6 +688,8 @@ extension Host {
         guard let list = (v as? HostingScrollView)?.node as? ListNode, list.meant(nil) != nil, !list.rows.contains(where: { $0.frame.contains(p) }) else { return nil }
         return list.boxes.first
     }
+    /// What scrolls, for those around it, where nothing in it is under the finger.
+    private func around(_ v: UIView) -> Box? { (v as? HostingScrollView)?.node?.boxes.first }
     private func land(_ all: [(UITouch, Date)], _ v: UIView, _ top: Box) {
         held.removeAll { $0.over }
         var new: [(Touching, CGPoint, Date)] = [], joined: [Touching] = []
@@ -638,8 +697,8 @@ extension Host {
             let p = f.location(in: v), id = ObjectIdentifier(f)
             Touching.kind = f.type
             let row = ((v as? HostingScrollView)?.node as? ListNode)?.rows.first { $0.frame.contains(p) && (!$0.buttons.isEmpty || $0.menu != nil || $0.isOpen || ($0.node as? ListNode)?.meant($0) != nil) }
-            guard let b = top.hit(p).flatMap({ beside(p, f, $0, top) ?? $0 }) ?? beside(p, f, nil, top) ?? row ?? empty(p, v) else { continue }
-            let with = fingers.values.first { $0.joins(p, b) }, t = Touching(b, p, self, row: row, late: (v as? UIScrollView)?.isScrollEnabled == true, now)
+            guard let b = top.hit(p).flatMap({ beside(p, f, $0, top) ?? near(p, f, $0, top) ?? $0 }) ?? beside(p, f, nil, top) ?? near(p, f, nil, top) ?? row ?? empty(p, v) ?? around(v) else { continue }
+            let with = fingers.values.first { $0.joins(p, b) }, t = Touching(b, p, self, home: v, row: row, late: (v as? UIScrollView)?.isScrollEnabled == true, now)
             if let with { seconds[id] = with; joined.append(with); t.isSecond() }
             // The second tap of two goes on with those that wait for it.
             for one in held { t.takes(one) }

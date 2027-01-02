@@ -277,6 +277,7 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
             for one in locale.held.currency(own).plural.split(separator: ";") { r.money.append(String(one.drop { $0 != "~" }.dropFirst())) }
             if isLenient { r.money.append(currencySymbol) }
         }
+        if numberStyle == .spellOut { return NumbersRead.out(of: plain, locale.held).map { $0 == $0.rounded() && abs($0) < 1e15 ? NSNumber(value: Int($0)) : NSNumber(value: $0) } }
         if numberStyle == .ordinal {
             // `2nd`, with nothing else: what comes after the digits is what is written after them.
             guard locale.held.language ?? "en" == "en" else { unready("reading ordinal numbers in \(locale.identifier)") }

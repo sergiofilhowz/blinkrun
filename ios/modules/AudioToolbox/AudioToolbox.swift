@@ -13,8 +13,6 @@ public let kAudioFormatFlagIsFloat: AudioFormatFlags = 1, kAudioFormatFlagIsBigE
 @_foreign public struct AudioBuffer { public var mNumberChannels: UInt32 = 0, mDataByteSize: UInt32 = 0, mData: UnsafeMutableRawPointer?; public init() {}; public init(mNumberChannels: UInt32, mDataByteSize: UInt32, mData: UnsafeMutableRawPointer?) { (self.mNumberChannels, self.mDataByteSize, self.mData) = (mNumberChannels, mDataByteSize, mData) } }
 @_foreign public struct AudioBufferList { public var mNumberBuffers: UInt32 = 0, mBuffers = AudioBuffer(); public init() {}; public init(mNumberBuffers: UInt32, mBuffers: AudioBuffer) { (self.mNumberBuffers, self.mBuffers) = (mNumberBuffers, mBuffers) } }
 
-public final class AudioFileOwn {}
-public final class ExtAudioFileOwn {}
 public typealias AudioFileID = OpaquePointer
 public typealias ExtAudioFileRef = OpaquePointer
 public typealias AudioFile_ReadProc = @convention(c) (UnsafeMutableRawPointer, Int64, UInt32, UnsafeMutableRawPointer, UnsafeMutablePointer<UInt32>) -> OSStatus
@@ -22,13 +20,6 @@ public typealias AudioFile_WriteProc = @convention(c) (UnsafeMutableRawPointer, 
 public typealias AudioFile_GetSizeProc = @convention(c) (UnsafeMutableRawPointer) -> Int64
 public typealias AudioFile_SetSizeProc = @convention(c) (UnsafeMutableRawPointer, Int64) -> OSStatus
 public let kExtAudioFileProperty_ClientDataFormat: UInt32 = 0x63666D74, kExtAudioFileProperty_FileDataFormat: UInt32 = 0x66666D74, kExtAudioFileProperty_FileLengthFrames: UInt32 = 0x2366726D
-public func AudioFileOpenWithCallbacks(_ on: UnsafeMutableRawPointer, _ read: AudioFile_ReadProc, _ write: AudioFile_WriteProc?, _ size: AudioFile_GetSizeProc, _ resize: AudioFile_SetSizeProc?, _ hint: AudioFileTypeID, _ out: UnsafeMutablePointer<AudioFileID?>) -> OSStatus { unready("reading a file of sound") }
-@discardableResult public func AudioFileClose(_ f: AudioFileID) -> OSStatus { 0 }
-public func ExtAudioFileWrapAudioFileID(_ f: AudioFileID, _ writes: Bool, _ out: UnsafeMutablePointer<ExtAudioFileRef?>) -> OSStatus { unready("reading a file of sound") }
-@discardableResult public func ExtAudioFileDispose(_ f: ExtAudioFileRef) -> OSStatus { 0 }
-public func ExtAudioFileSetProperty(_ f: ExtAudioFileRef, _ p: UInt32, _ size: UInt32, _ v: UnsafeRawPointer) -> OSStatus { unready("reading a file of sound") }
-public func ExtAudioFileGetProperty(_ f: ExtAudioFileRef, _ p: UInt32, _ size: UnsafeMutablePointer<UInt32>, _ v: UnsafeMutableRawPointer) -> OSStatus { unready("reading a file of sound") }
-public func ExtAudioFileRead(_ f: ExtAudioFileRef, _ frames: UnsafeMutablePointer<UInt32>, _ into: UnsafeMutablePointer<AudioBufferList>) -> OSStatus { unready("reading a file of sound") }
 public typealias SystemSoundID = UInt32
 public let kSystemSoundID_Vibrate: SystemSoundID = 4095
 public func AudioServicesPlaySystemSound(_ s: SystemSoundID) {}

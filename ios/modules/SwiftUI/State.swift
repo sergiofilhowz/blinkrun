@@ -123,15 +123,36 @@ public struct EnvironmentValues: CustomStringConvertible {
     mutating func changed(acts: Bool = false) { stamp = Self.next(); if !acts { looks = stamp } }
     nonisolated(unsafe) private static var last = 0
     static func next() -> Int { last += 1; return last }
-    private mutating func put<T>(_ key: ObjectIdentifier, _ was: T, _ v: T) { if alike(was, v) { return }; own[key] = v; changed(acts: Self.acting.contains(key)) }
+    @discardableResult private mutating func put<T>(_ key: ObjectIdentifier, _ was: T, _ v: T) -> Bool { if alike(was, v) { return false }; own[key] = v; changed(acts: Self.acting.contains(key)); return true }
+    /// What keys that UIKit's traits have too say to those, and the stamp from when one of them said otherwise.
+    private(set) var bridges: [ObjectIdentifier: (inout any UIMutableTraits) -> Void] = [:], bridged = 0
+    /// The traits around all of it, which such a key is read from where nothing here says it
+    var outside: UITraitCollection?
+    nonisolated(unsafe) private static var known: [ObjectIdentifier: (any UITraitBridgedEnvironmentKey.Type)?] = [:]
+    private static func bridge<K: EnvironmentKey>(_ k: K.Type) -> (any UITraitBridgedEnvironmentKey.Type)? {
+        if let was = known[ObjectIdentifier(k)] { return was }
+        let b = k as? any UITraitBridgedEnvironmentKey.Type
+        known[ObjectIdentifier(k)] = .some(b)
+        return b
+    }
+    private static func writer<K: UITraitBridgedEnvironmentKey>(_ k: K.Type, _ v: Any) -> (inout any UIMutableTraits) -> Void { { t in if let v = v as? K.Value { K.write(to: &t, value: v) } } }
+    private static func read<K: UITraitBridgedEnvironmentKey>(_ k: K.Type, _ t: UITraitCollection) -> Any { K.read(from: t) }
     public init() {}
-    public subscript<K: EnvironmentKey>(key: K.Type) -> K.Value { get { own[ObjectIdentifier(key)] as? K.Value ?? K.defaultValue } set { put(ObjectIdentifier(key), self[key], newValue) } }
+    public subscript<K: EnvironmentKey>(key: K.Type) -> K.Value {
+        get {
+            if let v = own[ObjectIdentifier(key)] { return v as? K.Value ?? K.defaultValue }
+            guard let outside, let b = Self.bridge(key) else { return K.defaultValue }
+            return Self.read(b, outside) as? K.Value ?? K.defaultValue
+        }
+        set { if put(ObjectIdentifier(key), self[key], newValue), let b = Self.bridge(key) { bridges[ObjectIdentifier(key)] = Self.writer(b, newValue); bridged = stamp } }
+    }
     public subscript<T: AnyObject & Observable>(type: T.Type) -> T? { get { own[ObjectIdentifier(type)] as? T } set { if own[ObjectIdentifier(type)] as? T !== newValue { own[ObjectIdentifier(type)] = newValue; changed() } } }
     subscript<T: AnyObject>(objectOf type: T.Type) -> T? { get { own[ObjectIdentifier(type)] as? T } set { if own[ObjectIdentifier(type)] as? T !== newValue { own[ObjectIdentifier(type)] = newValue; changed() } } }
     public var description: String { "\(own)" }
     /// Itself, or the one from before if that says the same. Who gets the same stamp as the last time has nothing to do.
     func kept(_ before: EnvironmentValues) -> EnvironmentValues {
         guard stamp != before.stamp, own.count == before.own.count, told.count == before.told.count else { return self }
+        if outside !== before.outside, Self.known.values.contains(where: { $0 != nil }), outside?.isEqual(before.outside) != true { return self }
         var new = self, same = true
         for (k, v) in told { guard let was = before.told[k] else { return self }; if !alikeAll(v, was) { if Self.tellingWhatToDo.contains(k) { same = false } else { return self } } }
         for (k, v) in own { guard let was = before.own[k] else { return self }; if !alikeAny(v, was) { if Self.acting.contains(k) { same = false } else { return self } } }
@@ -336,7 +357,18 @@ final class FocusCell<V: Hashable> {
     static var none: V? { (V.self as? any Emptiable.Type)?.empty as? V }
     var value: V {
         get { now.value }
-        set { if newValue != now.quiet { asked.value = newValue } }
+        set { if newValue != now.quiet { asked.value = newValue } else if newValue != Self.none, owner != nil { Returning.stays = true } }
+    }
+}
+/// A field loses the focus to the return key once the app has heard of that. Who says meanwhile that it has the focus gives it back.
+enum Returning {
+    nonisolated(unsafe) static var stays = false
+    @MainActor static func ends(_ f: UITextField, _ tell: () -> Void) {
+        stays = false
+        tell()
+        let stays = stays
+        f.resignFirstResponder()
+        if stays, f.window != nil { f.becomeFirstResponder() }
     }
 }
 @propertyWrapper public struct FocusState<Value: Hashable>: DynamicProperty {

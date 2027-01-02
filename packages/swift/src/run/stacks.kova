@@ -7,7 +7,9 @@ import swiftc::raw
 // each have one. Who waits for another, for a time or for a file leaves its stack, and lets the
 // next go on.
 
-const TASK_STACK_BYTES: u64 = 1 << 20
+// What is for the main actor has the main thread's on a phone, which is large; only what is used of
+// it is memory.
+const TASK_STACK_BYTES: u64 = 4 << 20
 
 const GUARD: u64 = 64 << 10
 

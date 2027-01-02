@@ -446,7 +446,13 @@ extension String: StringProtocol, RangeReplaceableCollection {
     }
     var unicodeScalars: UnicodeScalarView {
         get { return UnicodeScalarView(_base: self, _from: 0, _to: _count) }
-        set { self = newValue._whole }
+        // The view has the text for itself meanwhile: one more at its end is no copy of all of it.
+        _modify {
+            var view = UnicodeScalarView(_base: self, _from: 0, _to: _count)
+            self = ""
+            defer { self = view._whole }
+            yield &view
+        }
     }
     mutating func withUTF8<R>(_ body: (UnsafeBufferPointer<UInt8>) throws -> R) rethrows -> R { return try utf8._withBytes(body) }
     mutating func makeContiguousUTF8() {}

@@ -1588,7 +1588,7 @@ extension UITextFieldDelegate {
     }
     open override func copy(_ sender: Any?) { if picked.length > 0 { UIPasteboard.general.string = text(in: Span(picked)) } }
     open override func cut(_ sender: Any?) { copy(sender); put("", in: alone(picked), chosen: picked) }
-    open override func paste(_ sender: Any?) { if let all = UIPasteboard.general.strings, !all.isEmpty { insertText(apart(all, at: picked).all.replacingOccurrences(of: "\n", with: " ")) } }
+    open override func paste(_ sender: Any?) { if let all = UIPasteboard.general.strings, !all.isEmpty { insertText(String(apart(all, at: picked).all.map { $0.isNewline ? " " : $0 })) } }
     /// The words of a field look alike, so that new looks are for what is written next, which its app hears of.
     private func alter(_ tells: Bool = true, _ f: ([NSAttributedString.Key: Any]) -> [NSAttributedString.Key: Any]) { typing = f(typingAttributes ?? [:]); if tells { changedByHand() } }
     open override func pasteAndMatchStyle(_ sender: Any?) { paste(sender) }

@@ -883,6 +883,8 @@ fn (r: mut Runner)->answer(host: mut Host, io: std::Io) !std::IoError {
             out = try r->answer_function(name, io)
         }
     } else if kind == u64(ASK_MAKE) {
+        // On a device they are ready.
+        let began: u64 = raw::machine_now()
         let id: u32 = u32(asked(0))
         var wrong: ?String = null
         if (id & IN_C) != 0 {
@@ -896,6 +898,7 @@ fn (r: mut Runner)->answer(host: mut Host, io: std::Io) !std::IoError {
             }
             wrong = r->after_making()
         }
+        raw::hour_forgets(began)
         if wrong != null {
             try r->fail(wrong, r.node_of_caller(), io)
             r.code = 86

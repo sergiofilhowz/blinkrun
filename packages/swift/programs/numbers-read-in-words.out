@@ -1,0 +1,38 @@
+ten: 10
+zero: 0
+Ten: nil
+twenty-three: 23
+twenty three: 2003
+twenty: 20
+one hundred: 100
+one hundred twenty-three: 123
+one hundred and five: 105
+two thousand: 2000
+two thousand seventeen: 2017
+three million four thousand one: 3004001
+minus five: -5
+negative five: nil
+one point five: 1.5
+zero point two five: 0.25
+12: nil
+1,234: nil
+ten minutes: nil
+minutes: nil
+: nil
+ ten: 10
+ten : 10
+a hundred: nil
+hundred: nil
+nineteen hundred: 1900
+one two: 102
+eleven-two: nil
+one billion: 1000000000
+forty-two thousand: 42000
+infinity: nil
+first: 1
+pt_BR vinte e três: 23
+pt_BR dez: 10
+es veintidós: 22
+fr quatre-vingt-dix: 90
+de einundzwanzig: nil
+exit 0

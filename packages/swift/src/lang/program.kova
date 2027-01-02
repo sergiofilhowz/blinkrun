@@ -406,6 +406,10 @@ const FACT_LATER_WAITS: u32 = 256
 // The variable that is named here can't be set from here: `private(set) var`.
 pub const FACT_SEALED: u32 = 512
 
+// An optional that a closure gives, for one of an optional: none there is none here. `{ $0 }` in
+// `names.compactMap { $0 } + [nil]`, where only the `nil` says that the list is of optionals.
+pub const FACT_WITHIN: u32 = 1024
+
 // What a node names.
 pub struct Pick {
     pub decl: u32,

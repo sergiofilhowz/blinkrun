@@ -56,7 +56,7 @@ extension UIView {
     /// Tells it of what the environment has other than the view that it goes in.
     func stands(in e: EnvironmentValues, _ v: UIView) {
         let around = v.traitCollection, style: UIUserInterfaceStyle = e.colorScheme == .dark ? .dark : .light
-        surroundings = around.userInterfaceStyle == style && (around.layoutDirection == .rightToLeft) == e.isTurned ? nil : Surroundings(style, e.isTurned ? .rightToLeft : .leftToRight)
+        surroundings = around.userInterfaceStyle == style && (around.layoutDirection == .rightToLeft) == e.isTurned && e.bridges.isEmpty ? nil : Surroundings(style, e.isTurned ? .rightToLeft : .leftToRight, Array(e.bridges.values), e.bridged)
     }
     /// What it takes of a proposal by its own size and by how it holds on to it.
     func taken(_ p: ProposedViewSize) -> CGSize {
@@ -247,7 +247,7 @@ private final class FieldEar: NSObject, UITextFieldDelegate {
     func textFieldDidBeginEditing(_ f: UITextField) { node?.focus(); node?.edits(true) }
     func textFieldDidEndEditing(_ f: UITextField) { node?.focus(); node?.edits(false) }
     func textFieldDidChangeSelection(_ f: UITextField) { node?.picked() }
-    func textFieldShouldReturn(_ f: UITextField) -> Bool { node?.entered(); f.resignFirstResponder(); return true }
+    func textFieldShouldReturn(_ f: UITextField) -> Bool { Returning.ends(f) { node?.entered() }; return true }
 }
 /// Words over many lines: an editor, or a field that grows.
 final class AreaNode: Node {

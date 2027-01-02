@@ -1803,6 +1803,9 @@ IN_A_ROW modules_CoreVideo_CoreVideo_swift[] = {
 IN_A_ROW modules_CoreVideo_Constants_swift[] = {
 #embed "../../ios/modules/CoreVideo/Constants.swift" suffix(,)
 10};
+IN_A_ROW modules_CoreVideo_Colours_swift[] = {
+#embed "../../ios/modules/CoreVideo/Colours.swift" suffix(,)
+10};
 IN_A_ROW modules_CoreTransferable_CoreTransferable_swift[] = {
 #embed "../../ios/modules/CoreTransferable/CoreTransferable.swift" suffix(,)
 10};
@@ -2300,6 +2303,9 @@ IN_A_ROW modules_AuthenticationServices_Authorization_swift[] = {
 10};
 IN_A_ROW modules_AuthenticationServices_Accounts_swift[] = {
 #embed "../../ios/modules/AuthenticationServices/Accounts.swift" suffix(,)
+10};
+IN_A_ROW modules_AudioToolbox_Sounds_swift[] = {
+#embed "../../ios/modules/AudioToolbox/Sounds.swift" suffix(,)
 10};
 IN_A_ROW modules_AudioToolbox_AudioToolbox_swift[] = {
 #embed "../../ios/modules/AudioToolbox/AudioToolbox.swift" suffix(,)
@@ -2837,6 +2843,9 @@ IN_A_ROW lib_Foundation_Old_swift[] = {
 10};
 IN_A_ROW lib_Foundation_Objects_swift[] = {
 #embed "../../ios/lib/Foundation/Objects.swift" suffix(,)
+10};
+IN_A_ROW lib_Foundation_NumbersRead_swift[] = {
+#embed "../../ios/lib/Foundation/NumbersRead.swift" suffix(,)
 10};
 IN_A_ROW lib_Foundation_NumberWords_swift[] = {
 #embed "../../ios/lib/Foundation/NumberWords.swift" suffix(,)
@@ -4412,6 +4421,7 @@ static const struct {
     {"lib/Foundation/NumberFormatter.swift", lib_Foundation_NumberFormatter_swift, sizeof lib_Foundation_NumberFormatter_swift - 1},
     {"lib/Foundation/NumberText.swift", lib_Foundation_NumberText_swift, sizeof lib_Foundation_NumberText_swift - 1},
     {"lib/Foundation/NumberWords.swift", lib_Foundation_NumberWords_swift, sizeof lib_Foundation_NumberWords_swift - 1},
+    {"lib/Foundation/NumbersRead.swift", lib_Foundation_NumbersRead_swift, sizeof lib_Foundation_NumbersRead_swift - 1},
     {"lib/Foundation/Objects.swift", lib_Foundation_Objects_swift, sizeof lib_Foundation_Objects_swift - 1},
     {"lib/Foundation/Old.swift", lib_Foundation_Old_swift, sizeof lib_Foundation_Old_swift - 1},
     {"lib/Foundation/OnDemand.swift", lib_Foundation_OnDemand_swift, sizeof lib_Foundation_OnDemand_swift - 1},
@@ -4591,6 +4601,7 @@ static const struct {
     {"modules/AppIntents/Words.swift", modules_AppIntents_Words_swift, sizeof modules_AppIntents_Words_swift - 1},
     {"modules/AppTrackingTransparency/AppTrackingTransparency.swift", modules_AppTrackingTransparency_AppTrackingTransparency_swift, sizeof modules_AppTrackingTransparency_AppTrackingTransparency_swift - 1},
     {"modules/AudioToolbox/AudioToolbox.swift", modules_AudioToolbox_AudioToolbox_swift, sizeof modules_AudioToolbox_AudioToolbox_swift - 1},
+    {"modules/AudioToolbox/Sounds.swift", modules_AudioToolbox_Sounds_swift, sizeof modules_AudioToolbox_Sounds_swift - 1},
     {"modules/AuthenticationServices/Accounts.swift", modules_AuthenticationServices_Accounts_swift, sizeof modules_AuthenticationServices_Accounts_swift - 1},
     {"modules/AuthenticationServices/Authorization.swift", modules_AuthenticationServices_Authorization_swift, sizeof modules_AuthenticationServices_Authorization_swift - 1},
     {"modules/AuthenticationServices/Exchange.swift", modules_AuthenticationServices_Exchange_swift, sizeof modules_AuthenticationServices_Exchange_swift - 1},
@@ -4757,6 +4768,7 @@ static const struct {
     {"modules/CoreText/Writers.swift", modules_CoreText_Writers_swift, sizeof modules_CoreText_Writers_swift - 1},
     {"modules/CoreText/Written.swift", modules_CoreText_Written_swift, sizeof modules_CoreText_Written_swift - 1},
     {"modules/CoreTransferable/CoreTransferable.swift", modules_CoreTransferable_CoreTransferable_swift, sizeof modules_CoreTransferable_CoreTransferable_swift - 1},
+    {"modules/CoreVideo/Colours.swift", modules_CoreVideo_Colours_swift, sizeof modules_CoreVideo_Colours_swift - 1},
     {"modules/CoreVideo/Constants.swift", modules_CoreVideo_Constants_swift, sizeof modules_CoreVideo_Constants_swift - 1},
     {"modules/CoreVideo/CoreVideo.swift", modules_CoreVideo_CoreVideo_swift, sizeof modules_CoreVideo_CoreVideo_swift - 1},
     {"modules/CoreVideo/Formats.swift", modules_CoreVideo_Formats_swift, sizeof modules_CoreVideo_Formats_swift - 1},

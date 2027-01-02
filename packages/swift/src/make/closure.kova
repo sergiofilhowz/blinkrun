@@ -1105,5 +1105,6 @@ fn (m: mut Maker)->gathered(type: u32, given: List<Val>) List<Val> {
 }
 
 fn (m: mut Maker)->closure_body(node: u32) Val {
+    m.frames[m.at].within = (m.w.facts.at(node).flags & lang::FACT_WITHIN) != 0
     return m->run_block(m.w.field(m.w.node(node).a, lang::CL_BLOCK))
 }

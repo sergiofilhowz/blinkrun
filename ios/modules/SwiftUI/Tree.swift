@@ -189,6 +189,9 @@ enum Reading {
         nonisolated(unsafe) let m = Moving.elsewhere
         DispatchQueue.main.async { let was = Moving.now; if let m { Moving.now = m }; self.changed(); Moving.now = was }
     }
+    /// The preferences that a view has ever said something of: of any other there is nothing to look for.
+    static var said: Set<ObjectIdentifier> = []
+    final func said<K: PreferenceKey>(_ key: K.Type) -> K.Value? { Self.said.contains(ObjectIdentifier(key)) || key == Text.LayoutKey.self ? preference(key) : nil }
     /// What it says of a preference, or what those under it say together.
     func preference<K: PreferenceKey>(_ key: K.Type) -> K.Value? {
         var all: K.Value?
@@ -200,7 +203,10 @@ enum Reading {
     var isGrid: Bool { false }
     /// All the nodes from here down.
     final func each(_ f: (Node) -> Void) { f(self); for kid in kids { kid.each(f) } }
-    final func ups() -> some Sequence<Node> { sequence(first: self) { $0.up } }
+    final func ups() -> Ups { Ups(at: self) }
+    struct Ups: Sequence, IteratorProtocol { fileprivate var at: Node?; mutating func next() -> Node? { let n = at; at = n?.up; return n } }
+    /// Whether it may keep what is under it from being seen: asked of each once, and of all above a view at every change.
+    final lazy var mayHide = self is any Lazy || self is any Covers
     /// Whether it stands where a closure puts what it was given, and whether it is the one that has that, which may change apart from what the closure makes of it.
     var isPlace: Bool { false }
     var standsApart: Bool? { nil }

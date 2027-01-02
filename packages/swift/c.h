@@ -539,6 +539,26 @@ static inline bool sw_hour_leap(uint32_t me) {
     return all;
 }
 
+// What it took since then, by the machine's clock, to get the program's functions ready was no time of the program's: its clocks
+// go back by it. Only where nobody else has the hour, and no file has a time that would change with it.
+static inline void sw_hour_forgets(uint64_t since) {
+    struct sw_hour *h = sw_hour;
+    if (!sw_leaps || sw_outside || sw_touched || !atomic_load(&h->leaps)) return;
+    uint64_t took = sw_machine_clock(CLOCK_MONOTONIC) - since;
+    if (!sw_hour_lock(h)) return;
+    uint32_t there = 0;
+    for (int i = 0; i < SW_PLACES; i++) there += h->at[i].is_there;
+    uint64_t ahead = atomic_load(&h->ahead), began = atomic_load(&h->began);
+    if (took > ahead) took = ahead;
+    if (there == 1 && !atomic_load(&h->over)) {
+        atomic_store(&h->ahead, ahead - took);
+        atomic_store(&h->began, began > took ? began - took : 0);
+        h->past[atomic_load(&h->leaps) - 1].ahead = ahead - took;
+    }
+    sw_hour_open(h);
+}
+static inline uint64_t sw_machine_now(void) { return sw_machine_clock(CLOCK_MONOTONIC); }
+
 static inline bool sw_has_hour(void) { return sw_hour != &sw_no_hour; }
 static inline bool sw_hour_is_on(void) {
     return !atomic_load(&sw_hour->over) && sw_ahead() - atomic_load(&sw_hour->began) < sw_hour->most;

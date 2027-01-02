@@ -1,0 +1,14 @@
+Array<Optional<String>> [Optional("a"), Optional("b"), nil]
+Array<Optional<String>> [Optional("a"), Optional("b"), nil]
+Array<Optional<String>> [Optional("a"), nil, Optional("b")]
+Array<Optional<String>> [Optional("a"), Optional("b"), nil]
+Array<String> ["a", "b", "c"]
+Array<Optional<String>> [Optional("a"), Optional("b"), nil, Optional("d")]
+Array<Optional<String>> [nil, Optional("a"), Optional("b")]
+Array<Optional<Int>> [Optional(2), Optional(6), nil]
+Array<Optional<Int>> [Optional(1), nil, Optional(3), nil]
+3 3
+Array<Optional<Int>> [Optional(1), nil, nil, Optional(4), nil]
+Array<Optional<Int>> [Optional(5), nil, nil]
+0.0 0.0 0.0 2.5 3 inf true
+exit 0

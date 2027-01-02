@@ -358,3 +358,10 @@ extension [NSObject] {
         return contains(where: isDots) ? filter { !isDots($0) } + filter(isDots) : self
     }
 }
+extension CGRect {
+    /// What lies on whole px but for what adding up loses, lies there.
+    func tidy(_ k: CGFloat) -> CGRect {
+        func at(_ v: CGFloat) -> CGFloat { let px = (v * k).rounded() / k; return abs(px - v) < 1e-9 ? px : v }
+        return CGRect(x: at(minX), y: at(minY), width: at(width), height: at(height))
+    }
+}

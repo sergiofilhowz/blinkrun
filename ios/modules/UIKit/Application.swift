@@ -601,7 +601,11 @@ public nonisolated final class UIPasteboard: NSObject, @unchecked Sendable {
     private static func isPicture(_ t: String) -> Bool { t == "com.apple.uikit.image" || UTType(t)?.conforms(to: .image) == true }
     private func has(_ kind: UTType) -> Bool { all.contains { $0.contains { kind == .image ? Self.isPicture($0.type) : UTType($0.type)?.conforms(to: kind) == true } } }
     private func every<T>(_ kind: UTType, _ make: (Any) -> T?) -> [T]? {
-        let got = all.compactMap { one in one.first { kind == .image ? Self.isPicture($0.type) : UTType($0.type)?.conforms(to: kind) == true }.flatMap { make(Self.read($0.value, $0.type)) } }
+        let got = all.compactMap { one -> T? in
+            // Of words that are there as plain ones too, those.
+            let plain = kind == .text ? one.first { $0.type == UTType.utf8PlainText.identifier } ?? one.first { UTType($0.type)?.conforms(to: .plainText) == true } : nil
+            return (plain ?? one.first { kind == .image ? Self.isPicture($0.type) : UTType($0.type)?.conforms(to: kind) == true }).flatMap { make(Self.read($0.value, $0.type)) }
+        }
         return got.isEmpty ? nil : got
     }
     /// Words that are a link are one too, and a link and a place are words.

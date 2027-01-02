@@ -169,6 +169,18 @@ pub fn hour_of_program(what: u64, value: u64) u64 {
     return 0
 }
 
+// The machine's own clock, for `hour_forgets`
+#c(never_blocks)
+pub fn machine_now() u64 {
+    return c::sw_machine_now()
+}
+
+// What was done since then, by the machine's clock, is no work of the program's: it took no time.
+#c(never_blocks)
+pub fn hour_forgets(since: u64) {
+    c::sw_hour_forgets(since)
+}
+
 // By how much the program's clocks are ahead of the machine's, in nanoseconds
 #c(never_blocks)
 pub fn ahead() u64 {

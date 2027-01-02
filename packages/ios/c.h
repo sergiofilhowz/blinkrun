@@ -52,6 +52,9 @@ const uint8_t *ios_library_name(size_t which, size_t *length);
 const uint8_t *ios_library_text(size_t which, size_t *length);
 uint64_t ios_library_place(size_t which);
 
+// The colours of a film's frames: see colours.c.
+void ios_colours(const uint8_t *asked, size_t count);
+
 extern volatile sig_atomic_t ios_told_to_stop, ios_beside;
 
 // ---- workers: copies of this program that go on with what it has read

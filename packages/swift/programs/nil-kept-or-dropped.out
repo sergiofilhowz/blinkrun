@@ -1,0 +1,9 @@
+value Optional<String> true Optional<String> true Optional<String> true Optional<String> true
+call Optional<Int> true Optional<Int> true Optional<Int> true
+init Optional<Int> false Optional<Bare> true Optional<Box> true Optional<Box> true Optional<URL> true
+chain Optional<String> false Optional<Int> false Optional<Int> true
+list Optional<Int> false Optional<Int> false Optional<Int> true Optional<Int> true Optional<String> true
+cast Optional<String> true Optional<String> true Optional<String> false Optional<Int> false
+way Optional<String> false Optional<String> false Optional<String> false
+try Optional<String> true Optional<String> true Optional<Int> true
+exit 0

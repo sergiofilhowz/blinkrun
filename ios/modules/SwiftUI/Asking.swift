@@ -14,7 +14,7 @@ extension Box {
         return v
     }
     /// A rectangle of the canvas, on the screen.
-    func seen(_ r: CGRect) -> CGRect { canvas.flatMap { c in c.view.window.map { c.view.convert(r, to: $0) } } ?? r }
+    func seen(_ r: CGRect) -> CGRect { (canvas.flatMap { c in c.view.window.map { c.view.convert(r, to: $0) } } ?? r).tidy(env.displayScale) }
     /// The pixels of it: a button, a switch and a row have whole ones, where words are told to the last digit.
     func whole(_ r: CGRect) -> CGRect {
         let k = max(1, env.displayScale)
