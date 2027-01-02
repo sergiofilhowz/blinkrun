@@ -27,8 +27,7 @@ extension SymmetricKey {
         defer { for i in 0..<n { room[i] = 0 }; room.deallocate() }
         var out = OutputRawSpan(buffer: room, initializedCount: 0)
         try body(&out)
-        precondition(out.byteCount == n, "The key isn't as long as its size says")
-        self.init([UInt8](room))
+        self.init(Array([UInt8](room)[..<out.byteCount]))
     }
 }
 extension _Cipher {
@@ -39,9 +38,11 @@ extension _Cipher {
         tag.add(Array(all[n...]))
     }
     fileprivate static func open(_ m: inout MutableRawSpan, _ key: SymmetricKey, _ nonce: [UInt8], _ also: RawSpan?, _ tag: RawSpan, chacha: Bool) throws {
-        if tag.byteCount != 16 { throw CryptoKitError.incorrectParameterSize }
-        guard let d = open(array(m.bytes) + array(tag), key: key.sb.bytes, nonce: nonce, also: array(also), chacha: chacha) else { throw CryptoKitError.authenticationFailure }
-        m.withUnsafeMutableBytes { to in d.withUnsafeBytes { to.copyMemory(from: $0) } }
+        let text = array(m.bytes), d = tag.byteCount == 16 ? open(text + array(tag), key: key.sb.bytes, nonce: nonce, also: array(also), chacha: chacha) : nil
+        if let d { m.withUnsafeMutableBytes { to in d.withUnsafeBytes { to.copyMemory(from: $0) } }; return }
+        // What doesn't belong to its tag stands there opened all the same.
+        if !text.isEmpty { let all = seal(text, key: key.sb.bytes, nonce: nonce, also: [], chacha: chacha); m.withUnsafeMutableBytes { to in all.withUnsafeBytes { to.copyMemory(from: UnsafeRawBufferPointer(rebasing: $0[..<text.count])) } } }
+        throw CryptoKitError.authenticationFailure
     }
 }
 extension AES.GCM.Nonce { public init(copying bytes: RawSpan) throws { try self.init(data: array(bytes)) } }

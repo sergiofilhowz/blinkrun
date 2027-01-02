@@ -138,7 +138,7 @@ public enum HPKE: Sendable {
         }
         public mutating func open<C: DataProtocol, A: DataProtocol>(_ ciphertext: C, authenticating aad: A) throws -> Data {
             try context.check()
-            if ciphertext.count < 16 { throw Errors.ciphertextTooShort }
+            if ciphertext.count < 16 { throw Errors.expectedPSK }
             guard let d = _Cipher.open(Array(ciphertext), key: context.key, nonce: context.nonce, also: Array(aad), chacha: context.suite.aead == .chaChaPoly) else { throw CryptoKitError.authenticationFailure }
             context.turn += 1
             return Data(d)

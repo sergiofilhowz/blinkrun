@@ -1,3 +1,4 @@
+@_exported import Security
 import Foundation
 
 // What is asked of TLS, and what came of it, by the C names that Apple's systems have for that
@@ -103,11 +104,6 @@ public func sec_protocol_options_are_equal(_ a: sec_protocol_options_t, _ b: sec
     a === b || a.least == b.least && a.most == b.most && a.protocols == b.protocols && a.name == b.name && a.suites == b.suites && a.asks == b.asks && a.needs == b.needs && a.identity === b.identity && a.said == b.said && a.hint == b.hint && a.known.elementsEqual(b.known) { $0.name == $1.name && $0.key == $1.key }
 }
 public func sec_protocol_options_add_pre_shared_key(_ o: sec_protocol_options_t, _ key: __DispatchData, _ name: __DispatchData) { o.known.append((Array(name._data), Array(key._data))) }
-public typealias SSLCipherSuite = UInt16
-public let TLS_PSK_WITH_AES_128_GCM_SHA256: SSLCipherSuite = 0x00A8, TLS_PSK_WITH_AES_256_GCM_SHA384: SSLCipherSuite = 0x00A9
-public let TLS_AES_128_GCM_SHA256: SSLCipherSuite = 0x1301, TLS_AES_256_GCM_SHA384: SSLCipherSuite = 0x1302, TLS_CHACHA20_POLY1305_SHA256: SSLCipherSuite = 0x1303
-public let TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256: SSLCipherSuite = 0xC02B, TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384: SSLCipherSuite = 0xC02C, TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256: SSLCipherSuite = 0xC02F
-public let TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384: SSLCipherSuite = 0xC030, TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256: SSLCipherSuite = 0xCCA8, TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256: SSLCipherSuite = 0xCCA9
 
 public func sec_protocol_metadata_get_negotiated_tls_protocol_version(_ m: sec_protocol_metadata_t) -> tls_protocol_version_t { m.version }
 public func sec_protocol_metadata_get_negotiated_tls_ciphersuite(_ m: sec_protocol_metadata_t) -> tls_ciphersuite_t { m.suite }

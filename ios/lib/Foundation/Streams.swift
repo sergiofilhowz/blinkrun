@@ -193,6 +193,15 @@ open class InputStream: Stream, @unchecked Sendable {
         if got == 0, n > 0 { if isBound, isHeard { hasEnded = true; tell(.endEncountered) } else { state = .atEnd } }
         return got
     }
+    /// Where the next bytes stand, if they stand in memory (which stays as it is as long as the stream does), and how many
+    func _shows(_ most: Int) -> (UnsafePointer<UInt8>?, Int) {
+        guard [.open, .reading].contains(streamStatus) else { return (nil, streamStatus == .atEnd ? 0 : -1) }
+        if pair != nil || path != nil || socket != nil || wire != nil { return (nil, 0) }
+        let got = min(max(0, most), bytes.count - at), p = bytes.withUnsafeBufferPointer { $0.baseAddress! + at }
+        at += got
+        if at == bytes.count { state = .atEnd }
+        return (p, got)
+    }
     open func getBuffer(_ b: UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>, length: UnsafeMutablePointer<Int>) -> Bool { false }
     open var hasBytesAvailable: Bool {
         guard state == .open else { return false }

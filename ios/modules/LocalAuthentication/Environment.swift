@@ -45,4 +45,4 @@ public let kLAErrorAppCancel: Int32 = -9, kLAErrorInvalidContext: Int32 = -10, k
 public let kLAErrorBiometryDisconnected: Int32 = -13, kLAErrorInvalidDimensions: Int32 = -14, kLAErrorNotInteractive: Int32 = -1004, kLABiometryTypeNone: Int32 = 0, kLABiometryTypeTouchID: Int32 = 1
 public let kLABiometryTypeFaceID: Int32 = 2, kLABiometryTypeOpticID: Int32 = 4, kLAAccessControlOperationCreateItem: Int32 = 0, kLAAccessControlOperationUseItem: Int32 = 1, kLAAccessControlOperationCreateKey: Int32 = 2
 public let kLAAccessControlOperationUseKeySign: Int32 = 3, kLAAccessControlOperationUseKeyDecrypt: Int32 = 4, kLAAccessControlOperationUseKeyKeyExchange: Int32 = 5, kLACompanionTypeNone: Int32 = 0, kLACompanionTypeWatch: Int32 = 1
-public let kLACompanionTypeMac: Int32 = 2, kLACompanionTypeVision: Int32 = 3
+public let kLACompanionTypeMac: Int32 = 2, kLACompanionTypeVision: Int32 = 4

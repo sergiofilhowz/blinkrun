@@ -49,7 +49,7 @@ public func CFWriteStreamCreateWithFile(_ a: CFAllocator!, _ url: CFURL!) -> CFW
 public func CFWriteStreamCreateWithBuffer(_ a: CFAllocator!, _ b: UnsafeMutablePointer<UInt8>!, _ n: CFIndex) -> CFWriteStream! { OutputStream(toBuffer: b, capacity: n) }
 public func CFWriteStreamCreateWithAllocatedBuffers(_ a: CFAllocator!, _ of: CFAllocator!) -> CFWriteStream! { OutputStream(toMemory: ()) }
 extension CFStreamPropertyKey { public static let appendToFile = Self("kCFStreamPropertyAppendToFile" as CFString) }
-/// There is none that can be looked into: what is read has to be copied out.
-public func CFReadStreamGetBuffer(_ s: CFReadStream!, _ most: CFIndex, _ n: UnsafeMutablePointer<CFIndex>!) -> UnsafePointer<UInt8>! { n?.pointee = [.open, .reading, .writing].contains(s.streamStatus) ? 0 : -1; return nil }
+/// Only bytes in memory can be looked at where they are, and count as read then; of other streams they have to be copied out.
+public func CFReadStreamGetBuffer(_ s: CFReadStream!, _ most: CFIndex, _ n: UnsafeMutablePointer<CFIndex>!) -> UnsafePointer<UInt8>! { let (p, got) = s._shows(most); n?.pointee = got; return p }
 public func CFReadStreamGetTypeID() -> CFTypeID { 31 }
 public func CFWriteStreamGetTypeID() -> CFTypeID { 32 }

@@ -26,11 +26,11 @@ public typealias CFNetServiceMonitorClientCallBack = @convention(c) (CFNetServic
 private func fault(_ c: CFNetServicesError) -> CFStreamError { CFStreamError(domain: Int(kCFStreamErrorDomainNetServices), error: c.rawValue) }
 
 /// What the three have in common: whom they tell, where, and what goes on until it is ended
-public class _CFNearby: @unchecked Sendable {
+public class _CFNearby: NSObject, @unchecked Sendable {
     fileprivate var context = CFNetServiceClientContext(), loops: [(RunLoop, RunLoop.Mode)] = []
     /// The one thing that goes on: how it is let go, and who waits for its end
     fileprivate var ends: (() -> Void)?, waits: Int?, last = CFStreamError()
-    fileprivate init() {}
+    fileprivate override init() {}
     deinit { ends?(); if let i = context.info { context.release?(i) } }
     fileprivate func has(_ c: CFNetServiceClientContext?) {
         if let i = context.info { context.release?(i) }
@@ -59,6 +59,9 @@ private func unschedule(_ n: _CFNearby, _ l: CFRunLoop, _ m: CFString) { n.loops
 
 public final class CFNetService: _CFNearby, _CFKind {
     public var _cfType: CFTypeID { CFNetServiceGetTypeID() }
+    /// The same one is the same name, wherever it is found.
+    public override func isEqual(_ o: Any?) -> Bool { guard let o = o as? CFNetService else { return false }; return CFEqual(domain, o.domain) && CFEqual(type, o.type) && CFEqual(name, o.name) }
+    public override var hash: Int { "\(name).\(type).\(domain)".hashValue }
     fileprivate let domain: CFString, type: CFString
     fileprivate var name: CFString, port: Int32, host: CFString?, addresses: CFArray?, text: CFData?, client: CFNetServiceClientCallBack?, offered: UInt64?
     fileprivate init(_ d: CFString, _ t: CFString, _ n: CFString, _ p: Int32) { (domain, type, name, port) = (d, t, n, p); super.init() }
@@ -107,7 +110,7 @@ public final class CFNetService: _CFNearby, _CFKind {
 }
 public func CFNetServiceGetTypeID() -> CFTypeID { 84 }
 public func CFNetServiceCreate(_ a: CFAllocator?, _ domain: CFString, _ type: CFString, _ name: CFString, _ port: Int32) -> Unmanaged<CFNetService> { .passRetained(CFNetService(domain, type, name, port)) }
-public func CFNetServiceCreateCopy(_ a: CFAllocator?, _ s: CFNetService) -> Unmanaged<CFNetService> { let n = CFNetService(s.domain, s.type, s.name, s.port); (n.host, n.addresses, n.text) = (s.host, s.addresses, s.text); return .passRetained(n) }
+public func CFNetServiceCreateCopy(_ a: CFAllocator?, _ s: CFNetService) -> Unmanaged<CFNetService> { let n = CFNetService(s.domain, s.type, s.name, 0); (n.host, n.addresses, n.text) = (s.host, s.addresses, s.text); return .passRetained(n) }
 public func CFNetServiceGetDomain(_ s: CFNetService) -> Unmanaged<CFString> { .passUnretained(s.domain) }
 public func CFNetServiceGetType(_ s: CFNetService) -> Unmanaged<CFString> { .passUnretained(s.type) }
 public func CFNetServiceGetName(_ s: CFNetService) -> Unmanaged<CFString> { .passUnretained(s.name) }
@@ -132,9 +135,13 @@ public func CFNetServiceCreateTXTDataWithDictionary(_ a: CFAllocator?, _ d: CFDi
     guard let all = d as? [String: Any] else { return nil }
     var out: [String: Data] = [:]
     for (k, v) in all { if let s = v as? String { out[k] = Data(s.utf8) } else if let b = v as? Data { out[k] = b } else { return nil } }
-    return .passRetained(NetService.data(fromTXTRecord: out) as CFData)
+    // (Unlike a NetService's: a word without a value keeps its `=`, and where one of them can't be written nothing is.)
+    var bytes: [UInt8] = []
+    for (k, v) in out { let one = Array(k.utf8) + [61] + v.array; if k.isEmpty || one.count > 255 { return nil }; bytes += [UInt8(one.count)] + one }
+    return bytes.isEmpty ? nil : .passRetained(Data(bytes) as CFData)
 }
 public func CFNetServiceCreateDictionaryWithTXTData(_ a: CFAllocator?, _ text: CFData) -> Unmanaged<CFDictionary>? {
+    if CFDataGetLength(text) == 0 { return nil }
     var out: [String: Any] = [:]
     for p in _textParts((text as Data).array) {
         let i = p.firstIndex(of: 61) ?? p.count
