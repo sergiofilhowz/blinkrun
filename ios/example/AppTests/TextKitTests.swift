@@ -640,13 +640,13 @@ import XCTest
     func testLettersComeOneAfterTheOther() {
         func ink(_ elapsed: Double) -> [Bool] {
             let come = Text("HHHH").customAttribute(Coming()).bold(), v = Text("HH \(come)").font(.system(size: 20, design: .monospaced)).foregroundStyle(.black).textRenderer(Comes(elapsed: elapsed)).fixedSize()
-            let c = UIHostingController(rootView: v), w = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 40))
+            let c = UIHostingController(rootView: v), w = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 160))
             w.rootViewController = c
             w.isHidden = false
             w.layoutIfNeeded()
             defer { w.isHidden = true }
             let p = Pixels(UIGraphicsImageRenderer(size: w.bounds.size, format: .init(for: UITraitCollection(displayScale: 1))).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }), one = 1266.0 * 20 / 2048, from = 100 - 3.5 * one
-            return [0, 1, 3, 4, 5, 6].map { k in (0..<Int(one) - 1).contains { x in (0..<40).contains { y in p.at(from + Double(k) * one + Double(x) + 0.5, Double(y) + 0.5)[0] < 128 } } }
+            return [0, 1, 3, 4, 5, 6].map { k in (0..<Int(one) - 1).contains { x in (0..<160).contains { y in p.at(from + Double(k) * one + Double(x) + 0.5, Double(y) + 0.5)[0] < 128 } } }
         }
         XCTAssertEqual(ink(0), [true, true, false, false, false, false])
         XCTAssertEqual(ink(0.5), [true, true, true, true, false, false])

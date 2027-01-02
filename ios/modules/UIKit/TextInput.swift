@@ -882,12 +882,18 @@ extension UITextFieldDelegate {
     @_foreign("UITextFieldDidEndEditingReason") public nonisolated enum DidEndEditingReason: Int, Sendable { case committed }
     open weak var delegate: (any UITextFieldDelegate)?
     private var words = "", marked: NSRange?, picked = NSRange(location: 0, length: 0)
-    open var text: String? { get { words } set { looks = nil; holds(newValue ?? "") } }
-    private func holds(_ s: String) { words = s; marked = nil; redo(); move(to: NSRange(location: words.utf16.count, length: 0)); follows() }
+    open var text: String? { get { plain } set { looks = nil; holds(newValue ?? "") } }
+    private func holds(_ s: String) { words = String(repeating: "\u{FFFC}", count: heads.count) + s; marked = nil; redo(); move(to: NSRange(location: words.utf16.count, length: 0)); follows() }
+    /// What stands before all letters, one letter each, and isn't told of: the tokens of a search field.
+    private(set) final var heads: [NSTextAttachment] = []
+    private var plain: String { heads.isEmpty ? words : (words as NSString).substring(from: heads.count) }
+    final func holds(_ all: [NSTextAttachment]) { let s = plain; heads = all; holds(s) }
+    /// They don't go by the key that takes letters away.
+    var keepsHeads: Bool { false }
     /// The same words with what some of them look like by themselves; nothing if they all look as the field says.
     private var looks: NSMutableAttributedString?
     open var attributedText: NSAttributedString? {
-        get { let t = NSMutableAttributedString(string: words, attributes: defaultTextAttributes); looks?.enumerateAttributes(in: NSRange(location: 0, length: t.length)) { a, r, _ in t.addAttributes(a, range: r) }; return t }
+        get { let t = NSMutableAttributedString(string: plain, attributes: defaultTextAttributes); looks?.enumerateAttributes(in: NSRange(location: 0, length: t.length)) { a, r, _ in t.addAttributes(a, range: r) }; return t }
         set { looks = newValue.flatMap { $0.length == 0 ? nil : NSMutableAttributedString(attributedString: $0) }; holds(newValue?.string ?? "") }
     }
     private func relook(_ k: NSAttributedString.Key, _ v: Any?) { if let looks, let v { looks.addAttribute(k, value: v, range: NSRange(location: 0, length: looks.length)) }; redo() }
@@ -929,6 +935,7 @@ extension UITextFieldDelegate {
         a[.paragraphStyle] = nil
         let t = NSMutableAttributedString(string: isSecureTextEntry ? String(repeating: "\u{2022}", count: shown.count) : shown, attributes: a), all = NSRange(location: 0, length: t.length)
         if !isSecureTextEntry, let looks, looks.length == t.length { looks.enumerateAttributes(in: all) { a, r, _ in t.addAttributes(a, range: r) }; t.removeAttribute(.paragraphStyle, range: all) }
+        for (i, one) in heads.enumerated() where i < t.length { t.addAttribute(.attachment, value: one, range: NSRange(location: i, length: 1)) }
         guard adjustsFontSizeToFitWidth, let room, room > 0, t.length > 0 else { return t }
         // As much smaller as there is need for, but no smaller than it may be.
         let size = (font ?? .systemFont(ofSize: 17)).pointSize, least = min(1, max(0.05, minimumFontSize / size))
@@ -962,7 +969,7 @@ extension UITextFieldDelegate {
     open override var inputView: UIView? { get { ownInput } set { ownInput = newValue } }
     open override var inputAccessoryView: UIView? { get { ownBar } set { ownBar = newValue } }
     open var isEditing: Bool { isFirstResponder }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, words.isEmpty ? placeholder : words, []) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, plain.isEmpty ? placeholder ?? attributedPlaceholder?.string : plain, []) }
     private lazy var choosing = Choosing(self)
     /// Fingers are listened to from the moment it is seen.
     open override func didMoveToWindow() { super.didMoveToWindow(); if window != nil { choosing.shows() } }
@@ -994,12 +1001,15 @@ extension UITextFieldDelegate {
     /// Other words are in it, and the app has to hear of them.
     func changedByHand() { sendActions(for: .editingChanged); NotificationCenter.default.post(name: UITextField.textDidChangeNotification, object: self) }
     private func put(_ s: String, in r: NSRange, asking: Bool = true) {
-        if asking, !may(s, in: r) { return }
+        let n = heads.count, gone = r.location < n ? r.location..<min(n, NSMaxRange(r)) : n..<n
+        // An app counts from its first letter.
+        if asking, !may(s, in: NSRange(location: max(0, r.location - n), length: r.length - gone.count)) { return }
         // A menu that is open goes as soon as somebody writes.
         choosing.close()
         inputDelegate?.textWillChange(self)
         let old = words
         words = (words as NSString).replacingCharacters(in: r, with: s)
+        heads.removeSubrange(gone)
         if let looks, old.utf16.count == looks.length { looks.replaceCharacters(in: r, with: NSAttributedString(string: s, attributes: typingAttributes ?? (looks.length > 0 ? looks.attributes(at: r.length > 0 ? r.location : max(0, r.location - 1), effectiveRange: nil) : [:]))) }
         redo()
         move(to: NSRange(location: r.location + s.utf16.count, length: 0))
@@ -1026,6 +1036,8 @@ extension UITextFieldDelegate {
         if let r = marked { marked = nil; return put("", in: r) }
         guard picked.length == 0 else { return put("", in: picked) }
         guard picked.location > 0 else { return }
+        // A token is chosen first, and goes with the next.
+        if picked.location <= heads.count { if !keepsHeads { move(to: NSRange(location: picked.location - 1, length: 1)) }; return }
         put("", in: (words as NSString).rangeOfComposedCharacterSequence(at: picked.location - 1))
     }
     open override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
@@ -1037,7 +1049,7 @@ extension UITextFieldDelegate {
         default: super.canPerformAction(action, withSender: sender)
         }
     }
-    open override func copy(_ sender: Any?) { if picked.length > 0 { UIPasteboard.general.string = (words as NSString).substring(with: picked) } }
+    open override func copy(_ sender: Any?) { if picked.length > 0 { UIPasteboard.general.string = text(in: Span(picked)) } }
     open override func cut(_ sender: Any?) { copy(sender); put("", in: picked) }
     open override func paste(_ sender: Any?) { if let s = UIPasteboard.general.string { insertText(s.replacingOccurrences(of: "\n", with: " ")) } }
     open override func selectAll(_ sender: Any?) { move(to: NSRange(location: 0, length: words.utf16.count)); if sender is UICommand { choosing.open() } }
@@ -1047,7 +1059,7 @@ extension UITextFieldDelegate {
     open lazy var tokenizer: any UITextInputTokenizer = _UITextInputControllerTokenizer(textInput: self)
     private func at(_ p: UITextPosition) -> Int { (p as! Place).at }
     private func range(_ r: UITextRange) -> NSRange { (r as? Span)?.range ?? NSRange(location: at(r.start), length: at(r.end) - at(r.start)) }
-    open func text(in r: UITextRange) -> String? { (words as NSString).substring(with: range(r)) }
+    open func text(in r: UITextRange) -> String? { let r = range(r), a = max(r.location, heads.count); return (words as NSString).substring(with: NSRange(location: a, length: max(0, NSMaxRange(r) - a))) }
     open func replace(_ r: UITextRange, withText s: String) { put(s, in: range(r), asking: false) }
     open var selectedTextRange: UITextRange? { get { Span(picked) } set { if let newValue { move(to: range(newValue)) } } }
     open var markedTextRange: UITextRange? { marked.map(Span.init) }
@@ -1177,7 +1189,7 @@ extension UITextFieldDelegate {
         changedByHand()
         if !isFirstResponder { becomeFirstResponder() }
     }
-    func empties() { text = "" }
+    func empties() { heads = []; text = "" }
     /// Pictures of the app's own in place of the border, which the round one doesn't let through
     open var background: UIImage? { didSet { setNeedsDisplay(); invalidateIntrinsicContentSize() } }
     open var disabledBackground: UIImage? { didSet { setNeedsDisplay() } }
@@ -1209,7 +1221,7 @@ extension UITextFieldDelegate {
         list.save()
         list.clip(.rect(box.insetBy(dx: -1, dy: -4)))
         defer { list.restore() }
-        if isEditing, picked.length > 0 { for r in parts(picked) { list.fill(.rect(r), .color(Looks.choice(self))) } }
+        if isEditing, NSMaxRange(picked) > heads.count, picked.length > 0 { let a = max(picked.location, heads.count); for r in parts(NSRange(location: a, length: NSMaxRange(picked) - a)) { list.fill(.rect(r), .color(Looks.choice(self))) } }
         letters(into: list, scale: scale)
         if isEditing, picked.length == 0 { Looks.caret(into: list, in: edge(picked.location), of: self) }
     }

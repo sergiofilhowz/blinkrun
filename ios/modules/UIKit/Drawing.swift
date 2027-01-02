@@ -128,16 +128,14 @@ extension NSAttributedString {
         let main = held.map { own($0.make(HeldInk.room)) } ?? ink(a[.foregroundColor]).map { .color($0) } ?? (a[.link] != nil ? .color(tint ?? UIColor.tintColor.cgColor) : color)
         if let one = a[.attachment] as? NSTextAttachment {
             let b = one.room(a, range.lowerBound, 1e7), at = CGRect(x: x + from + b.minX, y: y - b.maxY, width: b.width, height: b.height)
-            if let i = one.image(for: b, attributes: a, location: Mark(range.lowerBound), textContainer: nil) {
-                // A sign among words has their ink, whatever it is made of.
-                let plain: CGColor? = ink(a[.foregroundColor]) ?? { if case .color(let c) = held == nil ? color : main { c } else { nil } }()
-                if plain == nil, i.symbolName != nil || i.renderingMode == .alwaysTemplate {
-                    list.layer()
-                    i.write(into: list, in: at, tint: .black)
-                    list.fill(.rect(at.insetBy(dx: -at.width / 2, dy: -at.height / 2)), main, blend: .sourceIn)
-                    list.restore()
-                } else { i.write(into: list, in: at, tint: plain ?? .black) }
-            }
+            let plain: CGColor? = ink(a[.foregroundColor]) ?? { if case .color(let c) = held == nil ? color : main { c } else { nil } }()
+            // A sign among words has their ink, whatever it is made of.
+            if plain == nil, let i = one.image(for: b, attributes: a, location: Mark(range.lowerBound), textContainer: nil), i.symbolName != nil || i.renderingMode == .alwaysTemplate {
+                list.layer()
+                i.write(into: list, in: at, tint: .black)
+                list.fill(.rect(at.insetBy(dx: -at.width / 2, dy: -at.height / 2)), main, blend: .sourceIn)
+                list.restore()
+            } else { one.draws(into: list, in: at, a, at: range.lowerBound, b, tint: plain ?? .black) }
         }
         // Lines under words: as thick as the font says, to whole px, and below the letters.
         func rule(_ style: Int, _ c: Ink, _ middle: CGFloat, _ thick: CGFloat) {
