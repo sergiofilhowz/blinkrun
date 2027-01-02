@@ -6,7 +6,7 @@
   ask compare <name> [--all]
   ask again <name> [case] …                         asks once more, or some of its cases: the rest of the answer stays
   ask list [word]
-  ask check <name>                                  whether it's complete, without running it
+  ask check <name> [--ios <our command>]            whether it's complete, and its types (Ask.swift's too) by our own build, without running it
 """
 import json, os, re, shutil, subprocess, sys, tempfile, time
 
@@ -46,8 +46,8 @@ def new(args):
     print(folder)
 
 
-def ours(args):
-    """The same question with our own build."""
+def ourselves(args):
+    """The names among `args`, and our own build: the one that is said or that of the worktree."""
     names, binary = [], None
     it = iter(args)
     for a in it:
@@ -58,6 +58,31 @@ def ours(args):
     if not binary:
         top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
         binary = os.path.join(top, "packages/ios/kova-out/release/ios")
+    return names, binary
+
+
+def types(q, binary):
+    """What our compiler has against a question. It may be something that we don't have yet, so it's said and stops nobody."""
+    if not os.access(binary, os.X_OK):
+        return print("  types not checked: no build of ours at %s (--ios <file> says where)" % binary)
+    temp = tempfile.mkdtemp(prefix="ask-")
+    try:
+        root = os.path.join(q.project, os.path.dirname(q.settings["project"])) if q.project else os.path.join(temp, "project")
+        if not q.project:
+            generate([q], root, alone=True)
+        r = subprocess.run([os.path.abspath(binary), "check", root, "--offline", "-j", "4"], env=dict(os.environ, BLINKRUN_NETWORK="off"), cwd=temp, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
+        said = (r.stdout + r.stderr).decode(errors="replace").replace("%s/%s/App/" % (root, q.module), "").replace(root + "/Asks/", "").replace(root + "/", "")
+        wrong = [l for l in said.splitlines() if re.match(r"\S+\.swift:\d+", l)]
+        print("  types: " + ("no problems" if not wrong and not r.returncode else "a mistake, or what our build doesn't have yet:\n    " + "\n    ".join(wrong[:40] or said.splitlines()[-10:])))
+    except subprocess.TimeoutExpired:
+        print("  types: not done after 120 s")
+    finally:
+        shutil.rmtree(temp, ignore_errors=True)
+
+
+def ours(args):
+    """The same question with our own build."""
+    names, binary = ourselves(args)
     if not os.access(binary, os.X_OK):
         sys.exit("no build of ours at %s: build it, or say --ios <file>" % binary)
     bad = 0
@@ -137,9 +162,13 @@ def main():
         elif command == "try":
             sys.exit(ours(args))
         elif command == "check":
-            for a in args:
+            names, binary = ourselves(args)
+            for a in names:
                 q = Question(place(a))
                 print("%s: %s, cases %s" % (q.name, q.kind, ", ".join(c for c, _ in q.cases)))
+                if "--quick" not in args:
+                    sys.stdout.flush()
+                    types(q, binary)
         elif command == "again":
             folder, only = place(args[0]), os.path.join(place(args[0]), "only.txt")
             at, answer = os.path.join(folder, "ready"), os.path.join(folder, "answer")
