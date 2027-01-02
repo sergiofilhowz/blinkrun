@@ -1,6 +1,8 @@
 // Where an app's things are kept to be found. It is there while the app runs: the next time it has to be filled again, and so says what an
 // app last wrote of its state.
 
+/// A guess
+public let CoreSpotlightAPIVersion: Int32 = 40
 public let CSIndexErrorDomain = "CSIndexErrorDomain", CSSearchQueryErrorDomain = "CSSearchQueryErrorDomain"
 public struct CSIndexError: _BridgedStoredNSError, @unchecked Sendable {
     public let _nsError: NSError

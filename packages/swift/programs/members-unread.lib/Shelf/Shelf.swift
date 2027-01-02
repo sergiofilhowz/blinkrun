@@ -37,11 +37,11 @@ extension Box: Sequence {
     public func makeIterator() -> IndexingIterator<[Element]> { all.makeIterator() }
 }
 
-func usual() -> Int { 7 }
+public func usual() -> Int { 7 }
 public struct Packs {
     public init() {}
     public func pack(_ n: Int = usual(), by other: Int = Packs.most) -> Int { n * other }
-    static let most = 6
+    public static let most = 6
 }
 
 public class Base {
@@ -125,7 +125,7 @@ open class Panel: NSObject {
     public func tells() -> String { opens() }
 }
 // An extension may say what is another in a class.
-public class Wall: NSObject { @objc public func tint() -> String { "white" } }
+public class Wall: NSObject { @objc public dynamic func tint() -> String { "white" } }
 final class Side: Wall { enum Kind { case left } }
 extension Side { override func tint() -> String { "red" } }
 final class Top: Wall {}

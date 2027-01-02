@@ -121,6 +121,8 @@ extension Date.VerbatimFormatStyle.Attributed: DiscreteFormatStyle {
     public func discreteInput(after d: Date) -> Date? { base.discreteInput(after: d) }
 }
 extension Date.AnchoredRelativeFormatStyle: DiscreteFormatStyle {
+    /// What it counts at a moment
+    @_spi(Modules) public func unit(_ d: Date) -> Field? { style.far(anchor, from: whole(d))?.unit }
     /// It only grows with time: so many of a unit, after all there are of the smaller ones.
     private func rank(_ d: Date) -> Int { guard let (n, unit) = style.far(anchor, from: whole(d)) else { return 0 }; return n == 0 ? 0 : -n + (n < 0 ? 1 : -1) * (7 - unit.rawValue) << 50 }
     /// The nearest moment of another text is between one that is twice as far each time, and that before it.

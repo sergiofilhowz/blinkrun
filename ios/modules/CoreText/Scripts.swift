@@ -50,7 +50,8 @@ enum Scripts {
     static func width(_ c: UInt32, large: CGFloat, bold: CGFloat, light: CGFloat = 0, _ kind: Kind = .system) -> (width: CGFloat, own: Bool)? {
         guard let one = find(c, kind), one.way != .system || one.usual > 1 else { return nil }
         // The Ethiopic ones have a third step, for heavy letters.
-        func part(_ v: CGFloat) -> CGFloat { one.way == .steps ? v < 0.3 ? 0 : v > 1.5 && (0x1200..<0x1380).contains(c) ? 1.75 : 1 : v }
+        // Nor is anything of Burmese between regular and bold, whose signs were measured as more than a headline's.
+        func part(_ v: CGFloat) -> CGFloat { one.way == .steps ? v < 0.3 ? 0 : v > 1.5 && (0x1200..<0x1380).contains(c) ? 1.75 : 1 : (0x1000..<0x10A0).contains(c) ? v < 0.3 ? 0 : 0.5 / 0.317 : v }
         return (CGFloat(one.usual) + CGFloat(one.bolder) * part(bold) + CGFloat(one.lighter) * part(light) + (one.way == .system ? CGFloat(one.larger) * large : 0), one.way == .system)
     }
     private static let pairs: [Int] = {

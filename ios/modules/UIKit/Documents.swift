@@ -8,11 +8,14 @@ extension NSAttributedString {
     @_foreign("NSAttributedStringDocumentType") public nonisolated struct DocumentType: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
+        public init(_ rawValue: String) { self.rawValue = rawValue }
         public static let plain = Self(rawValue: "NSPlainText"), rtf = Self(rawValue: "NSRTF"), rtfd = Self(rawValue: "NSRTFD"), html = Self(rawValue: "NSHTML")
     }
     @_foreign("NSAttributedStringDocumentAttributeKey") public nonisolated struct DocumentAttributeKey: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
+        public init(_ rawValue: String) { self.rawValue = rawValue }
+        public static let cocoaVersionDocumentAttribute = Self(rawValue: "CocoaRTFVersion"), defaultFontExcluded = Self(rawValue: "NoDefaultFonts")
         public static let documentType = Self(rawValue: "DocumentType"), characterEncoding = Self(rawValue: "CharacterEncoding"), defaultAttributes = Self(rawValue: "DefaultAttributes"), paperSize = Self(rawValue: "PaperSize"), paperMargin = Self(rawValue: "PaperMargin")
         public static let viewSize = Self(rawValue: "ViewSize"), viewZoom = Self(rawValue: "ViewZoom"), viewMode = Self(rawValue: "ViewMode"), readOnly = Self(rawValue: "ReadOnly"), backgroundColor = Self(rawValue: "BackgroundColor"), hyphenationFactor = Self(rawValue: "HyphenationFactor")
         public static let defaultTabInterval = Self(rawValue: "DefaultTabInterval"), textLayoutSections = Self(rawValue: "NSTextLayoutSectionsAttribute"), textScaling = Self(rawValue: "TextScaling"), sourceTextScaling = Self(rawValue: "SourceTextScaling"), defaultAttributesSource = Self(rawValue: "DefaultAttributesSource")
@@ -21,7 +24,9 @@ extension NSAttributedString {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let documentType = Self(rawValue: "DocumentType"), characterEncoding = Self(rawValue: "CharacterEncoding"), defaultAttributes = Self(rawValue: "DefaultAttributes"), targetTextScaling = Self(rawValue: "TargetTextScaling"), sourceTextScaling = Self(rawValue: "SourceTextScaling")
+        public init(_ rawValue: String) { self.rawValue = rawValue }
         static let baseURL = Self(rawValue: "BaseURL")
+        public static let textKit1ListMarkerFormatDocumentOption = Self(rawValue: "TextKit1ListMarkerFormat")
     }
     public nonisolated convenience init(data d: Data, options o: [DocumentReadingOptionKey: Any] = [:], documentAttributes known: AutoreleasingUnsafeMutablePointer<NSDictionary?>?) throws {
         let (t, a) = try Documents.read(d, o)
@@ -109,7 +114,7 @@ nonisolated struct HtmlWriter {
 
     init(_ t: NSAttributedString) {
         let s = t.string as NSString
-        var body = "", at = 0, open: [NSTextList] = [], inside: [TextCell] = []
+        var body = "", at = 0, open: [NSTextList] = [], inside: [NSTextTableBlock] = []
         while at < s.length {
             let r = s.paragraphRange(for: NSRange(location: at, length: 0))
             at = NSMaxRange(r)
@@ -169,7 +174,7 @@ nonisolated struct HtmlWriter {
         """
     }
     /// What ends and begins between two paragraphs that are in other cells.
-    private mutating func turn(_ from: inout [TextCell], _ to: [TextCell]) -> String {
+    private mutating func turn(_ from: inout [NSTextTableBlock], _ to: [NSTextTableBlock]) -> String {
         var same = 0, out = ""
         while same < from.count, same < to.count, from[same] === to[same] { same += 1 }
         while from.count > same {
@@ -184,16 +189,16 @@ nonisolated struct HtmlWriter {
         }
         return out
     }
-    private mutating func begin(_ c: TextCell) -> String {
-        let f = c.frame, more = c.width > 0 ? "width: \(Self.n((c.width * 10).rounded(.down) / 10, 1))px; " : ""
-        let look = more + (f.ground.map { "background-color: \(Self.color(UIColor(cgColor: $0), "background-color")); " } ?? "") + "margin: \(Self.sides(f.margin)); " + (Self.edges(f).isEmpty ? "" : Self.edges(f) + "; ") + "padding: \(Self.sides(f.padding))"
+    private mutating func begin(_ c: NSTextTableBlock) -> String {
+        let f = c.frame, more = c.contentWidth > 0 ? "width: \(Self.n((c.contentWidth * 10).rounded(.down) / 10, 1))px; " : ""
+        let look = more + (f.ground.map { "background-color: \(Self.color($0, "background-color")); " } ?? "") + "margin: \(Self.sides(f.margin)); " + (Self.edges(f).isEmpty ? "" : Self.edges(f) + "; ") + "padding: \(Self.sides(f.padding))"
         let spans = (c.columns > 1 ? "colspan=\"\(c.columns)\" " : "") + (c.rows > 1 ? "rowspan=\"\(c.rows)\" " : "")
-        return "<td \(spans)valign=\"\(c.lies == .top ? "top" : c.lies == .middle ? "middle" : "bottom")\" class=\"\(Self.place(&cells, look, "td"))\">\n"
+        return "<td \(spans)valign=\"\(c.verticalAlignment == .top ? "top" : c.verticalAlignment == .middle ? "middle" : "bottom")\" class=\"\(Self.place(&cells, look, "td"))\">\n"
     }
     private static func sides(_ all: [CGFloat]) -> String { all.map { "\(n($0, 1))px" }.joined(separator: " ") }
     private static func edges(_ f: TableFrame) -> String {
         guard f.border.contains(where: { $0 > 0 }) else { return "" }
-        return "border-style: solid; border-width: \(sides(f.border)); border-color: " + f.inks.map { color(UIColor(cgColor: $0)) }.joined(separator: " ")
+        return "border-style: solid; border-width: \(sides(f.border)); border-color: " + f.inks.map { color($0 ?? .black) }.joined(separator: " ")
     }
     static let plain = UIFont(name: "Helvetica", size: 12)!
     private static func n(_ x: CGFloat, _ digits: Int) -> String { String(format: "%.\(digits)f", x) }

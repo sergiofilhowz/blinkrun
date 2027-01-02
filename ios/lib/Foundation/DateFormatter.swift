@@ -37,6 +37,7 @@ open class DateFormatter: Formatter, @unchecked Sendable {
         var c = ownCalendar ?? Calendar(identifier: locale.held.calendar)
         if ownCalendar == nil { c.locale = locale }
         c.timeZone = timeZone
+        if let begins { c.turn = c.component(.year, from: begins) }
         return c
     }
     open var dateStyle = Style.none { didSet { said = nil; ready = nil } }
@@ -45,10 +46,13 @@ open class DateFormatter: Formatter, @unchecked Sendable {
     open var doesRelativeDateFormatting = false
     open var generatesCalendarDates = false
     open var formatterBehavior = Behavior.behavior10_4
+    nonisolated(unsafe) open class var defaultFormatterBehavior: Behavior { get { .behavior10_4 } set {} }
     open var formattingContext = Context.unknown
-    open var twoDigitStartDate: Date?
+    /// The first of 1950: `49` is 2049.
+    open var twoDigitStartDate: Date? = Date(timeIntervalSince1970: -631152000)
     open var defaultDate: Date?
-    open var gregorianStartDate: Date?
+    open var gregorianStartDate: Date? { get { begins ?? Date(timeIntervalSince1970: -12_219_292_800) } set { begins = newValue } }
+    private var begins: Date?
 
     open var dateFormat: String! { get { said ?? spoken.styled(date: Int(dateStyle.rawValue), time: Int(timeStyle.rawValue)) } set { said = newValue ?? ""; ready = nil } }
     private var spoken: LocaleData { locale.held.dated(ownCalendar?.identifier ?? locale.held.calendar) }
@@ -93,8 +97,8 @@ open class DateFormatter: Formatter, @unchecked Sendable {
     open override func copy(with zone: NSZone? = nil) -> Any {
         let f = DateFormatter()
         (f.dateStyle, f.timeStyle) = (dateStyle, timeStyle)
-        (f.said, f.ownNames, f.ownLocale, f.ownZone, f.ownCalendar) = (said, ownNames, ownLocale, ownZone, ownCalendar)
-        (f.isLenient, f.doesRelativeDateFormatting, f.twoDigitStartDate, f.defaultDate) = (isLenient, doesRelativeDateFormatting, twoDigitStartDate, defaultDate)
+        (f.said, f.ownNames, f.ownLocale, f.ownZone, f.ownCalendar, f.formattingContext, f.generatesCalendarDates) = (said, ownNames, ownLocale, ownZone, ownCalendar, formattingContext, generatesCalendarDates)
+        (f.isLenient, f.doesRelativeDateFormatting, f.twoDigitStartDate, f.defaultDate, f.begins) = (isLenient, doesRelativeDateFormatting, twoDigitStartDate, defaultDate, begins)
         return f
     }
 
@@ -193,15 +197,14 @@ struct ISOReader {
         while i < b.count, b[i] == 45 || b[i] == 46 || b[i] == 32 || (c == 58 ? b[i] == 58 : b[i] == 44 || b[i] == 47) { i += 1 }
         return i > k
     }
-    mutating func date() -> Date? {
+    /// The parts that were there, those of seconds apart, with the zone if there was one
+    mutating func parts() -> (DateComponents, fraction: Double)? {
         let dash = o.contains(.withDashSeparatorInDate), week = o.contains(.withWeekOfYear)
         if !strict { while i < b.count, b[i] == 32 { i += 1 } }
         var c = DateComponents(), some = false
         func next(_ r: inout ISOReader) -> Bool { !some || !dash || r.mark(45) }
-        var year = strict ? 1970 : 2000
-        if o.contains(.withYear) { let minus = !strict && has(45); guard let y = number(4, dash) else { return nil }; year = minus ? -y : y; some = true }
-        if week { c.yearForWeekOfYear = year } else { c.year = year }
-        if week { guard next(&self), has(87), let w = number(2, dash) else { return nil }; c.weekOfYear = w; some = true; c.weekday = 2 }
+        if o.contains(.withYear) { let minus = !strict && has(45); guard let y = number(4, dash) else { return nil }; if week { c.yearForWeekOfYear = minus ? -y : y } else { c.year = minus ? -y : y }; some = true }
+        if week { guard next(&self), has(87), let w = number(2, dash) else { return nil }; c.weekOfYear = w; some = true }
         else if o.contains(.withMonth) { guard next(&self), let m = number(2, dash), m >= 1, m <= 12 else { return nil }; c.month = m; some = true }
         if o.contains(.withDay) {
             guard next(&self), let d = number(o.contains(.withMonth) || week ? 2 : 3, dash) else { return nil }
@@ -222,15 +225,15 @@ struct ISOReader {
                 var tenth = 0.1
                 while i < b.count, b[i] >= 48, b[i] <= 57 { fraction += Double(b[i] - 48) * tenth; tenth /= 10; i += 1 }
                 if i == k { return nil }
+                if strict, i - k > 9 { return nil }
                 if i - k < 16, let v = Double(String(decoding: b[(k - 1)..<i], as: UTF8.self)) { fraction = v }
             }
         }
-        var z = zone
         if o.contains(.withTimeZone) {
             if !strict { while has(32) {} }
-            if has(90) { z = .gmt } else {
+            if has(90) || strict && has(122) { c.timeZone = .gmt } else {
                 let named = b[i...].starts(with: "GMT".utf8) || b[i...].starts(with: "UTC".utf8)
-                if named { i += 3; z = .gmt }
+                if named { i += 3; c.timeZone = .gmt }
                 if i < b.count, b[i] == 43 || b[i] == 45 {
                     let minus = b[i] == 45
                     i += 1
@@ -240,12 +243,19 @@ struct ISOReader {
                     var rest = [0, 0]
                     for j in 0..<2 { let k = i; _ = has(58); if let v = number(2), strict || v < 60 { rest[j] = v } else { i = k; break } }
                     guard let t = TimeZone(secondsFromGMT: (h * 3600 + rest[0] * 60 + rest[1]) * (minus ? -1 : 1)) else { return nil }
-                    z = t
+                    c.timeZone = t
                 } else if !named { return nil }
             }
         }
+        return (c, fraction)
+    }
+    mutating func date() -> Date? {
+        guard case (var c, let fraction)? = parts() else { return nil }
+        let usual = strict ? 1970 : 2000
+        if o.contains(.withWeekOfYear) { c.yearForWeekOfYear = c.yearForWeekOfYear ?? usual; c.weekday = c.weekday ?? 2 } else { c.year = c.year ?? usual }
         var cal = Calendar(identifier: .iso8601)
-        cal.timeZone = z
+        cal.timeZone = c.timeZone ?? zone
+        c.timeZone = nil
         guard let d = cal.date(from: c) else { return nil }
         return fraction == 0 ? d : strict ? d + fraction : DatePattern.since1970(d, Int(fraction * 1000 + 1e-6))
     }

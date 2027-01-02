@@ -320,6 +320,7 @@ extension Box {
     }
     /// The view that gets a finger there: one of UIKit's, a scroll view's, or the one that all this is in.
     func under(_ p: CGPoint, _ v: UIView, _ e: UIEvent?) -> UIView? {
+        if let h = canvas?.chosen?.hit(p, v, e) { return h }
         let b = hit(p, e), p = b?.brought(p) ?? p
         if let h = b as? HostedBox, h.isHere { return h.view.hitTest(h.view.convert(p, from: v), with: e) ?? v }
         if let s = (b as? ScrollNode.ScrollBox)?.node as? ScrollNode, let inner = s.scroll { return inner.hitTest(inner.convert(p, from: v), with: e) ?? v }
@@ -396,6 +397,7 @@ extension Box {
         (stop, wants) = ({ p.press(false) }, { p.opensMenu && lies ? Menus.rest : nil })
     }
 }
+@MainActor private func chooser(_ g: some Gesture, _ b: Box) -> Rival { Rival(g, b, alone: true) }
 /// A finger, and those that may have it.
 @MainActor final class Touching {
     private var rivals: [Rival], start: CGPoint, began = Date(), last: CGPoint, lastTime = Date(), pace = Pace(), timer: Timer?, lifted = false, after: [() -> Void] = []
@@ -446,6 +448,7 @@ extension Box {
             if !kept, let q = b as? PressBox, !(inRow && q.isRow), let n = q.pressed { if q.env.isEnabled, !n.isOff { usual.append(Rival(press: n, q)) }; kept = !q.env.isEnabled || !n.isOff }
             // A link among the words opens by itself.
             if let t = b as? TextBox, t.env.isEnabled, let l = t.links.first(where: { $0.rects.contains { $0.contains(p) } }) { usual.append(Rival(TapGesture().onEnded { t.env.openURL(l.to) }, t, alone: true)) }
+            if let t = b as? TextBox, t.isChoosable { for g in t.choosing { usual.append(chooser(g, t)) } }
             guard let m = b as? Marked, m.env.isEnabled else { continue }
             // It is for other touches than this.
             if m.isDeaf { continue }
