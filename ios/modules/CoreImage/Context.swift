@@ -58,6 +58,8 @@ public final class CIContext: NSObject, @unchecked Sendable {
         let out = Out(s, plain: plain), w = b.width, area = b
         func each(_ put: @escaping (UnsafeMutableRawPointer, Int, Four) -> Void) { make(i, b) { y, p in let r = to + y * stride; for x in 0..<w { let a = max(0, p[x].w), c = out(straight(p[x])); var o = c * a; o.w = a; put(r, x, o) } } }
         func byte(_ v: Float) -> UInt8 { UInt8(max(0, min(1, v)) * 255 + 0.5) }
+        /// Half as exact: what doesn't fit is cut off, and nothing rounded up.
+        func half(_ v: Float) -> UInt16 { let h = Float16(v); return abs(Float(h)) > abs(v) ? h.bitPattern - 1 : h.bitPattern }
         func word(_ v: Float) -> UInt16 { UInt16(max(0, min(1, v)) * 65_535 + 0.5) }
         func light(_ c: Four) -> Float { c.x * 0.2126 + c.y * 0.7152 + c.z * 0.0722 }
         /// Bytes at these places of four.
@@ -89,9 +91,9 @@ public final class CIContext: NSObject, @unchecked Sendable {
         case .L16: each { p, x, c in p.storeBytes(of: word(light(c)), toByteOffset: 2 * x, as: UInt16.self) }
         case .RGBA16, .RGBX16: each { p, x, c in let q = (p + 8 * x).assumingMemoryBound(to: UInt16.self); (q[0], q[1], q[2], q[3]) = (word(c.x), word(c.y), word(c.z), word(c.w)) }
         case .RGBAf, .RGBXf: each { p, x, c in let q = (p + 16 * x).assumingMemoryBound(to: Float.self); (q[0], q[1], q[2], q[3]) = (c.x, c.y, c.z, c.w) }
-        case .RGBAh, .RGBXh: each { p, x, c in let q = (p + 8 * x).assumingMemoryBound(to: UInt16.self); (q[0], q[1], q[2], q[3]) = (Float16(c.x).bitPattern, Float16(c.y).bitPattern, Float16(c.z).bitPattern, Float16(c.w).bitPattern) }
+        case .RGBAh, .RGBXh: each { p, x, c in let q = (p + 8 * x).assumingMemoryBound(to: UInt16.self); (q[0], q[1], q[2], q[3]) = (half(c.x), half(c.y), half(c.z), half(c.w)) }
         case .Rf: each { p, x, c in p.storeBytes(of: c.x, toByteOffset: 4 * x, as: Float.self) }
-        case .Rh: each { p, x, c in p.storeBytes(of: Float16(c.x).bitPattern, toByteOffset: 2 * x, as: UInt16.self) }
+        case .Rh: each { p, x, c in p.storeBytes(of: half(c.x), toByteOffset: 2 * x, as: UInt16.self) }
         case .RGf: each { p, x, c in let q = (p + 8 * x).assumingMemoryBound(to: Float.self); (q[0], q[1]) = (c.x, c.y) }
         case .Lf: each { p, x, c in p.storeBytes(of: light(c), toByteOffset: 4 * x, as: Float.self) }
         default: unready("px of the format \(f.rawValue) from Core Image")

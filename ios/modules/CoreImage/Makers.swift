@@ -24,7 +24,7 @@ private func curve(_ c: [Float]) -> (Float) -> Float { { y in c.reversed().reduc
 /// How light and how red or green, yellow or blue a colour is to the eye, in the white of paper.
 private func lab(_ c: Four) -> Four {
     func f(_ t: Float) -> Float { t > 216 / 24_389 ? cbrt(t) : (24_389 / 27 * t + 16) / 116 }
-    let x = f((0.4360747 * c.x + 0.3850649 * c.y + 0.1430804 * c.z) / 0.9642), y = f(0.2225045 * c.x + 0.7168786 * c.y + 0.0606169 * c.z), z = f((0.0139322 * c.x + 0.0971045 * c.y + 0.7141733 * c.z) / 0.8249)
+    let x = f(0.45235 * c.x + 0.39953 * c.y + 0.148409 * c.z), y = f(0.222488 * c.x + 0.716873 * c.y + 0.060608 * c.z), z = f(0.016868 * c.x + 0.117668 * c.y + 0.865571 * c.z)
     return Four(116 * y - 16, 500 * (x - y), 200 * (y - z), 0)
 }
 private func unlab(_ c: Four) -> Four {
@@ -80,13 +80,13 @@ private let colors: [String: Maker] = [
     "FalseColor": { g in let a = g.color("Color0"), b = g.color("Color1"); return g.image.mapped { k in let a = k.color(a), b = k.color(b); return { c in mix(a, b, within(lightness(straight(c)))) * c.w } } },
     "ColorPosterize": { g in let n = max(2, g.number("Levels")) - 1; return g.image.colored { _ in { c in (c * n + 0.5).rounded(.down) / n } } },
     "ColorThreshold": { g in let t = g.number("Threshold"); return g.image.colored { _ in { c in Four(c.x > t ? 1 : 0, c.y > t ? 1 : 0, c.z > t ? 1 : 0, 0) } } },
-    "ConvertRGBtoLab": { g in let n = g.number("Normalize") != 0; return g.image.colored { _ in { c in let l = lab(c); return n ? Four(l.x / 100, (l.y + 128) / 255, (l.z + 128) / 255, 0) : l } } },
-    "ConvertLabToRGB": { g in let n = g.number("Normalize") != 0; return g.image.colored { _ in { c in unlab(n ? Four(c.x * 100, c.y * 255 - 128, c.z * 255 - 128, 0) : c) } } },
+    "ConvertRGBtoLab": { g in let n = g.number("Normalize") != 0; return g.image.colored { _ in { c in let l = lab(c); return n ? Four(l.x / 100, l.y / 128 + 0.5, l.z / 128 + 0.5, 0) : l } } },
+    "ConvertLabToRGB": { g in let n = g.number("Normalize") != 0; return g.image.colored { _ in { c in unlab(n ? Four(c.x * 100, (c.y - 0.5) * 128, (c.z - 0.5) * 128, 0) : c) } } },
     "LabDeltaE": { g in
-        // By the rule of 1994: in strong colours a difference is harder to see.
+        // By the rule of 1994: in strong colours a difference is harder to see. How strong is the mean of the two, and nothing beside black.
         g.image.joined(g.other("Image2"), to: g.image.box.cut(g.other("Image2").box)) { a, b in
             let p = lab(straight(a)), q = lab(straight(b)), d = p - q, c = (p.y * p.y + p.z * p.z).squareRoot(), e = (q.y * q.y + q.z * q.z).squareRoot(), dc = c - e, dh = max(0, d.y * d.y + d.z * d.z - dc * dc)
-            let sc = 1 + 0.045 * c, sh = 1 + 0.015 * c, v = (d.x * d.x + dc * dc / (sc * sc) + dh / (sh * sh)).squareRoot()
+            let m = (c * e).squareRoot(), sc = 1 + 0.045 * m, sh = 1 + 0.015 * m, v = (d.x * d.x + dc * dc / (sc * sc) + dh / (sh * sh)).squareRoot()
             return Four(v, v, v, 1)
         }
     },
