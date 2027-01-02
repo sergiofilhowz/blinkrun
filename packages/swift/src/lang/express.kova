@@ -2952,8 +2952,13 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
             if w.node(only).kind == Nk.Return {
                 only = w.node(only).a
             }
+            let fails: u32 = w.s.fails
             let given: u32 = w->visit(only)
             w.s.scope = scope
+            if w.s.fails != fails {
+                // What is wrong as it stands is so whatever is asked of it: a name that isn't there
+                return false
+            }
             let con: Con = Program.plain(Ck.Give, given, c.b, 0, 0, only)
             w->add(con)
             return true

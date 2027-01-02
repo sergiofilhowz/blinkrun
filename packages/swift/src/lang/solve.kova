@@ -308,6 +308,8 @@ pub struct Solver {
     // in this one
     spoilt: bool,
     lost: bool,
+    // How often something was wrong, on whatever way
+    fails: u32,
     // Whether no way makes it right, as with a name that isn't there
     wrong_sure: bool,
     // It was wrong before any type was asked for, and nothing was without one: it follows from
@@ -404,6 +406,7 @@ pub fn Solver.new(base: u32) Solver {
         wrong_after: 0,
         spoilt: false,
         lost: false,
+        fails: 0,
         wrong_sure: false,
         wrong_itself: false,
         steps: 0,
@@ -882,6 +885,7 @@ fn (w: mut Program)->fail_inside(node: u32, text: String) bool {
 }
 
 fn (w: mut Program)->fail_after(known: usize, node: u32, text: String) bool {
+    w.s.fails += 1
     if w.s.wrong.len() == 0 || (w.s.far && !w.s.wrong_sure && known > w.s.wrong_after) {
         w.s.wrong = text.clone()
         w.s.wrong_node = node
@@ -899,6 +903,7 @@ fn (w: mut Program)->fail_surely(node: u32, text: String) bool {
     if !w.s.wrong_sure {
         w.s.wrong = ""
     }
+    w.s.fails += 1
     if w.s.wrong.len() == 0 {
         w->fail(node, text)
         w.s.wrong_sure = true
