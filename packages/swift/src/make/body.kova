@@ -2137,7 +2137,7 @@ fn (m: mut Maker)->make_open(id: u32, key: Key) {
     m->push_frame(key.decl, m.w->generics_of(key.decl), pack, key.b)
     m.frames[0].inst = id
     m.node = d.node
-    let seen: u32 = m->type_of_decl(key.decl, key.pack, key.b)
+    let seen: u32 = m->type_by_any(key.decl, key.pack, key.b)
     let real: u32 = m->type_of_decl(key.decl, pack, key.b)
     let result: u32 = m.w.types.result(seen)
     var list = List<u32>.new()

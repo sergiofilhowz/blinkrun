@@ -1,0 +1,4 @@
+module Symbols {
+    header "symbols.h"
+    export *
+}

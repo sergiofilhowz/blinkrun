@@ -331,6 +331,22 @@ pub fn (w: mut World)->address_in(id: u32, name: String) ?u64 {
     return w->door_of(d)
 }
 
+// Where what has this name for all files is, a function or a variable, as the one who loads a
+// program finds it: null if there is none.
+pub fn (w: mut World)->loaded(name: String) ?u64 {
+    w->open_library()
+    w->open_sources()
+    let id: u32 = w.symbols.get(w.r.names->intern(name)) ?? 0
+    let d: Decl = w.decls[usize(id)]
+    if (d.flags & D_DEFINED) == 0 || (d.flags & (D_STATIC | D_THREAD)) != 0 {
+        return null
+    }
+    if d.kind == Dk.Function {
+        return w->door_of(id)
+    }
+    return w->address_of_global(id)
+}
+
 // Gives variables that somebody else has asked for their first values.
 pub fn (w: mut World)->set_waiting() ?String {
     w->set_globals()
