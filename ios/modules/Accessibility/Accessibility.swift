@@ -23,7 +23,7 @@ public enum AccessibilitySettings {
     public static var isAssistiveAccessEnabled: Bool { false }
 }
 extension Notification.Name {
-    public static let AXAnimatedImagesEnabledDidChange = Self("AXAnimatedImagesEnabledDidChangeNotification"), AXPrefersHorizontalTextLayoutDidChange = Self("AXPrefersHorizontalTextLayoutDidChangeNotification")
+    public static let AXAnimatedImagesEnabledDidChange = Self("com.apple.accessibility.reduce.motion.autoplay.animated.images.status"), AXPrefersHorizontalTextLayoutDidChange = Self("AXPrefersHorizontalTextLayoutDidChangeNotification")
 }
 public func AXAnimatedImagesEnabled() -> Bool { AccessibilitySettings.animatedImagesEnabled }
 public func AXPrefersHorizontalTextLayout() -> Bool { AccessibilitySettings.prefersHorizontalTextLayout }

@@ -291,4 +291,17 @@ import XCTest
         XCTAssertEqual(seen.said, ["primary"])
         XCTAssertNotNil(find(.button, "One"))
     }
+    /// A copy does the same, and can be called something else.
+    func testAnItemIsCopied() {
+        var n = 0
+        let one = UIAction(title: "One", attributes: .destructive, state: .on) { _ in n += 1 }, two = one.copy() as! UIAction
+        two.title = "Two"
+        two.handler(two)
+        XCTAssertEqual([one.title, two.title], ["One", "Two"])
+        XCTAssertEqual([two.attributes == .destructive, two.state == .on, two.identifier == one.identifier, n == 1], [true, true, true, true])
+        let menu = UIMenu(title: "All", options: .displayInline, children: [one]).copy() as! UIMenu
+        XCTAssertTrue(menu.title == "All" && menu.options == .displayInline && menu.children.first === one)
+        let key = UIKeyCommand(title: "Save", action: #selector(UIResponderStandardEditActions.copy(_:)), input: "s", modifierFlags: .command).copy() as! UIKeyCommand
+        XCTAssertEqual([key.title, key.input], ["Save", "s"])
+    }
 }

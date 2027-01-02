@@ -168,7 +168,7 @@ public final class XCTMeasureOptions: NSObject, NSCopying, @unchecked Sendable {
     public class var `default`: XCTMeasureOptions { XCTMeasureOptions() }
     public func copy(with zone: NSZone? = nil) -> Any { let o = XCTMeasureOptions(); (o.iterationCount, o.invocationOptions) = (iterationCount, invocationOptions); return o }
 }
-@_foreign public struct XCTPerformanceMetric: RawRepresentable, Hashable, Sendable {
+@_foreign public struct XCTPerformanceMetric: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public init(_ s: String) { rawValue = s }

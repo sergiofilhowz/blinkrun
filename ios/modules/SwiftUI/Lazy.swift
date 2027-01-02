@@ -35,6 +35,8 @@ struct Mean {
     var now: CGFloat? { count > 0 ? sum / count : nil }
     mutating func add(_ all: [CGFloat], _ times: CGFloat = 1) { sum += times * all.reduce(0, +); count += times * CGFloat(all.count) }
 }
+/// As wide, though one of them was added up of columns and isn't quite 402.
+func alike(_ a: CGFloat?, _ b: CGFloat?) -> Bool { if let a, let b { return a == b || abs(a - b) < 0.001 }; return a == nil && b == nil }
 /// What was in sight of a lazy container when it last looked and in the turn before, whose rows haven't all heard yet that they don't show any more.
 struct Looked {
     var turn: Int, seen: CGRect, before: CGRect
@@ -232,7 +234,7 @@ final class RunBox: Box, Runs {
         // Where most show nothing, those that aren't known still have a place each.
         var all = Lengths(late.count, max(length(late.guess(p).parts), 0.5 - gap), gap), next = 0, unseen: CGFloat = 0
         func say(until k: Int) { if let own = late.own { while next < k { all.add(next, own[next].all == 0 ? -gap : length(own[next])); unseen += own[next].all; next += 1 } } }
-        for r in late.rests where r.tally.count == 0 || r.across == p[axis.other] { let k = r.at - late.from; say(until: k); all.add(k, r.tally.count == 0 ? -gap : r.length); next = k + 1 }
+        for r in late.rests where r.tally.count == 0 || alike(r.across, p[axis.other]) { let k = r.at - late.from; say(until: k); all.add(k, r.tally.count == 0 ? -gap : r.length); next = k + 1 }
         say(until: late.count)
         lengths = (p, all, unseen + CGFloat(all.unknown) * late.each(p))
         return all
@@ -383,7 +385,7 @@ extension Lazy {
                 for k in by.between(seen.origin[axis] - further, seen.maxOn(axis) - further, of: b) {
                     var r = by.spot(k, of: b)
                     // One is there as soon as the room before it is.
-                    if goes { let gap = run?.gap ?? cells?.gap ?? 0; r.origin[axis] -= gap; r.size[axis] += gap }
+                    if goes { let gap = run?.gap ?? cells?.row(of: b).gap ?? 0; r.origin[axis] -= gap; r.size[axis] += gap }
                     guard shows(further == 0 ? r : r.offsetBy(dx: axis == .horizontal ? further : 0, dy: axis == .vertical ? further : 0), in: seen) else { continue }
                     if goes { on = (k, r.maxOn(axis) - by.spot(k, of: b).size[axis] + further); break }
                     late.append(b.from + k)
@@ -410,16 +412,18 @@ extension Lazy {
                     further += at - on.at - was
                 } else if let cells = by as? Cells {
                     var (lane, lanes) = cells.lane(k, of: b), long: CGFloat = 0
+                    let (gap, ends) = cells.row(of: b)
                     s.wake(from: b.from + k) { n in
-                        if lane == 0 { was += cells.spot(k, of: b).size[axis] + cells.gap }
+                        if lane == 0 { was += cells.spot(k, of: b).size[axis] + gap }
                         k += 1
                         for b in n.boxes {
                             long = max(long, b.size(ProposedViewSize(axis, nil, lanes[lane]))[axis])
                             lane += 1
-                            if lane == lanes.count { at += long + cells.gap; (lane, long) = (0, 0) }
+                            if lane == lanes.count { at += long + gap; (lane, long) = (0, 0) }
                         }
-                        return at - cells.gap < end
+                        return at - gap < end
                     }
+                    if ends, lane > 0, k == b.count { at += long + gap }
                     further += at - on.at - was
                 }
             } else { s.wake(late) }

@@ -11,7 +11,7 @@ import CoreGraphics
 @_foreign public nonisolated enum UITextSmartDashesType: Int, Sendable { case `default`, no, yes }
 @_foreign public nonisolated enum UITextSmartInsertDeleteType: Int, Sendable { case `default`, no, yes }
 @_foreign public nonisolated enum UITextInlinePredictionType: Int, Sendable { case `default`, no, yes }
-@_foreign public nonisolated struct UITextContentType: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let URL = Self(rawValue: "url"), username = Self(rawValue: "username"), password = Self(rawValue: "password"), newPassword = Self(rawValue: "new-password"), oneTimeCode = Self(rawValue: "one-time-code"), emailAddress = Self(rawValue: "email"), name = Self(rawValue: "name")
+@_foreign public nonisolated struct UITextContentType: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let URL = Self(rawValue: "url"), username = Self(rawValue: "username"), password = Self(rawValue: "password"), newPassword = Self(rawValue: "new-password"), oneTimeCode = Self(rawValue: "one-time-code"), emailAddress = Self(rawValue: "email"), name = Self(rawValue: "name")
     public static let givenName = Self(rawValue: "given-name"), familyName = Self(rawValue: "family-name"), middleName = Self(rawValue: "additional-name"), namePrefix = Self(rawValue: "honorific-prefix"), nameSuffix = Self(rawValue: "honorific-suffix"), nickname = Self(rawValue: "nickname"), jobTitle = Self(rawValue: "organization-title"), organizationName = Self(rawValue: "organization"), location = Self(rawValue: "location"), fullStreetAddress = Self(rawValue: "street-address"), streetAddressLine1 = Self(rawValue: "address-line1"), streetAddressLine2 = Self(rawValue: "address-line2"), addressCity = Self(rawValue: "address-level2"), addressState = Self(rawValue: "address-level1"), addressCityAndState = Self(rawValue: "address-level1+2"), sublocality = Self(rawValue: "address-level3"), countryName = Self(rawValue: "country-name"), postalCode = Self(rawValue: "postal-code"), telephoneNumber = Self(rawValue: "tel"), creditCardNumber = Self(rawValue: "cc-number"), creditCardName = Self(rawValue: "cc-name"), creditCardGivenName = Self(rawValue: "cc-given-name"), creditCardMiddleName = Self(rawValue: "cc-additional-name"), creditCardFamilyName = Self(rawValue: "cc-family-name"), creditCardSecurityCode = Self(rawValue: "cc-csc"), creditCardExpiration = Self(rawValue: "cc-exp"), creditCardExpirationMonth = Self(rawValue: "cc-exp-month"), creditCardExpirationYear = Self(rawValue: "cc-exp-year"), creditCardType = Self(rawValue: "cc-type"), birthdate = Self(rawValue: "bday"), birthdateDay = Self(rawValue: "bday-day"), birthdateMonth = Self(rawValue: "bday-month"), birthdateYear = Self(rawValue: "bday-year"), dateTime = Self(rawValue: "date-time"), flightNumber = Self(rawValue: "flight-number"), cellularEID = Self(rawValue: "cellular-eid"), cellularIMEI = Self(rawValue: "cellular-imei"), cellularIMEI1 = Self(rawValue: "cellular-imei1"), cellularIMEI2 = Self(rawValue: "cellular-imei2"), cellularNAL = Self(rawValue: "cellular-nal"), shipmentTrackingNumber = Self(rawValue: "shipment-tracking-number") }
 @_foreign public nonisolated enum UIWritingToolsBehavior: Int, Sendable { case none = -1, `default`, complete, limited }
 @_foreign public nonisolated enum UITextMathExpressionCompletionType: Int, Sendable { case `default`, no, yes }
@@ -318,7 +318,14 @@ extension UIInputViewAudioFeedback { public var enableInputClicksWhenVisible: Bo
     public func hideMenu() { if isMenuVisible { Menus.close() } }
     public func update() {}
 }
-@MainActor @preconcurrency public final class UITextInputMode: NSObject { public let primaryLanguage: String?; init(_ l: String) { primaryLanguage = l }; public init?(coder c: NSCoder) { primaryLanguage = c.decodeObject(forKey: "primaryLanguage") as? String }; static let english = UITextInputMode("en-US"); public class var activeInputModes: [UITextInputMode] { [english] }; public nonisolated static let currentInputModeDidChangeNotification = Notification.Name("UITextInputCurrentInputModeDidChangeNotification") }
+@MainActor @preconcurrency public final class UITextInputMode: NSObject { public let primaryLanguage: String?; init(_ l: String) { primaryLanguage = l }
+    public init?(coder c: NSCoder) { primaryLanguage = c.decodeObject(forKey: "primaryLanguage") as? String }
+    /// The keyboards that there are: that of the phone's language, and the English one and emoji beside one that isn't written with Latin letters.
+    static let all: [UITextInputMode] = KeyTongue.modes.map { UITextInputMode($0) }
+    public class var activeInputModes: [UITextInputMode] { all }
+    /// The one that is used
+    static var now: UITextInputMode? { all.count > 1 && Keyboard.isAway ? all[1] : all.first }
+    public nonisolated static let currentInputModeDidChangeNotification = Notification.Name("UITextInputCurrentInputModeDidChangeNotification") }
 extension UIResponder { public var inputAssistantItem: UITextInputAssistantItem { UITextInputAssistantItem() } }
 
 /// A place in one of the module's own texts, counted in UTF-16.
@@ -409,6 +416,8 @@ extension UITextViewDelegate {
 @MainActor @preconcurrency open class UITextView: UIScrollView, UITextInput, UITextDraggable, UITextDroppable, UITextPasteConfigurationSupporting {
     /// SwiftUI's field that grows is one of these.
     @_spi(Modules) public var isField = false
+    /// And this is what it shows as long as nothing is in it.
+    @_spi(Modules) public var prompt: NSAttributedString? { didSet { if prompt != oldValue { setNeedsDisplay() } } }
     public let textStorage: NSTextStorage, textContainer: NSTextContainer
     let laying: NSLayoutManager
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, textStorage.string, []) }
@@ -581,10 +590,10 @@ extension UITextViewDelegate {
     @_foreign public nonisolated enum BorderStyle: Int, Sendable { case none; @available(iOS, unavailable) case roundedRect }
     open var isFindInteractionEnabled = false { didSet {
         guard isFindInteractionEnabled != oldValue else { return }
-        if isFindInteractionEnabled { let i = UIFindInteraction(sessionDelegate: finds); findInteraction = i; addInteraction(i) } else if let i = findInteraction { findInteraction = nil; removeInteraction(i) }
+        if isFindInteractionEnabled { let i = UIFindInteraction(sessionDelegate: ownFinds); findInteraction = i; addInteraction(i) } else if let i = findInteraction { findInteraction = nil; removeInteraction(i) }
     } }
     open private(set) var findInteraction: UIFindInteraction?
-    private lazy var finds = OwnFinds()
+    private lazy var ownFinds = OwnFinds()
     /// What a search has found in it, and which of them it is at; and whether that may be only looked at.
     final var found: [(range: NSRange, isNow: Bool)] = []
     @_spi(Modules) public final var keepsWords = false
@@ -675,6 +684,10 @@ extension UITextViewDelegate {
         }
         laying.links = linkTextAttributes
         laying.finds = detected.map(\.range)
+        if textStorage.length == 0, let prompt, prompt.length > 0 {
+            let f = font ?? .systemFont(ofSize: 17)
+            seen { prompt.write(prompt.lines(width: textContainer.size.width, font: f), at: CGPoint(x: textContainerInset.left, y: textContainerInset.top), font: f, color: Looks.ink(.placeholderText, traitCollection), into: list) }
+        }
         let all = laying.glyphRange(forBoundingRect: bounds.offsetBy(dx: -corner.x, dy: -corner.y), in: textContainer)
         if all.length > 0 {
             // By the layout manager, which may be an app's own.
@@ -781,9 +794,17 @@ extension UITextViewDelegate {
         case "paste:": isEditable && UIPasteboard.general.numberOfItems > 0
         case "selectAll:": hasText && picked.length < textStorage.length
         case "select:": hasText && picked.length == 0
+        case "find:", "findNext:", "findPrevious:": findInteraction != nil
+        case "findAndReplace:": findInteraction != nil && isEditable
+        case "useSelectionForFind:": findInteraction != nil && picked.length > 0
         default: super.canPerformAction(action, withSender: sender)
         }
     }
+    open override func find(_ sender: Any?) { findInteraction?.presentFindNavigator(showingReplace: false) }
+    open override func findAndReplace(_ sender: Any?) { findInteraction?.presentFindNavigator(showingReplace: true) }
+    open override func findNext(_ sender: Any?) { findInteraction?.findNext() }
+    open override func findPrevious(_ sender: Any?) { findInteraction?.findPrevious() }
+    open override func useSelectionForFind(_ sender: Any?) { if picked.length > 0 { findInteraction?.searchText = (text as NSString).substring(with: picked) } }
     open override func copy(_ sender: Any?) { if picked.length > 0 { UIPasteboard.general.string = (text as NSString).substring(with: picked) } }
     open override func cut(_ sender: Any?) { copy(sender); if isEditable { put("", in: picked) } }
     open override func paste(_ sender: Any?) { if isEditable, let s = UIPasteboard.general.string { insertText(s) } }
@@ -1059,12 +1080,18 @@ extension UITextFieldDelegate {
     @_foreign("UITextFieldDidEndEditingReason") public nonisolated enum DidEndEditingReason: Int, Sendable { case committed }
     open weak var delegate: (any UITextFieldDelegate)?
     private var words = "", marked: NSRange?, picked = NSRange(location: 0, length: 0)
-    open var text: String? { get { words } set { looks = nil; holds(newValue ?? "") } }
-    private func holds(_ s: String) { words = s; marked = nil; redo(); move(to: NSRange(location: words.utf16.count, length: 0)); follows() }
+    open var text: String? { get { plain } set { looks = nil; holds(newValue ?? "") } }
+    private func holds(_ s: String) { words = String(repeating: "\u{FFFC}", count: heads.count) + s; marked = nil; redo(); move(to: NSRange(location: words.utf16.count, length: 0)); follows() }
+    /// What stands before all letters, one letter each, and isn't told of: the tokens of a search field.
+    private(set) final var heads: [NSTextAttachment] = []
+    private var plain: String { heads.isEmpty ? words : (words as NSString).substring(from: heads.count) }
+    final func holds(_ all: [NSTextAttachment]) { let s = plain; heads = all; holds(s) }
+    /// They don't go by the key that takes letters away.
+    var keepsHeads: Bool { false }
     /// The same words with what some of them look like by themselves; nothing if they all look as the field says.
     private var looks: NSMutableAttributedString?
     open var attributedText: NSAttributedString? {
-        get { var a = defaultTextAttributes; if looks == nil { a[.paragraphStyle] = others[.paragraphStyle] ?? (textAlignment == .natural ? nil : a[.paragraphStyle]) }; let t = NSMutableAttributedString(string: words, attributes: a); looks?.enumerateAttributes(in: NSRange(location: 0, length: t.length)) { a, r, _ in t.addAttributes(a, range: r) }; return t }
+        get { var a = defaultTextAttributes; if looks == nil { a[.paragraphStyle] = others[.paragraphStyle] ?? (textAlignment == .natural ? nil : a[.paragraphStyle]) }; let t = NSMutableAttributedString(string: plain, attributes: a); looks?.enumerateAttributes(in: NSRange(location: 0, length: t.length)) { a, r, _ in t.addAttributes(a, range: r) }; return t }
         set { looks = newValue.flatMap { $0.length == 0 ? nil : NSMutableAttributedString(attributedString: $0) }; holds(newValue?.string ?? "") }
     }
     private func relook(_ k: NSAttributedString.Key, _ v: Any?) { if let looks, let v { looks.addAttribute(k, value: v, range: NSRange(location: 0, length: looks.length)) }; typing?[k] = v; redo() }
@@ -1107,7 +1134,11 @@ extension UITextFieldDelegate {
     open var textColor: UIColor? { get { first(.foregroundColor) as? UIColor ?? ownColor } set { ownColor = newValue; relook(.foregroundColor, newValue) } }
     open var adjustsFontSizeToFitWidth = false { didSet { redo() } }
     open var minimumFontSize: CGFloat = 0 { didSet { redo() } }
-    open var placeholder: String?, attributedPlaceholder: NSAttributedString?, textAlignment = NSTextAlignment.natural, clearsOnBeginEditing = false, allowsEditingTextAttributes = false, clearsOnInsertion = false
+    /// The same words, with a look of their own or without.
+    open var placeholder: String? { get { holder?.string } set { holder = newValue.map { NSAttributedString(string: $0) } } }
+    open var attributedPlaceholder: NSAttributedString? { get { holder } set { holder = newValue } }
+    private var holder: NSAttributedString?
+    open var textAlignment = NSTextAlignment.natural, clearsOnBeginEditing = false, allowsEditingTextAttributes = false, clearsOnInsertion = false
     open var borderStyle = BorderStyle.none { didSet { if borderStyle != oldValue { grounds(); setNeedsDisplay() } } }
     /// Some words as they look: a secret as its points, and smaller where they may be and have no room.
     private func dressed(_ shown: String, _ room: CGFloat? = nil) -> NSAttributedString {
@@ -1116,6 +1147,7 @@ extension UITextFieldDelegate {
         a[.paragraphStyle] = nil
         let t = NSMutableAttributedString(string: isSecureTextEntry ? String(repeating: "\u{2022}", count: shown.count) : shown, attributes: a), all = NSRange(location: 0, length: t.length)
         if !isSecureTextEntry, let looks, looks.length == t.length { looks.enumerateAttributes(in: all) { a, r, _ in t.addAttributes(a, range: r) }; t.removeAttribute(.paragraphStyle, range: all) }
+        for (i, one) in heads.enumerated() where i < t.length { t.addAttribute(.attachment, value: one, range: NSRange(location: i, length: 1)) }
         guard adjustsFontSizeToFitWidth, let room, room > 0, t.length > 0 else { return t }
         // As much smaller as there is need for, but no smaller than it may be.
         let size = (font ?? .systemFont(ofSize: 17)).pointSize, least = min(1, max(0.05, minimumFontSize / size))
@@ -1149,7 +1181,7 @@ extension UITextFieldDelegate {
     open override var inputView: UIView? { get { ownInput } set { ownInput = newValue } }
     open override var inputAccessoryView: UIView? { get { ownBar } set { ownBar = newValue } }
     open var isEditing: Bool { isFirstResponder }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, words.isEmpty ? placeholder ?? attributedPlaceholder?.string : words, []) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, plain.isEmpty ? placeholder ?? attributedPlaceholder?.string : plain, []) }
     private lazy var choosing = Choosing(self)
     /// Fingers are listened to from the moment it is seen.
     open override func didMoveToWindow() { super.didMoveToWindow(); if window != nil { choosing.shows() } }
@@ -1181,7 +1213,9 @@ extension UITextFieldDelegate {
     /// Other words are in it, and the app has to hear of them.
     func changedByHand() { sendActions(for: .editingChanged); NotificationCenter.default.post(name: UITextField.textDidChangeNotification, object: self) }
     private func put(_ s: String, in r: NSRange, asking: Bool = true) {
-        if asking, !may(s, in: r) { return }
+        let n = heads.count, gone = r.location < n ? r.location..<min(n, NSMaxRange(r)) : n..<n
+        // An app counts from its first letter.
+        if asking, !may(s, in: NSRange(location: max(0, r.location - n), length: r.length - gone.count)) { return }
         // A menu that is open goes as soon as somebody writes.
         choosing.close()
         inputDelegate?.textWillChange(self)
@@ -1191,6 +1225,7 @@ extension UITextFieldDelegate {
             looks = all
         }
         words = (words as NSString).replacingCharacters(in: r, with: s)
+        heads.removeSubrange(gone)
         redo()
         move(to: NSRange(location: r.location + s.utf16.count, length: 0))
         inputDelegate?.textDidChange(self)
@@ -1216,6 +1251,8 @@ extension UITextFieldDelegate {
         if let r = marked { marked = nil; return put("", in: r) }
         guard picked.length == 0 else { return put("", in: picked) }
         guard picked.location > 0 else { return }
+        // A token is chosen first, and goes with the next.
+        if picked.location <= heads.count { if !keepsHeads { move(to: NSRange(location: picked.location - 1, length: 1)) }; return }
         put("", in: (words as NSString).rangeOfComposedCharacterSequence(at: picked.location - 1))
     }
     open override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
@@ -1227,7 +1264,7 @@ extension UITextFieldDelegate {
         default: super.canPerformAction(action, withSender: sender)
         }
     }
-    open override func copy(_ sender: Any?) { if picked.length > 0 { UIPasteboard.general.string = (words as NSString).substring(with: picked) } }
+    open override func copy(_ sender: Any?) { if picked.length > 0 { UIPasteboard.general.string = text(in: Span(picked)) } }
     open override func cut(_ sender: Any?) { copy(sender); put("", in: picked) }
     open override func paste(_ sender: Any?) { if let s = UIPasteboard.general.string { insertText(s.replacingOccurrences(of: "\n", with: " ")) } }
     open override func selectAll(_ sender: Any?) { move(to: NSRange(location: 0, length: words.utf16.count)); if sender is UICommand { choosing.open() } }
@@ -1237,7 +1274,7 @@ extension UITextFieldDelegate {
     open lazy var tokenizer: any UITextInputTokenizer = _UITextInputControllerTokenizer(textInput: self)
     private func at(_ p: UITextPosition) -> Int { (p as! Place).at }
     private func range(_ r: UITextRange) -> NSRange { (r as? Span)?.range ?? NSRange(location: at(r.start), length: at(r.end) - at(r.start)) }
-    open func text(in r: UITextRange) -> String? { (words as NSString).substring(with: range(r)) }
+    open func text(in r: UITextRange) -> String? { let r = range(r), a = max(r.location, heads.count); return (words as NSString).substring(with: NSRange(location: a, length: max(0, NSMaxRange(r) - a))) }
     open func replace(_ r: UITextRange, withText s: String) { put(s, in: range(r), asking: false) }
     open var selectedTextRange: UITextRange? { get { Span(picked) } set { if let newValue { move(to: range(newValue)) } } }
     open var markedTextRange: UITextRange? { marked.map(Span.init) }
@@ -1314,7 +1351,7 @@ extension UITextFieldDelegate {
     open func closestPosition(to p: CGPoint, within r: UITextRange) -> UITextPosition? { closestPosition(to: p).map { Place(min(max(at($0), at(r.start)), at(r.end))) } }
     open func characterRange(at p: CGPoint) -> UITextRange? { let i = (0..<words.utf16.count).last { pen($0) <= p.x }; return i.map { Span((words as NSString).rangeOfComposedCharacterSequence(at: $0)) } }
     open override func sizeThatFits(_ size: CGSize) -> CGSize {
-        let f = font ?? .systemFont(ofSize: 17), held = words.isEmpty ? attributedPlaceholder?.string ?? placeholder ?? "" : words, shown = held.isEmpty ? " " : held.contains("\n") ? held.replacingOccurrences(of: "\n", with: " ") : held
+        let f = font ?? .systemFont(ofSize: 17), held = words.isEmpty ? placeholder ?? "" : words, shown = held.isEmpty ? " " : held.contains("\n") ? held.replacingOccurrences(of: "\n", with: " ") : held
         let w = (words.isEmpty ? NSAttributedString(string: shown, attributes: [.font: f]) : dressed(shown)).lines(font: f).whole.width, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : Phone.current.scale
         // Apple's at the twelve sizes of text: a line in whole pixels and a little more, whatever room its style wants between lines. With nothing in it, it isn't lower than 22.
         let tall = ((font?.lineHeight ?? 0) * px - 0.002).rounded(.up) / px + (isSecureTextEntry ? 0 : 5 / 3.0), high = held.isEmpty ? bare : tall
@@ -1367,7 +1404,7 @@ extension UITextFieldDelegate {
         changedByHand()
         if !isFirstResponder { becomeFirstResponder() }
     }
-    func empties() { text = "" }
+    func empties() { heads = []; text = "" }
     /// Pictures of the app's own in place of the border, which the round one doesn't let through
     open var background: UIImage? { didSet { setNeedsDisplay(); invalidateIntrinsicContentSize() } }
     open var disabledBackground: UIImage? { didSet { setNeedsDisplay() } }
@@ -1399,7 +1436,7 @@ extension UITextFieldDelegate {
         list.save()
         list.clip(.rect(box.insetBy(dx: -1, dy: -4)))
         defer { list.restore() }
-        if isEditing, picked.length > 0 { for r in parts(picked) { list.fill(.rect(r), .color(Looks.choice(self))) } }
+        if isEditing, NSMaxRange(picked) > heads.count, picked.length > 0 { let a = max(picked.location, heads.count); for r in parts(NSRange(location: a, length: NSMaxRange(picked) - a)) { list.fill(.rect(r), .color(Looks.choice(self))) } }
         letters(into: list, scale: scale)
         if isEditing, picked.length == 0 { Looks.caret(into: list, in: edge(picked.location), of: self) }
     }
@@ -1433,7 +1470,7 @@ extension UITextFieldDelegate {
     private func letters(into list: DisplayList, in box: CGRect, scale: CGFloat) {
         let t = traitCollection, font = font ?? .systemFont(ofSize: 17), empty = words.isEmpty
         func ink(_ c: UIColor, _ share: CGFloat = 1) -> CGColor { Looks.ink(c, t, share) }
-        let shown = empty ? attributedPlaceholder ?? NSAttributedString(string: placeholder ?? "", attributes: [.font: font]) : laying().text
+        let shown = empty ? attributedPlaceholder ?? NSAttributedString() : laying().text
         if isSecureTextEntry, !empty {
             let size = font.pointSize, d = Self.dot.size * size
             for i in 0..<words.count { list.fill(.ellipse(CGRect(x: ((pen(0) + (CGFloat(i) * Self.dot.step + Self.dot.start) * size) * scale).rounded() / scale, y: ((box.midY - d / 2) * scale).rounded() / scale, width: d, height: d)), .color(ink(textColor ?? .label))) }

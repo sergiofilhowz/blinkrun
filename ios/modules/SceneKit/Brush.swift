@@ -3,12 +3,12 @@ import UIKit
 // Goes over a scene and paints it. What is solid comes first and what is clear after it, the farthest first, as on any screen with a depth.
 
 final class Brush {
-    private struct Piece { let spots: Spots, coat: Coat, lamps: [Lamp], flips: Bool, order: Int, far: Float, number: Int, pond: (Texture, Float)? }
-    /// A floor that shines shows the scene once more, seen from as far below it. What is under it isn't there, and what is high above it may fade.
+    private struct Piece { let spots: Spots, coat: Coat, lamps: [Lamp], flips: Bool, order: Int, far: Float, number: Int, isFloor: Bool, pond: (Texture, Float)? }
+    /// A floor that shines shows the scene once more, seen from as far below it. What is under it isn't there, nor what is behind everything, and what is high above it may fade.
     private struct Mirror { let up: V3, low: Float, start: Float, end: Float, lamps: [Lamp], mask: Int }
     private var pieces: [Piece] = [], lamps: [Lamp] = []
     private let wide: Int, tall: Int, samples: [SIMD2<Int>], stage: Stage, scene: SCNScene, sight: Sight, both: M4, at: V3, ways: [V3]
-    private let mirror: Mirror?, fog: (V3, Float, Float, Float)?, isLit: Bool, room: Room?, exposure: Float?
+    private let mirror: Mirror?, fog: (V3, Float, Float, Float)?, isLit: Bool, room: Room?, exposure: Float?, lens: Lens?
     private(set) var data = Data()
 
     convenience init(_ stage: Stage, _ scene: SCNScene, _ wide: Int, _ tall: Int, _ ground: UIColor?, _ count: Int) { self.init(stage, scene, wide, tall, ground, count, stage.sight(), nil) }
@@ -31,6 +31,7 @@ final class Brush {
         lamps = found
         isLit = found.contains { $0.kind != .around }
         exposure = sight.camera.flatMap { $0.wantsHDR ? exp2(Float($0.exposureOffset)) : nil }
+        lens = mirror == nil ? sight.camera.flatMap(Lens.init) : nil
         let cameraMask = sight.camera?.categoryBitMask ?? -1, pixel = Float(stage.size.height > 0 ? CGFloat(tall) / stage.size.height : 1)
         scene.rootNode.walk { n, opacity in
             guard opacity > 0, n.categoryBitMask & cameraMask & (mirror?.mask ?? -1) != 0, let g = n.geometry else { return }
@@ -38,9 +39,9 @@ final class Brush {
             if floor != nil, mirror != nil { return }
             let mesh = g.shownMesh(n, far: simd_length(Mat.point(m, V3()) - self.at)), middle = Mat.of(self.both, V4(Mat.point(m, (mesh.low + mesh.high) / 2), 1)).w
             for (i, p) in mesh.parts.enumerated() {
-                let coat = Coat(g.materials.isEmpty ? SCNMaterial() : g.materials[i % g.materials.count], opacity)
+                let coat = Coat(g.materials.isEmpty ? SCNMaterial() : g.materials[i % g.materials.count], opacity, repeats: floor != nil)
                 guard let s = Spots(mesh, p, m, self.both, wide, tall, all: true, lines: coat.fill == .lines, pixel: pixel) else { continue }
-                self.pieces.append(Piece(spots: s, coat: coat, lamps: found.filter { $0.mask & n.categoryBitMask != 0 }, flips: (simd_determinant(m) < 0) != (mirror != nil), order: n.renderingOrder, far: middle, number: self.pieces.count, pond: pond))
+                self.pieces.append(Piece(spots: s, coat: coat, lamps: found.filter { $0.mask & n.categoryBitMask != 0 }, flips: (simd_determinant(m) < 0) != (mirror != nil), order: n.renderingOrder, far: middle, number: self.pieces.count, isFloor: floor != nil, pond: pond))
             }
         }
         pieces.sort { a, b in
@@ -53,8 +54,7 @@ final class Brush {
 
     private func mirrored(_ f: SCNFloor, _ m: M4, _ lamps: [Lamp], _ ground: UIColor?) -> (Texture, Float)? {
         let up = simd_normalize(Mat.way(m, V3(0, 1, 0))), low = simd_dot(up, Mat.point(m, V3())), k = Float(f.reflectionResolutionScaleFactor)
-        // Seen from below it shows nothing.
-        guard simd_dot(up, at) > low, k > 0 else { return nil }
+        guard k > 0 else { return nil }
         func turned(_ v: V3, _ w: Float) -> V4 { V4(v - up * (2 * (simd_dot(v, up) - w * low)), w) }
         let e = sight.eye.columns, eye = M4(turned(e.0.xyz, 0), turned(e.1.xyz, 0), turned(e.2.xyz, 0), turned(e.3.xyz, 1))
         let (w, h) = (max(1, Int(Float(wide) * k)), max(1, Int(Float(tall) * k)))
@@ -65,15 +65,15 @@ final class Brush {
     private func paint(_ ground: UIColor?) {
         let rows = 64, n = samples.count
         var light = [V4](repeating: V4(), count: wide * rows * n), depth = [Float](repeating: 0, count: wide * rows * n), out = [UInt8](repeating: 0, count: wide * tall * 4)
-        let back = Ground(scene.background, ground, wide, tall, sight)
+        let back = mirror == nil ? Ground(scene.background, ground, wide, tall, sight) : nil
         for top in stride(from: 0, to: tall, by: rows) {
             let end = min(tall, top + rows)
             light.withUnsafeMutableBufferPointer { l in depth.withUnsafeMutableBufferPointer { d in
                 for i in d.indices { d[i] = 0 }
-                for y in top..<end { for x in 0..<wide { let c = back.at(x, y); for s in 0..<n { l[((y - top) * wide + x) * n + s] = c } } }
+                for y in top..<end { for x in 0..<wide { let c = back?.at(x, y) ?? V4(); for s in 0..<n { l[((y - top) * wide + x) * n + s] = c } } }
                 for p in pieces where p.spots.low < end && p.spots.high > top {
                     switch p.coat.layers {
-                    case .all: lay(p, top, end, l, d, p.coat.culls)
+                    case .all: lay(p, top, end, l, d, p.isFloor ? nil : p.coat.culls)
                     case .one: lay(p, top, end, l, d, p.coat.culls, onlyDepth: true); lay(p, top, end, l, d, p.coat.culls)
                     case .two: lay(p, top, end, l, d, .front); lay(p, top, end, l, d, .back)
                     }
@@ -84,7 +84,10 @@ final class Brush {
                             var c = l[i * n]
                             if n > 1 { for s in 1..<n { c += l[i * n + s] }; c /= Float(n) }
                             if let exposure { c = V4(c.xyz * exposure, c.w) }
+                            if let lens { c = V4(lens.sees(c.xyz, (Float(i % wide) + 0.5) / Float(wide), (Float(top + i / wide) + 0.5) / Float(tall)), c.w) }
                             c = simd_clamp(c, V4(), V4(1, 1, 1, 1))
+                            // It will be a picture on a floor, whose colours are whole.
+                            if mirror != nil, c.w > 0 { c = V4(simd_clamp(c.xyz / c.w, V3(), V3(1, 1, 1)), c.w) }
                             let j = (top * wide + i) * 4
                             // Whoever lays it over something takes the bytes as they are.
                             (o[j], o[j + 1], o[j + 2], o[j + 3]) = (t[Int(c.x * 65_535 + 0.5)], t[Int(c.y * 65_535 + 0.5)], t[Int(c.z * 65_535 + 0.5)], UInt8(c.w * 255 + 0.5))
@@ -156,7 +159,7 @@ final class Brush {
                     if let t = lit { look.lit = (t.0.0 * e.x + t.1.0 * e.y + t.2.0 * e.z, t.0.1 * e.x + t.1.1 * e.y + t.2.1 * e.z, t.0.2 * e.x + t.1.2 * e.y + t.2.2 * e.z) }
                     if p.pond != nil { look.spot = SIMD2(fx / Float(wide), fy / Float(tall)) }
                     var c = shade(look, coat, lamps, p.pond)
-                    if fade < 1 { c = V4(c.xyz * fade, c.w) }
+                    if fade < 1 { c = c * fade }
                     for q in 0..<n where seen & (1 << q) != 0 { light[at + q] = mixed(c, light[at + q], coat) }
                 }
             }
@@ -166,7 +169,7 @@ final class Brush {
     @inline(__always) private func mixed(_ c: V4, _ under: V4, _ coat: Coat) -> V4 {
         var v: V4
         switch coat.blend {
-        case .alpha: v = !coat.isClear ? c : coat.isThin ? c * c.w + under * (1 - c.w) : c + under * (1 - c.w)
+        case .alpha: v = !coat.isClear ? c : c * coat.thin + under * (1 - c.w)
         case .add: v = c + under
         case .subtract: v = V4((under - c).xyz, under.w)
         case .multiply: v = c * under
@@ -197,7 +200,7 @@ final class Brush {
             let (w, k) = l.reach(p)
             if k <= 0 { continue }
             var c = l.color * k
-            if let s = l.shadow { c = c * (1 - s.at(p) * s.color.w) }
+            if let s = l.shadow, !s.isLast { c = c * (1 - s.at(p) * s.color.w) }
             let face = simd_dot(n, w)
             if face <= 0 { continue }
             c = c * face
@@ -221,10 +224,11 @@ final class Brush {
         var n = look.normal
         let v = toEye(look.at)
         if let map = coat.normal { n = bent(look, map, coat.normalStrength, n) }
-        var skin = look.of(coat.diffuse, V4()) * look.color, alpha = coat.opacity * skin.w
-        if skin.w > 0, skin.w < 1 { skin = V4(skin.xyz / skin.w, 1) }
-        var color = V3()
-        let base = skin.xyz
+        let skin = look.of(coat.diffuse, V4()) * look.color
+        // There is less of what a clear surface spreads, but not of what shines off it or comes from itself, unless it is one clear colour all over.
+        let isThin = coat.thin > 0 && coat.thin < 1
+        let base = isThin ? skin.xyz / coat.thin : skin.xyz
+        var color = V3(), much = isThin ? coat.opacity * coat.thin : coat.opacity, alpha = coat.opacity * skin.w
         switch coat.model {
         case .shadow:
             var k: Float = 0
@@ -242,19 +246,19 @@ final class Brush {
             let way = simd_reflect(-v, n), edge = coat.fresnel > 0 ? pow(1 - max(0, simd_dot(n, v)), coat.fresnel) : 1
             color += (coat.around.map { $0.at(way).xyz * r.strength } ?? r.at(ball(way), SIMD2(), SIMD2()).xyz * r.strength) * edge
         }
-        if let (t, k) = pond { color += t.at(look.spot.x, look.spot.y, 0, Texture.How()).xyz * k }
+        if let (t, k) = pond { let c = t.at(look.spot.x, look.spot.y, 0, Texture.How()) * k; color = color * (1 - c.w) + c.xyz }
         if let s = coat.emission { color += look.of(s, V4()).xyz }
         if let s = coat.multiply { color = color * look.of(s, V4(1, 1, 1, 1)).xyz }
         if let s = coat.transparent {
-            let c = look.of(s, V4(1, 1, 1, 1))
-            switch coat.mode { case .rgbZero: alpha *= 1 - (0.212671 * c.x + 0.715160 * c.y + 0.072169 * c.z); default: alpha *= c.w }
+            let c = s.at(s.channel == 0 ? look.one : look.two, look.right, look.down), k = coat.mode == .rgbZero ? 1 - (0.212671 * c.x + 0.715160 * c.y + 0.072169 * c.z) : c.w
+            (much, alpha) = (much * k, alpha * k)
         }
+        for l in lamps { if let s = l.shadow, s.isLast { let k = s.at(look.at) * s.color.w; color += (s.color.xyz - color) * k } }
         if let (c, near, far, power) = fog {
             let d = simd_distance(look.at, at), k = max(0, min(1, (d - near) / max(1e-6, far - near)))
             color += (c - color) * (power == 1 ? k : pow(k, power))
         }
-        // Who adds, multiplies or takes away does it with the whole colour.
-        return coat.blend == .alpha ? V4(color * alpha, alpha) : V4(color, 1)
+        return V4(color * much, alpha)
     }
     /// Where a flat picture of a shining ball has what lies in that way.
     private func ball(_ r: V3) -> SIMD2<Float> {
@@ -274,12 +278,12 @@ final class Brush {
         }
         var out = V3()
         for l in lamps {
-            if l.kind == .around { out += under * l.color * dim; continue }
-            let (w, k) = l.reach(look.at), nl = simd_dot(n, w)
+            if l.kind == .around { out += under * l.color; continue }
+            let (w, k) = l.reach(look.at, asInWorld: true), nl = simd_dot(n, w)
             if k <= 0 || nl <= 0 { continue }
             var c = l.color * k
             if l.kind != .far { c = c * (Lamp.candelas / max(1e-6, simd_distance_squared(l.at, look.at))) }
-            if let s = l.shadow { c = c * (1 - s.at(look.at) * s.color.w) }
+            if let s = l.shadow, !s.isLast { c = c * (1 - s.at(look.at) * s.color.w) }
             let h = simd_normalize(w + v), edge = pow(1 - max(0, simd_dot(v, h)), 5), f = own + (V3(1, 1, 1) - own) * edge
             out += c * nl * (under + f * mirrors(n, nv, nl, h, a2))
             if much > 0 { let ml = simd_dot(m, w); if ml > 0 { out += c * (ml * much * (0.04 + 0.96 * edge) * mirrors(m, mv, ml, h, c2)) } }
@@ -318,13 +322,15 @@ final class Brush {
             for (i, p) in mesh.parts.enumerated() {
                 let w = g.materials.isEmpty ? nil : g.materials[i % g.materials.count]
                 guard w?.writesToDepthBuffer != false, let t = Spots(mesh, p, m, s.m, size, size, all: false, lines: false) else { continue }
-                let culls: SCNCullMode? = w?.isDoubleSided == true ? nil : w?.cullMode ?? .back
+                let culls: SCNCullMode? = l.forcesBackFaceCasters ? .front : w?.isDoubleSided == true ? nil : w?.cullMode ?? .back
                 s.depth.withUnsafeMutableBufferPointer { d in
                     for c in t.corners {
                         guard let patch = Patch(t.at[Int(c.x)], t.at[Int(c.y)], t.at[Int(c.z)], culls: culls, flips: flips) else { continue }
+                        // It stands a little further from the light than it is, the more so the more it leans, or it would be in its own shade. What an app says of that (`shadowBias`) changes nothing on an iPhone.
+                        let back = Shadow.back(l) + Shadow.leans * max(abs(patch.depth.y), abs(patch.depth.z))
                         for y in max(0, patch.top)..<max(max(0, patch.top), min(size, patch.bottom)) {
                             let (l, r) = patch.row(y, 128, 128, size)
-                            if l < r { for x in l..<r { let z = patch.nearness(Float(x) + 0.5, Float(y) + 0.5); if z > d[y * size + x] { d[y * size + x] = z } } }
+                            if l < r { for x in l..<r { let z = patch.nearness(Float(x) + 0.5, Float(y) + 0.5) - back; if z > d[y * size + x] { d[y * size + x] = z } } }
                         }
                     }
                 }
@@ -347,6 +353,26 @@ extension SCNGeometry {
     func shownMesh(_ n: SCNNode, far: Float) -> Mesh {
         if let all = levelsOfDetail, !all.isEmpty { if let l = all.filter({ $0.worldSpaceDistance > 0 && CGFloat(far) >= $0.worldSpaceDistance }).max(by: { $0.worldSpaceDistance < $1.worldSpaceDistance }), let g = l.geometry { return g.ready } }
         return n.morpher.map { $0.mixed(ready) } ?? ready
+    }
+}
+
+/// What a camera makes of a finished picture, px by px.
+struct Lens {
+    private let white: Float, saturation: Float, contrast: Float, power: Float, dark: Float
+    /// Nil for one that leaves it as it is.
+    init?(_ c: SCNCamera) {
+        white = c.wantsHDR && c.whitePoint > 0 ? Float(c.whitePoint) : 1
+        (saturation, contrast, power, dark) = (Float(c.saturation), Float(c.contrast), Float(c.vignettingPower), c.vignettingPower > 0 ? Float(c.vignettingIntensity) : 0)
+        if white == 1, saturation == 1, contrast == 0, dark == 0 { return nil }
+    }
+    func sees(_ c: V3, _ x: Float, _ y: Float) -> V3 {
+        var c = c
+        // As much light as `white` is white, and what is darker keeps nearly all of its own.
+        if white != 1 { c = c * (V3(1, 1, 1) + c / (white * white)) / (V3(1, 1, 1) + c) }
+        if saturation != 1 { let l = simd_dot(c, V3(0.2126, 0.7152, 0.0722)); c = V3(l, l, l) + (c - V3(l, l, l)) * saturation }
+        if contrast != 0 { c = simd_clamp(c, V3(), V3(1, 1, 1)); c += (c * c * (V3(3, 3, 3) - 2 * c) - c) * (contrast / 2) }
+        if dark != 0 { c = c * (1 - dark * (1 - pow(16 * x * (1 - x) * y * (1 - y), power))) }
+        return c
     }
 }
 

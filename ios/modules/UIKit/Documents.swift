@@ -5,19 +5,19 @@ import Foundation
 // Texts with looks out of files and back: HTML, RTF and plain words.
 
 extension NSAttributedString {
-    @_foreign("NSAttributedStringDocumentType") public nonisolated struct DocumentType: RawRepresentable, Hashable, Sendable {
+    @_foreign("NSAttributedStringDocumentType") public nonisolated struct DocumentType: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let plain = Self(rawValue: "NSPlainText"), rtf = Self(rawValue: "NSRTF"), rtfd = Self(rawValue: "NSRTFD"), html = Self(rawValue: "NSHTML")
     }
-    @_foreign("NSAttributedStringDocumentAttributeKey") public nonisolated struct DocumentAttributeKey: RawRepresentable, Hashable, Sendable {
+    @_foreign("NSAttributedStringDocumentAttributeKey") public nonisolated struct DocumentAttributeKey: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let documentType = Self(rawValue: "DocumentType"), characterEncoding = Self(rawValue: "CharacterEncoding"), defaultAttributes = Self(rawValue: "DefaultAttributes"), paperSize = Self(rawValue: "PaperSize"), paperMargin = Self(rawValue: "PaperMargin")
         public static let viewSize = Self(rawValue: "ViewSize"), viewZoom = Self(rawValue: "ViewZoom"), viewMode = Self(rawValue: "ViewMode"), readOnly = Self(rawValue: "ReadOnly"), backgroundColor = Self(rawValue: "BackgroundColor"), hyphenationFactor = Self(rawValue: "HyphenationFactor")
         public static let defaultTabInterval = Self(rawValue: "DefaultTabInterval"), textLayoutSections = Self(rawValue: "NSTextLayoutSectionsAttribute"), textScaling = Self(rawValue: "TextScaling"), sourceTextScaling = Self(rawValue: "SourceTextScaling"), defaultAttributesSource = Self(rawValue: "DefaultAttributesSource")
     }
-    @_foreign("NSAttributedStringDocumentReadingOptionKey") public nonisolated struct DocumentReadingOptionKey: RawRepresentable, Hashable, Sendable {
+    @_foreign("NSAttributedStringDocumentReadingOptionKey") public nonisolated struct DocumentReadingOptionKey: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let documentType = Self(rawValue: "DocumentType"), characterEncoding = Self(rawValue: "CharacterEncoding"), defaultAttributes = Self(rawValue: "DefaultAttributes"), targetTextScaling = Self(rawValue: "TargetTextScaling"), sourceTextScaling = Self(rawValue: "SourceTextScaling")

@@ -1,7 +1,8 @@
 # What is guessed here
 
 What SwiftData does as we think that Apple's does, until Apple's simulator has said so. A line that was measured is struck out, with what
-came of it. The questions are `ios-store-swiftdata`, `-gone` (answered), `-more` and `-rest`; the case is in brackets.
+came of it. The questions are `ios-store-swiftdata`, `-gone`, `-more` (answered), `-rest` and
+`ios-store-parts`; the case is in brackets.
 
 - ~~Autosave comes at the next idle turn of the main queue, and only the main context does it by itself~~ It comes some 15 seconds after the
   change, and a context of one's own does it too [`waits` of `-gone`]. That it also comes when the app goes to the background or ends [background of `-rest`]
@@ -35,15 +36,21 @@ came of it. The questions are `ios-store-swiftdata`, `-gone` (answered), `-more`
 - ~~When both have changed the same variable, the one that saves last wins; changes of different variables are joined~~ Who saves last
   writes the whole model, also what it didn't change [contexts]
 - `willSet` and `didSet` of what a model keeps are called, as the code says; Apple may ignore them [watchers]
-- `PersistentIdentifier`: that it is another one after the first `save()`, its JSON, its text [identifiers, insert]
+- ~~`PersistentIdentifier`: that it is another one after the first `save()`, its JSON, its text~~ So it is [identifiers, insert]
 - ~~Identifiers can be fetched in an order~~ Only with `includePendingChanges = false`; else it throws `sortingPendingChangesWithIdentifiers` [fetch]
 - ~~A relationship whose other side isn't said has the only one that leads back~~ Not if both are to many: then each stands alone [relations]
 - ~~Without a comparator a text is sorted as `.localizedStandard`~~ So it is [fetch]
-- The texts and codes of errors; that `save()` and a container throw errors of Core Data where `SwiftDataError` has none [errors]
-- `Schema` and its parts: the classes of attributes, options, defaults, descriptions [schema]
-- `ModelConfiguration`: the file `default.store` in Application Support, and what it says of itself [files]
-- An actor with `@ModelActor` runs on the main thread when it was made there, and else on a queue of its own [actor]
-- History: what a transaction lists, and that `deleteHistory` takes exactly those that fit [history]
+- ~~The texts and codes of errors; that `save()` and a container throw errors of Core Data where `SwiftDataError` has none~~ So it is; to save
+  into what may only be read is 513 and no error of Core Data's own [errors]
+- `Schema` and its parts: ~~what is said of a class has the order of the class, a list or a set of plain values is transformable, a table isn't,
+  enums and structs are composite; `originalName` is empty if none was said~~ [schema]. Lists of lists, of structs and of enums, tables of such,
+  how an inverse is shown, what a class below another has [lists, tables, described, below of `ios-store-parts`]
+- ~~`ModelConfiguration`: the file `default.store` in Application Support, and what it says of itself~~ So it is. ~~`erase()` takes the files away~~
+  They stay, empty [files]. What a container is good for after it [erased of `ios-store-parts`]
+- ~~An actor with `@ModelActor` runs on the main thread when it was made there, and else on a queue of its own~~ So it is, and its context doesn't
+  save by itself [actor]; that it is the executor that turns this off [autosaves of `ios-store-parts`]
+- ~~History: what a transaction lists, and that `deleteHistory` takes exactly those that fit~~ So it is; the changes of one save are by their
+  entities, not in the order in which they were made [history]
 - ~~A migration plan runs the stages from the version that the file is of; a file of no version of the plan is taken as it is~~ So it is. ~~What
   isn't found by its old name is found by its name~~ It isn't: old and new have to agree on `originalName`, or the name if none is said [migrate]
 

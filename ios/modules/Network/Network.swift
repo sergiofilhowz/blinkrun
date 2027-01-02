@@ -27,6 +27,9 @@ public struct IPv6Address: IPAddress, Hashable, CustomDebugStringConvertible {
     public var isUniqueLocal: Bool { rawValue[rawValue.startIndex] & 0xFE == 0xFC }
     public var isMulticast: Bool { rawValue.first == 0xFF }
     public var multicastScope: Scope? { isMulticast ? Scope(rawValue: rawValue[rawValue.startIndex + 1] & 15) : nil }
+    public var is6to4: Bool { rawValue.prefix(2) == Data([0x20, 2]) }
+    /// (So it is written.) `::` and `::1` aren't.
+    public var isIPv4Compatabile: Bool { rawValue.prefix(12) == Data(repeating: 0, count: 12) && rawValue.suffix(4) != Data([0, 0, 0, 0]) && rawValue.suffix(4) != Data([0, 0, 0, 1]) }
     public var isIPv4Mapped: Bool { rawValue.prefix(12) == Data(repeating: 0, count: 10) + Data([0xFF, 0xFF]) }
     public var asIPv4: IPv4Address? { isIPv4Mapped ? IPv4Address(Data(rawValue.suffix(4)), interface) : nil }
     public var debugDescription: String { var b = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN)); _ = rawValue.withUnsafeBytes { inet_ntop(AF_INET6, $0.baseAddress, &b, socklen_t(b.count)) }; return String(cString: b) + (interface.map { "%\($0)" } ?? "") }
@@ -123,7 +126,7 @@ public final class NWPathMonitor: AsyncSequence, @unchecked Sendable {
     nonisolated(unsafe) private static var now = NWPath(status: _isOffline ? .unsatisfied : .satisfied), all: [ObjectIdentifier: NWPathMonitor] = [:]
     public static var network: NWPath {
         get { now }
-        set { now = newValue; for m in all.values { m.tell() }; if newValue.status == .satisfied { NWConnection.networkIsBack() } }
+        set { now = newValue; for m in all.values { m.tell() }; if newValue.status == .satisfied { NWConnection.networkIsBack(); NWConnectionGroup.networkIsBack() } }
     }
     public private(set) var queue: DispatchQueue?
     public var pathUpdateHandler: (@Sendable (NWPath) -> Void)?
@@ -195,7 +198,9 @@ public class NWProtocolTCP: NWProtocol {
         public var noDelay = false, noPush = false, noOptions = false, enableKeepalive = false, keepaliveCount = 0, keepaliveIdle = 0, keepaliveInterval = 0, maximumSegmentSize = 0, connectionTimeout = 0, persistTimeout = 0, connectionDropTime = 0, retransmitFinDrop = false, disableAckStretching = false, enableFastOpen = false, disableECN = false, multipathForceVersion = MultipathForceVersion.unspecified
         public override init() {}
     }
-    public class Metadata: NWProtocolMetadata, @unchecked Sendable { private let file: () -> Int32; init(_ f: @escaping () -> Int32) { file = f }; public var availableReceiveBuffer: UInt32 { size(4) }; public var availableSendBuffer: UInt32 { size(7) }
+    public class Metadata: NWProtocolMetadata, @unchecked Sendable { private let file: () -> Int32; init(_ f: @escaping () -> Int32) { file = f }
+        public func setMaximumPacingRateBytesPerSecond(_ most: UInt64?) { var n = most ?? .max; _ = _setOption(file(), 1, 47, &n, 8) }
+        public var availableReceiveBuffer: UInt32 { size(4) }; public var availableSendBuffer: UInt32 { size(7) }
         private func size(_ n: Int32) -> UInt32 { var v: Int32 = 0, k = socklen_t(4); return getsockopt(file(), SOL_SOCKET, n == 4 ? Int32(SO_RCVBUF) : Int32(SO_SNDBUF), &v, &k) == 0 ? UInt32(v) : 0 }
     }
 }

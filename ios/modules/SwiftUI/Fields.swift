@@ -91,7 +91,7 @@ final class FieldOrArea<L: View>: OneNode {
             if isNew { kid = FieldNode(L.self, self, host, env) { let t = Self.field($0); return .init(text: t.text, selection: t.selection, prompt: t.prompt, label: (t.label as? _TextFieldStyleLabel)?.own.own ?? t.label, secret: t.isSecret, told: t.told) } }
             kid!.take(v, env)
         case .lines:
-            if isNew { kid = AreaNode(L.self, self, host, env) { let t = Self.field($0), l = (t.label as? _TextFieldStyleLabel)?.own.own ?? t.label; return .init(text: t.text, selection: t.selection, prompt: (t.prompt ?? (l as? Text))?.words, grows: true) } }
+            if isNew { kid = AreaNode(L.self, self, host, env) { let t = Self.field($0), l = (t.label as? _TextFieldStyleLabel)?.own.own ?? t.label; return .init(text: t.text, selection: t.selection, prompt: t.prompt ?? (l as? Text), grows: true) } }
             kid!.take(v, env)
         }
         if isNew { reshaped() }

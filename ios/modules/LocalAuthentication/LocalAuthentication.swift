@@ -37,7 +37,7 @@ open class LAContext: NSObject, _AuthenticationContext, @unchecked Sendable {
         default: unready("LAPolicy \(p.rawValue)")
         }
     }
-    open func canEvaluatePolicy(_ p: LAPolicy, error: UnsafeMutablePointer<NSError?>?) -> Bool {
+    open func canEvaluatePolicy(_ p: LAPolicy, error: AutoreleasingUnsafeMutablePointer<NSError?>?) -> Bool {
         if let e = wrong(p) { error?.pointee = e; return false }
         evaluatedPolicyDomainState = owners
         return true

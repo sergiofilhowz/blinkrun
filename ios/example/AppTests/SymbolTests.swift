@@ -76,6 +76,10 @@ import XCTest
         XCTAssertEqual(try colours("exclamationmark.triangle.fill"), [white, yellow])
         XCTAssertEqual(try colours("bell.badge"), [given, red])
         XCTAssertEqual(try colours("gearshape"), [given])
+        // What is black as words are is white where it is dark; what is black by itself stays so.
+        func black(_ n: String, _ s: ColorScheme) throws -> Bool { let p = try picture(Image(systemName: n).symbolRenderingMode(.multicolor).environment(\.colorScheme, s)); return stride(from: 0, to: p.bytes.count, by: 4).filter { Array(p.bytes[$0..<$0 + 4]) == [0, 0, 0, 255] }.count > 20 }
+        XCTAssertEqual(try ["clock", "bold", "ladybug.fill"].map { try black($0, .light) }, [true, true, true])
+        XCTAssertEqual(try ["clock", "bold", "ladybug.fill"].map { try black($0, .dark) }, [false, false, true])
     }
 
     /// What a badge adds at a side is no part of what it is lined up by.
@@ -294,6 +298,17 @@ import XCTest
     }
 
     // MARK: An app's own
+
+    /// Who asks for a configuration with another language or other traits gets another one; what was said before stays said.
+    func testAConfigurationWithAnotherLanguageIsACopy() {
+        let c = UIImage.SymbolConfiguration(pointSize: 30, weight: .bold), ar = c.withLocale(Locale(identifier: "ar")), dark = ar.withTraitCollection(UITraitCollection(userInterfaceStyle: .dark))
+        XCTAssertNil(c.locale)
+        XCTAssertNil(ar.traitCollection)
+        XCTAssertEqual([dark.pointSize, CGFloat(dark.weight.rawValue)], [30, CGFloat(UIImage.SymbolWeight.bold.rawValue)])
+        let both = dark.applying(UIImage.SymbolConfiguration(scale: .large))
+        XCTAssertEqual([both.locale?.identifier, both.traitCollection.map { "\($0.userInterfaceStyle.rawValue)" }], ["ar", "2"])
+        XCTAssertEqual(c.applying(UIImage.Configuration(locale: Locale(identifier: "he"))).locale?.identifier, "he")
+    }
 
     private func own(_ w: UIImage.SymbolWeight = .regular, _ s: UIImage.SymbolScale = .medium, _ size: CGFloat = 17) throws -> UIImage { try XCTUnwrap(UIImage(named: "frame", in: Bundle(for: Self.self), with: UIImage.SymbolConfiguration(pointSize: size, weight: w, scale: s))) }
     /// Three drawings are there, the thinnest, the usual and the boldest small one: all others are between them, or beyond.

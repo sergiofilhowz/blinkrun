@@ -53,6 +53,9 @@ import CoreGraphics
     public func constraint(lessThanOrEqualTo a: NSLayoutDimension, multiplier m: CGFloat, constant c: CGFloat = 0) -> NSLayoutConstraint { bind(.lessThanOrEqual, a, c, m) }
 }
 @MainActor @preconcurrency open class NSLayoutConstraint: NSObject {
+    /// Which of all it was that were said. They are worked out in that order, by which goes what is left open.
+    nonisolated(unsafe) static var said = 0
+    var turn = 0
     public typealias Axis = NSLayoutAxis
     public typealias Attribute = NSLayoutAttribute
     @_foreign("NSLayoutRelation") public nonisolated enum Relation: Int, Sendable { case lessThanOrEqual = -1, equal, greaterThanOrEqual }
@@ -197,12 +200,14 @@ extension UIView {
 
     func needTied() -> Tied { if let tied { return tied }; let t = Tied(); tied = t; return t }
     /// The view from which the places of those in this one are worked out: the nearest that has its own frame by itself and nothing in it tied to what is outside.
-    var ground: UIView { var v = self; while let up = v.superview, !v.translatesAutoresizingMaskIntoConstraints || v.tied?.crossed ?? 0 > 0 { v = up }; return v }
+    var ground: UIView { var v = self; while let up = v.superview, !v.translatesAutoresizingMaskIntoConstraints || v.tied?.crossed ?? 0 > 0 || v.fillsWhatIsTied { v = up }; return v }
+    /// What is in an effect's view is all of it, so that what it holds says how large the effect is.
+    var fillsWhatIsTied: Bool { guard let up = superview as? UIVisualEffectView, up.contentView === self else { return false }; return !up.translatesAutoresizingMaskIntoConstraints }
     /// Something that the places of the views in this one come from is another.
     func tiesChanged() { let g = ground; g.needTied().isOld = true; g.setNeedsLayout(); g.grew() }
 
     fileprivate func cross(_ c: NSLayoutConstraint, _ n: Int) {
-        Ties.inUse = true
+        useRules()
         let ends = c.ends
         for end in ends {
             let one = NSLayoutConstraint.view(end), isGuide = end is UILayoutGuide
@@ -212,7 +217,7 @@ extension UIView {
             while let up = v, up !== self { up.needTied().crossed += n; v = up.superview }
         }
     }
-    fileprivate func keep(_ c: NSLayoutConstraint) { needTied().held.append(c); cross(c, 1); tiesChanged() }
+    fileprivate func keep(_ c: NSLayoutConstraint) { NSLayoutConstraint.said += 1; c.turn = NSLayoutConstraint.said; needTied().held.append(c); cross(c, 1); tiesChanged() }
     fileprivate func drop(_ c: NSLayoutConstraint) { tied?.held.removeAll { $0 === c }; tiesChanged(); cross(c, -1) }
     /// Ends the constraints with something that isn't here any more.
     fileprivate func letGo(_ gone: (AnyObject) -> Bool) { for c in sequence(first: self, next: \.superview).flatMap(\.constraints) where c.ends.contains(where: gone) { c.isActive = false } }

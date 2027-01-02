@@ -26,7 +26,7 @@ enum Pictures {
                 then(nil)
             } catch { then(error) }
         }
-        if _Permissions.status("photos") == .granted { write(true) } else { _Permissions.ask("photos-add", "Would Like to Add to your Photos", reason: "NSPhotoLibraryAddUsageDescription", otherwise: true, write) }
+        if _Permissions.status("photos") == .granted { write(true) } else { _Permissions.ask("photos-add", "Allow “%@” to add photos and videos to your photo library?", reason: "NSPhotoLibraryAddUsageDescription", otherwise: true, write) }
     }
     static func tell(_ target: Any?, _ s: Selector?, _ what: Any, _ e: (any Error)?, _ context: UnsafeMutableRawPointer?) {
         guard let target = target as AnyObject?, let s else { return }

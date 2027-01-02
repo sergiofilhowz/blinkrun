@@ -146,7 +146,8 @@ public func vImagePermuteChannels_ARGB8888(_ s: UnsafePointer<vImage_Buffer>, _ 
 /// Each px as a row of four, times a matrix.
 public func vImageMatrixMultiply_ARGB8888(_ s: UnsafePointer<vImage_Buffer>, _ d: UnsafePointer<vImage_Buffer>, _ m: UnsafePointer<Int16>, _ divisor: Int32, _ before: UnsafePointer<Int16>?, _ after: UnsafePointer<Int32>?, _ flags: vImage_Flags) -> vImage_Error {
     guard divisor != 0 else { return kvImageInvalidParameter }
-    let m = (0..<16).map { Int(m[$0]) }, pre = (0..<4).map { Int(before?[$0] ?? 0) }, post = (0..<4).map { Int(after?[$0] ?? 0) + Int(divisor) / 2 }, by = Int(divisor)
+    // Who adds something at the end rounds by that as well.
+    let m = (0..<16).map { Int(m[$0]) }, pre = (0..<4).map { Int(before?[$0] ?? 0) }, post = (0..<4).map { c in after.map { Int($0[c]) } ?? Int(divisor) / 2 }, by = Int(divisor)
     return over(s, d) { a, b, w in
         for x in 0..<w {
             let p = a + 4 * x, q = b + 4 * x, v0 = Int(p[0]) + pre[0], v1 = Int(p[1]) + pre[1], v2 = Int(p[2]) + pre[2], v3 = Int(p[3]) + pre[3]
@@ -346,8 +347,8 @@ private func changed(_ s: UnsafePointer<vImage_Buffer>, _ d: UnsafePointer<vImag
     return over(s, d) { p, q, w in for x in 0..<w { for c in 0..<n { q[n * x + c] = t[c][Int(p[n * x + c])] } } }
 }
 /// The darkest is 0 from now on and the lightest 255.
-private func stretched(_ h: [UInt]) -> [UInt8] { let a = h.firstIndex { $0 > 0 } ?? 0, b = h.lastIndex { $0 > 0 } ?? 255; return (0..<256).map { b > a ? clip((($0 - a) * 255 + (b - a) / 2) / (b - a)) : UInt8($0) } }
-private func evened(_ h: [UInt]) -> [UInt8] { let all = Int(h.reduce(0, +)), first = Int(h.first { $0 > 0 } ?? 0); var sum = 0; return h.map { sum += Int($0); return all > first ? clip(((sum - first) * 255 + (all - first) / 2) / (all - first)) : 0 } }
+private func stretched(_ h: [UInt]) -> [UInt8] { let a = h.firstIndex { $0 > 0 } ?? 0, b = h.lastIndex { $0 > 0 } ?? 255; return (0..<256).map { b > a ? clip(($0 - a) * 255 / (b - a)) : UInt8($0) } }
+private func evened(_ h: [UInt]) -> [UInt8] { let all = Int(h.reduce(0, +)); var sum = 0; return h.map { sum += Int($0); return all > 0 ? UInt8((sum * 255 + all / 2) / all) : 0 } }
 public func vImageContrastStretch_Planar8(_ s: UnsafePointer<vImage_Buffer>, _ d: UnsafePointer<vImage_Buffer>, _ flags: vImage_Flags) -> vImage_Error { changed(s, d, 1, flags, stretched) }
 public func vImageContrastStretch_ARGB8888(_ s: UnsafePointer<vImage_Buffer>, _ d: UnsafePointer<vImage_Buffer>, _ flags: vImage_Flags) -> vImage_Error { changed(s, d, 4, flags, stretched) }
 /// So many of a hundred are as dark as can be, and so many as light.
@@ -356,7 +357,7 @@ private func ended(_ h: [UInt], _ low: UInt32, _ high: UInt32) -> [UInt8] {
     var a = 0, b = 255, n = h[0], m = h[255]
     while a < 255, n * 100 <= all * UInt(low) { a += 1; n += h[a] }
     while b > a, m * 100 <= all * UInt(high) { b -= 1; m += h[b] }
-    return (0..<256).map { b > a ? clip((($0 - a) * 255 + (b - a) / 2) / (b - a)) : UInt8($0) }
+    return (0..<256).map { b > a ? clip(($0 - a) * 255 / (b - a)) : UInt8($0) }
 }
 public func vImageEndsInContrastStretch_Planar8(_ s: UnsafePointer<vImage_Buffer>, _ d: UnsafePointer<vImage_Buffer>, _ low: UInt32, _ high: UInt32, _ flags: vImage_Flags) -> vImage_Error { changed(s, d, 1, flags) { ended($0, low, high) } }
 public func vImageEndsInContrastStretch_ARGB8888(_ s: UnsafePointer<vImage_Buffer>, _ d: UnsafePointer<vImage_Buffer>, _ low: UnsafePointer<UInt32>, _ high: UnsafePointer<UInt32>, _ flags: vImage_Flags) -> vImage_Error {

@@ -65,6 +65,7 @@ open class NSDate: NSObject, NSCopying, NSSecureCoding, Comparable, @unchecked S
     public func encode(with coder: NSCoder) { coder.encode(timeIntervalSinceReferenceDate, forKey: "NS.time") }
     public static var supportsSecureCoding: Bool { true }
     public func copy(with zone: NSZone? = nil) -> Any { self }
+    open func description(with locale: Any?) -> String { held.description(with: locale as? Locale) }
     open class var distantFuture: Date { .distantFuture }
     open class var distantPast: Date { .distantPast }
     open var timeIntervalSince1970: TimeInterval { held.timeIntervalSince1970 }

@@ -39,7 +39,7 @@ import Foundation
 }
 
 @MainActor @preconcurrency open class UINib: NSObject {
-    @_foreign("UINibOptionsKey") public nonisolated struct OptionsKey: Hashable, RawRepresentable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let externalObjects = Self(rawValue: "UINibExternalObjects") }
+    @_foreign("UINibOptionsKey") public nonisolated struct OptionsKey: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let externalObjects = Self(rawValue: "UINibExternalObjects") }
     private let name: String, bundle: Bundle
     public init(nibName n: String, bundle b: Bundle?) { (name, bundle) = (n, b ?? .main) }
     /// A nib is looked for when something is to be made of it.

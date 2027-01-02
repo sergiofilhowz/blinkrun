@@ -124,122 +124,357 @@ extension Publishers {
         public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { upstream.subscribe(Steps(s, "SetFailureType", passes: true, same: { switch $0 {} }) { .give($0) }) }
         public func setFailureType<E: Error>(to: E.Type) -> SetFailureType<Upstream, E> { .init(upstream: upstream) }
     }
-    /// Who looks at each value, by a closure that is made anew for each that subscribes: so what it counts is its own.
-    public struct _Each<Upstream: Publisher, Output, Failure: Error>: Publisher {
-        public let upstream: Upstream
-        let name: String, passes: Bool, ahead: Int, goesOn: Bool, same: (Upstream.Failure) -> Failure, wrong: (any Error) -> Failure, make: () -> (Upstream.Output) throws -> Step<Output>
-        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { upstream.subscribe(Steps(s, name, passes: passes, ahead: ahead, goesOn: goesOn, same: same, wrong: wrong, make())) }
+    // ---- who looks at each value: what it counts begins anew for each that subscribes ----
+
+    public struct MapKeyPath<Upstream: Publisher, Output>: Publisher {
+        public typealias Failure = Upstream.Failure
+        public let upstream: Upstream, keyPath: KeyPath<Upstream.Output, Output>
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { upstream.each(s, "MapKeyPath", passes: true) { [keyPath] in .give($0[keyPath: keyPath]) } }
     }
-    /// Who says one thing at the end
-    public struct _Whole<Upstream: Publisher, Output, Failure: Error>: Publisher {
-        public let upstream: Upstream
-        let name: String, same: (Upstream.Failure) -> Failure, wrong: (any Error) -> Failure, make: () -> (step: (Upstream.Output) throws -> Bool, total: () throws -> Output?)
-        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { let own = make(); upstream.subscribe(Sums(s, name, same: same, wrong: wrong, total: own.total, own.step)) }
+    public struct MapKeyPath2<Upstream: Publisher, Output0, Output1>: Publisher {
+        public typealias Output = (Output0, Output1)
+        public typealias Failure = Upstream.Failure
+        public let upstream: Upstream, keyPath0: KeyPath<Upstream.Output, Output0>, keyPath1: KeyPath<Upstream.Output, Output1>
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { upstream.each(s, "MapKeyPath2", passes: true) { [keyPath0, keyPath1] in .give(($0[keyPath: keyPath0], $0[keyPath: keyPath1])) } }
     }
-    // By the names that Apple gives them, for who writes them down
-    public typealias Filter<U: Publisher> = _Each<U, U.Output, U.Failure>
-    public typealias CompactMap<U: Publisher, T> = _Each<U, T, U.Failure>
-    public typealias RemoveDuplicates<U: Publisher> = _Each<U, U.Output, U.Failure>
-    public typealias Scan<U: Publisher, T> = _Each<U, T, U.Failure>
-    public typealias Drop<U: Publisher> = _Each<U, U.Output, U.Failure>
-    public typealias DropWhile<U: Publisher> = _Each<U, U.Output, U.Failure>
-    public typealias PrefixWhile<U: Publisher> = _Each<U, U.Output, U.Failure>
-    public typealias TryMap<U: Publisher, T> = _Each<U, T, any Error>
-    public typealias TryFilter<U: Publisher> = _Each<U, U.Output, any Error>
-    public typealias TryCompactMap<U: Publisher, T> = _Each<U, T, any Error>
-    public typealias TryScan<U: Publisher, T> = _Each<U, T, any Error>
-    public typealias TryRemoveDuplicates<U: Publisher> = _Each<U, U.Output, any Error>
-    public typealias TryDropWhile<U: Publisher> = _Each<U, U.Output, any Error>
-    public typealias TryPrefixWhile<U: Publisher> = _Each<U, U.Output, any Error>
-    public typealias Encode<U: Publisher, C: TopLevelEncoder> = _Each<U, C.Output, any Error> where U.Output: Encodable
-    public typealias Decode<U: Publisher, T: Decodable, C: TopLevelDecoder> = _Each<U, T, any Error> where U.Output == C.Input
-    public typealias Collect<U: Publisher> = _Whole<U, [U.Output], U.Failure>
-    public typealias Count<U: Publisher> = _Whole<U, Int, U.Failure>
-    public typealias Reduce<U: Publisher, T> = _Whole<U, T, U.Failure>
-    public typealias Comparison<U: Publisher> = _Whole<U, U.Output, U.Failure>
-    public typealias Contains<U: Publisher> = _Whole<U, Bool, U.Failure>
-    public typealias ContainsWhere<U: Publisher> = _Whole<U, Bool, U.Failure>
-    public typealias AllSatisfy<U: Publisher> = _Whole<U, Bool, U.Failure>
-    public typealias First<U: Publisher> = _Whole<U, U.Output, U.Failure>
-    public typealias FirstWhere<U: Publisher> = _Whole<U, U.Output, U.Failure>
-    public typealias Last<U: Publisher> = _Whole<U, U.Output, U.Failure>
-    public typealias LastWhere<U: Publisher> = _Whole<U, U.Output, U.Failure>
-    public typealias TryReduce<U: Publisher, T> = _Whole<U, T, any Error>
-    public typealias TryComparison<U: Publisher> = _Whole<U, U.Output, any Error>
-    public typealias TryContainsWhere<U: Publisher> = _Whole<U, Bool, any Error>
-    public typealias TryAllSatisfy<U: Publisher> = _Whole<U, Bool, any Error>
-    public typealias TryFirstWhere<U: Publisher> = _Whole<U, U.Output, any Error>
-    public typealias TryLastWhere<U: Publisher> = _Whole<U, U.Output, any Error>
+    public struct MapKeyPath3<Upstream: Publisher, Output0, Output1, Output2>: Publisher {
+        public typealias Output = (Output0, Output1, Output2)
+        public typealias Failure = Upstream.Failure
+        public let upstream: Upstream, keyPath0: KeyPath<Upstream.Output, Output0>, keyPath1: KeyPath<Upstream.Output, Output1>, keyPath2: KeyPath<Upstream.Output, Output2>
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { upstream.each(s, "MapKeyPath3", passes: true) { [keyPath0, keyPath1, keyPath2] in .give(($0[keyPath: keyPath0], $0[keyPath: keyPath1], $0[keyPath: keyPath2])) } }
+    }
+    public struct TryMap<Upstream: Publisher, Output>: Publisher {
+        public typealias Failure = any Error
+        public let upstream: Upstream, transform: (Upstream.Output) throws -> Output
+        public init(upstream: Upstream, transform: @escaping (Upstream.Output) throws -> Output) { (self.upstream, self.transform) = (upstream, transform) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { upstream.eachTry(s, "TryMap", goesOn: true) { [transform] in .give(try transform($0)) } }
+    }
+    public struct Filter<Upstream: Publisher>: Publisher {
+        public typealias Output = Upstream.Output
+        public typealias Failure = Upstream.Failure
+        public let upstream: Upstream, isIncluded: (Upstream.Output) -> Bool
+        public init(upstream: Upstream, isIncluded: @escaping (Upstream.Output) -> Bool) { (self.upstream, self.isIncluded) = (upstream, isIncluded) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { upstream.each(s, "Filter", passes: true) { [isIncluded] in isIncluded($0) ? .give($0) : .skip } }
+    }
+    public struct TryFilter<Upstream: Publisher>: Publisher {
+        public typealias Output = Upstream.Output
+        public typealias Failure = any Error
+        public let upstream: Upstream, isIncluded: (Upstream.Output) throws -> Bool
+        public init(upstream: Upstream, isIncluded: @escaping (Upstream.Output) throws -> Bool) { (self.upstream, self.isIncluded) = (upstream, isIncluded) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { upstream.eachTry(s, "TryFilter") { [isIncluded] in try isIncluded($0) ? .give($0) : .skip } }
+    }
+    public struct CompactMap<Upstream: Publisher, Output>: Publisher {
+        public typealias Failure = Upstream.Failure
+        public let upstream: Upstream, transform: (Upstream.Output) -> Output?
+        public init(upstream: Upstream, transform: @escaping (Upstream.Output) -> Output?) { (self.upstream, self.transform) = (upstream, transform) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { upstream.each(s, "CompactMap", passes: true) { [transform] in transform($0).map { .give($0) } ?? .skip } }
+    }
+    public struct TryCompactMap<Upstream: Publisher, Output>: Publisher {
+        public typealias Failure = any Error
+        public let upstream: Upstream, transform: (Upstream.Output) throws -> Output?
+        public init(upstream: Upstream, transform: @escaping (Upstream.Output) throws -> Output?) { (self.upstream, self.transform) = (upstream, transform) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { upstream.eachTry(s, "TryCompactMap") { [transform] in try transform($0).map { .give($0) } ?? .skip } }
+    }
+    public struct Scan<Upstream: Publisher, Output>: Publisher {
+        public typealias Failure = Upstream.Failure
+        public let upstream: Upstream, initialResult: Output, nextPartialResult: (Output, Upstream.Output) -> Output
+        public init(upstream: Upstream, initialResult: Output, nextPartialResult: @escaping (Output, Upstream.Output) -> Output) { (self.upstream, self.initialResult, self.nextPartialResult) = (upstream, initialResult, nextPartialResult) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { var now = initialResult; upstream.each(s, "Scan", passes: true) { [nextPartialResult] in now = nextPartialResult(now, $0); return .give(now) } }
+    }
+    public struct TryScan<Upstream: Publisher, Output>: Publisher {
+        public typealias Failure = any Error
+        public let upstream: Upstream, initialResult: Output, nextPartialResult: (Output, Upstream.Output) throws -> Output
+        public init(upstream: Upstream, initialResult: Output, nextPartialResult: @escaping (Output, Upstream.Output) throws -> Output) { (self.upstream, self.initialResult, self.nextPartialResult) = (upstream, initialResult, nextPartialResult) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { var now = initialResult; upstream.eachTry(s, "TryScan", goesOn: true) { [nextPartialResult] in now = try nextPartialResult(now, $0); return .give(now) } }
+    }
+    public struct RemoveDuplicates<Upstream: Publisher>: Publisher {
+        public typealias Output = Upstream.Output
+        public typealias Failure = Upstream.Failure
+        public let upstream: Upstream, predicate: (Upstream.Output, Upstream.Output) -> Bool
+        public init(upstream: Upstream, predicate: @escaping (Upstream.Output, Upstream.Output) -> Bool) { (self.upstream, self.predicate) = (upstream, predicate) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { var last: Output?; upstream.each(s, "RemoveDuplicates") { [predicate] v in if let l = last, predicate(l, v) { return .skip }; last = v; return .give(v) } }
+    }
+    public struct TryRemoveDuplicates<Upstream: Publisher>: Publisher {
+        public typealias Output = Upstream.Output
+        public typealias Failure = any Error
+        public let upstream: Upstream, predicate: (Upstream.Output, Upstream.Output) throws -> Bool
+        public init(upstream: Upstream, predicate: @escaping (Upstream.Output, Upstream.Output) throws -> Bool) { (self.upstream, self.predicate) = (upstream, predicate) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { var last: Output?; upstream.eachTry(s, "TryRemoveDuplicates") { [predicate] v in if let l = last, try predicate(l, v) { return .skip }; last = v; return .give(v) } }
+    }
+    public struct Drop<Upstream: Publisher>: Publisher {
+        public typealias Output = Upstream.Output
+        public typealias Failure = Upstream.Failure
+        public let upstream: Upstream, count: Int
+        public init(upstream: Upstream, count: Int) { (self.upstream, self.count) = (upstream, count) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { var left = count; upstream.each(s, "Drop", ahead: count) { if left > 0 { left -= 1; return .lost }; return .give($0) } }
+    }
+    public struct DropWhile<Upstream: Publisher>: Publisher {
+        public typealias Output = Upstream.Output
+        public typealias Failure = Upstream.Failure
+        public let upstream: Upstream, predicate: (Upstream.Output) -> Bool
+        public init(upstream: Upstream, predicate: @escaping (Upstream.Output) -> Bool) { (self.upstream, self.predicate) = (upstream, predicate) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { var open = false; upstream.each(s, "DropWhile") { [predicate] in if !open, predicate($0) { return .skip }; open = true; return .give($0) } }
+    }
+    public struct TryDropWhile<Upstream: Publisher>: Publisher {
+        public typealias Output = Upstream.Output
+        public typealias Failure = any Error
+        public let upstream: Upstream, predicate: (Upstream.Output) throws -> Bool
+        public init(upstream: Upstream, predicate: @escaping (Upstream.Output) throws -> Bool) { (self.upstream, self.predicate) = (upstream, predicate) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { var open = false; upstream.eachTry(s, "TryDropWhile") { [predicate] in if !open, try predicate($0) { return .skip }; open = true; return .give($0) } }
+    }
+    public struct PrefixWhile<Upstream: Publisher>: Publisher {
+        public typealias Output = Upstream.Output
+        public typealias Failure = Upstream.Failure
+        public let upstream: Upstream, predicate: (Upstream.Output) -> Bool
+        public init(upstream: Upstream, predicate: @escaping (Upstream.Output) -> Bool) { (self.upstream, self.predicate) = (upstream, predicate) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { upstream.each(s, "PrefixWhile") { [predicate] in predicate($0) ? .give($0) : .end } }
+    }
+    public struct TryPrefixWhile<Upstream: Publisher>: Publisher {
+        public typealias Output = Upstream.Output
+        public typealias Failure = any Error
+        public let upstream: Upstream, predicate: (Upstream.Output) throws -> Bool
+        public init(upstream: Upstream, predicate: @escaping (Upstream.Output) throws -> Bool) { (self.upstream, self.predicate) = (upstream, predicate) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { upstream.eachTry(s, "TryPrefixWhile") { [predicate] in try predicate($0) ? .give($0) : .end } }
+    }
+    public struct Encode<Upstream: Publisher, Coder: TopLevelEncoder>: Publisher where Upstream.Output: Encodable {
+        public typealias Output = Coder.Output
+        public typealias Failure = any Error
+        public let upstream: Upstream, encoder: Coder
+        public init(upstream: Upstream, encoder: Coder) { (self.upstream, self.encoder) = (upstream, encoder) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { upstream.eachTry(s, "Encode") { [encoder] in .give(try encoder.encode($0)) } }
+    }
+    public struct Decode<Upstream: Publisher, Output: Decodable, Coder: TopLevelDecoder>: Publisher where Upstream.Output == Coder.Input {
+        public typealias Failure = any Error
+        public let upstream: Upstream, decoder: Coder
+        public init(upstream: Upstream, decoder: Coder) { (self.upstream, self.decoder) = (upstream, decoder) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { upstream.eachTry(s, "Decode") { [decoder] in .give(try decoder.decode(Output.self, from: $0)) } }
+    }
+
+    // ---- who says one thing at the end ----
+
+    public struct Collect<Upstream: Publisher>: Publisher {
+        public typealias Output = [Upstream.Output]
+        public typealias Failure = Upstream.Failure
+        public let upstream: Upstream
+        public init(upstream: Upstream) { self.upstream = upstream }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { var all: [Upstream.Output] = []; upstream.whole(s, "Collect", { all.append($0); return true }, { all }) }
+    }
+    public struct Count<Upstream: Publisher>: Publisher {
+        public typealias Output = Int
+        public typealias Failure = Upstream.Failure
+        public let upstream: Upstream
+        public init(upstream: Upstream) { self.upstream = upstream }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { var n = 0; upstream.whole(s, "Count", { _ in n += 1; return true }, { n }) }
+    }
+    public struct Reduce<Upstream: Publisher, Output>: Publisher {
+        public typealias Failure = Upstream.Failure
+        public let upstream: Upstream, initial: Output, nextPartialResult: (Output, Upstream.Output) -> Output
+        public init(upstream: Upstream, initial: Output, nextPartialResult: @escaping (Output, Upstream.Output) -> Output) { (self.upstream, self.initial, self.nextPartialResult) = (upstream, initial, nextPartialResult) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { var now = initial; upstream.whole(s, "Reduce", { [nextPartialResult] in now = nextPartialResult(now, $0); return true }, { now }) }
+    }
+    public struct TryReduce<Upstream: Publisher, Output>: Publisher {
+        public typealias Failure = any Error
+        public let upstream: Upstream, initial: Output, nextPartialResult: (Output, Upstream.Output) throws -> Output
+        public init(upstream: Upstream, initial: Output, nextPartialResult: @escaping (Output, Upstream.Output) throws -> Output) { (self.upstream, self.initial, self.nextPartialResult) = (upstream, initial, nextPartialResult) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { var now = initial; upstream.wholeTry(s, "TryReduce", { [nextPartialResult] in now = try nextPartialResult(now, $0); return true }, { now }) }
+    }
+    public struct Comparison<Upstream: Publisher>: Publisher {
+        public typealias Output = Upstream.Output
+        public typealias Failure = Upstream.Failure
+        public let upstream: Upstream, areInIncreasingOrder: (Upstream.Output, Upstream.Output) -> Bool
+        /// Whether the new one goes in the place of the best until then: for the least only what is less, for the greatest also its like.
+        let takes: (_ new: Upstream.Output, _ best: Upstream.Output) -> Bool
+        public init(upstream: Upstream, areInIncreasingOrder f: @escaping (Upstream.Output, Upstream.Output) -> Bool) { (self.upstream, areInIncreasingOrder, takes) = (upstream, f, { !f($0, $1) }) }
+        init(upstream: Upstream, least f: @escaping (Upstream.Output, Upstream.Output) -> Bool) { (self.upstream, areInIncreasingOrder, takes) = (upstream, { f($1, $0) }, f) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { var best: Output?; upstream.whole(s, "Comparison", { [takes] v in if best.map({ takes(v, $0) }) != false { best = v }; return true }, { best }) }
+    }
+    public struct TryComparison<Upstream: Publisher>: Publisher {
+        public typealias Output = Upstream.Output
+        public typealias Failure = any Error
+        public let upstream: Upstream, areInIncreasingOrder: (Upstream.Output, Upstream.Output) throws -> Bool
+        /// Whether the new one goes in the place of the best until then: for the least only what is less, for the greatest also its like.
+        let takes: (_ new: Upstream.Output, _ best: Upstream.Output) throws -> Bool
+        public init(upstream: Upstream, areInIncreasingOrder f: @escaping (Upstream.Output, Upstream.Output) throws -> Bool) { (self.upstream, areInIncreasingOrder, takes) = (upstream, f, { try !f($0, $1) }) }
+        init(upstream: Upstream, least f: @escaping (Upstream.Output, Upstream.Output) throws -> Bool) { (self.upstream, areInIncreasingOrder, takes) = (upstream, { try f($1, $0) }, f) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { var best: Output?; upstream.wholeTry(s, "TryComparison", { [takes] v in if let b = best, try !takes(v, b) { return true }; best = v; return true }, { best }) }
+    }
+    public struct Contains<Upstream: Publisher>: Publisher where Upstream.Output: Equatable {
+        public typealias Output = Bool
+        public typealias Failure = Upstream.Failure
+        public let upstream: Upstream, output: Upstream.Output
+        public init(upstream: Upstream, output: Upstream.Output) { (self.upstream, self.output) = (upstream, output) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { var found = false; upstream.whole(s, "Contains", { [output] in found = $0 == output; return !found }, { found }) }
+    }
+    public struct ContainsWhere<Upstream: Publisher>: Publisher {
+        public typealias Output = Bool
+        public typealias Failure = Upstream.Failure
+        public let upstream: Upstream, predicate: (Upstream.Output) -> Bool
+        public init(upstream: Upstream, predicate: @escaping (Upstream.Output) -> Bool) { (self.upstream, self.predicate) = (upstream, predicate) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { var found = false; upstream.whole(s, "ContainsWhere", { [predicate] in found = predicate($0); return !found }, { found }) }
+    }
+    public struct TryContainsWhere<Upstream: Publisher>: Publisher {
+        public typealias Output = Bool
+        public typealias Failure = any Error
+        public let upstream: Upstream, predicate: (Upstream.Output) throws -> Bool
+        public init(upstream: Upstream, predicate: @escaping (Upstream.Output) throws -> Bool) { (self.upstream, self.predicate) = (upstream, predicate) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { var found = false; upstream.wholeTry(s, "TryContainsWhere", { [predicate] in found = try predicate($0); return !found }, { found }) }
+    }
+    public struct AllSatisfy<Upstream: Publisher>: Publisher {
+        public typealias Output = Bool
+        public typealias Failure = Upstream.Failure
+        public let upstream: Upstream, predicate: (Upstream.Output) -> Bool
+        public init(upstream: Upstream, predicate: @escaping (Upstream.Output) -> Bool) { (self.upstream, self.predicate) = (upstream, predicate) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { var all = true; upstream.whole(s, "AllSatisfy", { [predicate] in all = predicate($0); return all }, { all }) }
+    }
+    public struct TryAllSatisfy<Upstream: Publisher>: Publisher {
+        public typealias Output = Bool
+        public typealias Failure = any Error
+        public let upstream: Upstream, predicate: (Upstream.Output) throws -> Bool
+        public init(upstream: Upstream, predicate: @escaping (Upstream.Output) throws -> Bool) { (self.upstream, self.predicate) = (upstream, predicate) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { var all = true; upstream.wholeTry(s, "TryAllSatisfy", { [predicate] in all = try predicate($0); return all }, { all }) }
+    }
+    public struct First<Upstream: Publisher>: Publisher {
+        public typealias Output = Upstream.Output
+        public typealias Failure = Upstream.Failure
+        public let upstream: Upstream
+        public init(upstream: Upstream) { self.upstream = upstream }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { var one: Output?; upstream.whole(s, "First", { one = $0; return false }, { one }) }
+    }
+    public struct FirstWhere<Upstream: Publisher>: Publisher {
+        public typealias Output = Upstream.Output
+        public typealias Failure = Upstream.Failure
+        public let upstream: Upstream, predicate: (Upstream.Output) -> Bool
+        public init(upstream: Upstream, predicate: @escaping (Upstream.Output) -> Bool) { (self.upstream, self.predicate) = (upstream, predicate) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { var one: Output?; upstream.whole(s, "TryFirst", { [predicate] in guard predicate($0) else { return true }; one = $0; return false }, { one }) }
+    }
+    public struct TryFirstWhere<Upstream: Publisher>: Publisher {
+        public typealias Output = Upstream.Output
+        public typealias Failure = any Error
+        public let upstream: Upstream, predicate: (Upstream.Output) throws -> Bool
+        public init(upstream: Upstream, predicate: @escaping (Upstream.Output) throws -> Bool) { (self.upstream, self.predicate) = (upstream, predicate) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { var one: Output?; upstream.wholeTry(s, "TryFirstWhere", { [predicate] in guard try predicate($0) else { return true }; one = $0; return false }, { one }) }
+    }
+    public struct Last<Upstream: Publisher>: Publisher {
+        public typealias Output = Upstream.Output
+        public typealias Failure = Upstream.Failure
+        public let upstream: Upstream
+        public init(upstream: Upstream) { self.upstream = upstream }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { var one: Output?; upstream.whole(s, "Last", { one = $0; return true }, { one }) }
+    }
+    public struct LastWhere<Upstream: Publisher>: Publisher {
+        public typealias Output = Upstream.Output
+        public typealias Failure = Upstream.Failure
+        public let upstream: Upstream, predicate: (Upstream.Output) -> Bool
+        public init(upstream: Upstream, predicate: @escaping (Upstream.Output) -> Bool) { (self.upstream, self.predicate) = (upstream, predicate) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { var one: Output?; upstream.whole(s, "LastWhere", { [predicate] in if predicate($0) { one = $0 }; return true }, { one }) }
+    }
+    public struct TryLastWhere<Upstream: Publisher>: Publisher {
+        public typealias Output = Upstream.Output
+        public typealias Failure = any Error
+        public let upstream: Upstream, predicate: (Upstream.Output) throws -> Bool
+        public init(upstream: Upstream, predicate: @escaping (Upstream.Output) throws -> Bool) { (self.upstream, self.predicate) = (upstream, predicate) }
+        public func receive<S: Subscriber>(subscriber s: S) where S.Input == Output, S.Failure == Failure { var one: Output?; upstream.wholeTry(s, "TryLastWhere", { [predicate] in if try predicate($0) { one = $0 }; return true }, { one }) }
+    }
 }
 
 extension Publisher {
-    func each<T>(_ name: String, passes: Bool = false, ahead: Int = 0, _ make: @escaping () -> (Output) -> Step<T>) -> Publishers._Each<Self, T, Failure> { .init(upstream: self, name: name, passes: passes, ahead: ahead, goesOn: false, same: { $0 }, wrong: { fatalError("\($0)") }, make: make) }
-    func eachTry<T>(_ name: String, goesOn: Bool = false, _ make: @escaping () -> (Output) throws -> Step<T>) -> Publishers._Each<Self, T, any Error> { .init(upstream: self, name: name, passes: false, ahead: 0, goesOn: goesOn, same: { $0 }, wrong: { $0 }, make: make) }
-    func whole<T>(_ name: String, _ make: @escaping () -> (step: (Output) -> Bool, total: () -> T?)) -> Publishers._Whole<Self, T, Failure> { .init(upstream: self, name: name, same: { $0 }, wrong: { fatalError("\($0)") }, make: { let m = make(); return (m.step, m.total) }) }
-    func wholeTry<T>(_ name: String, _ make: @escaping () -> (step: (Output) throws -> Bool, total: () throws -> T?)) -> Publishers._Whole<Self, T, any Error> { .init(upstream: self, name: name, same: { $0 }, wrong: { $0 }, make: make) }
+    func each<S: Subscriber>(_ s: S, _ name: String, passes: Bool = false, ahead: Int = 0, _ step: @escaping (Output) -> Step<S.Input>) where S.Failure == Failure { subscribe(Steps(s, name, passes: passes, ahead: ahead, goesOn: false, same: { $0 }, wrong: { fatalError("\($0)") }, step)) }
+    func eachTry<S: Subscriber>(_ s: S, _ name: String, goesOn: Bool = false, _ step: @escaping (Output) throws -> Step<S.Input>) where S.Failure == any Error { subscribe(Steps(s, name, passes: false, ahead: 0, goesOn: goesOn, same: { $0 }, wrong: { $0 }, step)) }
+    func whole<S: Subscriber>(_ s: S, _ name: String, _ step: @escaping (Output) -> Bool, _ total: @escaping () -> S.Input?) where S.Failure == Failure { subscribe(Sums(s, name, same: { $0 }, wrong: { fatalError("\($0)") }, total: total, step)) }
+    func wholeTry<S: Subscriber>(_ s: S, _ name: String, _ step: @escaping (Output) throws -> Bool, _ total: @escaping () throws -> S.Input?) where S.Failure == any Error { subscribe(Sums(s, name, same: { $0 }, wrong: { $0 }, total: total, step)) }
 
     public func map<T>(_ transform: @escaping (Output) -> T) -> Publishers.Map<Self, T> { .init(upstream: self, transform: transform) }
-    public func map<T>(_ path: KeyPath<Output, T>) -> Publishers.Map<Self, T> { .init(upstream: self) { $0[keyPath: path] } }
-    public func map<A, B>(_ a: KeyPath<Output, A>, _ b: KeyPath<Output, B>) -> Publishers.Map<Self, (A, B)> { .init(upstream: self) { ($0[keyPath: a], $0[keyPath: b]) } }
-    public func map<A, B, C>(_ a: KeyPath<Output, A>, _ b: KeyPath<Output, B>, _ c: KeyPath<Output, C>) -> Publishers.Map<Self, (A, B, C)> { .init(upstream: self) { ($0[keyPath: a], $0[keyPath: b], $0[keyPath: c]) } }
-    public func tryMap<T>(_ f: @escaping (Output) throws -> T) -> Publishers._Each<Self, T, any Error> { eachTry("TryMap", goesOn: true) { { .give(try f($0)) } } }
+    public func map<T>(_ path: KeyPath<Output, T>) -> Publishers.MapKeyPath<Self, T> { .init(upstream: self, keyPath: path) }
+    public func map<A, B>(_ a: KeyPath<Output, A>, _ b: KeyPath<Output, B>) -> Publishers.MapKeyPath2<Self, A, B> { .init(upstream: self, keyPath0: a, keyPath1: b) }
+    public func map<A, B, C>(_ a: KeyPath<Output, A>, _ b: KeyPath<Output, B>, _ c: KeyPath<Output, C>) -> Publishers.MapKeyPath3<Self, A, B, C> { .init(upstream: self, keyPath0: a, keyPath1: b, keyPath2: c) }
+    public func tryMap<T>(_ f: @escaping (Output) throws -> T) -> Publishers.TryMap<Self, T> { .init(upstream: self, transform: f) }
     public func mapError<E: Error>(_ f: @escaping (Failure) -> E) -> Publishers.MapError<Self, E> { .init(upstream: self, transform: f) }
     public func replaceNil<T>(with v: T) -> Publishers.Map<Self, T> where Output == T? { .init(upstream: self) { $0 ?? v } }
-    public func scan<T>(_ first: T, _ f: @escaping (T, Output) -> T) -> Publishers._Each<Self, T, Failure> { each("Scan", passes: true) { var now = first; return { now = f(now, $0); return .give(now) } } }
-    public func tryScan<T>(_ first: T, _ f: @escaping (T, Output) throws -> T) -> Publishers._Each<Self, T, any Error> { eachTry("TryScan", goesOn: true) { var now = first; return { now = try f(now, $0); return .give(now) } } }
+    public func scan<T>(_ first: T, _ f: @escaping (T, Output) -> T) -> Publishers.Scan<Self, T> { .init(upstream: self, initialResult: first, nextPartialResult: f) }
+    public func tryScan<T>(_ first: T, _ f: @escaping (T, Output) throws -> T) -> Publishers.TryScan<Self, T> { .init(upstream: self, initialResult: first, nextPartialResult: f) }
 
-    public func filter(_ keep: @escaping (Output) -> Bool) -> Publishers._Each<Self, Output, Failure> { each("Filter", passes: true) { { keep($0) ? .give($0) : .skip } } }
-    public func tryFilter(_ keep: @escaping (Output) throws -> Bool) -> Publishers._Each<Self, Output, any Error> { eachTry("TryFilter") { { try keep($0) ? .give($0) : .skip } } }
-    public func compactMap<T>(_ f: @escaping (Output) -> T?) -> Publishers._Each<Self, T, Failure> { each("CompactMap", passes: true) { { f($0).map { .give($0) } ?? .skip } } }
-    public func tryCompactMap<T>(_ f: @escaping (Output) throws -> T?) -> Publishers._Each<Self, T, any Error> { eachTry("TryCompactMap") { { try f($0).map { .give($0) } ?? .skip } } }
-    public func removeDuplicates(by same: @escaping (Output, Output) -> Bool) -> Publishers._Each<Self, Output, Failure> { each("RemoveDuplicates") { var last: Output?; return { v in if let l = last, same(l, v) { return .skip }; last = v; return .give(v) } } }
-    public func tryRemoveDuplicates(by same: @escaping (Output, Output) throws -> Bool) -> Publishers._Each<Self, Output, any Error> { eachTry("TryRemoveDuplicates") { var last: Output?; return { v in if let l = last, try same(l, v) { return .skip }; last = v; return .give(v) } } }
-    public func dropFirst(_ n: Int = 1) -> Publishers._Each<Self, Output, Failure> { precondition(n >= 0, "count must not be negative"); return each("Drop", ahead: n) { var left = n; return { if left > 0 { left -= 1; return .lost }; return .give($0) } } }
-    public func drop(while f: @escaping (Output) -> Bool) -> Publishers._Each<Self, Output, Failure> { each("DropWhile") { var open = false; return { if !open, f($0) { return .skip }; open = true; return .give($0) } } }
-    public func tryDrop(while f: @escaping (Output) throws -> Bool) -> Publishers._Each<Self, Output, any Error> { eachTry("TryDropWhile") { var open = false; return { if !open, try f($0) { return .skip }; open = true; return .give($0) } } }
-    public func prefix(while f: @escaping (Output) -> Bool) -> Publishers._Each<Self, Output, Failure> { each("PrefixWhile") { { f($0) ? .give($0) : .end } } }
-    public func tryPrefix(while f: @escaping (Output) throws -> Bool) -> Publishers._Each<Self, Output, any Error> { eachTry("TryPrefixWhile") { { try f($0) ? .give($0) : .end } } }
+    public func filter(_ keep: @escaping (Output) -> Bool) -> Publishers.Filter<Self> { .init(upstream: self, isIncluded: keep) }
+    public func tryFilter(_ keep: @escaping (Output) throws -> Bool) -> Publishers.TryFilter<Self> { .init(upstream: self, isIncluded: keep) }
+    public func compactMap<T>(_ f: @escaping (Output) -> T?) -> Publishers.CompactMap<Self, T> { .init(upstream: self, transform: f) }
+    public func tryCompactMap<T>(_ f: @escaping (Output) throws -> T?) -> Publishers.TryCompactMap<Self, T> { .init(upstream: self, transform: f) }
+    public func removeDuplicates(by same: @escaping (Output, Output) -> Bool) -> Publishers.RemoveDuplicates<Self> { .init(upstream: self, predicate: same) }
+    public func tryRemoveDuplicates(by same: @escaping (Output, Output) throws -> Bool) -> Publishers.TryRemoveDuplicates<Self> { .init(upstream: self, predicate: same) }
+    public func dropFirst(_ n: Int = 1) -> Publishers.Drop<Self> { precondition(n >= 0, "count must not be negative"); return .init(upstream: self, count: n) }
+    public func drop(while f: @escaping (Output) -> Bool) -> Publishers.DropWhile<Self> { .init(upstream: self, predicate: f) }
+    public func tryDrop(while f: @escaping (Output) throws -> Bool) -> Publishers.TryDropWhile<Self> { .init(upstream: self, predicate: f) }
+    public func prefix(while f: @escaping (Output) -> Bool) -> Publishers.PrefixWhile<Self> { .init(upstream: self, predicate: f) }
+    public func tryPrefix(while f: @escaping (Output) throws -> Bool) -> Publishers.TryPrefixWhile<Self> { .init(upstream: self, predicate: f) }
     public func prefix(_ n: Int) -> Publishers.Output<Self> { output(in: ..<n) }
     public func output(at i: Int) -> Publishers.Output<Self> { output(in: i...i) }
     public func output<R: RangeExpression>(in r: R) -> Publishers.Output<Self> where R.Bound == Int { .init(upstream: self, range: r.relative(to: 0..<Int.max)) }
 
-    public func collect() -> Publishers._Whole<Self, [Output], Failure> { whole("Collect") { var all: [Output] = []; return ({ all.append($0); return true }, { all }) } }
+    public func collect() -> Publishers.Collect<Self> { .init(upstream: self) }
     public func ignoreOutput() -> Publishers.IgnoreOutput<Self> { .init(upstream: self) }
-    public func count() -> Publishers._Whole<Self, Int, Failure> { whole("Count") { var n = 0; return ({ _ in n += 1; return true }, { n }) } }
-    public func reduce<T>(_ first: T, _ f: @escaping (T, Output) -> T) -> Publishers._Whole<Self, T, Failure> { whole("Reduce") { var now = first; return ({ now = f(now, $0); return true }, { now }) } }
-    public func tryReduce<T>(_ first: T, _ f: @escaping (T, Output) throws -> T) -> Publishers._Whole<Self, T, any Error> { wholeTry("TryReduce") { var now = first; return ({ now = try f(now, $0); return true }, { now }) } }
-    public func max(by less: @escaping (Output, Output) -> Bool) -> Publishers._Whole<Self, Output, Failure> { whole("Comparison") { var best: Output?; return ({ if best.map { b in less($0, b) } != true { best = $0 }; return true }, { best }) } }
-    public func min(by less: @escaping (Output, Output) -> Bool) -> Publishers._Whole<Self, Output, Failure> { whole("Comparison") { var best: Output?; return ({ v in if best.map({ less(v, $0) }) != false { best = v }; return true }, { best }) } }
-    public func tryMax(by less: @escaping (Output, Output) throws -> Bool) -> Publishers._Whole<Self, Output, any Error> { wholeTry("TryComparison") { var best: Output?; return ({ v in if let b = best, try less(v, b) { return true }; best = v; return true }, { best }) } }
-    public func tryMin(by less: @escaping (Output, Output) throws -> Bool) -> Publishers._Whole<Self, Output, any Error> { wholeTry("TryComparison") { var best: Output?; return ({ v in if let b = best, try !less(v, b) { return true }; best = v; return true }, { best }) } }
-    public func contains(where f: @escaping (Output) -> Bool) -> Publishers._Whole<Self, Bool, Failure> { whole("ContainsWhere") { var found = false; return ({ found = f($0); return !found }, { found }) } }
-    public func tryContains(where f: @escaping (Output) throws -> Bool) -> Publishers._Whole<Self, Bool, any Error> { wholeTry("TryContainsWhere") { var found = false; return ({ found = try f($0); return !found }, { found }) } }
-    public func allSatisfy(_ f: @escaping (Output) -> Bool) -> Publishers._Whole<Self, Bool, Failure> { whole("AllSatisfy") { var all = true; return ({ all = f($0); return all }, { all }) } }
-    public func tryAllSatisfy(_ f: @escaping (Output) throws -> Bool) -> Publishers._Whole<Self, Bool, any Error> { wholeTry("TryAllSatisfy") { var all = true; return ({ all = try f($0); return all }, { all }) } }
-    public func first() -> Publishers._Whole<Self, Output, Failure> { whole("First") { var one: Output?; return ({ one = $0; return false }, { one }) } }
-    public func first(where f: @escaping (Output) -> Bool) -> Publishers._Whole<Self, Output, Failure> { whole("TryFirst") { var one: Output?; return ({ guard f($0) else { return true }; one = $0; return false }, { one }) } }
-    public func tryFirst(where f: @escaping (Output) throws -> Bool) -> Publishers._Whole<Self, Output, any Error> { wholeTry("TryFirstWhere") { var one: Output?; return ({ guard try f($0) else { return true }; one = $0; return false }, { one }) } }
-    public func last() -> Publishers._Whole<Self, Output, Failure> { whole("Last") { var one: Output?; return ({ one = $0; return true }, { one }) } }
-    public func last(where f: @escaping (Output) -> Bool) -> Publishers._Whole<Self, Output, Failure> { whole("LastWhere") { var one: Output?; return ({ if f($0) { one = $0 }; return true }, { one }) } }
-    public func tryLast(where f: @escaping (Output) throws -> Bool) -> Publishers._Whole<Self, Output, any Error> { wholeTry("TryLastWhere") { var one: Output?; return ({ if try f($0) { one = $0 }; return true }, { one }) } }
+    public func count() -> Publishers.Count<Self> { .init(upstream: self) }
+    public func reduce<T>(_ first: T, _ f: @escaping (T, Output) -> T) -> Publishers.Reduce<Self, T> { .init(upstream: self, initial: first, nextPartialResult: f) }
+    public func tryReduce<T>(_ first: T, _ f: @escaping (T, Output) throws -> T) -> Publishers.TryReduce<Self, T> { .init(upstream: self, initial: first, nextPartialResult: f) }
+    public func max(by less: @escaping (Output, Output) -> Bool) -> Publishers.Comparison<Self> { .init(upstream: self, areInIncreasingOrder: less) }
+    public func min(by less: @escaping (Output, Output) -> Bool) -> Publishers.Comparison<Self> { .init(upstream: self, least: less) }
+    public func tryMax(by less: @escaping (Output, Output) throws -> Bool) -> Publishers.TryComparison<Self> { .init(upstream: self, areInIncreasingOrder: less) }
+    public func tryMin(by less: @escaping (Output, Output) throws -> Bool) -> Publishers.TryComparison<Self> { .init(upstream: self, least: less) }
+    public func contains(where f: @escaping (Output) -> Bool) -> Publishers.ContainsWhere<Self> { .init(upstream: self, predicate: f) }
+    public func tryContains(where f: @escaping (Output) throws -> Bool) -> Publishers.TryContainsWhere<Self> { .init(upstream: self, predicate: f) }
+    public func allSatisfy(_ f: @escaping (Output) -> Bool) -> Publishers.AllSatisfy<Self> { .init(upstream: self, predicate: f) }
+    public func tryAllSatisfy(_ f: @escaping (Output) throws -> Bool) -> Publishers.TryAllSatisfy<Self> { .init(upstream: self, predicate: f) }
+    public func first() -> Publishers.First<Self> { .init(upstream: self) }
+    public func first(where f: @escaping (Output) -> Bool) -> Publishers.FirstWhere<Self> { .init(upstream: self, predicate: f) }
+    public func tryFirst(where f: @escaping (Output) throws -> Bool) -> Publishers.TryFirstWhere<Self> { .init(upstream: self, predicate: f) }
+    public func last() -> Publishers.Last<Self> { .init(upstream: self) }
+    public func last(where f: @escaping (Output) -> Bool) -> Publishers.LastWhere<Self> { .init(upstream: self, predicate: f) }
+    public func tryLast(where f: @escaping (Output) throws -> Bool) -> Publishers.TryLastWhere<Self> { .init(upstream: self, predicate: f) }
 }
 extension Publisher where Failure == Never {
     public func setFailureType<E: Error>(to: E.Type) -> Publishers.SetFailureType<Self, E> { .init(upstream: self) }
 }
 extension Publisher where Output: Equatable {
-    public func removeDuplicates() -> Publishers._Each<Self, Output, Failure> { removeDuplicates(by: ==) }
-    public func contains(_ v: Output) -> Publishers._Whole<Self, Bool, Failure> { whole("Contains") { var found = false; return ({ found = $0 == v; return !found }, { found }) } }
+    public func removeDuplicates() -> Publishers.RemoveDuplicates<Self> { removeDuplicates(by: ==) }
+    public func contains(_ v: Output) -> Publishers.Contains<Self> { .init(upstream: self, output: v) }
 }
 extension Publisher where Output: Comparable {
-    public func max() -> Publishers._Whole<Self, Output, Failure> { max(by: <) }
-    public func min() -> Publishers._Whole<Self, Output, Failure> { min(by: <) }
+    public func max() -> Publishers.Comparison<Self> { max(by: <) }
+    public func min() -> Publishers.Comparison<Self> { min(by: <) }
 }
 extension Publisher where Output: Encodable {
-    public func encode<C: TopLevelEncoder>(encoder: C) -> Publishers._Each<Self, C.Output, any Error> { eachTry("Encode") { { .give(try encoder.encode($0)) } } }
+    public func encode<C: TopLevelEncoder>(encoder: C) -> Publishers.Encode<Self, C> { .init(upstream: self, encoder: encoder) }
 }
 extension Publisher {
-    public func decode<T: Decodable, C: TopLevelDecoder>(type: T.Type, decoder: C) -> Publishers._Each<Self, T, any Error> where Output == C.Input { eachTry("Decode") { { .give(try decoder.decode(type, from: $0)) } } }
+    public func decode<T: Decodable, C: TopLevelDecoder>(type: T.Type, decoder: C) -> Publishers.Decode<Self, T, C> where Output == C.Input { .init(upstream: self, decoder: decoder) }
 }
+// Two of a kind are one: measured by the types that Apple's give.
+extension Publishers.Map {
+    public func map<T>(_ f: @escaping (Output) -> T) -> Publishers.Map<Upstream, T> { let own = transform; return .init(upstream: upstream) { f(own($0)) } }
+    public func tryMap<T>(_ f: @escaping (Output) throws -> T) -> Publishers.TryMap<Upstream, T> { let own = transform; return .init(upstream: upstream) { try f(own($0)) } }
+}
+extension Publishers.TryMap {
+    public func map<T>(_ f: @escaping (Output) -> T) -> Publishers.TryMap<Upstream, T> { let own = transform; return .init(upstream: upstream) { f(try own($0)) } }
+    public func tryMap<T>(_ f: @escaping (Output) throws -> T) -> Publishers.TryMap<Upstream, T> { let own = transform; return .init(upstream: upstream) { try f(own($0)) } }
+}
+extension Publishers.CompactMap {
+    public func compactMap<T>(_ f: @escaping (Output) -> T?) -> Publishers.CompactMap<Upstream, T> { let own = transform; return .init(upstream: upstream) { own($0).flatMap(f) } }
+    public func map<T>(_ f: @escaping (Output) -> T) -> Publishers.CompactMap<Upstream, T> { let own = transform; return .init(upstream: upstream) { own($0).map(f) } }
+}
+extension Publishers.TryCompactMap {
+    public func compactMap<T>(_ f: @escaping (Output) throws -> T?) -> Publishers.TryCompactMap<Upstream, T> { let own = transform; return .init(upstream: upstream) { try own($0).flatMap(f) } }
+}
+extension Publishers.Filter {
+    public func filter(_ keep: @escaping (Output) -> Bool) -> Publishers.Filter<Upstream> { let own = isIncluded; return .init(upstream: upstream) { own($0) && keep($0) } }
+    public func tryFilter(_ keep: @escaping (Output) throws -> Bool) -> Publishers.TryFilter<Upstream> { let own = isIncluded; return .init(upstream: upstream) { try own($0) && keep($0) } }
+}
+extension Publishers.TryFilter {
+    public func filter(_ keep: @escaping (Output) -> Bool) -> Publishers.TryFilter<Upstream> { let own = isIncluded; return .init(upstream: upstream) { try own($0) && keep($0) } }
+    public func tryFilter(_ keep: @escaping (Output) throws -> Bool) -> Publishers.TryFilter<Upstream> { let own = isIncluded; return .init(upstream: upstream) { try own($0) && keep($0) } }
+}
+extension Publishers.Collect: Equatable where Upstream: Equatable {}
+extension Publishers.Count: Equatable where Upstream: Equatable {}
+extension Publishers.Drop: Equatable where Upstream: Equatable {}
+extension Publishers.First: Equatable where Upstream: Equatable {}
+extension Publishers.Last: Equatable where Upstream: Equatable {}
+extension Publishers.Contains: Equatable where Upstream: Equatable {}
 extension JSONEncoder: TopLevelEncoder {}
 extension JSONDecoder: TopLevelDecoder {}
 extension PropertyListEncoder: TopLevelEncoder {}

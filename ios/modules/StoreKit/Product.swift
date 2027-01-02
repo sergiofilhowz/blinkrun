@@ -51,13 +51,21 @@ public struct Product: Identifiable, Hashable, @unchecked Sendable {
     }
     /// It is bought at once: the sheet of Apple's that asks once more isn't shown here.
     @discardableResult public func purchase(options: Set<PurchaseOption> = []) async throws -> PurchaseResult {
-        if Shop.here.fails { throw StoreKitError.unknown }
-        if Shop.here.asks { return .pending }
+        if Shop.here.fails {
+            switch (Shop.here.failure as? SKError)?.code {
+            case .paymentCancelled: return .userCancelled
+            case .unknown, nil: throw StoreKitError.unknown
+            case .paymentNotAllowed: throw PurchaseError.purchaseNotAllowed
+            case .storeProductNotAvailable: throw StoreKitError.notAvailableInStorefront
+            default: throw StoreKitError.systemError(Shop.here.failure)
+            }
+        }
         _noted("StoreKit's sheet that confirms a purchase isn't shown: what the app buys is bought")
         let many = options.first { $0.name == "quantity" }?.value.base as? Int ?? 1
         guard (1...10).contains(many) else { throw PurchaseError.invalidQuantity }
-        if options.contains(where: { $0.name == "asks" && $0.value.base as? Bool == true }) { return .pending }
-        return .success(.verified(Transaction(Shop.here.sells(self, many: many, token: options.first { $0.name == "token" }?.value.base as? UUID))))
+        let token = options.first { $0.name == "token" }?.value.base as? UUID
+        if Shop.here.asks || options.contains(where: { $0.name == "asks" && $0.value.base as? Bool == true }) { Shop.here.wish(self, many: many, token: token); return .pending }
+        return .success(.verified(Transaction(Shop.here.sells(self, many: many, token: token))))
     }
     @MainActor @discardableResult public func purchase(confirmIn: some UIScene, options: Set<PurchaseOption> = []) async throws -> PurchaseResult { try await purchase(options: options) }
     @MainActor @discardableResult public func purchase(confirmIn: UIViewController, options: Set<PurchaseOption> = []) async throws -> PurchaseResult { try await purchase(options: options) }

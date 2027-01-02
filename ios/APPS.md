@@ -25,7 +25,7 @@ Measured on 1 January 2027 on Linux without a network: the apps with d6929e60, f
 | [image-search](https://github.com/denissimon/iOS-MVVM-Clean-Architecture) | ca61560 | MIT | 8,041 | 15.0 | 0 | yes | 70 of 112 | nothing. The 42 ask a server on the internet |
 | [feeds4u](https://github.com/EvgenyKarkan/Feeds4U) | 847193e | MIT | 25,469 | 17.0 | 105 | no (2) | can't be built | `NSDataDetector`, `detectedPatterns`. Its tests need the macros of swift-mocking, and OHHTTPStubs, which is in Objective-C |
 | [epoxy](https://github.com/airbnb/epoxy-ios) | aaf4016 | Apache-2.0 | 28,701 | 14.1 | 0 | yes | has none | nothing |
-| [charts](https://github.com/jordibruin/Swift-Charts-Examples) | 5134bcf | MIT | 7,377 | not said | 0 | yes | 1 of 1 | nothing. Its one test passes, which makes a picture of each chart |
+| [charts](https://github.com/jordibruin/Swift-Charts-Examples) | 5134bcf | MIT | 7,377 | not said | 0 | yes | not counted | nothing. It has one test, which passes and proves little: it makes a picture of each chart and compares it with none |
 | [metropolist](https://github.com/alexislours/metropolist) | 6e73a4a | MIT | 29,067 | 26.0 | 1 | yes | 239 of 239 | `ShaderLibrary`: Metal's language. Its first screen says that its data is missing, which its repository leaves out |
 | [pocketdex](https://github.com/brillcp/PocketDex) | a2ab35d | MIT | 16,477 | 26.0 | 0 | no (86) | 0 of 136 | `tabViewSearchActivation`; it stops there, and so do its tests |
 | [petnote](https://github.com/XunMengWinter/PetNote-oss) | ed28632 | MIT | 6,736 | 17.0 | 0 | yes | has none | nothing |
@@ -42,7 +42,7 @@ folder. unwrap's licence is not for what it teaches.
 
 **69 of the 75 show their first screen.** The other six: three stop at a modifier of bars or searches that isn't written yet
 (backyard-birds, pocketdex, onboard), two can't be built with their tests' packages (countries, feeds4u), and classic-18 draws nothing.
-**1,174 tests pass**, 42 fail for want of a network, and 310 can't begin: those of pocketdex and onboard.
+**1,173 tests pass**, 42 fail for want of a network, and 310 can't begin: those of pocketdex and onboard.
 
 None of these screens was compared with Apple's. That an app opens and shows something sensible was looked at by eye, in small pictures.
 

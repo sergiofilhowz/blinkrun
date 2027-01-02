@@ -134,6 +134,12 @@ def pull():
             if os.path.getmtime(only) * 1e9 <= (sent(name) or 0) + 1e6:
                 os.unlink(only)
         files = sorted(os.listdir(came))
+        if not files:  # seen once, after a question was sent twice within a minute: it isn't an answer, and nobody would ask it again
+            there("rm -rf 'out/{0}' 'out/{0}.part' 'out/{0}.whole'".format(name))
+            if how != "part" and os.path.exists(os.path.join(Q, name, ".sent")):
+                os.unlink(os.path.join(Q, name, ".sent"))
+            say("%s came back with nothing in it and goes again" % name)
+            continue
         put(name, came, (sent(name) or time.time_ns()) - (how == "part"))  # the rest of it is still on its way
         there(("rm -f 'out/{0}.part'" if how == "part" else "rm -rf 'out/{0}' 'out/{0}.part' 'out/{0}.whole'").format(name))
         bad = os.path.join(Q, name, "answer/failed.txt")

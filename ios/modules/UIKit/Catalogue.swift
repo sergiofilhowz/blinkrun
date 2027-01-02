@@ -34,7 +34,7 @@ import Foundation
             }
             let kind = String(n[n.index(after: dot)...]), key = kind + ":" + before + n[..<dot]
             if kind == "spriteatlas" { take(f + "/" + n, before); continue }
-            if ["imageset", "colorset", "dataset", "symbolset"].contains(kind), places[key] == nil { places[key] = f + "/" + n }
+            if ["imageset", "colorset", "dataset", "symbolset", "appiconset"].contains(kind), places[key] == nil { places[key] = f + "/" + n }
         }
     }
     private static func read(_ f: String) -> [String: Any] { FileManager.default.contents(atPath: f + "/Contents.json").flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] } ?? [:] }
@@ -65,6 +65,14 @@ import Foundation
             pictures[name] = .some(p)
             return p
         }
+    }
+    /// What the app shows itself by on the home screen, in the light
+    var icon: UIImage? {
+        let all = places.filter { $0.key.hasPrefix("appiconset:") }
+        guard let f = all["appiconset:AppIcon"] ?? all.min(by: { $0.key < $1.key })?.value else { return nil }
+        func large(_ e: [String: Any]) -> Double { (e["size"] as? String).flatMap { Double($0.prefix { $0 != "x" }) } ?? 0 }
+        let some = (Self.read(f)["images"] as? [[String: Any]] ?? []).filter { $0["filename"] != nil && $0["appearances"] == nil && ["universal", "iphone", "ios-marketing"].contains($0["idiom"] as? String ?? "") }
+        return some.max { large($0) < large($1) }.flatMap { $0["filename"] as? String }.flatMap { FileManager.default.contents(atPath: f + "/" + $0) }.flatMap { UIImage(data: $0) }
     }
     private func set(_ f: String) -> UIImage? {
         let all = Self.read(f), says = all["properties"] as? [String: Any] ?? [:], way = says["template-rendering-intent"] as? String

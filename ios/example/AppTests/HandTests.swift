@@ -265,7 +265,7 @@ import XCTest
     func testTheKeysAsATestFindsThem() {
         let f = UITextField(frame: CGRect(x: 20, y: 100, width: 200, height: 40))
         window.rootViewController!.view.addSubview(f)
-        func tree() -> [(depth: Int, kind: Kind, label: String, frame: CGRect)] { f.resignFirstResponder(); f.becomeFirstResponder(); window.layoutIfNeeded(); return Asked.tree() }
+        func tree() -> [(depth: Int, kind: Kind, label: String, frame: CGRect, name: String, value: String)] { f.resignFirstResponder(); f.becomeFirstResponder(); window.layoutIfNeeded(); return Asked.tree() }
         defer { f.resignFirstResponder() }
         var all = tree()
         XCTAssertEqual(all.filter { $0.kind == .window || $0.kind == .keyboard }.map(\.kind).suffix(3), [.window, .window, .keyboard])

@@ -194,6 +194,8 @@ final class _Question {
         case .constant(let v):
             if let v, !(v is String), let all = list(v) { let g = _Got.many(all.map { _Kept(loose: $0) }); return Ask(read: { _ in g }, type: .undefinedAttributeType, fixed: g) }
             if let d = v as? NSEntityDescription { return fixed(.text(d.name ?? "")) }
+            // A database makes a number of a text that is compared with one.
+            if let s = v as? String, let like, like.rawValue >= 100, like.rawValue < 700, !(store?._isMemory ?? true), let n = Double(s) { return fixed(Int64(s).map { .whole($0) } ?? .real(n)) }
             return fixed(_Kept(loose: v))
         case .object: return Ask(read: { .one($0.key) }, type: .objectIDAttributeType, fixed: nil)
         case .variable(let n):
@@ -295,7 +297,6 @@ final class _Question {
     // MARK: Whether it is so: 1, 0, or -1 where a database says that it doesn't know
 
     func test(_ p: NSPredicate, _ e: NSEntityDescription, _ bound: Bound = [:]) -> Test {
-        let p = p._itself
         if let v = p._value { return { _ in v ? 1 : 0 } }
         if let s = p._says {
             do { let t = try _Inquiry(self).test(s, e); return { t($0) ? 1 : 0 } } catch { fatalError("Unsupported predicate \(p)") }
@@ -316,10 +317,9 @@ final class _Question {
     }
     private func compared(_ c: NSComparisonPredicate, _ e: NSEntityDescription, _ bound: Bound) -> Test {
         let l = ask(c.leftExpression, e, bound, nil), r = ask(c.rightExpression, e, bound, l.type)
-        let holds = judge(c, l, r)
+        // A store knows nothing of what compares with nothing, unless it is asked for that.
+        let knows = !(store?._isMemory ?? true), holds = judge(c, l, r, knows)
         func flat(_ g: _Got) -> [_Kept] { switch g { case .one(let k): [k]; case .many(let m): m; case .whos(let w): w.map(\.key) } }
-        // A store knows nothing of what compares with nothing.
-        let knows = !(store?._isMemory ?? true)
         switch c.comparisonPredicateModifier {
         case .any: return { w in flat(l.read(w)).contains { holds(.one($0), r.read(w)) == 1 } ? 1 : 0 }
         case .all: return { w in flat(l.read(w)).allSatisfy { holds(.one($0), r.read(w)) == 1 } ? 1 : 0 }
@@ -327,7 +327,9 @@ final class _Question {
             return { w in let x = l.read(w), t = holds(x, r.read(w)); return t < 0 && !knows ? 0 : t }
         }
     }
-    private func judge(_ c: NSComparisonPredicate, _ l: Ask, _ r: Ask) -> (_Got, _Got) -> Int {
+    private func judge(_ c: NSComparisonPredicate, _ l: Ask, _ r: Ask, _ knows: Bool) -> (_Got, _Got) -> Int {
+        func isNone(_ a: Ask) -> Bool { if case .one(let k)? = a.fixed { return k.isNone }; return false }
+        let isNil = isNone(l) || isNone(r)
         let o = c.options, folds = !o.isDisjoint(with: [.caseInsensitive, .diacriticInsensitive])
         func fold(_ s: String) -> String {
             if s.utf8.allSatisfy({ $0 < 128 }) { return o.contains(.caseInsensitive) ? s.lowercased() : s }
@@ -355,7 +357,7 @@ final class _Question {
             switch (a, b) {
             case (.one(let x), .one(let y)):
                 let y = ready ?? folded(y)
-                if x.isNone || y.isNone { return x.isNone && y.isNone ? 1 : y.isNone ? 0 : -1 }
+                if x.isNone || y.isNone { return isNil || !knows ? x.isNone && y.isNone ? 1 : 0 : -1 }
                 return _Kept.equal(folded(x), y) ? 1 : 0
             case (.many(let x), .many(let y)): return Set(x) == Set(y) ? 1 : 0
             case (.whos(let x), .many(let y)): return Set(x.map(\.key)) == Set(y) ? 1 : 0
@@ -366,7 +368,7 @@ final class _Question {
         }
         switch c.predicateOperatorType {
         case .equalTo: return same
-        case .notEqualTo: return { a, b in let r = same(a, b); return r < 0 ? 1 : 1 - r }
+        case .notEqualTo: return { a, b in let r = same(a, b); return r < 0 ? -1 : 1 - r }
         case .lessThan: return order { $0 < 0 }
         case .lessThanOrEqualTo: return order { $0 <= 0 }
         case .greaterThan: return order { $0 > 0 }
@@ -374,7 +376,7 @@ final class _Question {
         case .beginsWith: return text { $0.hasPrefix($1) }
         case .endsWith: return text { $0.hasSuffix($1) }
         case .contains:
-            let t = text { $1.isEmpty || $0.contains($1) }
+            let t = text { !$1.isEmpty && $0.contains($1) }
             return { a, b in
                 switch a {
                 case .one: return t(a, b)

@@ -439,7 +439,26 @@ public func CTTypesetterSuggestClusterBreakWithOffset(_ t: CTTypesetter, _ start
 @_foreign public enum CTWritingDirection: Int8, Sendable { case natural = -1, leftToRight, rightToLeft }
 @_foreign public enum CTParagraphStyleSpecifier: UInt32, Sendable { case alignment, firstLineHeadIndent, headIndent, tailIndent, tabStops, defaultTabInterval, lineBreakMode, lineHeightMultiple, maximumLineHeight, minimumLineHeight, lineSpacing, paragraphSpacing, paragraphSpacingBefore, baseWritingDirection }
 @_foreign public struct CTParagraphStyleSetting { public var spec: CTParagraphStyleSpecifier, valueSize: Int, value: UnsafeRawPointer; public init(spec: CTParagraphStyleSpecifier, valueSize: Int, value: UnsafeRawPointer) { (self.spec, self.valueSize, self.value) = (spec, valueSize, value) } }
-public final class CTParagraphStyle: @unchecked Sendable { public let settings: [CTParagraphStyleSpecifier: Data]; let stops: [CTTextTab]?; init(_ s: [CTParagraphStyleSpecifier: Data], _ tabs: [CTTextTab]?) { (settings, stops) = (s, tabs) } }
+public final class CTParagraphStyle: _CFKind, @unchecked Sendable { public var _cfType: CFTypeID { 301 }; public let settings: [CTParagraphStyleSpecifier: Data]; let stops: [CTTextTab]?; init(_ s: [CTParagraphStyleSpecifier: Data], _ tabs: [CTTextTab]?) { (settings, stops) = (s, tabs) } }
+public func CTParagraphStyleGetTypeID() -> CFTypeID { 301 }
+/// What it was made with, or how it is where nobody said; false where there is less room than it takes.
+public func CTParagraphStyleGetValueForSpecifier(_ p: CTParagraphStyle, _ s: CTParagraphStyleSpecifier, _ room: Int, _ value: UnsafeMutableRawPointer) -> Bool {
+    if s == .tabStops {
+        guard room >= MemoryLayout<CFArray>.size else { return false }
+        value.storeBytes(of: Unmanaged.passRetained((p.stops ?? []) as NSArray).toOpaque(), as: UnsafeMutableRawPointer.self)
+        return true
+    }
+    let plain: Data = switch s {
+    case .alignment: Data([CTTextAlignment.natural.rawValue])
+    case .lineBreakMode: Data([CTLineBreakMode.byWordWrapping.rawValue])
+    case .baseWritingDirection: Data([0xFF])
+    default: Data(count: 8)
+    }
+    let d = p.settings[s] ?? plain
+    guard room >= d.count else { return false }
+    d.withUnsafeBytes { value.copyMemory(from: $0.baseAddress!, byteCount: d.count) }
+    return true
+}
 public func CTParagraphStyleCreate(_ s: UnsafePointer<CTParagraphStyleSetting>?, _ n: Int) -> CTParagraphStyle {
     let all = UnsafeBufferPointer(start: s, count: n)
     return CTParagraphStyle(Dictionary(all.map { ($0.spec, Data(bytes: $0.value, count: $0.valueSize)) }) { $1 }, all.first { $0.spec == .tabStops }.map { ($0.value.load(as: CFArray.self) as NSArray).compactMap { $0 as? CTTextTab } })

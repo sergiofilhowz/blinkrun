@@ -322,6 +322,8 @@ pub struct Solver {
     vars_in: Reach,
     // Nothing was found with literals as what they are by themselves: other types are tried too.
     loose: bool,
+    // Whether there is a `+` with a list that is written
+    sums: bool,
     // The nodes of what is written to
     places: List<u32>,
     // A way that leaves some parameter of a generic open isn't taken.
@@ -414,6 +416,7 @@ pub fn Solver.new(base: u32) Solver {
         cons_in: EVERYWHERE,
         vars_in: EVERYWHERE,
         loose: false,
+        sums: false,
         places: List<u32>.new(),
         firm: false,
         ways: List<u32>.new(),
@@ -465,7 +468,7 @@ const SC_FORCED: u32 = 42
 
 const SC_USER: u32 = 38
 
-const SC_FUNCTION: u32 = 34
+pub const SC_FUNCTION: u32 = 34
 
 const SC_LITERAL: u32 = 29
 
@@ -1207,6 +1210,7 @@ fn (w: mut Program)->run(con: u32) bool {
                 w.s.cons[usize(con)].done = false
                 w.s.cons[usize(con)].queued = true
                 w.s.work->insert_at(0, con)
+                w->wait_on(con, a)
                 return true
             }
             if w.types.kind(a) == Kd.Var && w.types.kind(b) == Kd.Var && w.info(a).kind == V_PLAIN {

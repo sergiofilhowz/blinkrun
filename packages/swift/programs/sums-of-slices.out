@@ -1,0 +1,11 @@
+[50, 52, 13, 10] 0 ArraySlice<UInt8>
+[13, 10, 50, 52] 0 ArraySlice<UInt8>
+[50, 52, 13, 10, 49] 0 ArraySlice<UInt8>
+[1, 50, 52, 13, 50, 2] 0 ArraySlice<UInt8>
+[50, 13, 49] 0 ArraySlice<UInt8>
+[50, 52, 13, 10, 49, 1, 2]
+[[50, 52, 13, 10], [], [1, 50, 3]]
+true
+Array<UInt8> [50, 1, 51]
+[1, 49, 2]
+exit 0

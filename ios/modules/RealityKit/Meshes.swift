@@ -42,16 +42,23 @@ public struct MeshDescriptor: Sendable {
 
 @MainActor @preconcurrency public final class MeshResource: Resource, Equatable {
     /// A surface as SceneKit has it, one element for each material
-    private(set) var shape: SCNGeometry
-    public private(set) var bounds: BoundingBox
+    private(set) var shape: SCNGeometry { get { look(); return drawn } set { drawn = newValue } }
+    private var drawn: SCNGeometry, seen = 0
+    /// Whose memory it shows
+    public private(set) var lowLevelMesh: LowLevelMesh?
+    private func look() { if let m = lowLevelMesh, m.changes != seen { (seen, drawn, room) = (m.changes, m.shape, m.room) } }
+    init(low m: LowLevelMesh) { (drawn, lowLevelMesh, seen, room, expectedMaterialCount) = (m.shape, m, m.changes, m.room, (m.parts.map(\.materialIndex).max() ?? 0) + 1) }
+    public func replace(with m: LowLevelMesh) throws { take(MeshResource(low: m)) }
+    private var room: BoundingBox
+    public private(set) var bounds: BoundingBox { get { look(); return room } set { room = newValue } }
     public private(set) var expectedMaterialCount: Int
     private(set) var joints: [String] = [], stands: [Transform] = []
     public nonisolated static func == (a: MeshResource, b: MeshResource) -> Bool { a === b }
 
     init(_ g: SCNGeometry, at p: SIMD3<Float> = SIMD3(), count: Int = 1) {
         let b = g.boundingBox
-        shape = g
-        bounds = BoundingBox(min: SIMD3(Float(b.min.x), Float(b.min.y), Float(b.min.z)), max: SIMD3(Float(b.max.x), Float(b.max.y), Float(b.max.z)))
+        drawn = g
+        room = BoundingBox(min: SIMD3(Float(b.min.x), Float(b.min.y), Float(b.min.z)), max: SIMD3(Float(b.max.x), Float(b.max.y), Float(b.max.z)))
         expectedMaterialCount = count
     }
 
@@ -148,6 +155,8 @@ public struct MeshDescriptor: Sendable {
     static func drawn(_ p: CGPath, _ o: ShapeExtrusionOptions) -> MeshResource {
         guard case .linear(let d) = o.extrusionMethod else { unready("an outline of RealityKit's that is drawn along a way") }
         if o.chamferRadius > 0 { unready("an outline of RealityKit's with cut edges") }
+        let m = o.materialAssignment
+        if [m.front, m.back, m.extrusion, m.frontChamfer, m.backChamfer].contains(where: { $0 != 0 }) { unready("an outline of RealityKit's with several materials") }
         return MeshResource(SCNShape(path: UIBezierPath(cgPath: p), extrusionDepth: CGFloat(d)))
     }
     // MARK: Its numbers
@@ -213,7 +222,7 @@ public struct MeshDescriptor: Sendable {
     public convenience init(from c: Contents) async throws { let m = try Self.generate(from: c); self.init(m.shape, count: m.expectedMaterialCount) }
     public func replace(with c: Contents) throws { take(try Self.generate(from: c)) }
     public func replace(with all: [MeshDescriptor]) throws { take(try Self.generate(from: all)) }
-    private func take(_ m: MeshResource) { (shape, bounds, expectedMaterialCount, known) = (m.shape, m.bounds, m.expectedMaterialCount, nil); Systems.stir() }
+    private func take(_ m: MeshResource) { (shape, bounds, expectedMaterialCount, known, lowLevelMesh, seen) = (m.shape, m.bounds, m.expectedMaterialCount, nil, m.lowLevelMesh, m.seen); Systems.stir() }
 
     /// The corners of its triangles, three by three
     var triangles: [SIMD3<Float>] {

@@ -10,8 +10,8 @@ import CoreGraphics
 
     private static let ones: [CGFloat] = [49, 50, 51, 52, 54, 56, 59, 68, 80, 96, 112, 124], pairs: [CGFloat] = [49, 50, 51, 52, 54, 56, 59, 59, 66, 80, 92, 104]
     /// A row with a line of words, and one with a name before what it is called
-    var one: CGFloat { Self.ones[i] }
-    var pair: CGFloat { Self.pairs[i] }
+    var one: CGFloat { Self.ones[i] + UIFont.room(.body, size: points) }
+    var pair: CGFloat { Self.pairs[i] + UIFont.room(.body, size: points) }
     /// What is over and under words of more than one line, all in all: by the size of their letters
     private static let folds: [(CGFloat, CGFloat)] = [(12, 17.6), (13, 19), (14, 20), (15, 21), (16, 68 / 3.0), (17, 71 / 3.0), (19, 25), (21, 83 / 3.0), (23, 91 / 3.0), (28, 35), (33, 41), (38, 47), (40, 49), (44, 53.5), (47, 57.3), (53, 190 / 3.0)]
     static func fold(_ p: CGFloat) -> CGFloat {

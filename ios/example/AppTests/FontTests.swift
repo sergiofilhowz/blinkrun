@@ -23,6 +23,19 @@ final class FontTests: XCTestCase {
         for (a, b) in zip(got, want) { XCTAssertEqual(a, b, accuracy: 0.02, file: file, line: at) }
     }
 
+    func testAParagraphSaysHowItWasMade() {
+        var way = CTTextAlignment.right, before: CGFloat = 7, more: CGFloat = 0, width = CTTextAlignment.left
+        let p = withUnsafePointer(to: &way) { a in withUnsafePointer(to: &before) { b in
+            CTParagraphStyleCreate([CTParagraphStyleSetting(spec: .alignment, valueSize: MemoryLayout<CTTextAlignment>.size, value: a), CTParagraphStyleSetting(spec: .paragraphSpacingBefore, valueSize: 8, value: b)], 2)
+        } }
+        XCTAssertTrue(CTParagraphStyleGetValueForSpecifier(p, .paragraphSpacingBefore, 8, &more))
+        XCTAssertEqual(more, 7)
+        XCTAssertTrue(CTParagraphStyleGetValueForSpecifier(p, .lineSpacing, 8, &more))
+        XCTAssertEqual(more, 0)
+        XCTAssertTrue(CTParagraphStyleGetValueForSpecifier(p, .alignment, MemoryLayout<CTTextAlignment>.size, &width))
+        XCTAssertEqual(width, .right)
+        XCTAssertFalse(CTParagraphStyleGetValueForSpecifier(p, .paragraphSpacingBefore, 4, &more))
+    }
     func testFontsAreFoundByTheirNames() throws {
         for (name, found) in [("Helvetica", "Helvetica"), ("helvetica", "Helvetica"), ("Helvetica Bold", "Helvetica-Bold"), ("Avenir Next", "AvenirNext-Regular"), ("Times", "TimesNewRomanPSMT"), ("Georgia-BoldItalic", "Georgia-BoldItalic")] {
             XCTAssertEqual(UIFont(name: name, size: 17)?.fontName, found, name)

@@ -77,7 +77,7 @@ extension CTFont: SizedFont {
     private var isWide: Bool { if let face { return face.isWide }; guard let i = file?.glyphs[0x69], let m = file?.glyphs[0x4D], let cut else { return false }; return cut.width(i) == cut.width(m) }
 
     /// The shapes of glyphs, y up, at the font's size. Those of the system's font are our letters', as wide as its own; an emoji has none.
-    func outlines(_ all: [CGGlyph]) -> [CGPath] {
+    @_spi(Modules) public func outlines(_ all: [CGGlyph]) -> [CGPath] {
         file != nil ? DisplayList.outlines(self, size: size, all) : DisplayList.outlines(self, size: size, all.map { Clusters.text($0) == nil ? $0 : 0x20 }, wide: all.map { advance(ofGlyph: $0) })
     }
     /// How wide a letter with all that belongs to it is.

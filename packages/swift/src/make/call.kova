@@ -292,6 +292,8 @@ pub struct Request {
     pub self_type: u32,
     // No one overrides it: `super.f()`
     pub above: bool,
+    // Just this one, whatever was put in its place
+    pub itself: bool,
     // Ends before this one stay
     pub mark: u32,
     // `pack` with those marked that the function is to be made for what is in them, or 0
@@ -304,6 +306,7 @@ fn Request.of(decl: u32, pack: u32, self_type: u32, mark: u32) Request {
         pack: pack,
         self_type: self_type,
         above: false,
+        itself: false,
         mark: mark,
         open: 0,
     }
@@ -458,7 +461,7 @@ fn (m: mut Maker)->call_body(
     if d.kind == lang::Dk.Subscript {
         kind = Ik.Getter
     }
-    if !r.above && m->may_be_overridden(r.decl) {
+    if m->is_looked_up(r) {
         return m->call_overridden(r, own args, self, result, how, kind)
     }
     if m->is_inlined(r.decl) {
@@ -717,6 +720,9 @@ pub fn (m: mut Maker)->cell(question: u32) u64 {
     raw::set64(at, 1)
     raw::set64(at + 8, 0)
     raw::set64(at + 16, u64(question))
+    if m.exchange.on {
+        m.exchange.cells->push(at)
+    }
     return at
 }
 
@@ -980,7 +986,14 @@ fn (m: mut Maker)->call_overridden(
     let one: Val = m->loaded(self)
     list->push(one.v[0])
     var word: u32 = one.v[0]
-    if m.kind_of(self.type) != lang::Kd.Meta {
+    if r.above {
+        // Of the class above, as far as anybody put something there
+        var above: u32 = r.self_type
+        if above == 0 {
+            above = m->self_of(r.decl, r.pack)
+        }
+        word = m.c->number(i64.wrap(m->info(m->plain_type(above))))
+    } else if m.kind_of(self.type) != lang::Kd.Meta {
         word = m->class_word(one.v[0])
     }
     let q: u32 = m->question(Question{ kind: ask, decl: r.decl, pack: r.pack, type: r.self_type })
@@ -992,7 +1005,13 @@ fn (m: mut Maker)->call_overridden(
 fn (m: mut Maker)->may_be_overridden(decl: u32) bool {
     let d: lang::Decl = m.w.decl(decl)
     let holder: u32 = m.w.holder(decl)
-    if holder == 0 || (d.flags & lang::D_FINAL) != 0 || d.kind == lang::Dk.Init {
+    if holder == 0 || d.kind == lang::Dk.Init {
+        return false
+    }
+    if m->goes_by_name(decl) {
+        return true
+    }
+    if (d.flags & lang::D_FINAL) != 0 {
         return false
     }
     let subject: u32 = m.w.subject(holder)
@@ -1414,19 +1433,34 @@ fn (m: mut Maker)->answers(one: u32, asked: u32, pack: u32, type: u32, holder: u
     let subject: u32 = m.w.subject(m.w.holder(one))
     let shared: bool = m.w.decl(subject).kind == lang::Dk.Protocol
     if shared {
-        args->push(type)
+        args->push(holder)
     } else if !beside {
         args->append(m.w.types.list_of(holder))
     }
     let place: u32 = d.parent
+    // What `Self` is in it
+    var stands: u32 = type
     if m.w.decl(place).kind == lang::Dk.Extension {
         let of: u32 = m.w->generics_of(place)
         if m.w.generics[usize(of)].owner == place {
-            let around: u32 = m.w.types->make(lang::Kd.Pack, 0, args)
+            var around: u32 = m.w.types->make(lang::Kd.Pack, 0, args)
             if !m.w->requirements_hold(of, around, lang::NO_GENERICS) {
-                return none
+                // `where Iterator == IndexingIterator<Self>` holds for the class that conforms, and
+                // one under it has just that.
+                if !shared || holder == type {
+                    return none
+                }
+                args[0] = holder
+                around = m.w.types->make(lang::Kd.Pack, 0, args)
+                if !m.w->requirements_hold(of, around, lang::NO_GENERICS) {
+                    return none
+                }
+                stands = holder
             }
         }
+    }
+    if shared {
+        args[0] = type
     }
     let first: usize = args.len()
     let count: usize = m.w.generics[usize(g)].all.len()
@@ -1453,7 +1487,7 @@ fn (m: mut Maker)->answers(one: u32, asked: u32, pack: u32, type: u32, holder: u
             return none
         }
         if shared {
-            args[0] = type
+            args[0] = stands
         }
     }
     for i in first..<count {
@@ -1465,7 +1499,57 @@ fn (m: mut Maker)->answers(one: u32, asked: u32, pack: u32, type: u32, holder: u
     if count > first && !m.w->requirements_hold(g, made, lang::NO_GENERICS) {
         return none
     }
+    if count > first && m->asks_more(one, asked, pack, type, args[0..<first]) {
+        return none
+    }
     return Found{ decl: one, pack: made, type: type }
+}
+
+// Whether `one` asks something of its own parameters that `asked` doesn't say of those that it is
+// for: `put<T: Coding & Unboxed>` isn't `put<T: Coding>`, also where the `T` at hand is both.
+fn (m: mut Maker)->asks_more(one: u32, asked: u32, pack: u32, type: u32, around: []u32) bool {
+    let scope: u32 = m.w->generics_of(asked)
+    if scope <= lang::NO_GENERICS || m.w.generics[usize(scope)].owner != asked {
+        return false
+    }
+    var open: List<u32> = m.w.types.list_of(pack).clone()
+    let all: List<u32> = m.w.generics[usize(scope)].all.clone()
+    for i in usize(m.w.generics[usize(scope)].count_around)..<math::min(all.len(), open.len()) {
+        if (m.w.decl(all[i]).flags & lang::D_PACK) != 0 {
+            return false
+        }
+        open[i] = m.w.types->make(lang::Kd.Param, all[i], [])
+    }
+    let type_asked: u32 = m.w->type_of(asked)
+    if m.w.types.has(type_asked, lang::HAS_MEMBER | lang::HAS_OPAQUE) {
+        return false
+    }
+    let free: u32 = m.w.types->make(lang::Kd.Pack, 0, open)
+    let wanted: u32 = m->type_with(type_asked, scope, free, type)
+    let g: u32 = m.w->generics_of(one)
+    var args = List<u32>.from(around)
+    for _ in around.len()..<m.w.generics[usize(g)].all.len() {
+        args->push(0)
+    }
+    if !m->matches(m.w->type_of(one), wanted, g, mut args, type, 0) {
+        return false
+    }
+    for i in 0..<m.w.generics[usize(g)].requirements.len() {
+        let r: lang::Requirement = m.w.generics[usize(g)].requirements[i]
+        if r.kind != lang::Rk.Conforms || m.w.types.kind(r.a) != lang::Kd.Param {
+            continue
+        }
+        for k in around.len()..<args.len() {
+            let is_it: bool = m.w.generics[usize(g)].all[k] == m.w.types.at(r.a).a
+            if !is_it || args[k] == 0 || m.w.types.kind(args[k]) != lang::Kd.Param {
+                continue
+            }
+            if m.w->conformance(args[k], r.b, scope) == 0 {
+                return true
+            }
+        }
+    }
+    return false
 }
 
 // Whether the type `a`, which has the parameters of `g` in it, is `b` for some arguments; those

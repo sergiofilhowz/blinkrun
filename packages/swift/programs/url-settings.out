@@ -1,0 +1,47 @@
+same: true hash true ns true ns hash true description http://a.test/b debug http://a.test/b
+http3: false hash true ns false ns hash true description http://a.test/b debug http://a.test/b
+dns: false hash true ns false ns hash true description http://a.test/b debug http://a.test/b
+partition: true hash true ns true ns hash true description http://a.test/b debug http://a.test/b
+dnssec: false hash true ns false ns hash true description http://a.test/b debug http://a.test/b
+timeout: true hash true ns true ns hash true description http://a.test/b debug http://a.test/b
+policy: false hash false ns false ns hash false description http://a.test/b debug http://a.test/b
+main: false hash true ns false ns hash true description http://a.test/b debug http://a.test/b
+service: true hash true ns true ns hash true description http://a.test/b debug http://a.test/b
+cellular: false hash true ns false ns hash true description http://a.test/b debug http://a.test/b
+expensive: false hash true ns false ns hash true description http://a.test/b debug http://a.test/b
+constrained: false hash true ns false ns hash true description http://a.test/b debug http://a.test/b
+cookies: false hash true ns false ns hash true description http://a.test/b debug http://a.test/b
+pipelining: true hash true ns true ns hash true description http://a.test/b debug http://a.test/b
+attribution: false hash true ns false ns hash true description http://a.test/b debug http://a.test/b
+method: false hash true ns false ns hash true description http://a.test/b debug http://a.test/b
+method in small letters: true hash true ns true ns hash true description http://a.test/b debug http://a.test/b
+field: false hash true ns false ns hash true description http://a.test/b debug http://a.test/b
+body: true hash true ns true ns hash true description http://a.test/b debug http://a.test/b
+stream: false hash true ns false ns hash true description http://a.test/b debug http://a.test/b
+first values false false nil false false 0 0
+first nil -1 -1 true
+session <__NSURLSessionLocal: 0x> debug <__NSURLSessionLocal: 0x> says Optional("my session")
+task LocalDataTask <ID>.<1> debug LocalDataTask <ID>.<1> says Optional("my task")
+error LocalDataTask <ID>.<2>
+below zero -5 -7
+with a length: before 100 0 0.0 0 0
+  after 100 100 1.0 100 100 0 1000 200
+without one: before 100 0 0.0 0 0
+  after 100 100 1.0 -1 100 0 1000 200
+without one or a guess: before 100 0 0.0 0 0
+  after 100 100 1.0 -1 100 0 -1 -1
+upload: before 100 0
+  after 100 100 300 300
+classic in parts, small: response, data 10, data 10, data 10, data 10, completed nil
+classic in parts, middling: response, data 10000, data 10000, data 10000, data 10000, completed nil
+classic whole, small: response, data 10, data 10, data 10, data 10, completed nil
+classic whole, middling: response, data 10000, data 10000, data 10000, data 10000, completed nil
+new in parts, small: response, data 10, data 10, data 10, data 10, completed nil
+new in parts, middling: response, data 10000, data 10000, data 10000, data 10000, completed nil
+new whole, small: response, data 10, data 10, data 10, data 10, completed nil
+new whole, middling: response, data 10000, data 10000, data 10000, data 10000, completed nil
+40
+copied true true Optional("p")
+archived true true Optional("p")
+response, data 10, data 10, data 10, data 10, data 10, data 10, completed nil
+exit 0

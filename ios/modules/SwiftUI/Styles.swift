@@ -19,7 +19,7 @@ final class StyledNode<S>: OneNode {
 }
 extension EnvironmentValues {
     /// Those of a kind of control that are said one in the other: the nearest is first.
-    static let nested: Set<String> = ["buttonStyle", "labelStyle", "toggleStyle", "progressViewStyle", "disclosureGroupStyle", "labeledContentStyle", "menuStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle"]
+    static let nested: Set<String> = ["buttonStyle", "labelStyle", "toggleStyle", "progressViewStyle", "disclosureGroupStyle", "labeledContentStyle", "menuStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle", "arrangementViewStyle"]
     /// What a style makes doesn't know of it.
     mutating func step(out kind: String) { let rest = (told[kind] ?? []).dropFirst(); self[told: kind] = rest.isEmpty ? nil : Array(rest) }
 }
@@ -44,7 +44,7 @@ extension Toggle where Label == SwiftUI.Label<Text, Image> {
     public nonisolated init<C: RandomAccessCollection>(_ k: LocalizedStringKey, systemImage: String, sources: C, isOn: KeyPath<C.Element, Binding<Bool>>) { self.init(sources: sources, isOn: isOn) { SwiftUI.Label(k, systemImage: systemImage) } }
     @_disfavoredOverload public nonisolated init<S: StringProtocol, C: RandomAccessCollection>(_ s: S, systemImage: String, sources: C, isOn: KeyPath<C.Element, Binding<Bool>>) { self.init(sources: sources, isOn: isOn) { SwiftUI.Label(s, systemImage: systemImage) } }
 }
-extension ProgressView where Label == ProgressViewStyleConfiguration.Label, Now == ProgressViewStyleConfiguration.CurrentValueLabel {
+extension ProgressView where Label == ProgressViewStyleConfiguration.Label, CurrentValueLabel == ProgressViewStyleConfiguration.CurrentValueLabel {
     public nonisolated init(_ c: ProgressViewStyleConfiguration) { (value, total, label, now) = (c.fractionCompleted, 1, c.label, c.currentValueLabel) }
 }
 extension LabeledContent where Label == LabeledContentStyleConfiguration.Label, Content == LabeledContentStyleConfiguration.Content { public nonisolated init(_ c: LabeledContentStyleConfiguration) { self.init { c.content } label: { c.label } } }
