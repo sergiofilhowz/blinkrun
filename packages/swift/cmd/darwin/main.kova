@@ -109,8 +109,8 @@ fn headers(io: std::Io) List<String>!std::IoError {
 
 // Whether who imports a module has the name by it. All of `Swift` and of `__C` is for everybody,
 // and says nothing of it.
-fn is_seen(p: lang::Program, module: u32, name: u32, all: bool) bool {
-    var at: u32 = p.global_named(module, name)
+fn is_seen(p: mut lang::Program, module: u32, name: u32, all: bool) bool {
+    var at: u32 = p->global_named(module, name)
     for at != 0 {
         if all || u32(p.decl(at).access) >= lang::ACCESS_PACKAGE {
             return true
@@ -160,7 +160,7 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
         let atom: u32 = p.p.atoms->intern(name.bytes())
         var known = false
         for m in modules {
-            known = known || is_seen(p, m, atom, m != darwin)
+            known = known || is_seen(mut p, m, atom, m != darwin)
         }
         if !known {
             by->put(one[0].clone(), "${by.get(one[0]) ?? one[0]} ${name}")

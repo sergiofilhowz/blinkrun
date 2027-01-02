@@ -641,7 +641,7 @@ fn (r: mut Runner)->opener_of(info: u64, module: String, name: String) u64 {
     pack->push(r.m.w.types.result(type))
     let holder: u32 = r.m.w->module_named(module)
     let atom: u32 = r.m.w.p.atoms->intern("${name}${count}".bytes())
-    let decl: u32 = r.m.w.global_named(holder, atom)
+    let decl: u32 = r.m.w->global_named(holder, atom)
     if decl == 0 {
         return 0
     }

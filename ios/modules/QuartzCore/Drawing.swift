@@ -208,7 +208,7 @@ extension CALayer {
         if masksToBounds { list.save(); if cut { list.clip(.rect(bounds), smooth: false) }; list.clip(outline, smooth: smooth) }
         func inside(_ l: DisplayList) {
             if each < 1 { l.layer(opacity: each) }
-            paint(into: l, scale: scale)
+            l.kept(fine: contentsScale) { paint(into: l, scale: scale) }
             if each < 1 { l.restore() }
         }
         if let around { around(self, list) { inside($0); writeLayers(into: $0, scale: scale, under: nil) } } else {

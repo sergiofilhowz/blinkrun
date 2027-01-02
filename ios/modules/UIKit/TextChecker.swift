@@ -92,6 +92,9 @@ private struct Words {
     open class func unlearnWord(_ word: String) { learned.removeAll { $0 == word } }
     open func ignoreWord(_ wordToIgnore: String) { if !ignored.contains(wordToIgnore) { ignored.append(wordToIgnore) } }
     open var ignoredWords: [String]? { get { ignored } set { ignored = newValue ?? [] } }
+    /// Nothing here knows a language's grammar.
+    open func requestGrammarChecking(of string: String, range: NSRange, waitForAllResults: Bool, completionHandler: (([NSTextCheckingResult]) -> Void)? = nil) { unready("the grammar of a sentence (UITextChecker.requestGrammarChecking)") }
+    open func ignoreGrammarRange(_ range: NSRange, inSentence: String) { unready("the grammar of a sentence (UITextChecker.ignoreGrammarRange)") }
 
     private func knows(_ language: String) -> Bool {
         let plain = language.replacingOccurrences(of: "-", with: "_")

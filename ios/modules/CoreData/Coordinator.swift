@@ -25,8 +25,20 @@ open class NSPersistentStore: NSObject, @unchecked Sendable {
     open var type: String { _type }
     final var _type: String
     open var isReadOnly: Bool
-    open var metadata: [String: Any]! { get { _shelf.map { _about($0) } ?? [:] } set { if let _shelf { _shelf.metadata = (newValue ?? [:]).filter { ![NSStoreTypeKey, NSStoreUUIDKey].contains($0.key) }; if let id = newValue?[NSStoreUUIDKey] as? String, id != identifier { identifier = id } else { try? _shelf.writeMeta() } } } }
+    /// What an app says of a file is in it after the next save that writes something, and with that.
+    open var metadata: [String: Any]! {
+        get { _shelf.map { _about($0) } ?? [:] }
+        set {
+            guard let _shelf else { return }
+            let new = (newValue ?? [:]).filter { ![NSStoreTypeKey, NSStoreUUIDKey].contains($0.key) }
+            if _shelf.isMemory { _shelf.metadata = new } else { _untold = new }
+            if let id = newValue?[NSStoreUUIDKey] as? String, id != identifier { identifier = id }
+        }
+    }
+    final var _untold: [String: Any]?
     final var _shelf: _Shelf?
+    final let _older = _Older()
+    private(set) final var _bit: UInt32 = 0
     final let _base: Int32
     /// The entities of the model by their numbers in the store
     final let _entities: [NSEntityDescription?]
@@ -70,16 +82,17 @@ open class NSPersistentStore: NSObject, @unchecked Sendable {
         super.init()
         if url == nil, _isMemory { url = URL(string: "memory://\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))") }
         if _isOn(o?[NSPersistentHistoryTrackingKey]) { s.tracks = true }
+        _bit = s.joins(self)
     }
-    final func _about(_ s: _Shelf) -> [String: Any] { Self._about(s, type) }
+    final func _about(_ s: _Shelf) -> [String: Any] { Self._about(s, type, _untold) }
     /// Inside of what is Objective-C's all of it is so.
-    static func _about(_ s: _Shelf, _ type: String) -> [String: Any] {
-        var all = s.metadata
+    static func _about(_ s: _Shelf, _ type: String, _ untold: [String: Any]? = nil) -> [String: Any] {
+        var all = untold ?? s.metadata
         (all[NSStoreTypeKey], all[NSStoreUUIDKey]) = (type, s.identifier)
         if let h = all[NSStoreModelVersionHashesKey] as? [String: Data] { all[NSStoreModelVersionHashesKey] = NSDictionary(dictionary: h.mapValues { NSData(data: $0) }) }
         return all
     }
-    open func loadMetadata() throws {}
+    open func loadMetadata() throws { _untold = nil }
     /// For one of an app's own class: where that keeps what it says of itself is its own affair.
     open class func metadataForPersistentStore(with u: URL) throws -> [String: Any] { _raise(.invalidArgumentException, "*** +metadataForPersistentStoreWithURL:error: only defined for abstract class.  Define +[\(NSStringFromClass(self)) metadataForPersistentStoreWithURL:error:]!") }
     open class func setMetadata(_ m: [String: Any]?, forPersistentStoreAt u: URL) throws { _raise(.invalidArgumentException, "*** +setMetadata:forPersistentStoreWithURL:error: only defined for abstract class.  Define +[\(NSStringFromClass(self)) setMetadata:forPersistentStoreWithURL:error:]!") }
@@ -191,7 +204,8 @@ open class NSPersistentStoreCoordinator: NSObject, @unchecked Sendable {
             }
             shelf = found
         } catch let e as POSIXError {
-            throw failed(e.code == .ENOENT && !readOnly || e.code == .EACCES || e.code == .EROFS ? 512 : 256, "Failed to create file; code = \(e.code.rawValue)")
+            if e.code == .ENOENT, readOnly { throw failed(NSFileReadNoSuchFileError, "the store doesn't exist") }
+            throw failed(e.code == .ENOENT || e.code == .EACCES || e.code == .EROFS ? 512 : 256, "Failed to create file; code = \(e.code.rawValue)")
         }
         // Ours is one file, but apps copy, count and delete the three that Apple's stores have: the other two lie there with nothing in them.
         if type == NSSQLiteStoreType, !readOnly, ((options?[NSSQLitePragmasOption] as? [String: Any])?["journal_mode"] as? String)?.uppercased() ?? "WAL" == "WAL" {
@@ -215,7 +229,7 @@ open class NSPersistentStoreCoordinator: NSObject, @unchecked Sendable {
         if d.shouldAddStoreAsynchronously { DispatchQueue.global().async { completionHandler(d, run()) } } else { completionHandler(d, run()) }
     }
     open func remove(_ s: NSPersistentStore) throws {
-        guard let i = persistentStores.firstIndex(where: { $0 === s }) else { fatalError("The store isn't one of this coordinator: \(s)") }
+        guard let i = persistentStores.firstIndex(where: { $0 === s }) else { throw _wrong(NSCoreDataError, ["reason": "The store isn't one of this coordinator: \(s)"]) }
         NotificationCenter.default.post(name: .NSPersistentStoreCoordinatorWillRemoveStore, object: s)
         s.willRemove(from: self)
         persistentStores.remove(at: i)
@@ -264,9 +278,10 @@ open class NSPersistentStoreCoordinator: NSObject, @unchecked Sendable {
     public final func destroyPersistentStore(at url: URL, type: NSPersistentStore.StoreType, options: [AnyHashable: Any]? = nil) throws { try destroyPersistentStore(at: url, ofType: type.rawValue, options: options) }
     open func destroyPersistentStore(at url: URL, ofType type: String, options: [AnyHashable: Any]? = nil) throws {
         let path = url.standardizedFileURL.path
+        for s in persistentStores where s.url?.standardizedFileURL.path == path && path != "/dev/null" { try remove(s) }
         _Shelf.forget(path)
-        // The files stay where they are, with nothing in them.
-        if type != NSInMemoryStoreType, path != "/dev/null" { for end in [""] + _Shelf.besides where FileManager.default.fileExists(atPath: path + end) { try Data().write(to: URL(fileURLWithPath: path + end)) } }
+        // The files stay where they are, with nothing in them, and there is one even if there was none.
+        if type != NSInMemoryStoreType, path != "/dev/null" { for end in [""] + _Shelf.besides where end.isEmpty || FileManager.default.fileExists(atPath: path + end) { try Data().write(to: URL(fileURLWithPath: path + end)) } }
     }
     public final func replacePersistentStore(at to: URL, destinationOptions: [AnyHashable: Any]? = nil, withPersistentStoreFrom from: URL, sourceOptions: [AnyHashable: Any]? = nil, type: NSPersistentStore.StoreType) throws { try replacePersistentStore(at: to, destinationOptions: destinationOptions, withPersistentStoreFrom: from, sourceOptions: sourceOptions, ofType: type.rawValue) }
     open func replacePersistentStore(at to: URL, destinationOptions: [AnyHashable: Any]? = nil, withPersistentStoreFrom from: URL, sourceOptions: [AnyHashable: Any]? = nil, ofType type: String) throws {
@@ -391,7 +406,7 @@ open class NSPersistentCloudKitContainer: NSPersistentContainer, @unchecked Send
     public static let eventChangedNotification = Notification.Name("NSPersistentCloudKitContainerEventChangedNotification"), eventNotificationUserInfoKey = "event"
     public enum EventType: Int, Sendable { case setup, `import`, export }
     public typealias SchemaInitializationOptions = NSPersistentCloudKitContainerSchemaInitializationOptions
-    open class Event: NSObject, @unchecked Sendable { public let identifier = UUID(), storeIdentifier = "", type = EventType.setup, startDate = Date(), endDate: Date? = nil, succeeded = false, error: (any Error)? = nil }
+    open class Event: NSObject, NSCopying, @unchecked Sendable { open func copy(with zone: NSZone? = nil) -> Any { self }; public let identifier = UUID(), storeIdentifier = "", type = EventType.setup, startDate = Date(), endDate: Date? = nil, succeeded = false, error: (any Error)? = nil }
     override func _ready(_ d: NSPersistentStoreDescription) { d.setOption(NSNumber(value: true), forKey: NSPersistentHistoryTrackingKey) }
     open func initializeCloudKitSchema(options: SchemaInitializationOptions = []) throws { unready("CloudKit: initializeCloudKitSchema") }
     open func canUpdateRecord(forManagedObjectWith id: NSManagedObjectID) -> Bool { true }

@@ -24,13 +24,6 @@ extension UIVisualEffect: NSSecureCoding { @objc open class var supportsSecureCo
 extension UIPrinterDestination: NSSecureCoding { @objc open class var supportsSecureCoding: Bool { true }; @objc open func encode(with c: NSCoder) { unready("a printer's address in an archive") } }
 extension UISceneActivationConditions: NSSecureCoding { @objc open class var supportsSecureCoding: Bool { true }; @objc open func encode(with c: NSCoder) { unready("a scene's conditions in an archive") } }
 extension UISceneClosureConfirmation: NSSecureCoding { @objc open class var supportsSecureCoding: Bool { true }; @objc open func encode(with c: NSCoder) { unready("a question before a window closes in an archive") } }
-extension NSLayoutManager: NSSecureCoding { @objc open class var supportsSecureCoding: Bool { true }; @objc open func encode(with c: NSCoder) { unready("a text layout in an archive") } }
-extension NSTextContainer: NSSecureCoding { @objc open class var supportsSecureCoding: Bool { true }; @objc open func encode(with c: NSCoder) { unready("a text layout in an archive") } }
-extension NSTextContentManager: NSSecureCoding { @objc open class var supportsSecureCoding: Bool { true }; @objc open func encode(with c: NSCoder) { unready("a text in an archive") } }
-extension NSTextLayoutFragment: NSSecureCoding { @objc open class var supportsSecureCoding: Bool { true }; @objc open func encode(with c: NSCoder) { unready("a text layout in an archive") } }
-extension NSTextLayoutManager: NSSecureCoding { @objc open class var supportsSecureCoding: Bool { true }; @objc open func encode(with c: NSCoder) { unready("a text layout in an archive") } }
-extension NSTextLineFragment: NSSecureCoding { @objc open class var supportsSecureCoding: Bool { true }; @objc open func encode(with c: NSCoder) { unready("a text layout in an archive") } }
-extension NSTextSelection: NSSecureCoding { @objc open class var supportsSecureCoding: Bool { true }; @objc open func encode(with c: NSCoder) { unready("a selection in an archive") } }
 extension UIBarButtonItemGroup: NSCoding { public func encode(with c: NSCoder) { unready("a group of buttons in an archive") } }
 extension UICubicTimingParameters: NSCoding { public func encode(with c: NSCoder) { unready("a curve of a motion in an archive") } }
 extension UISpringTimingParameters: NSCoding { public func encode(with c: NSCoder) { unready("a curve of a motion in an archive") } }
@@ -40,7 +33,6 @@ extension UISceneConfiguration: NSSecureCoding { public static var supportsSecur
 extension UISceneSession: NSSecureCoding { public static var supportsSecureCoding: Bool { true }; public func encode(with c: NSCoder) { unready("a session of a scene in an archive") } }
 extension UISymbolContentTransition: NSSecureCoding { public static var supportsSecureCoding: Bool { true }; public func encode(with c: NSCoder) { unready("how a symbol changes in an archive") } }
 extension UIImage.Configuration: NSSecureCoding { @objc public class var supportsSecureCoding: Bool { true }; @objc public func encode(with c: NSCoder) { unready("how a picture is drawn in an archive") } }
-extension UITextInputMode: NSSecureCoding { public static var supportsSecureCoding: Bool { true }; public func encode(with c: NSCoder) { c.encode(primaryLanguage, forKey: "primaryLanguage") } }
 
 // MARK: Copies
 

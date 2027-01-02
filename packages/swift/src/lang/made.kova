@@ -6,7 +6,7 @@ import std::utf8
 pub fn (w: mut Program)->members_of(decl: u32, name: u32) List<u32> {
     w->open(decl)
     var out = List<u32>.new()
-    var at: u32 = w.members.get(pair(decl, name)) ?? 0
+    var at: u32 = w->first_member(decl, name)
     for at != 0 {
         out->push(at)
         at = w.decl(at).next
@@ -15,9 +15,9 @@ pub fn (w: mut Program)->members_of(decl: u32, name: u32) List<u32> {
 }
 
 // What is declared by itself under a name, in the module of a declaration
-pub fn (w: Program).globals_beside(decl: u32, name: u32) List<u32> {
+pub fn (w: mut Program)->globals_beside(decl: u32, name: u32) List<u32> {
     var out = List<u32>.new()
-    var at: u32 = w.globals.get(pair(w.module_of(decl), name)) ?? 0
+    var at: u32 = w->first_global(w.module_of(decl), name)
     for at != 0 {
         out->push(at)
         at = w.decl(at).next
@@ -28,7 +28,7 @@ pub fn (w: Program).globals_beside(decl: u32, name: u32) List<u32> {
 // A member of that name, or 0: of a protocol, what it asks for.
 pub fn (w: mut Program)->member_named(decl: u32, name: u32) u32 {
     w->open(decl)
-    let first: u32 = w.members.get(pair(decl, name)) ?? 0
+    let first: u32 = w->first_member(decl, name)
     var at: u32 = first
     for at != 0 {
         if (w.decl(at).flags & D_REQUIREMENT) != 0 {
@@ -220,8 +220,8 @@ fn (p: Parser).next_line(at: usize, end: usize, indent: usize) usize {
 }
 
 // The last declaration of a name in a module, or 0.
-pub fn (w: Program).global_named(module: u32, name: u32) u32 {
-    return w.globals.get(pair(module, name)) ?? 0
+pub fn (w: mut Program)->global_named(module: u32, name: u32) u32 {
+    return w->first_global(module, name)
 }
 
 // A tuple of these types, even of one.

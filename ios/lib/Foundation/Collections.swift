@@ -23,7 +23,6 @@ private extension AnyHashable {
     var given: Any { (base as? SwiftValue)?.held ?? base }
 }
 
-/// What Objective-C's `for … in` goes through
 /// What a loop of Objective-C goes over
 public protocol NSFastEnumeration { func countByEnumerating(with state: UnsafeMutablePointer<NSFastEnumerationState>, objects buffer: AutoreleasingUnsafeMutablePointer<AnyObject?>, count n: Int) -> Int }
 extension NSFastEnumeration { public func countByEnumerating(with state: UnsafeMutablePointer<NSFastEnumerationState>, objects buffer: AutoreleasingUnsafeMutablePointer<AnyObject?>, count n: Int) -> Int { unready("a loop of Objective-C's over a collection (countByEnumerating)") } }
@@ -32,6 +31,8 @@ extension NSSet: NSFastEnumeration {}
 extension NSDictionary: NSFastEnumeration {}
 extension NSOrderedSet: NSFastEnumeration {}
 extension NSEnumerator: NSFastEnumeration {}
+/// One of a module's own that has things in an order
+@_spi(Modules) public protocol _Listed: NSFastEnumeration { var _all: [Any] { get } }
 /// One after the other of whatever can be gone through: the things of a list, the keys of a dictionary.
 public struct NSFastEnumerationIterator: IteratorProtocol {
     private let next_: () -> Any?
@@ -42,6 +43,7 @@ public struct NSFastEnumerationIterator: IteratorProtocol {
         case let s as NSSet: let e = s.objectEnumerator(); next_ = { e.nextObject() }
         case let o as NSOrderedSet: let e = o.objectEnumerator(); next_ = { e.nextObject() }
         case let d as NSDictionary: let e = d.keyEnumerator(); next_ = { e.nextObject() }
+        case let o as any _Listed: let e = Listing(o._all); next_ = { e.nextObject() }
         default: unready("NSFastEnumerationIterator of \(type(of: all))")
         }
     }
@@ -109,7 +111,7 @@ private func keyed(_ x: Any, _ key: String) -> Any? { (x as AnyObject as? NSObje
 
 open class NSArray: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Sequence, ExpressibleByArrayLiteral, @unchecked Sendable {
     private var own: [Any]
-    fileprivate final var isOurs: Bool { let t = type(of: self); return t == NSArray.self || t == NSMutableArray.self }
+    fileprivate final var isOurs: Bool { let t = type(of: self); return t == NSArray.self || t == NSMutableArray.self || t == _CFArray.self }
     /// What a class of somebody else's has is behind its `count` and its `object(at:)`, and changes by `insert` and the like.
     fileprivate(set) var held: [Any] {
         get { isOurs ? own : (0..<count).map { object(at: $0) } }
@@ -245,7 +247,7 @@ open class NSMutableArray: NSArray, @unchecked Sendable {
 open class NSDictionary: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Sequence, ExpressibleByDictionaryLiteral, @unchecked Sendable {
     /// All of it, or nothing while it is in `plain`: that is what is wanted of most that comes from a text of JSON.
     private var table: [AnyHashable: Any]
-    fileprivate final var isOurs: Bool { let t = type(of: self); return t == NSDictionary.self || t == NSMutableDictionary.self }
+    fileprivate final var isOurs: Bool { let t = type(of: self); return t == NSDictionary.self || t == NSMutableDictionary.self || t == _CFDictionary.self }
     private(set) var plain: [String: Any]?
     fileprivate(set) var held: [AnyHashable: Any] {
         // What a class of somebody else's has is behind its `keyEnumerator` and its `object(forKey:)`.

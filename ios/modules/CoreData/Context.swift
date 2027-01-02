@@ -18,7 +18,11 @@ public var NSRollbackMergePolicy: AnyObject { NSMergePolicy.rollback }
 
 open class NSManagedObjectContext: NSObject, NSCoding, @unchecked Sendable {
     open func encode(with c: NSCoder) { unready("an archive of an NSManagedObjectContext") }
-    public enum ConcurrencyType: Sendable { case privateQueue, mainQueue; public static let main = Self.mainQueue, `private` = Self.privateQueue }
+    public struct ConcurrencyType: RawRepresentable, Hashable, Sendable {
+        public let rawValue: NSManagedObjectContextConcurrencyType
+        public init(rawValue: NSManagedObjectContextConcurrencyType) { self.rawValue = rawValue }
+        public static let privateQueue = Self(rawValue: .privateQueueConcurrencyType), mainQueue = Self(rawValue: .mainQueueConcurrencyType), main = Self.mainQueue, `private` = Self.privateQueue
+    }
     public enum ScheduledTaskType: Sendable { case immediate, enqueued }
     public enum NotificationKey: String, Sendable {
         case insertedObjects = "inserted", updatedObjects = "updated", deletedObjects = "deleted", refreshedObjects = "refreshed", invalidatedObjects = "invalidated", invalidatedAllObjects = "invalidatedAll", queryGeneration = "newQueryGeneration"
@@ -55,7 +59,7 @@ open class NSManagedObjectContext: NSObject, NSCoding, @unchecked Sendable {
         if t == .mainQueueConcurrencyType { Self.main = self } else { queue.setSpecific(key: Self.here, value: ObjectIdentifier(self)) }
     }
     public required init?(coder: NSCoder) { unready("an archive of an NSManagedObjectContext") }
-    public convenience init(_ t: ConcurrencyType) { self.init(concurrencyType: t == .mainQueue ? .mainQueueConcurrencyType : .privateQueueConcurrencyType) }
+    public convenience init(_ t: ConcurrencyType) { self.init(concurrencyType: t.rawValue) }
     public convenience override init() { self.init(concurrencyType: .confinementConcurrencyType) }
     // (All of them are held first: the values of one may be all that another lives by.)
     deinit { for o in known.values.map({ $0.takeUnretainedValue() }) { (o._context, o._held) = (nil, nil); o._values = []; o._state = [.fault, .gone] }; listener.map { NotificationCenter.default.removeObserver($0) } }
@@ -146,7 +150,13 @@ open class NSManagedObjectContext: NSObject, NSCoding, @unchecked Sendable {
     /// What the store, or the context above, has of it now
     final func _newest(_ o: NSManagedObject) -> _Row? {
         if NSPersistentStore._hasOwn, parent == nil, let s = o._id.persistentStore, s._asks { return s._rowNow(o._id, self) }
-        guard let parent else { return o._id.isTemporaryID ? nil : o._id.persistentStore.flatMap { shelf($0)?.row(o._id._key.table - $0._base, o._id._key.pk) } }
+        guard let parent else {
+            guard !o._id.isTemporaryID, let s = o._id.persistentStore else { return nil }
+            if _owner == nil, _pins.isEmpty, let r = s._older.row(o._id._key, within: stalenessInterval) { return r }
+            let r = shelf(s)?.row(o._id._key.table - s._base, o._id._key.pk)
+            if _owner == nil { r?.readers |= s._bit }
+            return r
+        }
         guard let id = parent._identify(o._id._key) else { return nil }
         let p = parent._object(id)
         if p._state.contains(.fault) { p._fire() }
@@ -396,7 +406,7 @@ open class NSManagedObjectContext: NSObject, NSCoding, @unchecked Sendable {
         (known, moved, kept, _pins) = ([:], [:], [], [:])
         tells()
         for o in all {
-            let lose = { (o._context, o._held) = (nil, nil); (o._values, o._row, o._before, o._marks) = ([], nil, nil, _Marks()); o._state = [.fault, .gone] }
+            let lose = { (o._context, o._held) = (nil, nil); (o._values, o._row, o._seen, o._before, o._marks) = ([], nil, nil, nil, _Marks()); o._state = [.fault, .gone] }
             if o._state.contains(.fault) { lose() } else { o._tells(nil, lose) }
         }
         NotificationCenter.default.post(name: .NSManagedObjectContextObjectsDidChange, object: self, userInfo: [NSInvalidatedAllObjectsKey: NSMutableArray(array: all.map(\._id)), Self.whose: _PFWeakReference(self)])
@@ -447,14 +457,15 @@ open class NSManagedObjectContext: NSObject, NSCoding, @unchecked Sendable {
             _updated.remove(o, ordered: true)
             if o._state.contains(.deleted) { _deleted.remove(o, ordered: true) }
             waiting.remove(o, ordered: true)
-            (o._values, o._row, o._before, o._marks) = ([], nil, nil, _Marks())
+            (o._values, o._row, o._seen, o._before, o._marks) = ([], nil, _owner == nil ? o._row : nil, nil, _Marks())
             o._state.subtract([.updated, .deleted])
             o._state.insert(.fault)
         }
         tells()
         o.didTurnIntoFault()
     }
-    open func refreshAllObjects() { for o in registeredObjects where !o.isFault && !o.isInserted { refresh(o, mergeChanges: true) } }
+    /// Who watches one that has nothing new hears that it has nothing at all, and it stays a fault.
+    open func refreshAllObjects() { for o in registeredObjects where !o.isFault && !o.isInserted { refresh(o, mergeChanges: !o._marks.isEmpty) } }
     open func detectConflicts(for o: NSManagedObject) { if !o._state.contains(.updated) { o._state.insert(.updated); _updated.add(o) } }
     open func assign(_ o: Any, to s: NSPersistentStore) { guard let o = o as? NSManagedObject else { return }; assigned[ObjectIdentifier(o)] = s }
     private final var assigned: [ObjectIdentifier: NSPersistentStore] = [:]
@@ -591,7 +602,7 @@ open class NSManagedObjectContext: NSObject, NSCoding, @unchecked Sendable {
                     let left = shelf.tracks ? o.entity._all.enumerated().compactMap { i, p in (p as? NSAttributeDescription)?.preservesValueInHistoryOnDeletion == true ? o._row.map { (i, $0.values[i]) } : nil } : []
                     acts.append(_Act(kind: .delete, entity: shelf.entity(o.entity.name ?? "")!, pk: o._id._key.pk, left: left))
                 }
-                do { try shelf.commit(acts, author: transactionAuthor, context: name) } catch { throw _wrong(NSPersistentStoreSaveError, ["NSUnderlyingError": error as NSError, "NSAffectedStoresErrorKey": [s]]) }
+                do { try shelf.commit(acts, author: transactionAuthor, context: name, by: s) } catch { throw _wrong(NSPersistentStoreSaveError, ["NSUnderlyingError": error as NSError, "NSAffectedStoresErrorKey": [s]]) }
                 for (o, r) in rows { o._row = r }
             }
         }
@@ -711,9 +722,11 @@ open class NSManagedObjectContext: NSObject, NSCoding, @unchecked Sendable {
     private final func take(_ all: [String: [NSManagedObjectID]]) {
         hasMerged = true
         if !_pins.isEmpty { try? setQueryGenerationFrom(.current) }
+        func renewed(_ k: _Key) { for s in persistentStoreCoordinator?.persistentStores ?? [] { s._older.drop(k) } }
         func has(_ id: NSManagedObjectID) -> Bool { persistentStoreCoordinator?.persistentStores.contains { id._key.table & ~4095 == $0._base } ?? false }
         for id in all[NSInsertedObjectsKey] ?? [] where has(id) { let was = _registered(id._key); let o = was ?? _object(id); if was == nil || o._state.isDisjoint(with: [.inserted, .updated, .deleted]) { fresh.add(o) } }
         for id in (all[NSUpdatedObjectsKey] ?? []) + (all[NSRefreshedObjectsKey] ?? []) where has(id) {
+            renewed(id._key)
             guard let o = _registered(id._key), !o._state.contains(.deleted) else { continue }
             if !o._state.contains(.fault) { if let r = _newest(o) { renew(o, r) } }
             refreshed.add(o)

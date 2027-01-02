@@ -15,6 +15,9 @@ fn (p: mut Parser)->block_items(at: u32) u32 {
             break
         }
         let from: u32 = p.tok.at
+        if p.leaves && !p.inside && p.depth == 0 && p->leave_member(true) {
+            continue
+        }
         let one: u32 = p->statement()
         if p.failure == null {
             out->push(one)

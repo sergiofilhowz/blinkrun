@@ -95,7 +95,7 @@ extension UIDevice {
 /// What few apps ask of a scene
 @MainActor final class SceneMore {
     var service: UIScreenshotService?, pointer = UIPointerLockState(), behaviors = UISceneWindowingBehaviors(), subtitle = ""
-    var conditions = UISceneActivationConditions(), ends: Set<UIScene.DestructionCondition> = [.systemDisconnection, .userInitiatedDismissal], guards = UIScene.SystemProtectionManager(), asks: UISceneClosureConfirmation?
+    var conditions = UISceneActivationConditions(), ends: Set<UIScene.DestructionCondition> = [], guards = UIScene.SystemProtectionManager(), asks: UISceneClosureConfirmation?
     weak var shares: (any UIActivityItemsConfigurationProviding)?
     @MainActor static var all: [ObjectIdentifier: SceneMore] = [:]
     @MainActor static func of(_ s: UIScene) -> SceneMore { if let m = all[ObjectIdentifier(s)] { return m }; let m = SceneMore(); m.service = (s as? UIWindowScene).map(UIScreenshotService.init); all[ObjectIdentifier(s)] = m; return m }

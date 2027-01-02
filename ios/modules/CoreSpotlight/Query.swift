@@ -178,13 +178,22 @@ open class CSSearchQuery: NSObject, @unchecked Sendable {
     }
     open func cancel() { isCancelled = true }
     public struct Results: AsyncSequence, @unchecked Sendable {
-        public struct Item: Identifiable, @unchecked Sendable { public var item: CSSearchableItem; public var id: String { item.uniqueIdentifier } }
+        public struct Item: _Found, @unchecked Sendable { public var item: CSSearchableItem }
         public typealias Element = Item
         let own: CSSearchQuery
         public struct Iterator: AsyncIteratorProtocol { let own: CSSearchQuery; var left: [CSSearchableItem]?; public mutating func next() async throws -> Item? { if own.isCancelled { throw CSSearchQueryError(.cancelled) }; if left == nil { left = try own.hits().reversed() }; return left!.popLast().map { Item(item: $0) } } }
         public func makeAsyncIterator() -> Iterator { Iterator(own: own) }
     }
     public var results: Results { Results(own: self) }
+}
+
+/// What a query gives: the same by its name, and before another by its rank
+public protocol _Found: Identifiable, Comparable, Hashable { var item: CSSearchableItem { get } }
+extension _Found {
+    public var id: String { item.uniqueIdentifier }
+    public static func == (a: Self, b: Self) -> Bool { a.id == b.id }
+    public static func < (a: Self, b: Self) -> Bool { a.item.compare(byRank: b.item) == .orderedAscending }
+    public func hash(into h: inout Hasher) { h.combine(id) }
 }
 
 // MARK: What somebody writes into a field
@@ -256,8 +265,14 @@ open class CSUserQuery: CSSearchQuery, @unchecked Sendable {
     override func begins() throws { let w = try ways(); foundSuggestionCount = w.count; if !w.isEmpty { foundSuggestionsHandler?(w) }; try super.begins() }
     open func userEngaged(_ i: Item, visibleItems: [Item], interaction: UserInteractionKind) {}
     open func userEngaged(_ s: Suggestion, visibleSuggestions: [Suggestion], interaction: UserInteractionKind) {}
-    public struct Item: Identifiable, @unchecked Sendable { public var item: CSSearchableItem; public var id: String { item.uniqueIdentifier } }
-    public struct Suggestion: Identifiable, @unchecked Sendable { public var suggestion: CSSuggestion; public var id: String { suggestion.whole } }
+    public struct Item: _Found, @unchecked Sendable { public var item: CSSearchableItem }
+    public struct Suggestion: Identifiable, Comparable, Hashable, @unchecked Sendable {
+        public var suggestion: CSSuggestion
+        public var id: String { suggestion.whole }
+        public static func == (a: Self, b: Self) -> Bool { a.id == b.id }
+        public static func < (a: Self, b: Self) -> Bool { a.suggestion.compare(byRank: b.suggestion) == .orderedAscending }
+        public func hash(into h: inout Hasher) { h.combine(id) }
+    }
     public struct Suggestions: AsyncSequence, @unchecked Sendable {
         public typealias Element = Suggestion
         let own: CSUserQuery
@@ -265,7 +280,7 @@ open class CSUserQuery: CSSearchQuery, @unchecked Sendable {
         public func makeAsyncIterator() -> Iterator { Iterator(own: own) }
     }
     public struct Responses: AsyncSequence, @unchecked Sendable {
-        public enum Response: Identifiable, @unchecked Sendable { case item(Item), suggestion(Suggestion); public var id: String { switch self { case .item(let i): i.id; case .suggestion(let s): s.id } } }
+        public enum Response: Identifiable, Hashable, @unchecked Sendable { case item(Item), suggestion(Suggestion); public var id: String { switch self { case .item(let i): i.id; case .suggestion(let s): s.id } } }
         public typealias Element = Response
         let own: CSUserQuery
         public struct Iterator: AsyncIteratorProtocol { let own: CSUserQuery; var left: [Response]?; public mutating func next() async throws -> Response? { if own.isCancelled { throw CSSearchQueryError(.cancelled) }; if left == nil { left = (try own.ways().map { .suggestion(Suggestion(suggestion: $0)) } + own.hits().map { .item(Item(item: $0)) }).reversed() }; return left!.popLast() } }

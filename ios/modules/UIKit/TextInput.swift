@@ -330,8 +330,10 @@ extension UIInputViewAudioFeedback { public var enableInputClicksWhenVisible: Bo
     public func hideMenu() { if isMenuVisible { Menus.close() } }
     public func update() {}
 }
-@MainActor @preconcurrency public final class UITextInputMode: NSObject { public let primaryLanguage: String?; init(_ l: String) { primaryLanguage = l }
-    public init?(coder c: NSCoder) { primaryLanguage = c.decodeObject(forKey: "primaryLanguage") as? String }
+@MainActor @preconcurrency public final class UITextInputMode: NSObject, NSSecureCoding { public let primaryLanguage: String?; init(_ l: String) { primaryLanguage = l }
+    public init?(coder c: NSCoder) { primaryLanguage = c.decodeObject(of: NSString.self, forKey: "primaryLanguage") as String? }
+    public nonisolated static var supportsSecureCoding: Bool { true }
+    public nonisolated func encode(with c: NSCoder) { c.encode(primaryLanguage, forKey: "primaryLanguage") }
     /// The keyboards that there are: that of the phone's language, and the English one and emoji beside one that isn't written with Latin letters.
     static let all: [UITextInputMode] = KeyTongue.modes.map { UITextInputMode($0) }
     public class var activeInputModes: [UITextInputMode] { all }
@@ -432,6 +434,10 @@ extension UITextViewDelegate {
     @_spi(Modules) public var prompt: NSAttributedString? { didSet { if prompt != oldValue { setNeedsDisplay() } } }
     public let textStorage: NSTextStorage, textContainer: NSTextContainer
     let laying: NSLayoutManager
+    /// What the system's help with writing goes through; an app's own kind of text view may say which class that is. Nobody helps here.
+    open private(set) lazy var writingToolsCoordinator: UIWritingToolsCoordinator = { let c = (subclassForWritingToolsCoordinator as! UIWritingToolsCoordinator.Type).init(delegate: nil); addInteraction(c); return c }()
+    open var subclassForWritingToolsCoordinator: AnyClass { UIWritingToolsCoordinator.self }
+    open var isWritingToolsActive: Bool { false }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, textStorage.string, []) }
     open var dataDetectorTypes: UIDataDetectorTypes = [] { didSet { if oldValue != dataDetectorTypes { setNeedsDisplay() } } }
     /// What was found last, and in which text
@@ -471,7 +477,7 @@ extension UITextViewDelegate {
     private func begins() {
         backgroundColor = .systemBackground
         textContainer.widthTracksTextView = true
-        if let own = textContainer.textLayoutManager, let text = own.textContentManager { newer = (own, text); own.textViewportLayoutController.surface = self }
+        if let own = textContainer.textLayoutManager, let text = own.textContentManager { newer = (own, text); seenBy(own.textViewportLayoutController) }
         else if textContainer.layoutManager == nil { laying.startsParagraphsApart = true; laying.addTextContainer(textContainer) }
         laying.writes = true
         textContainer.reshaped = { [weak self] in
@@ -489,7 +495,7 @@ extension UITextViewDelegate {
         choosing = Choosing(self)
     }
     var choosing: Choosing!
-    private var newer: (layout: NSTextLayoutManager, text: NSTextContentManager)?
+    private(set) var newer: (layout: NSTextLayoutManager, text: NSTextContentManager)?
     /// The newer text layout, unless the older one was wanted or asked for.
     open var textLayoutManager: NSTextLayoutManager? {
         guard laying.startsParagraphsApart else { return nil }
@@ -497,7 +503,7 @@ extension UITextViewDelegate {
         let m = NSTextLayoutManager(around: laying, textContainer), t = NSTextContentStorage()
         t.textStorage = textStorage
         t.addTextLayoutManager(m)
-        m.textViewportLayoutController.surface = self
+        seenBy(m.textViewportLayoutController)
         newer = (m, t)
         return m
     }
@@ -574,6 +580,7 @@ extension UITextViewDelegate {
         held = was
         if was != now { inputDelegate?.selectionWillChange(self); held = now; learn(); inputDelegate?.selectionDidChange(self); choosing.shows(); tells(change: false) }
         if _isWatched(self), bounds.width > 0 { measured() }
+        if laying.startsParagraphsApart { laying.laysAtOnce() }
     }
     private func relook(_ k: NSAttributedString.Key, _ v: Any?) { let all = NSRange(location: 0, length: textStorage.length); if let v { textStorage.addAttribute(k, value: v, range: all) } else { textStorage.removeAttribute(k, range: all) }; typing[k] = v }
     /// The view's own looks are those that one writes with.
@@ -614,10 +621,9 @@ extension UITextViewDelegate {
     @_foreign public nonisolated enum BorderStyle: Int, Sendable { case none; @available(iOS, unavailable) case roundedRect }
     open var isFindInteractionEnabled = false { didSet {
         guard isFindInteractionEnabled != oldValue else { return }
-        if isFindInteractionEnabled { let i = UIFindInteraction(sessionDelegate: ownFinds); findInteraction = i; addInteraction(i) } else if let i = findInteraction { findInteraction = nil; removeInteraction(i) }
+        if isFindInteractionEnabled { let i = UIFindInteraction(sessionDelegate: self); findInteraction = i; addInteraction(i) } else if let i = findInteraction { findInteraction = nil; removeInteraction(i) }
     } }
     open private(set) var findInteraction: UIFindInteraction?
-    private lazy var ownFinds = OwnFinds()
     /// What a search has found in it, and which of them it is at; and whether that may be only looked at.
     final var found: [(range: NSRange, isNow: Bool)] = []
     @_spi(Modules) public final var keepsWords = false
@@ -653,6 +659,7 @@ extension UITextViewDelegate {
         fit()
         measured()
         placeViews()
+        laysViewport()
         // The caret stays in sight when there is less room, as when the keyboard comes.
         let now = (size: bounds.size, inset: adjustedContentInset)
         defer { shownIn = now }
@@ -850,6 +857,7 @@ extension UITextViewDelegate {
         if to != was { tells(change: false) }
         step = kept
         said()
+        if laying.startsParagraphsApart { laying.laysAtOnce() }
         if isFirstResponder { showCaret() }
     }
     private func restore(_ t: NSAttributedString, in r: NSRange) {

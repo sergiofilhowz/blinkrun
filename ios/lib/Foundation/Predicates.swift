@@ -1,7 +1,9 @@
 // Conditions in words, `label BEGINSWITH 'a' AND width > %d`: read, asked of objects by the names of their properties, and written
 // down again as Apple's are.
 
-open class NSExpression: NSObject, NSSecureCoding, @unchecked Sendable {
+open class NSExpression: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    /// It never changes.
+    open func copy(with zone: NSZone? = nil) -> Any { self }
     @_foreign("NSExpressionType") public enum ExpressionType: UInt, Sendable { case constantValue = 0, evaluatedObject, variable, keyPath, function, unionSet, intersectSet, minusSet, _word = 11, subquery = 13, aggregate = 14, anyKey, block = 19, conditional, _fetch = 50 }
     public indirect enum _Own {
         case constant(Any?), object, variable(String), path(NSExpression?, String), list([NSExpression]), sum(String, NSExpression, NSExpression), item(NSExpression, NSExpression), called(String, [NSExpression])

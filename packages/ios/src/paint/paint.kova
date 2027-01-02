@@ -31,6 +31,8 @@ struct Hand {
     painter: gfx::Painter,
     // What each `restore` to come ends: null for what the painter ends by itself.
     levels: List<?Turned>,
+    // How letters stand, one for each of those and one before them
+    stands: List<Stand>,
     // How many of the words that follow are left out.
     over: usize,
     // Whether the last paint shows what lies below it.
@@ -97,6 +99,7 @@ pub fn (e: mut Easel)->paint_on(
     var hand = Hand{
         painter: gfx::Painter.over(own under),
         levels: List<?Turned>.new(),
+        stands: List<Stand>.from([Stand{ way: LetterWay.Near, px: null }]),
         over: 0,
         sees: false,
     }
@@ -152,10 +155,11 @@ fn (e: mut Easel)->follow(h: mut Hand, r: mut Reader, code: u32, io: std::Io) !L
     match code {
         1 => {
             h.painter->save()
-            h.levels->push(null)
+            h->push(null)
         }
         2 => try h->restore()
         3 => h.painter->transform(r->matrix())
+        21 => h->stand(mut r)
         4 => {
             let smooth: bool = r->edges()
             let rule: raster::FillRule = r->rule()
@@ -251,6 +255,7 @@ fn (h: mut Hand)->restore() !ListError {
         return ListError.Unbalanced
     }
     let last: usize = h.levels.len() - 1
+    h.stands->keep_first(last + 1)
     if h.levels[last] == null {
         h.levels->keep_first(last)
         h.painter->restore()
@@ -329,7 +334,12 @@ fn (h: mut Hand)->begin_layer(r: mut Reader) !ListError {
             ..
         },
     )
-    h.levels->push(null)
+    h->push(null)
+}
+
+fn (h: mut Hand)->push(turned: own ?Turned) {
+    h.levels->push(own turned)
+    h.stands->push(h.stands[h.stands.len() - 1])
 }
 
 fn (h: mut Hand)->begin_turned(r: mut Reader) {
@@ -354,7 +364,7 @@ fn (h: mut Hand)->begin_turned(r: mut Reader) {
     painter->scale(scale, scale)
     painter->translate(-bounds.left, -bounds.top)
     let below: gfx::Painter = mem::replace(mut h.painter, own painter)
-    h.levels->push(
+    h->push(
         Turned{ below: own below, matrix: matrix, bounds: bounds, scale: scale, smooth: smooth },
     )
 }

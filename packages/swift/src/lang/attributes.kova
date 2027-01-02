@@ -24,7 +24,7 @@ fn (w: mut Program)->said_attribute(attribute: u32, ctx: u32, file: u32) String 
         return ""
     }
     for m in w.files[usize(file)].sees {
-        var one: u32 = w.globals.get(pair(m, n.a)) ?? 0
+        var one: u32 = w.known_global(m, n.a)
         for one != 0 {
             if w.decl(one).kind == Dk.Macro {
                 // What it wrote is there.

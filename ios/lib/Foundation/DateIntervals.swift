@@ -9,6 +9,7 @@ final class IntervalText {
     private var ways: [Int: Way] = [:]
     /// The day and the time each by itself, when both are asked for.
     private var day: String?, time: String?, both = "{1} {0}", between: String
+    private let parted: Bool
 
     /// `said` are the letters of the fields; what is in quotes counts too where Apple's looks for a pattern, though not where it finds the one for a single date.
     /// `style` is that of the day when they are those of a style's pattern; 0 when somebody asked for them.
@@ -17,6 +18,7 @@ final class IntervalText {
         let form = l.almanac == "chinese" ? style > 0 && !said.hasPrefix("U/") ? said : l.pattern(said).replacingOccurrences(of: "ddd", with: "d") : "", full = form.utf8.contains(114) || form.utf8.contains(85)
         single = full ? form : l.pattern(said)
         between = l.list("i*").first ?? "{0} – {1}"
+        parted = said.utf8.contains(66)
         var letters = Array(said.utf8)
         // An hour as the place has it, which brings its half of the day along.
         if let at = letters.firstIndex(where: { $0 == 106 || $0 == 74 || $0 == 67 }) {
@@ -91,7 +93,7 @@ final class IntervalText {
         guard let (one, first) = IntervalText.nearest(want, all), first != -1 else { return false }
         var key = want, best = one, how = first
         func said(_ k: [UInt8], _ field: Int) -> String? {
-            let forms = l.list("i:" + String(decoding: k, as: UTF8.self)), letter = ["G", "y", "M", "d", "a", "h", "m"][field]
+            let forms = l.spans(String(decoding: k, as: UTF8.self)), letter = ["G", "y", "M", "d", "a", "h", "m"][field]
             return (forms.first { $0.hasPrefix(letter + "~") } ?? (field == 5 ? forms.first { $0.hasPrefix("H~") } : nil)).map { String($0.dropFirst(2)) }
         }
         for field in clock ? [6, 5, 4] : [3, 2, 1, 0] {
@@ -157,10 +159,12 @@ final class IntervalText {
         func put(_ p: String, _ d: Date) -> String { p.isEmpty ? "" : DatePattern.held(p).text(d, cal, locale) }
         func range(_ p: String) -> String { between.replacingOccurrences(of: "{0}", with: put(p, from)).replacingOccurrences(of: "{1}", with: put(p, to)) }
         let a = cal.dateComponents([.era, .year, .month, .day, .hour, .minute, .second], from: from), b = cal.dateComponents([.era, .year, .month, .day, .hour, .minute, .second], from: to)
-        let field: Int
+        var field: Int
         if hours { field = a.hour! / 12 != b.hour! / 12 ? 4 : a.hour != b.hour ? 5 : 6 }
         else if a.era != b.era { field = 0 } else if a.year != b.year { field = 1 } else if a.month != b.month || a.isLeapMonth != b.isLeapMonth { field = 2 } else if a.day != b.day { field = 3 }
         else if a.hour! / 12 != b.hour! / 12 { field = 4 } else if a.hour != b.hour { field = 5 } else if a.minute != b.minute { field = 6 } else if a.second != b.second { field = 7 } else { return put(single, from) }
+        // From the afternoon into the evening both are said, where those parts of a day were asked for.
+        if field > 4, parted, put("B", from) != put("B", to) { field = 4 }
         switch ways[field] {
         case .parts(let first, let second, let later)?: return put(first, later ? to : from) + put(second, later ? from : to)
         case .whole(let p)?: return range(p)

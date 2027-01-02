@@ -119,7 +119,7 @@ extension UITextFormattingViewController.Delegate {
 
 /// The panel of fonts of a Mac, for an app that came there from the iPad. An iPhone has none, and there it is never shown.
 @MainActor @preconcurrency public protocol UITextFormattingCoordinatorDelegate: NSObjectProtocol { func updateTextAttributes(conversionHandler: ([NSAttributedString.Key: Any]) -> [NSAttributedString.Key: Any]) }
-@MainActor @preconcurrency open class UITextFormattingCoordinator: NSObject {
+@MainActor @preconcurrency open class UITextFormattingCoordinator: NSObject, UIFontPickerViewControllerDelegate {
     private static var all: [ObjectIdentifier: UITextFormattingCoordinator] = [:]
     open weak var delegate: (any UITextFormattingCoordinatorDelegate)?
     open class var isFontPanelVisible: Bool { false }

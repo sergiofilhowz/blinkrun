@@ -47,7 +47,14 @@ public final class UITextAlternatives: NSObject, Sendable {
 }
 /// A picture that stands for a letter, made by the keyboard of a person who drew one. There is no such keyboard here; what somebody kept of one
 /// can be carried along, not seen.
-open nonisolated class NSAdaptiveImageGlyph: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+open nonisolated class NSAdaptiveImageGlyph: NSObject, CTAdaptiveImageProviding, NSCopying, NSSecureCoding, @unchecked Sendable {
+    /// Its picture, within the room that is offered and in its middle
+    public func image(forProposedSize s: CGSize, scaleFactor k: CGFloat, imageOffset: UnsafeMutablePointer<CGPoint>, imageSize: UnsafeMutablePointer<CGSize>) -> CGImage? {
+        guard let i = UIImage(data: imageContent)?.cgImage, i.width > 0, i.height > 0 else { return nil }
+        let by = min(s.width / CGFloat(i.width), s.height / CGFloat(i.height)), size = CGSize(width: CGFloat(i.width) * by, height: CGFloat(i.height) * by)
+        (imageSize.pointee, imageOffset.pointee) = (size, CGPoint(x: (s.width - size.width) / 2, y: (s.height - size.height) / 2))
+        return i
+    }
     open class var supportsSecureCoding: Bool { true }
     open class var contentType: UTType { .heic }
     public let imageContent: Data

@@ -142,7 +142,7 @@ final class MemberTests: XCTestCase {
     func testClassesGoByTheirNamesInObjectiveC() {
         XCTAssertTrue(NSClassFromString("NSProgress") === Progress.self)
         XCTAssertTrue(NSClassFromString("NSOperationQueue") === OperationQueue.self)
-        XCTAssertNil(NSClassFromString("NSNothing"))
+        for name in ["NSNothing", "Progress", "Foundation.Progress", "Foundation.Bundle", "UIKit.UILabel"] { XCTAssertNil(NSClassFromString(name), name) }
     }
     func testAnIdentifierOfGivenNumbersAndSetsOfObjects() {
         let a = NSHashTable<NSString>(), b = NSHashTable<NSString>()

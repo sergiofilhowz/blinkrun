@@ -534,20 +534,29 @@ struct PatternFinder {
             if sorts[11] != 0, letters[11] == 72 || letters[11] == 107, sorts[10] != 0 { (sorts[10], letters[10], widths[10]) = (0, 0, 0) }
         }
         var assumed = false
+        /// The fields, a number as a number whatever its width
+        var base: [Int] { sorts.map { $0 > 0 ? $0 & ~15 : $0 } }
         var mask: Int { var m = 0; for f in 0..<fields where sorts[f] != 0 { m |= 1 << f }; return m }
     }
     private struct Known { let skeleton: Skeleton, pattern: [DatePattern.Piece], said: Bool }
     nonisolated(unsafe) private static var known: [ObjectIdentifier: [Known]] = [:]
     private var all: [Known] {
         if let k = PatternFinder.known[ObjectIdentifier(l)] { return k }
-        var out: [Known] = [], had: [[Int]] = []
-        func add(_ pattern: String, _ skeleton: String?) {
+        var out: [Known] = [], had: [[Int]] = [], bases: [[Int]] = []
+        func add(_ pattern: String, _ skeleton: String?, style: Bool = false) {
             let p = DatePattern(pattern, quoted: true).pieces, s = Skeleton(DatePattern(skeleton ?? pattern).pieces)
+            // Of the styles only the first that has the same fields, whatever their widths: the short one of `d. M. y` and `dd.MM.yy` counts for nothing.
+            if style { if bases.contains(s.base) { return }; bases.append(s.base) }
             if let i = had.firstIndex(of: s.sorts) { if skeleton != nil { out[i] = Known(skeleton: s, pattern: p, said: true) }; return }
             had.append(s.sorts); out.append(Known(skeleton: s, pattern: p, said: skeleton != nil))
         }
-        for p in l.list("D").prefix(8) { add(p, nil) }
-        for (s, p) in l.pairs("S") { add(p, s) }
+        // Where the others tell the era of another calendar, one that doesn't is none to go by.
+        let styles = l.list("D").prefix(8), told = l.almanac != nil && styles.count > 4 && styles[4].contains("G")
+        for p in styles where !told || p.contains("G") || !p.contains("y") { add(p, nil, style: true) }
+        // A day in digits alone is as the main language of the country has it, and comes before what is as near.
+        var theirs: Set<String> = []
+        for (s, p) in l.hosted { if let p = l.digitsAlone(p) { add(p, s); theirs.insert(s) } }
+        for (s, p) in l.pairs("S") where !theirs.contains(s) { add(p, s) }
         for p in ["G", "y", "Q", "M", "w", "W", "E", "d", "D", "F", "a", "H", "m", "s", "S", "v", "B", "b", "g", "A"] { add(p, nil) }
         // In the order of ICU's own table: by letter, and then as they came.
         out = out.enumerated().sorted { a, b in let x = PatternFinder.first(a.element.skeleton), y = PatternFinder.first(b.element.skeleton); return x != y ? x < y : a.offset < b.offset }.map(\.element)
@@ -706,23 +715,44 @@ extension LocaleData {
     func styled(date: Int, time: Int) -> String {
         let k = "#\(date)\(time)"
         if let p = formats[k] { return p }
-        let all = find("Da") ?? list("D"), times = almanac == nil ? all : usual("Da") + usual("D"), t = time == 0 ? nil : clock(times[4 - time]), d = date == 0 ? nil : inDigits(date, all[8 - date]) ?? all[8 - date]
+        let all = find("Da") ?? list("D"), times = almanac == nil ? all : usual("Da") + usual("D"), t = time == 0 ? nil : zoned(time) ?? clock(times[4 - time]), d = date == 0 ? nil : inDigits(date, all[8 - date]) ?? all[8 - date]
         var out = d ?? t ?? ""
         if let d, let t { out = PatternFinder.text(PatternFinder.joined(self, date: DatePattern(d, quoted: true).pieces, time: DatePattern(t, quoted: true).pieces, width: 4 - date, at: true)) }
         formats[k] = out
         return out
     }
     /// A date in digits alone as the main language of the country has it, when this one has no form for that country: the short one, and the medium one where either of them has that in digits.
-    private func inDigits(_ date: Int, _ own: String) -> String? {
+    fileprivate func inDigits(_ date: Int, _ own: String) -> String? {
         guard date < 3, let host, host.numbering == "latn" else { return nil }
-        func plain(_ p: String) -> String? {
-            // What goes from right to left keeps the marks for it.
-            let p = language == "he" || language == "fa" || language == "ur" ? p : String(String.UnicodeScalarView(p.unicodeScalars.filter { $0.value != 0x200E && $0.value != 0x200F }))
-            return DatePattern(p).pieces.allSatisfy { switch $0 { case let .field(c, n): "dMy".utf8.contains(c) && n != 3 && (c == 121 || n < 3); case let .text(t): !t.unicodeScalars.contains { $0.properties.isAlphabetic } } } ? p : nil
-        }
+        func plain(_ p: String) -> String? { digitsAlone(p) }
         // What an iPhone has for the Maldives
         let all = region == "MV" ? ["dd-MM-y", "d-M-yy"] : Array((host.find("Da") ?? host.list("D"))[6...7])
         return date == 1 ? plain(all[1]) : plain(all[0]) ?? (plain(own) == nil ? nil : plain(all[1]))
+    }
+    /// A pattern of the country's main language that says nothing of the day in words but what weekday and era it is, or nil
+    fileprivate func digitsAlone(_ p: String) -> String? {
+        let p = unmarked(p)
+        var many = 0, month = false
+        for piece in DatePattern(p).pieces {
+            switch piece {
+            case let .field(c, n):
+                if c == 69 || c == 99 || c == 71 { continue }
+                guard "dMyL".utf8.contains(c), c == 121 || n < 3 else { return nil }
+                many += 1; if c == 77 || c == 76 { month = true }
+            case let .text(t): if t.unicodeScalars.contains(where: { $0.properties.isAlphabetic }) { return nil }
+            }
+        }
+        return month && many > 1 ? p : nil
+    }
+    /// What goes from right to left keeps the marks for it.
+    func unmarked(_ p: String) -> String {
+        language == "he" || language == "fa" || language == "ur" ? p : String(String.UnicodeScalarView(p.unicodeScalars.filter { $0.value != 0x200E && $0.value != 0x200F }))
+    }
+    /// A time with its zone, where the language has no form for the country: that with any zone.
+    private func zoned(_ time: Int) -> String? {
+        guard time > 2, host != nil, language != "zh", let p = pairs("S").first(where: { $0.0 == (hourLetter == 104 || hourLetter == 75 ? "hmsv" : "Hmsv") })?.1 else { return nil }
+        // Greek names the zone in full in both, by 24 hours.
+        return PatternFinder.text(DatePattern(p, quoted: true).pieces.map { if case .field(118, _) = $0 { .field(122, time == 3 && (language != "el" || hourLetter == 104) ? 1 : 4) } else if case let .field(75, n) = $0 { .field(hourLetter, n) } else { $0 } })
     }
     /// A time as the language writes it, by the hours that the place or the user has.
     private func clock(_ p: String) -> String {
