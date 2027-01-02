@@ -161,9 +161,9 @@ pub fn is_offline() bool {
     return get64(here() + AT_OFFLINE) != 0
 }
 
-// A call of the kernel's that the program makes
+// A call of the kernel's that the program makes, as far as it may: see `system_of_program`.
 #c(never_blocks)
-pub fn system_of_program(n: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) u64 {
+fn system_within(n: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) u64 {
     if get64(here() + AT_OFFLINE) == 0 {
         return system(n, a, b, c, d, e, f)
     }

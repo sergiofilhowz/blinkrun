@@ -372,13 +372,15 @@ fn (g: mut Graph)->take_product(at: usize, name: String, io: std::Io) bool!Proje
 const C_FILES: [1]String = [".c"]
 
 // What Xcode takes for a resource without being told
-const KNOWN_KINDS: [6]String = [
+const KNOWN_KINDS: [8]String = [
     ".xcassets",
     ".xib",
     ".storyboard",
     ".xcdatamodeld",
     ".lproj",
     ".xcstrings",
+    ".mlmodel",
+    ".mlpackage",
 ]
 
 fn (m: Manifest).folder_of(target: json::Value, io: std::Io) String!ProjectError {

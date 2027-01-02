@@ -1,5 +1,5 @@
 import CoreGraphics
-import Foundation
+@_spi(Modules) import Foundation
 import UniformTypeIdentifiers
 
 // What is pasted is more than words: who says which types it takes gets them as providers, text by way of its delegate.
@@ -79,7 +79,7 @@ extension UITextField {
     public convenience init() { self.init(configuration: Configuration()) }
     private func starts() {
         var c = UIButton.Configuration.filled()
-        if configuration.displayMode != .iconOnly { c.title = "Paste" }
+        if configuration.displayMode != .iconOnly { c.title = String(system: "Paste") }
         if configuration.displayMode != .labelOnly { c.image = UIImage(systemName: "doc.on.clipboard") }
         (c.imagePadding, c.cornerStyle, c.baseForegroundColor, c.baseBackgroundColor) = (6, configuration.cornerStyle, configuration.baseForegroundColor, configuration.baseBackgroundColor)
         if configuration.cornerRadius >= 0 { c.background.cornerRadius = configuration.cornerRadius }

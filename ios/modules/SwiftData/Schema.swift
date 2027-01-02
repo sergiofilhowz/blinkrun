@@ -202,7 +202,8 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
             (o.inverseName, o.inverseKeyPath) = (r.name, o.inverseKeyPath ?? r.keypath)
         } }
         for e in entities { for case let r as Relationship in e.properties where r.inverseName == nil {
-            let others = back(r).filter { $0.destination == e.name && $0.inverseName == nil && $0 !== r }, same = e.properties.compactMap { $0 as? Relationship }.filter { $0.destination == r.destination && $0.inverseName == nil && $0 !== r }
+            // Many on both sides have to be told that they are one relationship.
+            let others = back(r).filter { $0.destination == e.name && $0.inverseName == nil && $0 !== r && ($0.isToOneRelationship || r.isToOneRelationship) }, same = e.properties.compactMap { $0 as? Relationship }.filter { $0.destination == r.destination && $0.inverseName == nil && $0 !== r }
             guard others.count == 1, same.isEmpty, let o = others.first else { continue }
             (r.inverseName, r.inverseKeyPath, o.inverseName, o.inverseKeyPath) = (o.name, o.keypath, r.name, r.keypath)
         } }

@@ -41,15 +41,15 @@ public struct GeneratedContent: Equatable, Sendable, CustomDebugStringConvertibl
     public private(set) var isComplete = true
     public init(json: String) throws {
         var r = Reader(b: Array(json.utf8))
-        guard let k = try r.value() else { throw DecodingError.dataCorrupted(DecodingError.Context(codingPath: [], debugDescription: "The JSON is empty.")) }
+        let k = try? r.value()
         r.space()
-        if r.i < r.b.count { throw r.wrong() }
+        guard let k, r.i == r.b.count else { throw ParsingError(description: "Failed to convert text into GeneratedContent\nText: \(json)") }
         kind = k; isComplete = !r.short; id = GenerationID()
     }
     private struct Reader {
         let b: [UInt8]
         var i = 0, short = false
-        func wrong() -> any Error { DecodingError.dataCorrupted(DecodingError.Context(codingPath: [], debugDescription: "The JSON isn't right at its byte \(i).")) }
+        struct Wrong: Error {}
         mutating func space() { while i < b.count, b[i] == 32 || b[i] == 10 || b[i] == 13 || b[i] == 9 { i += 1 } }
         mutating func value() throws -> Kind? {
             space()
@@ -63,11 +63,11 @@ public struct GeneratedContent: Equatable, Sendable, CustomDebugStringConvertibl
                     guard i < b.count else { short = true; break }
                     if b[i] == UInt8(ascii: "}") { i += 1; break }
                     if b[i] == UInt8(ascii: ","), !order.isEmpty { i += 1; continue }
-                    guard b[i] == UInt8(ascii: "\"") else { throw wrong() }
+                    guard b[i] == UInt8(ascii: "\"") else { throw Wrong() }
                     let (key, whole) = try text()
                     space()
                     guard whole, i < b.count else { short = true; break }
-                    guard b[i] == UInt8(ascii: ":") else { throw wrong() }
+                    guard b[i] == UInt8(ascii: ":") else { throw Wrong() }
                     i += 1
                     guard let v = try value() else { break }
                     if all.updateValue(GeneratedContent(kind: v), forKey: key) == nil { order.append(key) }
@@ -93,9 +93,10 @@ public struct GeneratedContent: Equatable, Sendable, CustomDebugStringConvertibl
                 while i < b.count, !",]} \n\r\t".utf8.contains(b[i]) { i += 1 }
                 let word = String(decoding: b[from..<i], as: UTF8.self)
                 switch word { case "true": return .bool(true); case "false": return .bool(false); case "null": return .null; default: break }
-                if let n = Double(word) { return .number(n) }
+                // A number may go on as long as nothing stands behind it.
+                if let n = Double(word) { if i == b.count { short = true }; return .number(n) }
                 if i == b.count, ["true", "false", "null"].contains(where: { $0.hasPrefix(word) }) || word == "-" { short = true; return nil }
-                i = from; throw wrong()
+                throw Wrong()
             }
         }
         /// A text, and whether its end is there
@@ -119,7 +120,7 @@ public struct GeneratedContent: Equatable, Sendable, CustomDebugStringConvertibl
                 case UInt8(ascii: "f"): plain.append(12)
                 case UInt8(ascii: "u"):
                     guard i + 4 <= b.count else { i = b.count; break }
-                    guard let n = UInt16(String(decoding: b[i..<(i + 4)], as: UTF8.self), radix: 16) else { throw wrong() }
+                    guard let n = UInt16(String(decoding: b[i..<(i + 4)], as: UTF8.self), radix: 16) else { throw Wrong() }
                     flush(); out.append(n); i += 4
                 default: plain.append(e)
                 }
@@ -132,7 +133,7 @@ public struct GeneratedContent: Equatable, Sendable, CustomDebugStringConvertibl
         switch kind {
         case .null: "null"
         case .bool(let b): b ? "true" : "false"
-        case .number(let n): n == n.rounded() && abs(n) < 1e15 ? String(Int(n)) : String(n)
+        case .number(let n): n == n.rounded() && abs(n) < 1e15 ? (n.sign == .minus && n == 0 ? "-0" : String(Int(n))) : String(n)
         case .string(let s): Self.quoted(s)
         case .array(let a): "[" + a.map(\.jsonString).joined(separator: ", ") + "]"
         case .structure(let p, let order): "{" + order.compactMap { k in p[k].map { Self.quoted(k) + ": " + $0.jsonString } }.joined(separator: ", ") + "}"
@@ -143,11 +144,12 @@ public struct GeneratedContent: Equatable, Sendable, CustomDebugStringConvertibl
 
     // MARK: Reading
 
-    private func part(_ k: String) throws -> GeneratedContent? { guard case .structure(let p, _) = kind else { throw Self.not("an object", self) }; return p[k] }
-    static func not(_ what: String, _ c: GeneratedContent) -> any Error { LanguageModelSession.GenerationError.decodingFailure(.init(debugDescription: "\(what) is wanted, and \(c.jsonString) is there")) }
+    private func part(_ k: String) -> GeneratedContent? { guard case .structure(let p, _) = kind else { return nil }; return p[k] }
+    struct ParsingError: LocalizedError, CustomStringConvertible { let description: String; var errorDescription: String? { "Failed to parse generated content." } }
+    static func not(_ t: Any.Type, _ c: GeneratedContent) -> any Error { ParsingError(description: "GeneratedContent does not contain \(t).\nContent: \(c.jsonString)") }
     public func value<V: ConvertibleFromGeneratedContent>(_ t: V.Type = V.self) throws -> V { try V(self) }
-    public func value<V: ConvertibleFromGeneratedContent>(_ t: V.Type = V.self, forProperty k: String) throws -> V { guard let c = try part(k) else { throw Self.not("“\(k)”", self) }; return try V(c) }
-    public func value<V: ConvertibleFromGeneratedContent>(_ t: V?.Type = V?.self, forProperty k: String) throws -> V? { guard let c = try part(k), c.kind != .null else { return nil }; return try V(c) }
+    public func value<V: ConvertibleFromGeneratedContent>(_ t: V.Type = V.self, forProperty k: String) throws -> V { guard let c = part(k) else { throw ParsingError(description: "GeneratedContent does not contain a property '\(k)'.\nContent: \(jsonString)") }; return try V(c) }
+    public func value<V: ConvertibleFromGeneratedContent>(_ t: V?.Type = V?.self, forProperty k: String) throws -> V? { guard let c = part(k), c.kind != .null else { return nil }; return try V(c) }
 }
 extension GeneratedContent: Generable {
     public init(_ c: GeneratedContent) { self = c }
@@ -158,24 +160,24 @@ extension GeneratedContent: Generable {
 // MARK: What can be made by itself
 
 extension String: Generable {
-    public init(_ c: GeneratedContent) throws { guard case .string(let s) = c.kind else { throw GeneratedContent.not("a text", c) }; self = s }
+    public init(_ c: GeneratedContent) throws { guard case .string(let s) = c.kind else { throw GeneratedContent.not(Self.self, c) }; self = s }
     public var generatedContent: GeneratedContent { GeneratedContent(kind: .string(self)) }
     public static var generationSchema: GenerationSchema { GenerationSchema(own: [:], root: ["type": .string("string")]) }
     public var instructionsRepresentation: Instructions { Instructions(_text: self) }
     public var promptRepresentation: Prompt { Prompt(_text: self) }
 }
 extension Bool: Generable {
-    public init(_ c: GeneratedContent) throws { guard case .bool(let b) = c.kind else { throw GeneratedContent.not("true or false", c) }; self = b }
+    public init(_ c: GeneratedContent) throws { guard case .bool(let b) = c.kind else { throw GeneratedContent.not(Self.self, c) }; self = b }
     public var generatedContent: GeneratedContent { GeneratedContent(kind: .bool(self)) }
     public static var generationSchema: GenerationSchema { GenerationSchema(own: [:], root: ["type": .string("boolean")]) }
 }
 extension Int: Generable {
-    public init(_ c: GeneratedContent) throws { guard case .number(let n) = c.kind, let i = Int(exactly: n) else { throw GeneratedContent.not("a whole number", c) }; self = i }
+    public init(_ c: GeneratedContent) throws { guard case .number(let n) = c.kind, let i = Int(exactly: n) else { throw GeneratedContent.not(Self.self, c) }; self = i }
     public var generatedContent: GeneratedContent { GeneratedContent(kind: .number(Double(self))) }
     public static var generationSchema: GenerationSchema { GenerationSchema(own: [:], root: ["type": .string("integer")]) }
 }
 extension Double: Generable {
-    public init(_ c: GeneratedContent) throws { guard case .number(let n) = c.kind else { throw GeneratedContent.not("a number", c) }; self = n }
+    public init(_ c: GeneratedContent) throws { guard case .number(let n) = c.kind else { throw GeneratedContent.not(Self.self, c) }; self = n }
     public var generatedContent: GeneratedContent { GeneratedContent(kind: .number(self)) }
     public static var generationSchema: GenerationSchema { GenerationSchema(own: [:], root: ["type": .string("number")]) }
 }
@@ -189,13 +191,13 @@ extension Decimal: Generable {
     public var generatedContent: GeneratedContent { GeneratedContent(kind: .number(NSDecimalNumber(decimal: self).doubleValue)) }
     public static var generationSchema: GenerationSchema { Double.generationSchema }
 }
-extension Array: ConvertibleFromGeneratedContent where Element: ConvertibleFromGeneratedContent { public init(_ c: GeneratedContent) throws { guard case .array(let a) = c.kind else { throw GeneratedContent.not("a list", c) }; self = try a.map { try Element($0) } } }
+extension Array: ConvertibleFromGeneratedContent where Element: ConvertibleFromGeneratedContent { public init(_ c: GeneratedContent) throws { guard case .array(let a) = c.kind else { throw GeneratedContent.not(Self.self, c) }; self = try a.map { try Element($0) } } }
 extension Array: InstructionsRepresentable where Element: ConvertibleToGeneratedContent {}
 extension Array: PromptRepresentable where Element: ConvertibleToGeneratedContent {}
 extension Array: ConvertibleToGeneratedContent where Element: ConvertibleToGeneratedContent { public var generatedContent: GeneratedContent { GeneratedContent(kind: .array(map(\.generatedContent))) } }
 extension Array: Generable where Element: Generable {
     public typealias PartiallyGenerated = [Element.PartiallyGenerated]
-    public static var generationSchema: GenerationSchema { let e = Element.generationSchema; return GenerationSchema(own: e.defs, root: ["type": .string("array"), "items": .structure(e.root)]) }
+    public static var generationSchema: GenerationSchema { let e = Element.generationSchema.part; return GenerationSchema(own: e.defs, root: ["type": .string("array"), "items": .structure(e.root)]) }
 }
 extension Optional where Wrapped: Generable { public typealias PartiallyGenerated = Wrapped.PartiallyGenerated }
 extension Optional: InstructionsRepresentable where Wrapped: ConvertibleToGeneratedContent {}
@@ -204,7 +206,7 @@ extension Optional: ConvertibleToGeneratedContent where Wrapped: ConvertibleToGe
 
 // What `@Generable` can't write, or has to say
 public func _never(_ name: String) -> Never { unready("a case with values (\(name)) of an enum that is @Generable") }
-public func _unknown(_ c: GeneratedContent, _ all: [String]) -> any Error { GeneratedContent.not("one of \(all.joined(separator: ", "))", c) }
+public func _unknown(_ c: GeneratedContent, _ t: Any.Type) -> any Error { GeneratedContent.ParsingError(description: "Unexpected value \(c.jsonString) for \(t)") }
 
 // MARK: Descriptions
 
@@ -234,17 +236,30 @@ public struct GenerationSchema: Codable, Sendable, CustomDebugStringConvertible 
     /// What JSON has, in order
     public indirect enum Part: Codable, Equatable, Sendable {
         case string(String), number(Double), bool(Bool), list([Part]), structure([String: Part])
+        func has(_ p: [String: Part]) -> Bool { switch self { case .structure(let s): s["$ref"] != nil && s["$ref"] == p["$ref"] || s.values.contains { $0.has(p) }; case .list(let l): l.contains { $0.has(p) }; default: false } }
+        /// With what these names stand for in the place of the names
+        func filled(_ by: [String: [String: Part]]) -> Part {
+            switch self {
+            case .list(let l): return .list(l.map { $0.filled(by) })
+            case .structure(let s):
+                if case .string(let n)? = s["$ref"], let b = by[String(n.dropFirst("#/$defs/".count))] { return .structure(b.merging(s.filter { $0.key != "$ref" }) { $1 }) }
+                return .structure(s.mapValues { $0.filled(by) })
+            default: return self
+            }
+        }
         public func encode(to e: any Encoder) throws { var c = e.singleValueContainer(); switch self { case .string(let s): try c.encode(s); case .number(let n): if n == n.rounded() { try c.encode(Int(n)) } else { try c.encode(n) }; case .bool(let b): try c.encode(b); case .list(let l): try c.encode(l); case .structure(let s): try c.encode(s) } }
         public init(from d: any Decoder) throws { let c = try d.singleValueContainer(); if let b = try? c.decode(Bool.self) { self = .bool(b) } else if let n = try? c.decode(Double.self) { self = .number(n) } else if let s = try? c.decode(String.self) { self = .string(s) } else if let l = try? c.decode([Part].self) { self = .list(l) } else { self = .structure(try c.decode([String: Part].self)) } }
     }
     public enum SchemaError: LocalizedError, Sendable {
-        public struct Context: Sendable { public let debugDescription: String; public init(debugDescription d: String) { debugDescription = d } }
+        public struct Context: Sendable { public let debugDescription: String, underlyingErrors: [any Error]; public init(debugDescription d: String, underlyingErrors u: [any Error] = []) { (debugDescription, underlyingErrors) = (d, u) } }
         case duplicateType(schema: String?, type: String, context: Context), duplicateProperty(schema: String, property: String, context: Context), emptyTypeChoices(schema: String, context: Context), undefinedReferences(schema: String?, references: [String], context: Context)
-        public var errorDescription: String? { switch self { case .duplicateType(_, _, let c), .duplicateProperty(_, _, let c), .emptyTypeChoices(_, let c), .undefinedReferences(_, _, let c): c.debugDescription } }
+        public var errorDescription: String? { switch self { case .duplicateType(_, _, let c), .duplicateProperty(_, _, let c), .emptyTypeChoices(_, let c): c.debugDescription; case .undefinedReferences(_, let r, _): "Schema contains undefined references: [\(r.joined(separator: ", "))]" } }
+        public var recoverySuggestion: String? { if case .undefinedReferences = self { "Define dynamic schema for the undefined types and try again" } else { nil } }
     }
     public struct Property: Sendable {
         let name: String, schema: GenerationSchema, isOptional: Bool
-        init(name: String, about: String?, schema s: GenerationSchema, guides: [[String: Part]], isOptional: Bool) {
+        init(name: String, about: String?, schema whole: GenerationSchema, guides: [[String: Part]], isOptional: Bool) {
+            let s = whole.part
             var root = s.root
             for g in guides { for (k, v) in g { if case .structure(let more) = v, case .structure(let was)? = root[k] { root[k] = .structure(was.merging(more) { $1 }) } else { root[k] = v } } }
             if let about { root["description"] = .string(about) }
@@ -256,31 +271,48 @@ public struct GenerationSchema: Codable, Sendable, CustomDebugStringConvertible 
         public init<Output>(name: String, description: String? = nil, type: String?.Type, guides: [Regex<Output>] = []) { self.init(name: name, about: description, schema: String.generationSchema, guides: guides.map { ["pattern": .string("\($0)")] }, isOptional: true) }
     }
     let defs: [String: Part], root: [String: Part]
+    private var name: String?
     init(own d: [String: Part], root r: [String: Part]) { (defs, root) = (d, r) }
     private init(name: String, _ body: [String: Part], description: String?, _ more: [[String: Part]]) {
         var body = body
         if let description { body["description"] = .string(description) }
         body["title"] = .string(name)
-        defs = more.reduce([name: .structure(body)]) { $0.merging($1) { a, _ in a } }
-        root = ["$ref": .string("#/$defs/\(name)")]
+        self.init(name: name, body, more.reduce([:]) { $0.merging($1) { a, _ in a } })
+    }
+    /// One that has itself somewhere in it stands among the others too, and is only named at the root.
+    private init(name: String, _ body: [String: Part], _ more: [String: Part]) {
+        let own = Self.named(name)
+        if Part.structure(body).has(own) || more.values.contains(where: { $0.has(own) }) { (defs, root) = (more.merging([name: .structure(body)]) { $1 }, own) } else { (defs, root, self.name) = (more, body, name) }
+    }
+    static func named(_ n: String) -> [String: Part] { ["$ref": .string("#/$defs/\(n)")] }
+    /// As another has it in it: a thing with names is described once and named there, a choice of texts stands where it is used.
+    var part: GenerationSchema {
+        guard let name else { return self }
+        if root["enum"] != nil { var bare = root; bare["title"] = nil; return GenerationSchema(own: defs, root: bare) }
+        return GenerationSchema(own: defs.merging([name: .structure(root)]) { $1 }, root: Self.named(name))
     }
     /// Types that are being described: one that has itself somewhere in it is only named there.
     private static let going = Mutex<Set<ObjectIdentifier>>([])
     public init(type: any Generable.Type, description: String? = nil, properties: @autoclosure () -> [Property]) {
         let name = String(describing: type), id = ObjectIdentifier(type)
-        guard Self.going.withLock({ $0.insert(id).inserted }) else { self.init(own: [:], root: ["$ref": .string("#/$defs/\(name)")]); return }
+        guard Self.going.withLock({ $0.insert(id).inserted }) else { self.init(own: [:], root: Self.named(name)); return }
         defer { Self.going.withLock { _ = $0.remove(id) } }
         let all = properties()
         self.init(name: name, Self.object(all.map { ($0.name, .structure($0.schema.root), $0.isOptional) }), description: description, all.map(\.schema.defs))
     }
     public init(type: any Generable.Type, description: String? = nil, anyOf: [String]) { self.init(name: String(describing: type), ["type": .string("string"), "enum": .list(anyOf.map { .string($0) })], description: description, []) }
-    public init(type: any Generable.Type, description: String? = nil, anyOf: [any Generable.Type]) { let all = anyOf.map { $0.generationSchema }; self.init(name: String(describing: type), ["anyOf": .list(all.map { .structure($0.root) })], description: description, all.map(\.defs)) }
+    public init(type: any Generable.Type, description: String? = nil, anyOf: [any Generable.Type]) { let all = anyOf.map { $0.generationSchema.part }; self.init(name: String(describing: type), ["anyOf": .list(all.map { .structure($0.root) })], description: description, all.map(\.defs)) }
     static func object(_ p: [(String, Part, Bool)]) -> [String: Part] { ["type": .string("object"), "properties": .structure(Dictionary(p.map { ($0.0, $0.1) }) { $1 }), "required": .list(p.filter { !$0.2 }.map { .string($0.0) }), "x-order": .list(p.map { .string($0.0) }), "additionalProperties": .bool(false)] }
     public init(root r: DynamicGenerationSchema, dependencies d: [DynamicGenerationSchema]) throws {
         var defs: [String: Part] = [:]
         for one in [r] + d { if let n = one.name { if defs[n] != nil { throw SchemaError.duplicateType(schema: r.name, type: n, context: .init(debugDescription: "There are two schemas named \(n).")) }; defs[n] = .structure(one.body) }; defs.merge(one.defs) { a, _ in a } }
-        for one in [r] + d { if let e = one.wrong { throw e }; let lost = one.names.filter { defs[$0] == nil }; if !lost.isEmpty { throw SchemaError.undefinedReferences(schema: r.name, references: lost, context: .init(debugDescription: "There is no schema for \(lost.joined(separator: ", ")).")) } }
-        self.init(own: defs, root: r.name.map { ["$ref": .string("#/$defs/\($0)")] } ?? r.body)
+        for one in [r] + d { if let e = one.wrong { throw e }; let lost = one.names.filter { defs[$0] == nil }; if !lost.isEmpty { throw SchemaError.undefinedReferences(schema: r.name, references: lost, context: .init(debugDescription: "Undefined types: [\(lost.joined(separator: ", "))]")) } }
+        var bare: [String: [String: Part]] = [:]
+        for (n, one) in defs { if case .structure(var b) = one { if b["enum"] != nil { bare[n] = b } else { b["title"] = .string(n); defs[n] = .structure(b) } } }
+        for n in bare.keys { defs[n] = nil }
+        defs = defs.mapValues { $0.filled(bare) }
+        guard let n = r.name else { if case .structure(let b) = Part.structure(r.body).filled(bare) { self.init(own: defs, root: b) } else { self.init(own: defs, root: r.body) }; return }
+        if let b = bare[n] { self.init(own: [:], root: b.merging(["title": .string(n)]) { $1 }) } else if case .structure(let b)? = defs.removeValue(forKey: n) { self.init(name: n, b, defs) } else { self.init(own: defs, root: r.body) }
     }
     private var all: [String: Part] { defs.isEmpty ? root : root.merging(["$defs": .structure(defs)]) { $1 } }
     public func encode(to e: any Encoder) throws { var c = e.singleValueContainer(); try c.encode(all) }
@@ -297,7 +329,7 @@ public struct DynamicGenerationSchema: Sendable {
         self.names = names + from.flatMap(\.names)
         self.wrong = wrong ?? from.lazy.compactMap(\.wrong).first
     }
-    private var part: GenerationSchema.Part { .structure(name.map { ["$ref": .string("#/$defs/\($0)")] } ?? body) }
+    private var part: GenerationSchema.Part { .structure(name.map { GenerationSchema.named($0) } ?? body) }
     public struct Property: Sendable { let name: String, about: String?, schema: DynamicGenerationSchema, isOptional: Bool; public init(name: String, description: String? = nil, schema: DynamicGenerationSchema, isOptional: Bool = false) { (self.name, about, self.schema, self.isOptional) = (name, description, schema, isOptional) } }
     public init(name: String, description: String? = nil, properties p: [Property]) {
         let twice = Dictionary(grouping: p, by: \.name).first { $0.value.count > 1 }?.key
@@ -308,7 +340,7 @@ public struct DynamicGenerationSchema: Sendable {
     public init(arrayOf i: DynamicGenerationSchema, minimumElements a: Int? = nil, maximumElements b: Int? = nil) { var s: [String: GenerationSchema.Part] = ["type": .string("array"), "items": i.part]; if let a { s["minItems"] = .number(Double(a)) }; if let b { s["maxItems"] = .number(Double(b)) }; self.init(nil, s, from: [i]) }
     public init<V: Generable>(type: V.Type, guides: [GenerationGuide<V>] = []) { let p = GenerationSchema.Property(name: "", type: type, guides: guides); self.init(nil, p.schema.root); self = Self(p.schema.root, p.schema.defs) }
     private init(_ b: [String: GenerationSchema.Part], _ d: [String: GenerationSchema.Part]) { (name, body, defs, names, wrong) = (nil, b, d, [], nil) }
-    public init(referenceTo n: String) { self.init(nil, ["$ref": .string("#/$defs/\(n)")], names: [n]) }
+    public init(referenceTo n: String) { self.init(nil, GenerationSchema.named(n), names: [n]) }
 }
 // What `@Generable` writes for a variable: its name, its type, and what `@Guide` says
 public func _property<V: Generable>(_ name: String, _ t: V.Type, description: String? = nil, _ g: GenerationGuide<V>...) -> GenerationSchema.Property { .init(name: name, description: description, type: t, guides: g) }

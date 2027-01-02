@@ -28,10 +28,10 @@ public func _deriveAt(_ kind: Int, _ password: UnsafeRawPointer?, _ count: Int, 
 public let _cryptorBytes = 400
 public func _cryptorAt(_ what: Int, _ at: UnsafeMutableRawPointer, _ a: Int = 0, _ b: Int = 0, _ c: Int = 0, _ d: Int = 0, _ e: Int = 0) -> Int { return _cryptorStep(what, Int(bitPattern: at), a, b, c, d, e, 0) }
 
-/// A hash that goes on: 0 MD5, 1 SHA-1, 2 SHA-224, 3 SHA-256, 4 SHA-384, 5 SHA-512. Its state is in itself, so a copy goes its own way.
+/// A hash that goes on: 0 MD5, 1 SHA-1, 2 SHA-224, 3 SHA-256, 4 SHA-384, 5 SHA-512, 8 SHA3-256, 9 SHA3-384, 10 SHA3-512, 11 96 bytes of SHAKE256. Its state is in itself, so a copy goes its own way.
 public struct _Digest: Sendable {
     private typealias Five = (UInt64, UInt64, UInt64, UInt64, UInt64)
-    private var state: (Five, Five, Five, Five, Five) = ((0, 0, 0, 0, 0), (0, 0, 0, 0, 0), (0, 0, 0, 0, 0), (0, 0, 0, 0, 0), (0, 0, 0, 0, 0))
+    private var state: (Five, Five, Five, Five, Five, UInt64) = ((0, 0, 0, 0, 0), (0, 0, 0, 0, 0), (0, 0, 0, 0, 0), (0, 0, 0, 0, 0), (0, 0, 0, 0, 0), 0)
     private let kind: Int, size: Int
     public init(_ kind: Int) {
         self.kind = kind
@@ -42,9 +42,8 @@ public struct _Digest: Sendable {
         withUnsafeMutableBytes(of: &state) { _digestAt(kind, 1, $0.baseAddress!, from: bytes.baseAddress!, bytes.count) }
     }
     public func end() -> [UInt8] {
-        var own = state, out = [UInt8](repeating: 0, count: 64)
+        var own = state, out = [UInt8](repeating: 0, count: size)
         out.withUnsafeMutableBytes { to in _ = withUnsafeMutableBytes(of: &own) { _digestStep(kind, 2, Int(bitPattern: $0.baseAddress!), 0, 0, Int(bitPattern: to.baseAddress!)) } }
-        out.removeLast(64 - size)
         return out
     }
 }

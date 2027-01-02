@@ -431,6 +431,8 @@ public enum _TestReport {
     nonisolated(unsafe) private static var marks = 0
     public static func tell(_ what: String, _ words: String = "") {
         guard let to else { return }
+        // Each of them has the time of one: see `Running.lasts` in packages/ios/src/suite.kova.
+        if ["began", "passed", "failed", "skipped"].contains(what) { _Hour.begins() }
         let line = Array("\(what) \(words.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\n", with: "\\n"))\n".utf8)
         var at = 0
         while at < line.count { let n = line[at...].withUnsafeBytes { write(to, $0.baseAddress!, $0.count) }; if n <= 0 { return }; at += n }

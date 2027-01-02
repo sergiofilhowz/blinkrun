@@ -41,6 +41,13 @@ pub struct Room {
     // Where it is in the text
     from: u32,
     to: u32,
+    // Of a closure: where it is written, what becomes of it, and whether `self` may be left out in
+    // it all the same, `@_implicitSelfCapture`
+    node: u32 = 0,
+    kept: Lasts = Lasts.No,
+    frees: bool = false,
+    // The `let` that is made of it, if that is all that is done with it
+    name: u32 = 0,
 }
 
 // Something that was checked, to be gone through
@@ -80,6 +87,15 @@ struct Crosser {
     lent: u32,
     // The default value
     value: u32,
+    // What is given to who is called, and what becomes of it there
+    given: u32 = 0,
+    kept: Lasts = Lasts.No,
+    frees: bool = false,
+    // What becomes of a closure that isn't given to anything
+    alone: Lasts = Lasts.Yes,
+    name: u32 = 0,
+    // In what is given to a macro
+    built: bool = false,
 }
 
 // Whose the value is that a member is taken of
@@ -168,6 +184,7 @@ pub fn (w: mut Program)->check_crossings() {
         w->cross_from(b, d, up)
         w->surface()
     }
+    w->settle_holds()
     w.entry_accessor = 0
     w.entry_self = 0
 }
@@ -296,6 +313,7 @@ fn (w: mut Program)->cross_body(b: Body, d: Decl, up: u32) Domain {
         whose: 0,
         lent: 0,
         value: b.node,
+        ..
     }
     if b.how == VALUE || b.how == DEFAULT {
         kind = Rm.Value
@@ -334,6 +352,7 @@ fn (w: mut Program)->cross_body(b: Body, d: Decl, up: u32) Domain {
             said: false,
             from: min_of(whole.at, n.at),
             to: max_of(whole.end, n.end),
+            ..
         },
     )
     if n.kind == Nk.Block && d.name == W_MAIN && (d.flags & D_SYNTHETIC) != 0 {
@@ -429,10 +448,14 @@ fn (w: mut Program)->enter_room(room: Room) u32 {
 fn (w: mut Program)->settle_block(list: u32, room: u32) {
     for one in w.p.tree.items(list).clone() {
         match w.node(one).kind {
-            Nk.Function, Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor => {
+            Nk.Function, Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Protocol => {
                 let decl: u32 = w.declared.get(one) ?? 0
                 if decl != 0 {
                     w.rules.room_of->put(decl, room)
+                    if w.node(one).kind != Nk.Function {
+                        let inner: u32 = w.closure_from(room, false)
+                        w->check_in_generic(decl, inner != 0)
+                    }
                 }
             }
             _ => {}
@@ -506,7 +529,7 @@ fn (w: mut Program)->cross_node(node: u32, use: u8, c: mut Crosser) {
         Nk.Member => w->cross_member(node, n, use, false, mut c)
         Nk.Index => {
             w->cross_member(node, n, use, false, mut c)
-            w->cross_given(n.b, 0, mut c)
+            w->cross_given(n.b, 0, node, mut c)
         }
         Nk.Call => w->cross_call(node, n, mut c)
         Nk.Specialized, Nk.Labelled, Nk.Force, Nk.Chain, Nk.Paren => w->cross(n.a, use, mut c)
@@ -526,8 +549,17 @@ fn (w: mut Program)->cross_node(node: u32, use: u8, c: mut Crosser) {
             c.waits = c.waits || waits
         }
         Nk.Assign => {
+            let to: u32 = w.picked_at(n.a).decl
+            if to != 0 && ((w.decl(to).flags & D_LOCAL) == 0 || w.holder(to) != 0) {
+                w->check_lent_to(n.b, true)
+            }
             w->cross(n.a, CHANGED, mut c)
+            if w.node(n.a).kind == Nk.Discard && w.node(w.bare(n.b)).kind == Nk.Closure {
+                // `_ = { … }`, which goes nowhere
+                c.name = UNNAMED
+            }
             w->cross(n.b, READ, mut c)
+            c.name = 0
         }
         Nk.Tuple => {
             for one in w.p.tree.items(n.a).clone() {
@@ -568,6 +600,37 @@ fn (w: mut Program)->cross_node(node: u32, use: u8, c: mut Crosser) {
         Nk.Extension,
         Nk.TypeAlias => {}
         Nk.KeyPath => w->cross_path(n, mut c)
+        Nk.ConditionLet => {
+            w->cross_parts(n, mut c)
+            w->note_rebound(node, n)
+        }
+        Nk.Ternary => {
+            // `f(a ? { … } : { … })`
+            let before: Lasts = c.alone
+            if c.given == node {
+                c.alone = c.kept
+            }
+            w->cross_parts(n, mut c)
+            c.alone = before
+        }
+        Nk.MacroUse => {
+            let before: bool = c.built
+            c.built = true
+            w->cross_parts(n, mut c)
+            c.built = before
+        }
+        Nk.Return => {
+            if w.rules.rooms[usize(c.room)].kind == Rm.Function {
+                w->check_lent_to(n.a, false)
+            }
+            w->cross_parts(n, mut c)
+        }
+        Nk.ArrayLiteral, Nk.DictionaryLiteral => {
+            for one in w.p.tree.items(n.a).clone() {
+                w->check_lent_to(one, false)
+            }
+            w->cross_parts(n, mut c)
+        }
         Nk.For => {
             w->cross(w.field(n.a, FOR_PATTERN), READ, mut c)
             w->cross(w.field(n.a, FOR_OVER), READ, mut c)
@@ -577,13 +640,15 @@ fn (w: mut Program)->cross_node(node: u32, use: u8, c: mut Crosser) {
             w->cross(w.field(n.a, FOR_WHERE), READ, mut c)
             w->cross(w.field(n.a, FOR_BLOCK), READ, mut c)
         }
-        _ => {
-            let parts: String = n.kind.parts_of()
-            w->cross_part(parts[0], n.a, mut c)
-            w->cross_part(parts[1], n.b, mut c)
-            w->cross_part(parts[2], n.c, mut c)
-        }
+        _ => w->cross_parts(n, mut c)
     }
+}
+
+fn (w: mut Program)->cross_parts(n: Node, c: mut Crosser) {
+    let parts: String = n.kind.parts_of()
+    w->cross_part(parts[0], n.a, mut c)
+    w->cross_part(parts[1], n.b, mut c)
+    w->cross_part(parts[2], n.c, mut c)
 }
 
 fn (w: mut Program)->cross_part(what: u8, value: u32, c: mut Crosser) {
@@ -607,19 +672,51 @@ fn (w: mut Program)->cross_in(room: Room, node: u32, c: mut Crosser) {
     c.awaited = room.kind == Rm.Later
     c.waits = false
     c.anchor = 0
+    c.alone = Lasts.Yes
+    c.name = 0
     w->cross(node, READ, mut c)
+    c.alone = before.alone
+    c.name = before.name
     c.room = before.room
     c.awaited = before.awaited
     c.waits = before.waits
     c.anchor = before.anchor
 }
 
-// What a call is given. `called`: what it calls, or 0
-fn (w: mut Program)->cross_given(list: u32, called: u32, c: mut Crosser) {
+// What a call is given. `called`: what it calls, or 0; `whole`: the call, or the subscript
+fn (w: mut Program)->cross_given(list: u32, called: u32, whole: u32, c: mut Crosser) {
+    var fits = List<u32>.new()
+    var of: u32 = 0
+    var to_whom: u32 = called
+    if whole != 0 && w.gives_some_function(list) {
+        let n: Node = w.node(whole)
+        var trailing: usize = 0
+        if n.kind == Nk.Call {
+            trailing = usize(n.c & 255)
+        } else {
+            to_whom = w.picked_at(whole).decl
+        }
+        of = w.facts.at(n.a).type
+        let kind: Dk = w.decl(to_whom).kind
+        if kind == Dk.Function || kind == Dk.Init || kind == Dk.Subscript || kind == Dk.Case {
+            fits = w->fit_of(list, trailing, to_whom, w->type_of(to_whom))
+        } else {
+            to_whom = 0
+            if w.types.kind(of) == Kd.Function {
+                fits = w->fit_of(list, trailing, 0, of)
+            }
+        }
+    }
     for i, one in w.p.tree.items(list).clone() {
         let value: u32 = w.node(one).b
         if value == 0 {
             continue
+        }
+        if i < fits.len() {
+            w->note_given(value, to_whom, of, fits[i], mut c)
+        } else {
+            c.given = w.bare(value)
+            c.kept = Lasts.Maybe
         }
         var actor: u32 = 0
         let to: u32 = w.param_of(called, list, i)
@@ -635,6 +732,42 @@ fn (w: mut Program)->cross_given(list: u32, called: u32, c: mut Crosser) {
         }
         w->cross_value(value, called, actor, mut c)
     }
+}
+
+// What is in the brackets around an expression
+fn (w: Program).bare(node: u32) u32 {
+    var at: u32 = node
+    for w.node(at).kind == Nk.Paren {
+        at = w.node(at).a
+    }
+    return at
+}
+
+// Whether what becomes of something in a list of arguments matters: of a function, and of what is
+// made one
+fn (w: Program).gives_some_function(list: u32) bool {
+    for one in w.p.tree.items(list) {
+        if w.is_function_given(w.node(one).b) {
+            return true
+        }
+    }
+    return false
+}
+
+fn (w: Program).is_function_given(value: u32) bool {
+    if (w.facts.at(value).flags & FACT_LATER) != 0 {
+        return true
+    }
+    let at: u32 = w.bare(value)
+    if w.node(at).kind == Nk.Closure || w.node(at).kind == Nk.Ternary {
+        return true
+    }
+    if w.node(at).kind != Nk.Name {
+        return false
+    }
+    let decl: u32 = w.picked_at(at).decl
+    let d: Decl = w.decl(decl)
+    return (d.kind == Dk.Function && (d.flags & D_LOCAL) != 0) || w.is_lent(decl)
 }
 
 // The parameter that the argument number `i` of a list is given for, a place in `params`; or 0
@@ -679,6 +812,8 @@ fn (w: mut Program)->cross_value(value: u32, called: u32, of: u32, c: mut Crosse
             domain = on_actor(of, false, false)
             actor = 0
         }
+        let known: bool = c.given != 0
+        c.given = 0
         w->cross_in(
             Room{
                 up: c.room,
@@ -694,6 +829,10 @@ fn (w: mut Program)->cross_value(value: u32, called: u32, of: u32, c: mut Crosse
                 said: false,
                 from: n.at,
                 to: n.end,
+                node: value,
+                kept: if_known(known, c.kept),
+                frees: c.frees,
+                name: 0,
             },
             value,
             mut c,
@@ -705,6 +844,13 @@ fn (w: mut Program)->cross_value(value: u32, called: u32, of: u32, c: mut Crosse
         return
     }
     w->cross(value, READ, mut c)
+}
+
+fn if_known(known: bool, kept: Lasts) Lasts {
+    if known {
+        return kept
+    }
+    return Lasts.Maybe
 }
 
 fn (domain: Domain).free_for(waits: bool) Domain {
@@ -837,6 +983,12 @@ fn (w: mut Program)->cross_closure(node: u32, n: Node, called: u32, c: mut Cross
         }
         domain = inherited.free_for(waits)
     }
+    var kept: Lasts = c.alone
+    var frees = false
+    if c.given == node {
+        kept = c.kept
+        frees = c.frees
+    }
     w->cross_in(
         Room{
             up: c.room,
@@ -852,6 +1004,10 @@ fn (w: mut Program)->cross_closure(node: u32, n: Node, called: u32, c: mut Cross
             said: named != 0 && w->actor_among_closure(mods) != 0,
             from: n.at,
             to: n.end,
+            node: node,
+            kept: kept,
+            frees: frees,
+            name: c.name,
         },
         w.field(n.a, CL_BLOCK),
         mut c,
@@ -979,17 +1135,38 @@ fn (w: mut Program)->cross_var(n: Node, c: mut Crosser) {
                     said: false,
                     from: v.at,
                     to: v.end,
+                    ..
                 },
                 b.b,
                 mut c,
             )
             continue
         }
+        if w.node(b.a).kind == Nk.PatternTyped {
+            w->check_lent_to(b.b, false)
+        }
+        if b.b != 0 && w.node(w.bare(b.b)).kind == Nk.Closure && n.c != 0 {
+            c.name = w.bound_at(b.a)
+            if c.name == 0 {
+                c.name = UNNAMED
+            }
+        }
         w->cross(b.b, READ, mut c)
+        c.name = 0
     }
 }
 
 // ---- names ----
+
+// A member is used without the `self` that it is taken of being named.
+fn (w: mut Program)->cross_implied(node: u32, self: u32, called: bool, c: Crosser) {
+    let around: u32 = w.room_with(self, c.room)
+    w->keep_captured(node, self, w.decl(self), around, c)
+    w->check_implied(node, self, called, c)
+    if around != c.room {
+        w->keep_hold(node, self, around, c)
+    }
+}
 
 fn (w: mut Program)->cross_name(node: u32, use: u8, c: mut Crosser) {
     let p: Pick = w.picked_at(node)
@@ -999,6 +1176,9 @@ fn (w: mut Program)->cross_name(node: u32, use: u8, c: mut Crosser) {
     }
     let d: Decl = w.decl(decl)
     if (d.flags & D_LOCAL) != 0 && w.holder(decl) == 0 {
+        if d.kind == Dk.Function || (w.rules.named.len() > 0 && (d.flags & D_LET) != 0) {
+            w->use_local(node, decl, false, c)
+        }
         w->cross_local(node, decl, d, use, mut c)
         return
     }
@@ -1006,7 +1186,11 @@ fn (w: mut Program)->cross_name(node: u32, use: u8, c: mut Crosser) {
     var who: ?Who = null
     if self != 0 && p.how != HOW_STATIC {
         who = w.who_is(self, c.room)
-        w->keep_captured(node, self, w.decl(self), w.room_with(self, c.room), c)
+        if d.kind == Dk.Var {
+            w->cross_implied(node, self, false, c)
+        } else {
+            w->keep_captured(node, self, w.decl(self), w.room_with(self, c.room), c)
+        }
     }
     w->cross_reference(node, decl, who, use, mut c)
 }
@@ -1600,6 +1784,10 @@ fn (w: mut Program)->cross_call(node: u32, n: Node, c: mut Crosser) {
             w->give_to_main(n.b)
         }
     }
+    // `f()`, `{ … }()`: what is called isn't kept
+    c.given = at
+    c.kept = Lasts.No
+    c.frees = false
     if direct && to.kind == Nk.Member && w.picked_at(at).decl == decl {
         w->cross_member(at, to, READ, true, mut c)
         if d.kind != Dk.Init || w.is_self_or_super(to.a) {
@@ -1616,17 +1804,18 @@ fn (w: mut Program)->cross_call(node: u32, n: Node, c: mut Crosser) {
             && (d.flags & D_STATIC) == 0
         ) {
             who = w.who_is(self, c.room)
-            w->keep_captured(at, self, w.decl(self), w.room_with(self, c.room), c)
+            w->cross_implied(at, self, true, c)
         }
         if w.picked_at(at).decl != decl {
             w->cross(at, READ, mut c)
         } else if (d.flags & D_LOCAL) != 0 && w.holder(decl) == 0 {
+            w->use_local(at, decl, true, c)
             w->cross_local(at, decl, d, READ, mut c)
         }
     } else {
         w->cross(n.a, READ, mut c)
     }
-    w->cross_given(n.b, decl, mut c)
+    w->cross_given(n.b, decl, node, mut c)
     if direct {
         if w.picked_at(at).how != HOW_CURRIED {
             w->cross_apply(node, decl, who, n, mut c)
@@ -1884,6 +2073,11 @@ fn (w: mut Program)->cross_operator(node: u32, sides: [2]u32, c: mut Crosser) {
         ) {
             w->cross(sides[i], CHANGED, mut c)
         } else {
+            c.given = w.bare(sides[i])
+            c.kept = Lasts.Maybe
+            if w.is_function_given(sides[i]) {
+                w->note_given(sides[i], decl, 0, u32(i), mut c)
+            }
             w->cross_value(sides[i], decl, 0, mut c)
         }
     }
@@ -1945,6 +2139,7 @@ fn (w: mut Program)->cross_local(node: u32, decl: u32, d: Decl, use: u8, c: mut 
         return
     }
     w->keep_captured(node, decl, d, around, c)
+    w->keep_hold(node, decl, around, c)
     if !w.runs_beside(c.room, around) || !w->is_strict(c.room) {
         return
     }
@@ -2047,7 +2242,7 @@ fn (w: mut Program)->cross_path(n: Node, c: mut Crosser) {
     for one in w.p.tree.items(n.b).clone() {
         let part: Node = w.node(one)
         if part.kind == Nk.PathIndex {
-            w->cross_given(part.a, 0, mut c)
+            w->cross_given(part.a, 0, 0, mut c)
         }
         let decl: u32 = w.picked_at(one).decl
         let d: Decl = w.decl(decl)

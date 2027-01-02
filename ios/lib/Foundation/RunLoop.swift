@@ -147,7 +147,7 @@ open class RunLoop: NSObject, @unchecked Sendable {
         if sources[i].modes.isEmpty { sources.remove(at: i) }
         for one in gone { source.context.cancel?(source.context.info, core, CFRunLoopMode(one.rawValue as CFString)) }
     }
-    private func nextTime(_ mode: Mode) -> UInt64? { timers.lazy.filter { covers($0.modes, mode) }.map(\.timer.due).min() }
+    private func nextTime(_ mode: Mode) -> UInt64? { timers.lazy.filter { self.covers($0.modes, mode) }.map(\.timer.due).min() }
     @discardableResult private func ring(_ mode: Mode) -> Bool {
         let now = _now(0)
         let due = timers.filter { covers($0.modes, mode) && $0.timer.due <= now }.map(\.timer).sorted { $0.due < $1.due }
@@ -270,6 +270,8 @@ public final class CFRunLoopSource: @unchecked Sendable {
         if let keep = context.retain, let info = context.info { self.context.info = UnsafeMutableRawPointer(mutating: keep(info)) }
     }
     deinit { if let info = context.info { context.release?(info) } }
+    /// Something is there to be told of: the loops needn't wait for it.
+    func fire() { if isValid { isSignaled = true; for l in loops { l.object?.wake() } } }
 }
 public func CFRunLoopSourceCreate(_ allocator: CFAllocator!, _ order: CFIndex, _ context: UnsafeMutablePointer<CFRunLoopSourceContext>!) -> CFRunLoopSource! {
     if context.pointee.version != 0 { unready("CFRunLoopSourceCreate of a port") }

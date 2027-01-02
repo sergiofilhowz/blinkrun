@@ -51,11 +51,16 @@ public enum NWEndpoint: Hashable, Sendable, CustomDebugStringConvertible {
     /// An endpoint only says where something is; what is said of a service comes with a browser's result.
     public var txtRecord: NWTXTRecord? { nil }
     public var interface: NWInterface? { switch self { case .hostPort(let h, _): h.interface; case .service(_, _, _, let i): i; default: nil } }
+    /// As names are written for the net: with a `\` before what isn't plain in the name of the service, and a dot at the end of a domain
+    private static func named(_ n: String, _ t: String, _ d: String) -> String {
+        let name = n.utf8.map { b in b == 46 || b == 92 ? "\\" + String(UnicodeScalar(b)) : b > 32 ? String(decoding: [b], as: UTF8.self) : "\\" + String(format: "%03d", b) }.joined()
+        return name + "." + (t.hasSuffix(".") ? String(t.dropLast()) : t) + (d.isEmpty ? "" : "." + d + (d.hasSuffix(".") ? "" : "."))
+    }
     public var debugDescription: String {
         switch self {
         case .hostPort(.ipv6(let a), let p): "\(a).\(p)"
         case .hostPort(let h, let p): "\(h):\(p)"
-        case .service(let n, let t, let d, let i): "\(n).\(t)\(t.hasSuffix(".") ? "" : ".")\(d)" + (i.map { "%\($0)" } ?? "")
+        case .service(let n, let t, let d, let i): NWEndpoint.named(n, t, d) + (i.map { "%\($0)" } ?? "")
         case .unix(let p): p
         case .url(let u): u.absoluteString
         }
@@ -166,7 +171,6 @@ extension NWError: CustomNSError, CustomDebugStringConvertible {
     public var errorUserInfo: [String: Any] { ["NSDescription": words] }
     public var debugDescription: String { if case .posix(let c) = self { return "POSIXErrorCode(rawValue: \(c.rawValue)): \(words)" }; return "\(errorCode): \(words)" }
 }
-public struct ProxyConfiguration: Sendable { public let endpoint: NWEndpoint; public var matchDomains: [String] = [], excludedDomains: [String] = [], allowFailover = false; public init(httpCONNECTProxy e: NWEndpoint, tlsOptions: NWProtocolTLS.Options? = nil) { endpoint = e }; public init(socksv5Proxy e: NWEndpoint) { endpoint = e } }
 
 // MARK: Protocols
 
@@ -252,10 +256,11 @@ public class NWParameters: CustomDebugStringConvertible, @unchecked Sendable {
         public init(description d: String) { debugDescription = d }
         public func disableLogging() {}
         public func flushCache() {}
-        public var proxyConfigurations: [ProxyConfiguration] = [] { didSet { if !proxyConfigurations.isEmpty { unready("proxies of an NWParameters.PrivacyContext") } } }
+        public var proxyConfigurations: [ProxyConfiguration] = []
         public func requireEncryptedNameResolution(_ must: Bool, fallbackResolver: ResolverConfiguration?) { if must { unready("encrypted name resolution") } }
     }
-    public func setPrivacyContext(_ c: PrivacyContext) {}
+    private(set) var privacy = PrivacyContext.default
+    public func setPrivacyContext(_ c: PrivacyContext) { privacy = c }
     public class func quic(alpn: [String]) -> NWParameters { unready("QUIC") }
     public class func quicDatagram(alpn: [String]) -> NWParameters { unready("QUIC") }
     public class var applicationService: NWParameters { unready("NWParameters.applicationService") }
@@ -275,7 +280,7 @@ public class NWParameters: CustomDebugStringConvertible, @unchecked Sendable {
         (p.defaultProtocolStack.applicationProtocols, p.defaultProtocolStack.transportProtocol) = (defaultProtocolStack.applicationProtocols, defaultProtocolStack.transportProtocol)
         (p.allowLocalEndpointReuse, p.requiredLocalEndpoint, p.requiredInterfaceType, p.requiredInterface, p.includePeerToPeer, p.acceptLocalOnly, p.preferNoProxies) = (allowLocalEndpointReuse, requiredLocalEndpoint, requiredInterfaceType, requiredInterface, includePeerToPeer, acceptLocalOnly, preferNoProxies)
         (p.prohibitExpensivePaths, p.prohibitConstrainedPaths, p.prohibitedInterfaceTypes, p.prohibitedInterfaces) = (prohibitExpensivePaths, prohibitConstrainedPaths, prohibitedInterfaceTypes, prohibitedInterfaces)
-        (p.serviceClass, p.multipathServiceType, p.expiredDNSBehavior, p.allowFastOpen, p.attribution, p.allowUltraConstrainedPaths, p.requiresDNSSECValidation) = (serviceClass, multipathServiceType, expiredDNSBehavior, allowFastOpen, attribution, allowUltraConstrainedPaths, requiresDNSSECValidation)
+        (p.serviceClass, p.multipathServiceType, p.expiredDNSBehavior, p.allowFastOpen, p.attribution, p.allowUltraConstrainedPaths, p.requiresDNSSECValidation, p.privacy) = (serviceClass, multipathServiceType, expiredDNSBehavior, allowFastOpen, attribution, allowUltraConstrainedPaths, requiresDNSSECValidation, privacy)
         return p
     }
     public var debugDescription: String {

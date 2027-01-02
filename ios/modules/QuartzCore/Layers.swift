@@ -83,7 +83,10 @@ extension CALayerDelegate {
     /// What is asked for in a turn of the loop is laid out at the end of that turn, before the main queue has what was put into it meanwhile: measured.
     /// What a layout asks for itself waits for the next picture.
     public static func ask() {
-        guard pass != nil, Thread.isMainThread, !asked else { return }
+        guard pass != nil, Thread.isMainThread else { return }
+        // Whoever asks after that layout, before the next picture, doesn't wait for it with what the layout asked for.
+        if !isPassing { soon = true }
+        guard !asked else { return }
         (asked, soon) = (true, !isPassing)
         let mine = turns
         Frame.after(max(0, last + 1 / 120 - CACurrentMediaTime())) { if asked, turns == mine { now() } }
@@ -92,6 +95,8 @@ extension CALayerDelegate {
         CFRunLoopAddObserver(CFRunLoopGetMain(), ends, .commonModes)
     }
     nonisolated(unsafe) private static var soon = false, turns = 0, ends: CFRunLoopObserver?, firsts: [() -> Void] = []
+    /// Who wants to hear of each layout, by what they are
+    nonisolated(unsafe) public static var each: [ObjectIdentifier: () -> Void] = [:]
     /// At the beginning of the next layout
     public static func first(_ f: @escaping () -> Void) { guard pass != nil else { return after(0, f) }; firsts.append(f); ask() }
     static func now() {
@@ -101,6 +106,7 @@ extension CALayerDelegate {
         let begins = firsts
         firsts = []
         for f in begins { f() }
+        for f in each.values { f() }
         MainActor.assumeIsolated { pass() }
         // What was set going since the last picture goes from this one on, all at once.
         let t = Frame.time
@@ -118,6 +124,10 @@ extension CALayerDelegate {
         rest.append(later ? { nonisolated(unsafe) let f = f; DispatchQueue.main.async { f() } } : f)
         ask()
     }
+    /// Nobody waits for a layout.
+    public static var isIdle: Bool { !asked && !isPassing && firsts.isEmpty && rest.isEmpty }
+    /// At the end of the layout that is going on, or of the next one: it asks for none.
+    public static func end(_ f: @escaping () -> Void) { rest.append(f) }
     /// Once some time is over. The run loop says so, and not the main queue: who turns the loop from within that queue, as a test does
     /// that waits, still sees things move.
     public static func after(_ seconds: Double, _ body: @escaping () -> Void) {

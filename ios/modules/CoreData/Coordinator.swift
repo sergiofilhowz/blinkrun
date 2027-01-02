@@ -116,6 +116,10 @@ open class NSPersistentStoreCoordinator: NSObject, @unchecked Sendable {
         } catch let e as POSIXError {
             throw failed(e.code == .ENOENT && !readOnly || e.code == .EACCES || e.code == .EROFS ? 512 : 256, "Failed to create file; code = \(e.code.rawValue)", 14)
         }
+        // Ours is one file, but apps copy, count and delete the three that Apple's stores have: the other two lie there with nothing in them.
+        if type == NSSQLiteStoreType, !readOnly, ((options?[NSSQLitePragmasOption] as? [String: Any])?["journal_mode"] as? String)?.uppercased() ?? "WAL" == "WAL" {
+            for end in _Shelf.besides where !FileManager.default.fileExists(atPath: path + end) { FileManager.default.createFile(atPath: path + end, contents: nil) }
+        }
         if shelf.isNew { if readOnly { throw failed(NSFileReadNoSuchFileError, "the store doesn't exist") }; try shelf.begin(entities, about) }
         else {
             let there = shelf.metadata[NSStoreModelVersionHashesKey] as? [String: Data] ?? [:]
@@ -174,7 +178,7 @@ open class NSPersistentStoreCoordinator: NSObject, @unchecked Sendable {
     open func destroyPersistentStore(at url: URL, ofType type: String, options: [AnyHashable: Any]? = nil) throws {
         let path = url.standardizedFileURL.path
         _Shelf.forget(path)
-        if type != NSInMemoryStoreType, FileManager.default.fileExists(atPath: path) { try FileManager.default.removeItem(atPath: path) }
+        if type != NSInMemoryStoreType { for end in [""] + _Shelf.besides where FileManager.default.fileExists(atPath: path + end) { try FileManager.default.removeItem(atPath: path + end) } }
     }
     public final func replacePersistentStore(at to: URL, destinationOptions: [AnyHashable: Any]? = nil, withPersistentStoreFrom from: URL, sourceOptions: [AnyHashable: Any]? = nil, type: NSPersistentStore.StoreType) throws { try replacePersistentStore(at: to, destinationOptions: destinationOptions, withPersistentStoreFrom: from, sourceOptions: sourceOptions, ofType: type.rawValue) }
     open func replacePersistentStore(at to: URL, destinationOptions: [AnyHashable: Any]? = nil, withPersistentStoreFrom from: URL, sourceOptions: [AnyHashable: Any]? = nil, ofType type: String) throws {

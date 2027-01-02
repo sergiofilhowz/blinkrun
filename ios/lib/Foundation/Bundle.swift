@@ -108,11 +108,11 @@ open class Bundle: NSObject, @unchecked Sendable {
     // MARK: Files
 
     /// Where it may be: with no language, then in each of those that are preferred, then in the one that has them all.
-    private func folders(_ sub: String?, _ language: String?) -> [String] {
+    private func folders(_ sub: String?, _ language: String?, all many: Bool = false) -> [String] {
         let under = sub.map { $0.isEmpty ? "" : "/" + $0 } ?? ""
         if let language { return [bundlePath + under + "/\(language).lproj"] }
-        // What a language lacks is there in the one that the app was written in.
-        let all = preferredLocalizations, last = developmentLocalization.flatMap { all.contains($0) ? nil : $0 }
+        // What a language lacks is there in the one that the app was written in, but for who asks for all that there is.
+        let all = preferredLocalizations, last = many ? nil : developmentLocalization.flatMap { all.contains($0) ? nil : $0 }
         return [bundlePath + under] + (all + [last, "Base"].compactMap { $0 }).map { bundlePath + under + "/\($0).lproj" }
     }
     open func path(forResource name: String?, ofType ext: String?, inDirectory sub: String?, forLocalization language: String?) -> String? {
@@ -133,7 +133,7 @@ open class Bundle: NSObject, @unchecked Sendable {
         let e = ext.map { $0.isEmpty ? "" : $0.hasPrefix(".") ? $0 : "." + $0 } ?? ""
         // What two languages have counts once: the one that comes first has it.
         var seen = Set<String>()
-        return folders(sub, l).flatMap { f in _native_list(f).sorted().filter { (e.isEmpty || $0.hasSuffix(e)) && seen.insert($0).inserted }.map { f + "/" + $0 } }
+        return folders(sub, l, all: true).flatMap { f in _native_list(f).sorted().filter { (e.isEmpty || $0.hasSuffix(e)) && seen.insert($0).inserted }.map { f + "/" + $0 } }
     }
     open func paths(forResourcesOfType e: String?, inDirectory d: String?) -> [String] { paths(forResourcesOfType: e, inDirectory: d, forLocalization: nil) }
     open func urls(forResourcesWithExtension e: String?, subdirectory d: String?) -> [URL]? { let all = paths(forResourcesOfType: e, inDirectory: d); return all.isEmpty ? nil : all.map { URL(fileURLWithPath: $0) } }

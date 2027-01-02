@@ -345,7 +345,7 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
                 let head: u32 = w->head(of)
                 if n.c != 0 && head != T_ERROR {
                     let whole: u32 = w->clear(head)
-                    let text: String = w->show_type(w.one_of(whole))
+                    let text: String = w->show_type(w->one_of(whole))
                     w->fail(node, "pack reference 'each ${text}' can only appear in pack expansion")
                     return T_ERROR
                 }
@@ -357,7 +357,7 @@ fn (w: mut Program)->step(node: u32, call: u32) u32 {
                 if w.types.kind(head) == Kd.Var {
                     return w->result_of(Ck.OneOf, of, 0, 0, node)
                 }
-                return w.one_of(head)
+                return w->one_of(head)
             }
             return of
         }
@@ -2728,8 +2728,18 @@ fn (w: mut Program)->closure_scope(node: u32, type: u32, scope: u32) u32 {
     var types = List<u32>.new()
     if w.types.arity(type) == 1 && shape.count > 1 {
         let whole: u32 = w->clear(w.types.param(type, 0))
+        let known: bool = (
+            w.types.kind(whole) == Kd.Tuple
+            && usize(w.types.at(whole).count) == 2 * usize(shape.count)
+        )
         for i in 0..<usize(shape.count) {
-            types->push(w.types.part(whole, 2 * i + 1))
+            if known {
+                types->push(w.types.part(whole, 2 * i + 1))
+            } else {
+                // `ForEach(all.enumerated(), id: \.offset) { _, x in … }`, before it is known what
+                // goes in
+                types->push(w->new_var(node))
+            }
         }
     } else {
         for i in 0..<w.types.arity(type) {

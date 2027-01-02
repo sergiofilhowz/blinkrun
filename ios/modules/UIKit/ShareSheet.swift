@@ -1,5 +1,5 @@
 import CoreGraphics
-import Foundation
+@_spi(Modules) import Foundation
 
 // The sheet that shares: what is shared at its head, and what can be done with it, the system's own actions and the app's.
 // How it is laid out is not measured yet.
@@ -36,6 +36,8 @@ import Foundation
     func activityViewController(_ c: UIActivityViewController, dataTypeIdentifierForActivityType: UIActivity.ActivityType?) -> String
     func activityViewController(_ c: UIActivityViewController, thumbnailImageForActivityType: UIActivity.ActivityType?, suggestedSize: CGSize) -> UIImage?
 }
+/// What tells of a page or of a thing what stands at the head of the sheet. Who makes such is a module over this one.
+@_spi(Modules) public protocol Introduces: NSObject { var introduced: (title: String?, from: URL?, icon: NSItemProvider?, picture: NSItemProvider?) { get } }
 extension UIActivityItemSource {
     public func activityViewController(_ c: UIActivityViewController, subjectForActivityType: UIActivity.ActivityType?) -> String { "" }
     public func activityViewController(_ c: UIActivityViewController, dataTypeIdentifierForActivityType: UIActivity.ActivityType?) -> String { "" }
@@ -55,16 +57,29 @@ open class UIActivityItemProvider: Operation, UIActivityItemSource, @unchecked S
 
 @MainActor @preconcurrency open class UIActivityViewController: UIViewController {
     public typealias CompletionWithItemsHandler = (UIActivity.ActivityType?, Bool, [Any]?, (any Error)?) -> Void
-    public let activityItems: [Any]
+    public private(set) var activityItems: [Any]
     private let own: [UIActivity]
     open var excludedActivityTypes: [UIActivity.ActivityType]?, completionWithItemsHandler: CompletionWithItemsHandler?, allowsProminentActivity = true, excludedActivitySectionTypes: UIActivitySectionTypes = []
     public init(activityItems: [Any], applicationActivities: [UIActivity]?) { (self.activityItems, own) = (activityItems, applicationActivities ?? []); super.init(nibName: nil, bundle: nil); sheetPresentationController?.detents = [.medium(), .large()] }
     public required init?(coder: NSCoder) { unready("a share sheet out of an archive") }
 
     /// What each thing that is shared is before it is known what for
-    private lazy var shown: [Any] = activityItems.map { ($0 as? any UIActivityItemSource)?.activityViewControllerPlaceholderItem(self) ?? $0 }
-    private lazy var all: [UIActivity] = (own.filter { $0.canPerform(withActivityItems: shown) } + [Copies(), SavesPicture(), SavesFile(), Prints()].filter { $0.canPerform(withActivityItems: shown) })
-        .filter { a in a.activityType.map { excludedActivityTypes?.contains($0) != true } ?? true }
+    private lazy var shown = placeholders
+    /// What the first of them says of itself
+    private var told: (any Introduces)? { (activityItems.first as? any UIActivityItemSource).flatMap { _message($0, "activityViewControllerLinkMetadata:", 0)?($0, self, nil) as? any Introduces } ?? activityItems.first as? any Introduces }
+    private var placeholders: [Any] { activityItems.map { ($0 as? any UIActivityItemSource)?.activityViewControllerPlaceholderItem(self) ?? $0 } }
+    private lazy var all = able
+    private var able: [UIActivity] { (own.filter { $0.canPerform(withActivityItems: shown) } + [Copies(), SavesPicture(), SavesFile(), Prints()].filter { $0.canPerform(withActivityItems: shown) })
+        .filter { a in a.activityType.map { excludedActivityTypes?.contains($0) != true } ?? true } }
+    /// One of those that come later, in their order, and what the app calls all of it
+    var name: String?
+    private var late: [Int: Any] = [:]
+    func brings(_ o: Any, at i: Int) {
+        late[i] = o
+        activityItems = late.sorted { $0.key < $1.key }.map(\.value)
+        (shown, all) = (placeholders, able)
+        if isViewLoaded { head.show(shown.first, name); told.map(head.show); table.reloadData() }
+    }
     private let head = ShareHead()
     private lazy var table = UITableView(frame: .zero, style: .insetGrouped)
     private lazy var ears = Ears(self)
@@ -72,7 +87,8 @@ open class UIActivityItemProvider: Operation, UIActivityItemSource, @unchecked S
         super.viewDidLoad()
         view.backgroundColor = .systemGroupedBackground
         view.accessibilityIdentifier = "ActivityListView"
-        head.show(shown.first)
+        head.show(shown.first, name)
+        told.map(head.show)
         head.close.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true); self?.leftByHand() }, for: .touchUpInside)
         table.register(UITableViewCell.self, forCellReuseIdentifier: "activity")
         (table.dataSource, table.delegate, table.backgroundColor) = (ears, ears, .clear)
@@ -130,15 +146,24 @@ private final class ShareHead: UIView {
         [picture, name, kind, close].forEach(addSubview)
     }
     required init?(coder: NSCoder) { nil }
-    func show(_ what: Any?) {
+    func show(_ what: Any?, _ said: String?) {
+        defer { if let said { name.text = said } }
         switch what {
         case let u as URL where u.isFileURL: (name.text, kind.text, picture.image) = (u.deletingPathExtension().lastPathComponent, u.pathExtension.uppercased(), UIImage(systemName: "doc"))
         case let u as URL: (name.text, kind.text, picture.image) = (u.host ?? u.absoluteString, u.host, UIImage(systemName: "safari"))
-        case let i as UIImage: (name.text, kind.text, picture.image) = ("Image", nil, i)
-        case let s as String: (name.text, kind.text, picture.image) = (s, "Plain Text", UIImage(systemName: "text.alignleft"))
-        case let s as NSAttributedString: (name.text, kind.text, picture.image) = (s.string, "Plain Text", UIImage(systemName: "text.alignleft"))
+        case let i as UIImage: (name.text, kind.text, picture.image) = (String(system: "Image"), nil, i)
+        case let s as String: (name.text, kind.text, picture.image) = (s, String(system: "Plain Text"), UIImage(systemName: "text.alignleft"))
+        case let s as NSAttributedString: (name.text, kind.text, picture.image) = (s.string, String(system: "Plain Text"), UIImage(systemName: "text.alignleft"))
         default: break
         }
+    }
+    /// The picture comes when it is loaded.
+    func show(_ said: any Introduces) {
+        let all = said.introduced
+        if let t = all.title { name.text = t }
+        if let u = all.from { kind.text = u.isFileURL ? u.pathExtension.uppercased() : u.host }
+        for one in [all.icon, all.picture].compactMap({ $0 }).prefix(1) { one.loadObject(ofClass: UIImage.self) { i, _ in DispatchQueue.main.async { if let i = i as? UIImage { self.picture.image = i } } } }
+        setNeedsLayout()
     }
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -161,7 +186,7 @@ private class SystemActivity: UIActivity {
 }
 private final class Copies: SystemActivity {
     override var activityType: ActivityType? { .copyToPasteboard }
-    override var activityTitle: String? { "Copy" }
+    override var activityTitle: String? { String(system: "Copy") }
     override var activityImage: UIImage? { UIImage(systemName: "document.on.document") ?? UIImage(systemName: "doc.on.doc") }
     override func canPerform(withActivityItems a: [Any]) -> Bool { a.contains { $0 is String || $0 is URL || $0 is UIImage || $0 is NSAttributedString || $0 is UIColor } }
     override func perform() {
@@ -180,7 +205,7 @@ private final class Copies: SystemActivity {
 }
 private final class SavesPicture: SystemActivity {
     override var activityType: ActivityType? { .saveToCameraRoll }
-    override var activityTitle: String? { items.count > 1 ? "Save \(items.count) Images" : "Save Image" }
+    override var activityTitle: String? { items.count > 1 ? String(system: "Save {0} Images", one: "Save Image", items.count) : String(system: "Save Image") }
     override var activityImage: UIImage? { UIImage(systemName: "square.and.arrow.down") }
     override func canPerform(withActivityItems a: [Any]) -> Bool { items = a.filter(Self.isPicture); return !items.isEmpty }
     override func perform() {
@@ -195,7 +220,7 @@ private final class SavesPicture: SystemActivity {
 }
 private final class SavesFile: SystemActivity, UIDocumentPickerDelegate {
     override var activityType: ActivityType? { ActivityType(rawValue: "com.apple.DocumentManagerUICore.SaveToFiles") }
-    override var activityTitle: String? { "Save to Files" }
+    override var activityTitle: String? { String(system: "Save to Files") }
     override var activityImage: UIImage? { UIImage(systemName: "folder") }
     override func canPerform(withActivityItems a: [Any]) -> Bool { a.contains { Self.isPicture($0) || Self.isFile($0) } }
     private lazy var picker: UIDocumentPickerViewController = {
@@ -214,7 +239,7 @@ private final class SavesFile: SystemActivity, UIDocumentPickerDelegate {
 }
 private final class Prints: SystemActivity {
     override var activityType: ActivityType? { .print }
-    override var activityTitle: String? { "Print" }
+    override var activityTitle: String? { String(system: "Print") }
     override var activityImage: UIImage? { UIImage(systemName: "printer") }
     override func canPerform(withActivityItems a: [Any]) -> Bool { a.contains { Self.isPicture($0) || Self.isFile($0) } }
     override func perform() {

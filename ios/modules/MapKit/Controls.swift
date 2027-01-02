@@ -1,14 +1,17 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) import UIKit
 
 // What stands on a map and not on its ground: a needle, a ruler, buttons, and the word that leads to who made the maps.
 
-/// Whose map it was: it has a place of its own and leads nowhere here.
+/// Whose map it was: it has a place of its own, beside the one for the name of Apple's maps, and leads nowhere here.
 final class LegalLabel: UILabel {
+    static let place = CGRect(x: 70.25, y: 20.74, width: 28.58, height: 10.74)
     override init(frame: CGRect) {
         super.init(frame: frame)
-        attributedText = NSAttributedString(string: "Legal", attributes: [.font: UIFont.systemFont(ofSize: 9, weight: .medium), .foregroundColor: UIColor.secondaryLabel, .underlineStyle: NSUnderlineStyle.single.rawValue])
+        attributedText = NSAttributedString(string: String(system: "Legal"), attributes: [.font: UIFont.systemFont(ofSize: 9, weight: .medium), .foregroundColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.5) : UIColor(white: 0, alpha: 0.5) }, .underlineStyle: NSUnderlineStyle.single.rawValue])
         (isAccessibilityElement, accessibilityTraits) = (true, .link)
     }
+    @_spi(Modules) override var part: AskedPart? { AskedPart(.link) }
     required init?(coder: NSCoder) { super.init(coder: coder) }
 }
 @MainActor @preconcurrency open class MKCompassButton: UIView, MapFollower {
@@ -37,7 +40,7 @@ final class LegalLabel: UILabel {
         n.draw(at: CGPoint(x: -s.width / 2, y: -s.height / 2 + 2))
     }
     override open var isAccessibilityElement: Bool { get { alpha > 0 } set {} }
-    override open var accessibilityLabel: String? { get { "Compass" } set {} }
+    override open var accessibilityLabel: String? { get { String(system: "Compass") } set {} }
     override open var accessibilityValue: String? { get { let h = mapView?.sight.heading ?? 0, way = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"][Int((h / 45).rounded()) % 8]; return "Heading: \(Int(h.rounded())) degrees \(way)" } set {} }
     override open var accessibilityTraits: UIAccessibilityTraits { get { .button } set {} }
     override open func accessibilityActivate() -> Bool { tapped(); return true }

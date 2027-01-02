@@ -1,0 +1,154 @@
+// A picture of a file of HEIC, put together from what is packed of it.
+
+import gfx::codec
+import std
+import std::math
+
+// Pictures that share what is said of them, each as the file has it.
+pub struct Pack {
+    pub config: List<u8>,
+    pub pictures: List<List<u8>>,
+}
+
+pub struct Photo {
+    pub width: u32,
+    pub height: u32,
+    // How many tiles lie beside each other.
+    pub columns: u32,
+    // So many times shorter each side is to be; the sides of a tile are so many times something.
+    pub times: u32,
+    pub mix: Mix,
+    // Whether the colours already are multiplied by the opacity.
+    pub multiplied: bool,
+    pub colors: Pack,
+    // How opaque it is, as light.
+    pub alpha: ?Pack,
+    // What its colours are, as ICC has it. Empty for those of a screen.
+    pub profile: List<u8>,
+}
+
+const TILES_AT_ONCE: usize = 4
+
+// Nothing when a tile of it can't be read.
+pub fn (p: Photo).read(cpu: std::Cpu) ?codec::Picture {
+    if !codec::size_is_fine(p.width, p.height) {
+        return null
+    }
+    if p.alpha == null {
+        var plain: ?codec::Picture = p.laid(p.colors, p.mix, p.times, cpu)
+        if plain != null {
+            plain->turn_from(p.profile)
+        }
+        return plain
+    }
+    var colors: ?codec::Picture = p.laid(p.colors, p.mix, 1, cpu)
+    let alpha: ?codec::Picture = p.laid(p.alpha, Mix{ matrix: null, full: true }, 1, cpu)
+    if colors == null || alpha == null {
+        return null
+    }
+    clear_by(mut colors, alpha, p.multiplied)
+    colors->turn_from(p.profile)
+    if p.times > 1 {
+        return colors.gathered(p.times)
+    }
+    return colors
+}
+
+// The same of pictures that were read already.
+pub fn (p: Photo).shown(colors: Reel, alpha: ?Reel) ?codec::Picture {
+    let samples: ?Samples = colors.last()
+    if samples == null {
+        return null
+    }
+    var out: codec::Picture = samples.colors(p.mix)
+    if alpha != null {
+        let light: ?Samples = alpha.last()
+        if light != null {
+            clear_by(mut out, light.colors(Mix{ matrix: null, full: true }), p.multiplied)
+        }
+    }
+    out->turn_from(p.profile)
+    if p.times > 1 {
+        return out.gathered(p.times)
+    }
+    return out
+}
+
+// The tiles side by side. Of one that is to be smaller, the whole never is in memory.
+fn (p: Photo).laid(pack: Pack, mix: Mix, times: u32, cpu: std::Cpu) ?codec::Picture {
+    let count: usize = pack.pictures.len()
+    if count == 0 {
+        return null
+    }
+    let width: u32 = (p.width + times - 1) / times
+    let height: u32 = (p.height + times - 1) / times
+    if count == 1 {
+        let one: ?codec::Picture = read_tile(pack.config, pack.pictures[0], mix, times)
+        if one == null || (one.width == width && one.height == height) {
+            return one
+        }
+    }
+    var out = codec::Picture{
+        width: width,
+        height: height,
+        pixels: List<u32>.filled(usize(width) * usize(height), 0),
+    }
+    var from: usize = 0
+    for from < count {
+        let some: usize = math::min(TILES_AT_ONCE, count - from)
+        var tiles = List<?codec::Picture>.new()
+        for _ in 0..<some {
+            tiles->push(null)
+        }
+        taskgroup (cpu) {
+            for i in 0..<some {
+                tiles[i] = spawn read_tile(pack.config, pack.pictures[from + i], mix, times)
+            }
+        }
+        for i, tile in tiles {
+            if tile == null {
+                return null
+            }
+            let place: u32 = u32(from + i)
+            lay_tile(
+                mut out,
+                tile,
+                (place % p.columns) * tile.width,
+                (place / p.columns) * tile.height,
+            )
+        }
+        from += some
+    }
+    return out
+}
+
+// What of it lies within.
+fn lay_tile(c: mut codec::Picture, tile: codec::Picture, left: u32, top: u32) {
+    if left >= c.width || top >= c.height {
+        return
+    }
+    let wide: usize = usize(math::min(tile.width, c.width - left))
+    for y in 0..<math::min(tile.height, c.height - top) {
+        let to: usize = usize(top + y) * usize(c.width) + usize(left)
+        let from: usize = usize(y) * usize(tile.width)
+        for x in 0..<wide {
+            c.pixels[to + x] = tile.pixels[from + x]
+        }
+    }
+}
+
+fn clear_by(c: mut codec::Picture, alpha: codec::Picture, multiplied: bool) {
+    for y in 0..<c.height {
+        let row: usize = usize(y * alpha.height / c.height) * usize(alpha.width)
+        for x in 0..<c.width {
+            let at: usize = usize(y) * usize(c.width) + usize(x)
+            let a: u32 = alpha.pixels[row + usize(x * alpha.width / c.width)] & 255
+            let p: u32 = (c.pixels[at] & 0xFFFFFF) | (a << 24)
+            if multiplied {
+                c.pixels[at] = p
+            } else {
+                c.pixels[at] = codec::premultiplied(p)
+            }
+        }
+    }
+}

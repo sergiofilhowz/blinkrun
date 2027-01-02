@@ -171,6 +171,61 @@ import XCTest
         XCTAssertEqual(c.fetchedObjects, [a, d])
         XCTAssertEqual(c.indexPath(forObject: d), IndexPath(row: 1, section: 0))
     }
+    private final class Sections: NSObject, NSFetchedResultsControllerDelegate {
+        var log: [String] = []
+        func controller(_ c: NSFetchedResultsController<any NSFetchRequestResult>, didChange o: Any, at: IndexPath?, for type: NSFetchedResultsChangeType, newIndexPath: IndexPath?) { log.append("\((o as! Work).title ?? "") \(type.rawValue) \((o as! Work).isDeleted)") }
+        func controller(_ c: NSFetchedResultsController<any NSFetchRequestResult>, didChange s: any NSFetchedResultsSectionInfo, atSectionIndex i: Int, for type: NSFetchedResultsChangeType) { log.append("section \(s.name) \(type.rawValue)") }
+    }
+    /// A new section is told before who is in it, and one that goes after them. Who was deleted elsewhere is a deleted one while that is told.
+    func testSectionsComeAndGo() throws {
+        let k = try container(), x = k.viewContext, listener = Sections(), y = k.newBackgroundContext(), r = Work.fetchRequest()
+        x.automaticallyMergesChangesFromParent = false
+        work("a", 1, in: x)
+        try x.save()
+        r.sortDescriptors = [NSSortDescriptor(key: "pages", ascending: true), NSSortDescriptor(key: "title", ascending: true)]
+        let c = NSFetchedResultsController(fetchRequest: r, managedObjectContext: x, sectionNameKeyPath: "pages", cacheName: nil)
+        c.delegate = listener
+        try c.performFetch()
+        let b = work("b", 2, in: x)
+        x.processPendingChanges()
+        XCTAssertEqual(listener.log, ["section 2 1", "b 1 false"])
+        try x.save()
+        listener.log = []
+        var note: Notification?
+        let t = NotificationCenter.default.addObserver(forName: .NSManagedObjectContextDidSave, object: y, queue: nil) { note = $0 }
+        defer { NotificationCenter.default.removeObserver(t) }
+        try y.performAndWait { y.delete(try y.existingObject(with: b.objectID)); try y.save() }
+        x.mergeChanges(fromContextDidSave: try XCTUnwrap(note))
+        XCTAssertEqual(listener.log, ["b 2 true", "section 2 2"])
+        XCTAssertEqual(c.sections?.map(\.name), ["1"])
+        XCTAssertFalse(x.hasChanges)
+    }
+    /// What a request for values gives of an object itself, and the least and the greatest of a column
+    func testValuesInsteadOfObjects() throws {
+        let x = try container().viewContext, a = work("a", 1, in: x)
+        work("b", 2, in: x)
+        try x.save()
+        func column(_ name: String, _ e: NSExpression, _ t: NSAttributeType) -> NSExpressionDescription { let d = NSExpressionDescription(); (d.name, d.expression, d.expressionResultType) = (name, e, t); return d }
+        let r = NSFetchRequest<NSDictionary>(entityName: "Work")
+        r.resultType = .dictionaryResultType
+        r.predicate = NSPredicate(format: "title == %@", "a")
+        r.propertiesToFetch = ["title", column("who", .expressionForEvaluatedObject(), .objectIDAttributeType)]
+        let row = try XCTUnwrap(try x.fetch(r).first)
+        XCTAssertEqual(row["who"] as? NSManagedObjectID, a.objectID)
+        XCTAssertEqual(row["title"] as? String, "a")
+        (r.predicate, r.propertiesToFetch) = (nil, [column("last", NSExpression(forFunction: "max:", arguments: [NSExpression(forKeyPath: "title")]), .stringAttributeType), column("least", NSExpression(forFunction: "min:", arguments: [NSExpression(forKeyPath: "pages")]), .integer32AttributeType)])
+        XCTAssertEqual(try x.fetch(r), [["last": "b", "least": 1]])
+        r.entity = a.entity
+        r.propertiesToGroupBy = ["title"]
+        XCTAssertEqual((r.propertiesToGroupBy as? [NSAttributeDescription])?.map(\.name), ["title"])
+    }
+    /// Apps copy, count and delete all three files of a store.
+    func testAStoreHasFilesBesideIt() throws {
+        let k = try container(), at = folder.appendingPathComponent("Shelf.sqlite").path
+        work("a", in: k.viewContext)
+        try k.viewContext.save()
+        for end in ["", "-wal", "-shm"] { XCTAssertTrue(FileManager.default.fileExists(atPath: at + end), end) }
+    }
 
     /// A program may end at any byte of a save: then the store is as it was before, and takes the next one.
     func testASaveThatIsCutShortIsNone() throws {

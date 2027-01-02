@@ -33,6 +33,9 @@ pub enum Ik implements std::Equality, std::Hash {
     Witness,
     WitnessGetter,
     WitnessSetter,
+    // type: the class of an override that takes or gives something else than the member it stands
+    // for; b: the type of that one
+    Stands,
     // The same for a generic function that is given an `any`; type: what is in it, b: `Self`
     Open,
     // type: from, b: to; a closure that holds another one

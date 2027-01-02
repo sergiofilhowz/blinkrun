@@ -72,10 +72,15 @@ static inline uint64_t jc_lay_out(uint64_t top, jc_body body, void *with) {
     return (uint64_t)at;
 }
 
+// By how many milliseconds the clock of who runs the scripts is ahead of the machine's
+static double jc_ahead;
+static inline void jc_set_ahead(double ms) { jc_ahead = ms; }
+
 static inline double jc_now(void) {
     struct timespec t;
     clock_gettime(CLOCK_REALTIME, &t);
-    return (double)t.tv_sec * 1000.0 + (double)(t.tv_nsec / 1000000);
+    double ms = (double)t.tv_sec * 1000.0 + (double)(t.tv_nsec / 1000000);
+    return jc_ahead == 0 ? ms : (double)(int64_t)(ms + jc_ahead);
 }
 
 static inline uint64_t jc_random(void) {

@@ -443,40 +443,6 @@ func _castArray<A, B>(_ all: [A]) -> [B]? {
     }
     return out
 }
-/// A number for a variable that is set by its name: what it has no room for is cut off, as C does.
-func _cutNumber<A, B>(_ v: A) -> B? {
-    if let same = v as? B { return same }
-    guard let kind = B.self as? any _Cuts.Type else { return nil }
-    if let n = v as? Int64 { return kind._cut(n) as? B }
-    if let n = v as? UInt64 { return kind._cut(Int64(bitPattern: n)) as? B }
-    return (v as? Double).flatMap { kind._cut($0) as? B }
-}
-protocol _Cuts { static func _cut(_ n: Int64) -> Self; static func _cut(_ d: Double) -> Self }
-extension _Cuts where Self: FixedWidthInteger {
-    static func _cut(_ n: Int64) -> Self { return Self(truncatingIfNeeded: n) }
-    static func _cut(_ d: Double) -> Self { return Self(truncatingIfNeeded: Int64(exactly: d.rounded(.towardZero)) ?? 0) }
-}
-extension _Cuts where Self: BinaryFloatingPoint {
-    static func _cut(_ n: Int64) -> Self { return Self(n) }
-    static func _cut(_ d: Double) -> Self { return Self(d) }
-}
-extension Int: _Cuts {}
-extension Int8: _Cuts {}
-extension Int16: _Cuts {}
-extension Int32: _Cuts {}
-extension Int64: _Cuts {}
-extension UInt: _Cuts {}
-extension UInt8: _Cuts {}
-extension UInt16: _Cuts {}
-extension UInt32: _Cuts {}
-extension UInt64: _Cuts {}
-extension Double: _Cuts {}
-extension Float: _Cuts {}
-extension CGFloat: _Cuts {}
-extension Bool: _Cuts {
-    static func _cut(_ n: Int64) -> Bool { return n != 0 }
-    static func _cut(_ d: Double) -> Bool { return d != 0 }
-}
 func _castSet<A: Hashable, B: Hashable>(_ all: Set<A>) -> Set<B>? {
     var out = Set<B>()
     for one in all {

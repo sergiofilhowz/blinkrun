@@ -138,6 +138,19 @@ fn (w: mut Program)->is_dynamic(decl: u32) bool {
     return above != 0 && w->is_dynamic(above)
 }
 
+// Whether who sets a variable of a class tells those who watch it by its name.
+pub fn (w: mut Program)->tells_watchers(decl: u32) bool {
+    let d: Decl = w.decl(decl)
+    if w.is_watched(d.mods) {
+        return true
+    }
+    if (d.flags & D_OVERRIDE) == 0 {
+        return false
+    }
+    let above: u32 = w->overridden_by(decl)
+    return above != 0 && w->tells_watchers(above)
+}
+
 // Whether Objective-C sees a property: what comes with blinkrun is taken to be so.
 fn (w: mut Program)->is_objc(decl: u32) bool {
     let d: Decl = w.decl(decl)
@@ -332,15 +345,15 @@ fn with_capital(word: String) String {
 }
 
 // The member of a class, not of those above it, that has this name: a method, or a variable.
-pub fn (w: mut Program)->objc_member(class: u32, name: String, variable: bool) u32 {
+pub fn (w: mut Program)->objc_member(class: u32, name: String, variable: bool, statics: bool) u32 {
     if variable {
         let atom: u32 = w.p.atoms->intern(name.bytes())
         for one in w->members_of(class, atom) {
-            if w.decl(one).kind == Dk.Var && (w.decl(one).flags & D_STATIC) == 0 {
+            if w.decl(one).kind == Dk.Var && ((w.decl(one).flags & D_STATIC) != 0) == statics {
                 return one
             }
         }
-        return w->objc_other(class, name)
+        return w->objc_other(class, name, statics)
     }
     // `fooWithBar:` is a `foo(bar:)`, and may be a `fooWithBar(_:)`.
     var end: usize = 0
@@ -351,7 +364,10 @@ pub fn (w: mut Program)->objc_member(class: u32, name: String, variable: bool) u
         let atom: u32 = w.p.atoms->intern(name[..<end].bytes())
         for one in w->members_of(class, atom) {
             let d: Decl = w.decl(one)
-            if (d.kind == Dk.Function || d.kind == Dk.Var) && (d.flags & D_STATIC) == 0 {
+            if (
+                (d.kind == Dk.Function || d.kind == Dk.Var)
+                && ((d.flags & D_STATIC) != 0) == statics
+            ) {
                 if w.objc_name(one) == name {
                     return one
                 }
@@ -362,7 +378,7 @@ pub fn (w: mut Program)->objc_member(class: u32, name: String, variable: bool) u
             end -= 1
         }
     }
-    return w->objc_other(class, name)
+    return w->objc_other(class, name, statics)
 }
 
 // The variables of a class that an app's own files, not those that come with blinkrun, say that
@@ -454,7 +470,7 @@ fn (w: Program).type_within(outer: u32, name: u32) u32 {
 }
 
 // One whose name is only in its `@objc(…)`
-fn (w: mut Program)->objc_other(class: u32, name: String) u32 {
+fn (w: mut Program)->objc_other(class: u32, name: String, statics: bool) u32 {
     if !w.objc_read {
         w.objc_read = true
         for i in 1..<w.decls.len() {
@@ -467,7 +483,8 @@ fn (w: mut Program)->objc_other(class: u32, name: String) u32 {
     }
     for one in w.objc_named {
         let holder: u32 = w.holder(one)
-        if holder != 0 && w.subject(holder) == class && w.objc_name(one) == name {
+        let fits: bool = ((w.decl(one).flags & D_STATIC) != 0) == statics
+        if fits && holder != 0 && w.subject(holder) == class && w.objc_name(one) == name {
             return one
         }
     }

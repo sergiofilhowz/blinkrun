@@ -8,6 +8,13 @@ pub fn (w: Program).module_of(decl: u32) u32 {
 pub fn (w: mut Program)->check_modules(modules: []u32) usize {
     var count: usize = 0
     w.whole = true
+    var ours = List<u32>.new()
+    for m in modules {
+        if w.modules[usize(m)].library {
+            ours->push(m)
+        }
+    }
+    w->check_all_standing(ours)
     // Types first: opening them declares their members, which come after them.
     var id: u32 = 1
     for id < u32(w.decls.len()) {
@@ -59,7 +66,9 @@ pub fn (w: mut Program)->check_modules(modules: []u32) usize {
     w->check_vows(modules)
     w->check_since(modules)
     w->check_attributes(modules)
+    w->check_beginnings(modules)
     w->drop_followers()
+    w->tell_late()
     return count
 }
 
@@ -277,6 +286,10 @@ fn (w: mut Program)->repeats(a: u32, b: u32) bool {
     }
     if here != there && here.contains("some ") {
         // What a `some P<X>` is of isn't shown.
+        return false
+    }
+    if here != there && (here.contains("throws(") || there.contains("throws(")) {
+        // Nor what a closure throws.
         return false
     }
     let one: u32 = w->type_of(a)

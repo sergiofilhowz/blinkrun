@@ -2,6 +2,7 @@
 
 @_native("rt.curve") func _curveStep(_ what: Int, _ curve: Int, _ a: Int, _ b: Int, _ count: Int, _ more: Int, _ out: Int, _ none: Int) -> Int
 @_native("rt.twisted") func _twistedStep(_ what: Int, _ a: Int, _ b: Int, _ count: Int, _ more: Int, _ out: Int) -> Int
+@_native("rt.lattice") func _latticeStep(_ what: Int, _ large: Int, _ a: Int, _ b: Int, _ more: Int, _ out: Int) -> Int
 @_native("rt.rsa") func _rsaStep(_ what: Int, _ parts: Int, _ count: Int, _ out: Int) -> Int
 @_native("rt.rsa_new") func _rsaNew(_ bits: Int, _ out: Int) -> Int
 @_native("rt.cipher") func _cipherStep(_ what: Int, _ parts: Int, _ count: Int, _ out: Int) -> Int
@@ -54,6 +55,35 @@ public enum _Curve: Int, Sendable {
     }
     public func expanded(_ x: [UInt8], odd: Bool) -> [UInt8]? { return x.count != size ? nil : made(2 * size) { out in at(x) { _curveStep(4, rawValue, $0, 0, odd ? 1 : 0, 0, out, 0) } } }
     public func has(_ key: [UInt8]) -> Bool { return key.count == 2 * size && at(key) { _curveStep(5, rawValue, $0, 0, 0, 0, 0, 0) } == 1 }
+}
+
+/// ML-KEM, 768 or 1024. The secret, as FIPS 203 has it, has the public key in it.
+public enum _Kem: Int, Sendable {
+    case small, large
+    private var k: Int { return 3 + rawValue }
+    public var openSize: Int { return 384 * k + 32 }
+    public var textSize: Int { return 32 * ((10 + rawValue) * k + 4 + rawValue) }
+    public func secret(_ seed: [UInt8]) -> [UInt8] { return made(2 * openSize + 32) { out in at(seed) { _latticeStep(0, rawValue, $0, 0, 0, out) } }! }
+    public func open(_ secret: [UInt8]) -> [UInt8] { return Array(secret[(384 * k)..<(384 * k + openSize)]) }
+    public func encapsulated(_ open: [UInt8], _ chance: [UInt8]) -> (key: [UInt8], text: [UInt8]) {
+        let b = made(textSize + 32) { out in at(open) { o in at(chance) { _latticeStep(1, rawValue, o, $0, 0, out) } } }!
+        return (Array(b[textSize...]), Array(b[..<textSize]))
+    }
+    public func decapsulated(_ text: [UInt8], _ secret: [UInt8]) -> [UInt8] { return made(32) { out in at(secret) { s in at(text) { _latticeStep(2, rawValue, s, $0, 0, out) } } }! }
+    public func has(_ open: [UInt8]) -> Bool { return at(open) { _latticeStep(3, rawValue, $0, 0, 0, 0) } == 1 }
+}
+/// ML-DSA, 65 or 87. What is signed is a hash of 64 bytes.
+public enum _Dsa: Int, Sendable {
+    case small, large
+    private var k: Int { return 6 + 2 * rawValue }
+    public var openSize: Int { return 32 + 320 * k }
+    public var size: Int { return self == .small ? 3309 : 4627 }
+    public func keys(_ seed: [UInt8]) -> (open: [UInt8], secret: [UInt8]) {
+        let b = made(openSize + (self == .small ? 4032 : 4896)) { out in at(seed) { _latticeStep(4, rawValue, $0, 0, 0, out) } }!
+        return (Array(b[..<openSize]), Array(b[openSize...]))
+    }
+    public func signature(_ secret: [UInt8], _ hash: [UInt8], _ chance: [UInt8]) -> [UInt8] { return made(size) { out in at(secret) { s in at(hash) { h in at(chance) { _latticeStep(5, rawValue, s, h, $0, out) } } } }! }
+    public func isValid(_ signature: [UInt8], _ hash: [UInt8], by open: [UInt8]) -> Bool { return signature.count == size && at(open) { o in at(hash) { h in at(signature) { _latticeStep(6, rawValue, o, h, $0, 0) } } } == 1 }
 }
 
 /// Curve25519, for signing (Ed25519) and for agreeing (X25519): all keys have 32 bytes.

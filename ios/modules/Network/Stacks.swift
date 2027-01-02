@@ -124,8 +124,9 @@ public struct IP: NetworkProtocolOptions {
 }
 public struct TCP: StreamProtocol {
     public typealias BelowProtocol = IP
-    public struct Metadata: NetworkMetadataProtocol, Sendable {}
-    public static func _metadata(_ m: _Came) -> Metadata { Metadata() }
+    /// Whether nothing comes after it, and what else is known of it
+    public struct Metadata: NetworkMetadataProtocol, Sendable { public let endOfStream: Bool, other: [NWProtocolMetadata] }
+    public static func _metadata(_ m: _Came) -> Metadata { Metadata(endOfStream: m.whole, other: m.protocols) }
     public var _stack: _Stack { var s = below; s.transport = made.fresh; return s }
     private var made = Made { NWProtocolTCP.Options() }, below = IP()._stack
     public init() {}
@@ -162,8 +163,9 @@ public struct UDP: DatagramProtocol {
 public struct TLS: StreamProtocol {
     public enum PeerAuthentication: Sendable { case none, optional, required }
     public typealias BelowProtocol = TCP
-    public struct Metadata: NetworkMetadataProtocol, Sendable {}
-    public static func _metadata(_ m: _Came) -> Metadata { Metadata() }
+    /// Whether nothing comes after it, and what else is known of it
+    public struct Metadata: NetworkMetadataProtocol, Sendable { public let endOfStream: Bool, other: [NWProtocolMetadata] }
+    public static func _metadata(_ m: _Came) -> Metadata { Metadata(endOfStream: m.whole, other: m.protocols) }
     public var _stack: _Stack { below.with(tells: false, made.fresh) }
     private var made = Made { NWProtocolTLS.Options() }, below = TCP()._stack
     public init() {}
@@ -290,10 +292,14 @@ extension NWParametersProvider {
     public func serviceClass(_ c: NWParameters.ServiceClass) -> Self { but { $0.serviceClass = c } }
 }
 public struct NWParametersBuilder<Top: NetworkProtocolOptions, each P: NetworkProtocolOptions>: NWParametersProvider {
+    /// Without the protocols, which are put on when a connection is made of it. Those that were given to begin with are changed, not a copy.
     public let parameters: NWParameters
-    private init(_ all: (Top, repeat each P), _ p: NWParameters) { parameters = p; all.0._stack.put(on: p) }
+    let protocols: [any NetworkProtocolOptions]
+    let legacyParameters = false
+    var whole: NWParameters { let p = parameters.copy(); protocols[0]._stack.put(on: p); return p }
+    private init(_ all: (Top, repeat each P), _ p: NWParameters) { parameters = p; var l: [any NetworkProtocolOptions] = [all.0]; for one in repeat each all.1 { l.append(one) }; protocols = l }
     public init(@ProtocolStackBuilder<Top, repeat each P> _ b: () -> (Top, repeat each P)) { self.init(b(), NWParameters()) }
     public init(auto b: () -> (Top, repeat each P)) { self.init(b(), NWParameters()) }
     public static func parameters(@ProtocolStackBuilder<Top, repeat each P> _ b: () -> (Top, repeat each P)) -> NWParametersBuilder<Top, repeat each P> { .init(b(), NWParameters()) }
-    public static func parameters(initialParameters p: NWParameters, @ProtocolStackBuilder<Top, repeat each P> _ b: () -> (Top, repeat each P)) -> NWParametersBuilder<Top, repeat each P> { .init(b(), p.copy()) }
+    public static func parameters(initialParameters p: NWParameters, @ProtocolStackBuilder<Top, repeat each P> _ b: () -> (Top, repeat each P)) -> NWParametersBuilder<Top, repeat each P> { .init(b(), p) }
 }

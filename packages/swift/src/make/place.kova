@@ -297,10 +297,26 @@ fn (m: mut Maker)->opened_at(a: Aim) Val {
     let temp: Val = m->room(now.type)
     m->put(now, temp.base, 0)
     let held: Val = m->owed(temp)
-    m->push_write(Write.of(r, a.self, own kept, held), mark)
+    // What can only be read says an object, and it's that which is changed:
+    // `var view: (any Named)? { get }`.
+    if !m.only_reads(r.decl) {
+        m->push_write(Write.of(r, a.self, own kept, held), mark)
+    }
     var out: Val = temp
     out.shaky = true
     return out
+}
+
+// Whether nothing can be put where this variable or subscript is.
+fn (m: Maker).only_reads(decl: u32) bool {
+    let d: lang::Decl = m.w.decl(decl)
+    return (
+        (d.flags & (lang::D_COMPUTED | lang::D_REQUIREMENT)) != 0
+        && (d.flags & lang::D_SETTABLE) == 0
+        && m.accessor(decl, lang::W_SET) == 0
+        && m.yields(decl) == 0
+        && m.accessor(decl, lang::W_UNSAFE_MUTABLE_ADDRESS) == 0
+    )
 }
 
 fn (m: mut Maker)->push_write(w: own Write, mark: u32) {

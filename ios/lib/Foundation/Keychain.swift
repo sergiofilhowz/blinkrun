@@ -5,10 +5,37 @@ import Native
 // that an app has no right to, as nobody here knows its rights.
 
 /// A certificate and the secret key that goes with it
-public final class SecIdentity: NSObject, @unchecked Sendable { fileprivate let certificate: SecCertificate, key: SecKey; fileprivate init(_ c: SecCertificate, _ k: SecKey) { (certificate, key) = (c, k) } }
+public final class SecIdentity: NSObject, @unchecked Sendable { public let _certificate: SecCertificate, _key: SecKey; init(_ c: SecCertificate, _ k: SecKey) { (_certificate, _key) = (c, k) }
+    public override func isEqual(_ other: Any?) -> Bool { (other as? SecIdentity).map { $0._certificate == _certificate && $0._key == _key } ?? false }
+    public override var hash: Int { _certificate.hash }
+}
+extension SecIdentity {
+    /// What TLS has to know of who is there: the certificates, this one's first, and what signs, by the numbers that RFC 8446 has in 4.2.3
+    public func _show(_ s: _Secure, _ others: [SecCertificate] = []) {
+        let kind: _Secure.Key
+        switch _key.own { case .rsa: kind = .rsa; case .curve(let c, _, _): kind = c == .p256 ? .p256 : c == .p384 ? .p384 : .p521; case .twisted: return }
+        s.show(kind, ([_certificate] + others.filter { $0 != _certificate }).map(\.der))
+        s.sign = { [_key] way, text in
+            let a: SecKeyAlgorithm
+            switch way {
+            case 0x0403: a = .ecdsaSignatureMessageX962SHA256
+            case 0x0503: a = .ecdsaSignatureMessageX962SHA384
+            case 0x0603: a = .ecdsaSignatureMessageX962SHA512
+            case 0x0804: a = .rsaSignatureMessagePSSSHA256
+            case 0x0805: a = .rsaSignatureMessagePSSSHA384
+            case 0x0806: a = .rsaSignatureMessagePSSSHA512
+            case 0x0401: a = .rsaSignatureMessagePKCS1v15SHA256
+            case 0x0501: a = .rsaSignatureMessagePKCS1v15SHA384
+            case 0x0601: a = .rsaSignatureMessagePKCS1v15SHA512
+            default: return nil
+            }
+            return SecKeyCreateSignature(_key, a, Data(text) as CFData, nil).map { Array($0 as Data) }
+        }
+    }
+}
 public func SecIdentityGetTypeID() -> CFTypeID { 77 }
-public func SecIdentityCopyCertificate(_ i: SecIdentity, _ to: UnsafeMutablePointer<SecCertificate?>) -> OSStatus { to.pointee = i.certificate; return errSecSuccess }
-public func SecIdentityCopyPrivateKey(_ i: SecIdentity, _ to: UnsafeMutablePointer<SecKey?>) -> OSStatus { to.pointee = i.key; return errSecSuccess }
+public func SecIdentityCopyCertificate(_ i: SecIdentity, _ to: UnsafeMutablePointer<SecCertificate?>) -> OSStatus { to.pointee = i._certificate; return errSecSuccess }
+public func SecIdentityCopyPrivateKey(_ i: SecIdentity, _ to: UnsafeMutablePointer<SecKey?>) -> OSStatus { to.pointee = i._key; return errSecSuccess }
 
 private struct Refused: Error { let code: OSStatus; init(_ c: OSStatus) { code = c } }
 private struct Item {
@@ -119,7 +146,7 @@ private struct Asked {
     /// Those that it means, by their places
     func found() -> [Int] {
         var wanted = all
-        if let ref { let f = Keychain.facts(ref); for n in ref is SecKey ? ["kcls", "klbl"] : ["ctyp", "issr", "slnr"] { wanted[n] = f[n] } }
+        if let ref, !(ref is SecIdentity) { let f = Keychain.facts(ref); for n in ref is SecKey ? ["kcls", "klbl"] : ["ctyp", "issr", "slnr"] { wanted[n] = f[n] } }
         if anywhere || id != nil { wanted["sync"] = nil } else if wanted["sync"] == nil { wanted["sync"] = 0 }
         return Keychain.items.indices.filter { i in
             let one = Keychain.items[i]
@@ -153,7 +180,7 @@ private func answer(_ body: () throws -> OSStatus) -> OSStatus { Keychain.lock.w
     answer {
         let q = try Asked(attributes, .add)
         if let pair = q.ref as? SecIdentity {
-            for r in [pair.certificate, pair.key] as [AnyObject] { var one = attributes as! [String: Any]; (one["v_Ref"], one["class"]) = (r, nil); _ = try add(Asked(one as CFDictionary, .add)) }
+            for r in [pair._certificate, pair._key] as [AnyObject] { var one = attributes as! [String: Any]; (one["v_Ref"], one["class"]) = (r, nil); _ = try add(Asked(one as CFDictionary, .add)) }
             return errSecSuccess
         }
         if q.kind == "idnt" { throw Refused(errSecParam) }
@@ -196,7 +223,9 @@ private func add(_ q: Asked) throws -> Item {
 }
 @discardableResult public func SecItemDelete(_ query: CFDictionary) -> OSStatus {
     answer {
-        let at = Set(try Asked(query, .delete).found())
+        let q = try Asked(query, .delete)
+        var at = Set(q.found())
+        if let pair = q.ref as? SecIdentity { at = Set(Keychain.items.indices.filter { let m = Keychain.items[$0].made; return pair._certificate.isEqual(m) || pair._key.isEqual(m) }) }
         if at.isEmpty { throw Refused(errSecItemNotFound) }
         Keychain.items = Keychain.items.indices.filter { !at.contains($0) }.map { Keychain.items[$0] }
         return errSecSuccess
@@ -213,13 +242,15 @@ private func add(_ q: Asked) throws -> Item {
         return errSecSuccess
     }
 }
-/// The certificates whose secret keys are here too
+/// The certificates whose secret keys are here too. What is asked for is right if either has it.
 private func pairs(_ q: Asked, _ result: UnsafeMutablePointer<CFTypeRef?>?) throws -> OSStatus {
-    let all = Keychain.items.filter { $0.kind == "cert" }.compactMap { c in Keychain.items.first { $0.kind == "keys" && Keychain.equal($0.all["klbl"], c.all["pkhh"]) && Keychain.equal($0.all["kcls"], "1") }.map { (c, $0) } }
+    let all = Keychain.items.filter { $0.kind == "cert" }.compactMap { c in Keychain.items.first { $0.kind == "keys" && Keychain.equal($0.all["klbl"], c.all["pkhh"]) && Keychain.equal($0.all["kcls"], "1") }.map { (c, $0) } }.filter { c, k in
+        q.all.allSatisfy { n, v in Keychain.equal(c.all[n], v) || Keychain.equal(k.all[n], v) } && (q.ref.map { r in let i = r as! SecIdentity; return i._certificate.isEqual(c.made) && i._key.isEqual(k.made) } ?? true)
+    }
     if all.isEmpty { throw Refused(errSecItemNotFound) }
-    guard q.gives == ["r_Ref"], q.all.isEmpty else { unready("SecItemCopyMatching for identities with more than kSecReturnRef") }
+    guard q.gives.isSubset(of: ["r_Ref"]) else { unready("SecItemCopyMatching for identities with more than kSecReturnRef") }
     let made = all.prefix(q.most).compactMap { c, k in (c.made as? SecCertificate).flatMap { c in (k.made as? SecKey).map { SecIdentity(c, $0) } } }
-    result?.pointee = q.isMany ? made as NSArray : made.first
+    if !q.gives.isEmpty { result?.pointee = q.isMany ? made as NSArray : made.first }
     return errSecSuccess
 }
 

@@ -226,6 +226,13 @@ pub fn (p: Page).window_is_secure_context() bool {
 
 // Pages of this machine are secure whatever the scheme; blank ones as their maker.
 pub fn (p: Page).is_secure() bool {
+    if p.options.in_app {
+        // WebKit trusts the schemes that an app answers itself.
+        match p.address.scheme() {
+            "http", "https", "about", "data", "blob", "file" => {}
+            _ => return true
+        }
+    }
     if !p.origin.is_opaque() {
         return p.origin.is_trustworthy()
     }

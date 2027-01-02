@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_exported import Contacts
 import SwiftUI
 @_exported import UIKit
@@ -27,9 +28,9 @@ private struct People: View {
                 ForEach(Set(found.map(\.letter)).sorted(), id: \.self) { l in
                     Section(l) { ForEach(found.filter { $0.letter == l }) { r in Button { if many { if chosen.remove(r.id) == nil { chosen.insert(r.id) } } else { done([r.contact]) } } label: { HStack { if many { Image(systemName: chosen.contains(r.id) ? "checkmark.circle.fill" : "circle").foregroundStyle(chosen.contains(r.id) ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)) }; Text(r.name).foregroundStyle(Color.primary) } }.disabled(!may(r.contact)) } }
                 }
-            }.listStyle(.plain).overlay { if all.isEmpty { ContentUnavailableView("No Contacts", systemImage: "person.crop.circle") } }
-            .searchable(text: $text).navigationTitle("Contacts").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: cancel) }; if many { ToolbarItem(placement: .confirmationAction) { Button("Done") { done(all.filter { chosen.contains($0.id) }.map(\.contact)) } } } }
+            }.listStyle(.plain).overlay { if all.isEmpty { ContentUnavailableView(String(system: "No Contacts"), systemImage: "person.crop.circle") } }
+            .searchable(text: $text).navigationTitle(String(system: "Contacts")).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(String(system: "Cancel"), action: cancel) }; if many { ToolbarItem(placement: .confirmationAction) { Button(String(system: "Done")) { done(all.filter { chosen.contains($0.id) }.map(\.contact)) } } } }
         }
     }
 }
@@ -38,7 +39,7 @@ private struct People: View {
     open weak var delegate: (any CNContactPickerDelegate)?
     open override func viewDidLoad() {
         super.viewDidLoad()
-        let all = _everybody().map { Row(contact: $0, name: CNContactFormatter.string(from: $0, style: .fullName) ?? "No Name") }.sorted { ($0.contact.familyName + $0.name).localizedStandardCompare($1.contact.familyName + $1.name) == .orderedAscending }
+        let all = _everybody().map { Row(contact: $0, name: CNContactFormatter.string(from: $0, style: .fullName) ?? String(system: "No Name")) }.sorted { ($0.contact.familyName + $0.name).localizedStandardCompare($1.contact.familyName + $1.name) == .orderedAscending }
         let enabled = predicateForEnablingContact
         // Of several ways to say what was chosen, the one that the app listens to.
         let several: ((CNContactPickerViewController, [CNContact]) -> Void)? = delegate?.contactPicker(_:didSelect:), many = several != nil
@@ -56,7 +57,7 @@ private struct Card: View {
     private func rows<V: NSObject>(_ all: [CNLabeledValue<V>], _ f: @escaping (V) -> String) -> some View { ForEach(all, id: \.identifier) { v in VStack(alignment: .leading) { Text(CNLabeledValue<NSString>.localizedString(forLabel: v.label ?? "")).font(.subheadline); Text(f(v.value)).foregroundStyle(.tint) } } }
     var body: some View {
         List {
-            Section { VStack { Image(systemName: "person.crop.circle.fill").font(.system(size: 90)).foregroundStyle(.gray); Text(CNContactFormatter.string(from: c, style: .fullName) ?? "No Name").font(.title) }.frame(maxWidth: .infinity) }.listRowBackground(Color.clear)
+            Section { VStack { Image(systemName: "person.crop.circle.fill").font(.system(size: 90)).foregroundStyle(.gray); Text(CNContactFormatter.string(from: c, style: .fullName) ?? String(system: "No Name")).font(.title) }.frame(maxWidth: .infinity) }.listRowBackground(Color.clear)
             if c.isKeyAvailable(CNContactPhoneNumbersKey), !c.phoneNumbers.isEmpty { Section { rows(c.phoneNumbers) { $0.stringValue } } }
             if c.isKeyAvailable(CNContactEmailAddressesKey), !c.emailAddresses.isEmpty { Section { rows(c.emailAddresses) { String($0) } } }
             if c.isKeyAvailable(CNContactPostalAddressesKey), !c.postalAddresses.isEmpty { Section { rows(c.postalAddresses) { CNPostalAddressFormatter.string(from: $0, style: .mailingAddress) } } }
@@ -79,8 +80,8 @@ private struct Written: View {
         end(c)
     }
     var body: some View {
-        Form { Section { TextField("First name", text: $given); TextField("Last name", text: $family); TextField("Company", text: $company) }; Section { TextField("Phone", text: $phone).keyboardType(.phonePad) }; Section { TextField("Email", text: $mail).keyboardType(.emailAddress).textInputAutocapitalization(.never) } }
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { end(nil) } }; ToolbarItem(placement: .confirmationAction) { Button("Done", action: save).disabled(given.isEmpty && family.isEmpty && company.isEmpty && phone.isEmpty && mail.isEmpty) } }
+        Form { Section { TextField(String(system: "First name"), text: $given); TextField(String(system: "Last name"), text: $family); TextField(String(system: "Company"), text: $company) }; Section { TextField(String(system: "Phone"), text: $phone).keyboardType(.phonePad) }; Section { TextField(String(system: "Email"), text: $mail).keyboardType(.emailAddress).textInputAutocapitalization(.never) } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(String(system: "Cancel")) { end(nil) } }; ToolbarItem(placement: .confirmationAction) { Button(String(system: "Done"), action: save).disabled(given.isEmpty && family.isEmpty && company.isEmpty && phone.isEmpty && mail.isEmpty) } }
     }
 }
 @MainActor @preconcurrency open class CNContactViewController: UIViewController {
@@ -98,7 +99,7 @@ private struct Written: View {
         super.viewDidLoad()
         let c: UIViewController
         if kind == 2 {
-            title = "New Contact"
+            title = String(system: "New Contact")
             let w = UIHostingController(rootView: Written(contact) { [weak self] made in
                 guard let self else { return }
                 if let made = made as? CNMutableContact { let r = CNSaveRequest(); r.add(made, toContainerWithIdentifier: self.parentContainer?.identifier); do { try (self.contactStore ?? CNContactStore()).execute(r) } catch { _noted("ContactsUI: the contact isn't saved: \(error.localizedDescription)") } }

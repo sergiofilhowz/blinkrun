@@ -312,7 +312,8 @@ extension UIApplication {
     open var windows: [UIWindow] { there.compactMap(\.window) }
     func has(_ w: UIWindow, _ on: Bool) { there.removeAll { $0.window == nil || !on && $0.window === w }; if on, !windows.contains(w) { there.append(There(window: w)) } }
     open var keyWindow: UIWindow? { windows.first(where: \.isKeyWindow) }
-    open var traitCollection: UITraitCollection { screen.traitCollection }
+    open var traitCollection: UITraitCollection { let all = (traitOverrides as! TraitChanges).all; return all.isEmpty ? screen.traitCollection : screen.traitCollection.modifyingTraits { t in for one in all.values { one(&t) } } }
+    open lazy var traitOverrides: any UITraitOverrides = TraitChanges { [weak self] in self?.windows.forEach { $0.traitsMayHaveChanged() } }
     open var coordinateSpace: any UICoordinateSpace { screen.coordinateSpace }
     open var interfaceOrientation: UIInterfaceOrientation { Phone.way }
     open var sizeRestrictions: UISceneSizeRestrictions? { nil }

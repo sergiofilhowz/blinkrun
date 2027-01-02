@@ -29,15 +29,16 @@ func print(_ items: Any..., separator: String = " ", terminator: String = "\n") 
 /// Who wants to have what `print` writes, too
 nonisolated(unsafe) var _playgroundPrintHook: ((String) -> Void)?
 func print<Target: TextOutputStream>(_ items: Any..., separator: String = " ", terminator: String = "\n", to output: inout Target) {
-    var out = ""
-    var begun = false
+    // Whoever writes hears of each part, the first time of nothing.
+    var before = ""
     for one in items {
-        if begun { out.append(separator) }
-        begun = true
+        output.write(before)
+        var out = ""
         _printAny(one, &out)
+        output.write(out)
+        before = separator
     }
-    out.append(terminator)
-    output.write(out)
+    output.write(terminator)
 }
 func debugPrint<Target: TextOutputStream>(_ items: Any..., separator: String = " ", terminator: String = "\n", to output: inout Target) {
     var first = true

@@ -387,7 +387,7 @@ fn (w: mut Program)->drop_overridden(from: usize, split: usize) {
             let own_one: u32 = w.s.choices[k].decl
             let above: u32 = w.s.choices[i].decl
             if (
-                (w.decl(own_one).flags & D_OVERRIDE) != 0
+                (w.decl(own_one).flags & (D_OVERRIDE | D_HIDES)) != 0
                 && w.decl(own_one).kind == w.decl(above).kind
                 && ((w.decl(own_one).flags ^ w.decl(above).flags) & D_STATIC) == 0
             ) {
@@ -849,6 +849,15 @@ fn (w: mut Program)->open_decl(c: Choice, node: u32, call: u32) [2]u32 {
             at = w.generics[usize(at)].parent
         }
         // `ArraySlice(der: bytes)` by a protocol that it conforms to `where Element == UInt8`
+        w->check_conforms(self, w.subject(holder), node)
+    } else if (
+        holder != 0
+        && w.types.kind(self) == Kd.Nominal
+        && w.types.has(self, HAS_VAR)
+        && w.decl(w.subject(holder)).kind == Dk.Protocol
+    ) {
+        // `Group { Text("A") }.swipeActions { … }`: a `Group` is a `TabContent` too, but only where
+        // what is in it is one.
         w->check_conforms(self, w.subject(holder), node)
     }
     return [opened, pack]

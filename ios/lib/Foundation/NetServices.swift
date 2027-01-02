@@ -31,7 +31,7 @@ open class NetService: NSObject, @unchecked Sendable {
         public init(rawValue: UInt) { self.rawValue = rawValue }
         public static let noAutoRename = Self(rawValue: 1), listenForConnections = Self(rawValue: 2)
     }
-    open private(set) var name: String, type: String, domain: String, port: Int, hostName: String?, addresses: [Data]?
+    open private(set) var name: String, type: String, domain: String, port: Int, hostName: String?, addresses: [Data]? = []
     open weak var delegate: (any NetServiceDelegate)?
     open var includesPeerToPeer = false
     private let told = Told()
@@ -47,6 +47,7 @@ open class NetService: NSObject, @unchecked Sendable {
     }
     open override func isEqual(_ o: Any?) -> Bool { guard let o = o as? NetService else { return false }; return (name, type, domain) == (o.name, o.type, o.domain) }
     open override var hash: Int { name.hashValue }
+    open override var description: String { "<NSNetService 0x\(String(UInt(bitPattern: ObjectIdentifier(self).hashValue), radix: 16))> \(domain) \(type) \(name) \(port)" }
     open func schedule(in l: RunLoop, forMode m: RunLoop.Mode) { told.add(l, m) }
     open func remove(from l: RunLoop, forMode m: RunLoop.Mode) { told.drop(l, m) }
 
@@ -95,7 +96,7 @@ open class NetService: NSObject, @unchecked Sendable {
     // MARK: What is said of it
 
     open func setTXTRecord(_ d: Data?) -> Bool { text = d; if let offered { _Nearby.change(offered, text: d?.array ?? [0]) }; return true }
-    open func txtRecordData() -> Data? { text }
+    open func txtRecordData() -> Data? { text ?? Data() }
     open func startMonitoring() {
         guard watched == nil else { return }
         let name = name
@@ -119,13 +120,13 @@ open class NetService: NSObject, @unchecked Sendable {
     open class func data(fromTXTRecord all: [String: Data]) -> Data {
         var out: [UInt8] = []
         for (k, v) in all { let one = Array(k.utf8) + [61] + v.array; if one.count < 256 { out += [UInt8(one.count)] + one } }
-        return Data(out.isEmpty ? [0] : out)
+        return Data(out)
     }
 }
 /// The pieces of a TXT record, up to one that isn't whole
 public func _textParts(_ b: [UInt8]) -> [[UInt8]] {
     var at = 0, out: [[UInt8]] = []
-    while at < b.count, case let n = Int(b[at]), at + 1 + n <= b.count { if n > 0 { out.append(Array(b[(at + 1)..<(at + 1 + n)])) }; at += 1 + n }
+    while at < b.count, case let n = Int(b[at]), at + 1 + n <= b.count { out.append(Array(b[(at + 1)..<(at + 1 + n)])); at += 1 + n }
     return out
 }
 

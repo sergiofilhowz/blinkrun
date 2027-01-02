@@ -28,12 +28,12 @@ import CoreGraphics
     public convenience init(items: [Any]?) {
         self.init(frame: .zero)
         for one in items ?? [] { if let s = one as? String { put(ones.count) { $0.words.text = s } } else if let i = one as? UIImage { put(ones.count) { $0.image = i } } else if let a = one as? UIAction { insertSegment(action: a, at: ones.count, animated: false) } }
-        frame.size = intrinsicContentSize
+        frame.size = sizeThatFits(.zero)
     }
     public convenience init(frame: CGRect = .zero, actions: [UIAction]) {
         self.init(frame: frame)
         for a in actions { insertSegment(action: a, at: ones.count, animated: false) }
-        if frame == .zero { self.frame.size = intrinsicContentSize }
+        if frame == .zero { self.frame.size = sizeThatFits(.zero) }
     }
     private func put(_ i: Int, _ set: (One) -> Void) {
         let one = One(self), i = max(0, min(ones.count, i))
@@ -131,7 +131,9 @@ import CoreGraphics
         return max(least, NSAttributedString(string: t, attributes: [.font: font]).size().width.rounded(.up) + 18)
     }
     /// By itself it is a point lower than what it asks for when somebody fits it, if there are only words in it.
-    open override var intrinsicContentSize: CGSize { CGSize(width: ones.isEmpty ? UIView.noIntrinsicMetric : room, height: ones.contains { $0.image != nil } ? 32 : 31) }
+    open override var intrinsicContentSize: CGSize { CGSize(width: ones.isEmpty ? UIView.noIntrinsicMetric : room, height: 31) }
+    /// A line of it is left out when things are lined up.
+    open override var alignmentRectInsets: UIEdgeInsets { UIEdgeInsets(top: 0, left: 0, bottom: 1, right: 0) }
     private var room: CGFloat {
         let all = ones.map(wants), most = zip(ones, all).filter { $0.0.wide == 0 }.map(\.1).max() ?? 0
         return apportionsSegmentWidthsByContent ? all.reduce(0, +) : zip(ones, all).reduce(0) { $0 + ($1.0.wide > 0 ? $1.1 : most) }
