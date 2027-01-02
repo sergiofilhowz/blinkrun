@@ -61,12 +61,9 @@ extension NSNull: CAAction { public func run(forKey event: String, object: Any, 
     func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat)
     /// It is this layer's turn, which has nothing to lay out, but asked for it.
     func turns(_ layer: CALayer)
-    /// Whether it is a view of an app's own, which may have a `draw`.
-    func drawsOwn(_ layer: CALayer) -> Bool
 }
 extension CALayerDelegate {
     public func turns(_ layer: CALayer) {}
-    public func drawsOwn(_ layer: CALayer) -> Bool { false }
     public func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {}
     public func display(_ layer: CALayer) {}
     public func draw(_ layer: CALayer, in ctx: CGContext) {}
@@ -82,19 +79,6 @@ extension CALayerDelegate {
     nonisolated(unsafe) public static var pass: (@MainActor () -> Void)?
     nonisolated(unsafe) private static var asked = false, last = 0.0
     nonisolated(unsafe) static var isPassing = false, laysOut = false
-    /// What an app's own class draws, and was asked to: after the layout, parents first.
-    nonisolated(unsafe) static var draws: [CALayer] = []
-    /// Some of those are hidden, and draw when they are not any more.
-    nonisolated(unsafe) static var someWait = false
-    nonisolated(unsafe) private static var apps: [ObjectIdentifier: Bool] = [:]
-    /// Whether a class is an app's own, which can tell when it is asked to draw. Ours draw for who takes a picture, and nobody knows.
-    public static func isApps(_ c: AnyClass) -> Bool {
-        if let known = apps[ObjectIdentifier(c)] { return known }
-        let name = String(reflecting: c), module = name.prefix { $0 != "." }, new = module.count < name.count && !ours.contains(String(module))
-        apps[ObjectIdentifier(c)] = new
-        return new
-    }
-    private static let ours: Set<String> = ["QuartzCore", "UIKit", "SwiftUI", "AVFoundation", "AVKit", "Charts", "MapKit", "PencilKit", "PhotosUI", "SceneKit", "SpriteKit", "WebKit"]
     nonisolated(unsafe) static var fresh: [(CALayer, CAAnimation)] = []
     /// What is asked for in a turn of the loop is laid out at the end of that turn, before the main queue has what was put into it meanwhile: measured.
     /// What a layout asks for itself waits for the next picture.
@@ -125,9 +109,6 @@ extension CALayerDelegate {
         for f in each.values { f() }
         laysOut = true
         MainActor.assumeIsolated { pass() }
-        let draws = draws
-        Frame.draws = []
-        for one in draws { one.drawsByItself() }
         laysOut = false
         // What was set going since the last picture goes from this one on, all at once.
         let t = Frame.time
@@ -236,17 +217,7 @@ extension CALayerDelegate {
     // MARK: The tree
     public private(set) weak var superlayer: CALayer?
     open var sublayers: [CALayer]? {
-        get {
-            guard let shownOf else { return inner }
-            // As they show too: made when somebody asks for them.
-            if inner == nil { inner = shownOf.sublayers?.map { let one = $0.asItShows(); one.superlayer = self; return one } }
-            return inner
-        }
-        set { inner = newValue }
-    }
-    private var inner: [CALayer]? {
         didSet {
-            guard shownOf == nil else { return }
             let tells = tells
             for one in oldValue ?? [] where one.superlayer === self && !(sublayers ?? []).contains(one) { one.superlayer = nil; if tells, let d = one.delegate { Frame.held.append(d) } }
             for one in sublayers ?? [] { one.superlayer = self }
@@ -269,7 +240,7 @@ extension CALayerDelegate {
 
     // MARK: Look
     open var opacity: Float = 1 { didSet { if opacity != oldValue { turned("opacity", oldValue) } } }
-    open var isHidden = false { didSet { if isHidden != oldValue { turned("hidden", oldValue); if !isHidden, Frame.someWait { Frame.ask() } } } }
+    open var isHidden = false { didSet { if isHidden != oldValue { turned("hidden", oldValue) } } }
     /// In it y goes up: what it holds lies as from its lower edge. Pictures, words and drawings stand upright for all that.
     open var isGeometryFlipped = false { didSet { if isGeometryFlipped { Self.flips = true }; if isGeometryFlipped != oldValue { Frame.ask() } } }
     /// Whether there ever was one like that
@@ -319,24 +290,8 @@ extension CALayerDelegate {
     open var shouldRasterize = false, rasterizationScale: CGFloat = 1, drawsAsynchronously = false, needsDisplayOnBoundsChange = false, wantsExtendedDynamicRangeContent = false
     open weak var delegate: (any CALayerDelegate)?
 
-    open func setNeedsDisplay() {
-        display_ = true
-        if !isAsked, isApps { isAsked = true; Frame.ask() }
-    }
-    open func setNeedsDisplay(_ r: CGRect) { setNeedsDisplay() }
-    /// Somebody asked an app's own class to draw it, which it does at the end of the next turn in which it can be seen.
-    private var isAsked = false
-    private var isApps: Bool { Frame.isApps(type(of: self)) || isAppsView }
-    private var isAppsView: Bool { MainActor.assumeIsolated { delegate?.drawsOwn(self) } ?? false }
-    fileprivate func drawsByItself() {
-        // One without room waits until it has some.
-        guard isAsked, !bounds.isEmpty else { return }
-        var up: CALayer? = self
-        while let one = up { if one.isHidden { Frame.someWait = true; return }; up = one.superlayer }
-        displayIfNeeded()
-        // What it asks for while it draws is what it does.
-        isAsked = false
-    }
+    open func setNeedsDisplay() { display_ = true }
+    open func setNeedsDisplay(_ r: CGRect) { display_ = true }
     private var display_ = true, layout_ = false
     open func needsDisplay() -> Bool { display_ }
     /// What it was is as it was drawn then; what nobody has looked at yet is drawn for that once.
@@ -365,20 +320,7 @@ extension CALayerDelegate {
     private var drawn: (list: DisplayList, room: CGRect, scale: CGFloat)?
     open func draw(in ctx: CGContext) { MainActor.assumeIsolated { delegate?.draw(self, in: ctx) } }
     /// Draws it with all it holds, in its own space.
-    open func render(in ctx: CGContext) {
-        let list = DisplayList(), scale = max(1, abs(ctx.ctm.a))
-        if let shownOf {
-            // One that shows something on its way draws that.
-            shownOf.layoutIfNeeded()
-            let undo = shownOf.enact(Frame.time)
-            shownOf.writeOwn(into: list, scale: scale)
-            undo?()
-        } else {
-            layoutIfNeeded()
-            Self.still { writeOwn(into: list, scale: scale) }
-        }
-        ctx.add(.list(list))
-    }
+    open func render(in ctx: CGContext) { layoutIfNeeded(); let list = DisplayList(); Self.still { writeOwn(into: list, scale: max(1, abs(ctx.ctm.a))) }; ctx.add(.list(list)) }
     /// Its superlayer writes it among other things, in their order, and not after them. How opaque it is has then been seen to.
     public final var isWrittenAbove = false
     /// What the layer itself shows, between its background and those in it. A kind of layer with a look of its own says it here.
@@ -430,11 +372,7 @@ extension CALayerDelegate {
             defer { isLaying = false }
             if lays { layoutSublayers() } else { MainActor.assumeIsolated { delegate?.turns(self) } }
         }
-        if Frame.isPassing {
-            if !isSeen { isSeen = true; isAsked = isAsked || isAppsView }
-            redrawMoving()
-            if isAsked { Frame.draws.append(self) }
-        }
+        if Frame.isPassing { isSeen = true; redrawMoving() }
         for one in sublayers ?? [] { one.layoutDown() }
         mask?.layoutDown()
     }
@@ -649,13 +587,10 @@ extension CALayerDelegate {
         if let a = number(old), let b = number(new) { return [(key, CGFloat(a - b), CGFloat(0))] }
         return []
     }
-    /// Of a layer as it shows: the one that it is of
-    private final var shownOf: CALayer?
-    private var movesWithin: Bool { !animations.isEmpty || (inner ?? []).contains { $0.movesWithin } || mask?.movesWithin == true }
+    /// The layer as it shows now: itself, while nothing moves it.
     @_spi(Modules) public var reach: CAAnimation.Reach { animations.isEmpty ? .going : animations.lazy.map(\.animation.reach).max { $0.rawValue < $1.rawValue }! }
-    /// The layer as it shows now, and all that is in it: itself, while nothing moves there.
-    open func presentation() -> Self? { movesWithin ? asItShows() : self }
-    private func asItShows() -> Self {
+    open func presentation() -> Self? {
+        guard !animations.isEmpty else { return self }
         let undo = enact(Frame.time)
         var new = self
         Self.quietly {
@@ -665,8 +600,6 @@ extension CALayerDelegate {
         }
         undo?()
         new.superlayer = superlayer
-        new.mask = mask?.asItShows()
-        new.shownOf = self
         return new
     }
     /// Its values, and not what hangs on it
