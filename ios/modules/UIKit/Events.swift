@@ -311,16 +311,18 @@ extension UIResponder: UIResponderStandardEditActions {}
     }
 }
 @MainActor @preconcurrency open class UICommand: UIMenuElement, UIMenuLeaf {
-    public let action: Selector?, propertyList: Any?
+    public let action: Selector, propertyList: Any?
     open var attributes: Attributes = [], state = State.off, discoverabilityTitle: String?, selectedImage: UIImage?, repeatBehavior = RepeatBehavior.automatic
     open internal(set) var alternates: [UICommandAlternate] = []
     /// The same command, in a class of its own if it has one
     func bare(_ a: Selector) -> UICommand { UICommand(title: title, action: a, propertyList: propertyList) }
-    override func twin() -> UIMenuElement { guard let action else { return self }; let c = bare(action); (c.attributes, c.state, c.discoverabilityTitle, c.selectedImage, c.repeatBehavior, c.alternates) = (attributes, state, discoverabilityTitle, selectedImage, repeatBehavior, alternates); return c }
+    override func twin() -> UIMenuElement { let c = bare(action); (c.attributes, c.state, c.discoverabilityTitle, c.selectedImage, c.repeatBehavior, c.alternates) = (attributes, state, discoverabilityTitle, selectedImage, repeatBehavior, alternates); return c }
     public init(title: String = "", image: UIImage? = nil, action: Selector, propertyList: Any? = nil) { (self.action, self.propertyList) = (action, propertyList); super.init(title, image) }
 }
 @MainActor @preconcurrency open class UIKeyCommand: UICommand {
     public let input: String?, modifierFlags: UIKeyModifierFlags
+    /// The same, but that it may be missing: so it is declared for this kind alone.
+    @_nonoverride open var action: Selector? { super.action }
     open var wantsPriorityOverSystemBehavior = false, allowsAutomaticLocalization = true, allowsAutomaticMirroring = true
     override func bare(_ a: Selector) -> UICommand {
         let c = UIKeyCommand(title: title, action: a, input: input ?? "", modifierFlags: modifierFlags, propertyList: propertyList)

@@ -346,7 +346,7 @@ final class MenuStage: UIView {
         if let all = panels.last.flatMap({ $0.menu.only(e) }) { for o in all { o.mark = o === e ? .on : .off } }
         if !stays { Menus.close() } else if panels.last?.late.isEmpty == true { renew { $0 === panels.last } }
         if let a = e as? UIAction { a.from = who; a.handler(a) }
-        if let c = e as? UICommand, let action = c.action { UIApplication.shared.sendAction(action, to: nil, from: c, for: nil) }
+        if let c = e as? UICommand { UIApplication.shared.sendAction(c.action, to: nil, from: c, for: nil) }
     }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard let lift else { return }

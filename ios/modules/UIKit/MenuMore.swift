@@ -34,7 +34,7 @@ extension UIAction {
 }
 extension UICommand {
     public var sender: Any? { nil }
-    open func performWithSender(_ sender: Any?, target: Any?) { if let action { UIApplication.shared.sendAction(action, to: target, from: sender ?? self, for: nil) } }
+    open func performWithSender(_ sender: Any?, target: Any?) { UIApplication.shared.sendAction(action, to: target, from: sender ?? self, for: nil) }
     public convenience init(title: String = "", image: UIImage? = nil, selectedImage: UIImage? = nil, action: Selector, propertyList: Any? = nil, alternates: [UICommandAlternate] = [], discoverabilityTitle: String? = nil, attributes: UIMenuElement.Attributes = [], state: UIMenuElement.State = .off) {
         self.init(title: title, image: image, action: action, propertyList: propertyList)
         (self.selectedImage, self.alternates, self.discoverabilityTitle, self.attributes, self.state) = (selectedImage, alternates, discoverabilityTitle, attributes, state)
