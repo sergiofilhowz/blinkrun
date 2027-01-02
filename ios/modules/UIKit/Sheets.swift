@@ -561,8 +561,8 @@ extension UIPopoverPresentationController {
     /// that of what it comes from, and then to the side where its own middle is nearer. What has no room at all begins in the corner, without an arrow; a question
     /// of SwiftUI's is in the middle then. As measured for 264 places on a phone.
     func place(_ size: CGSize, in s: UIView, safe: UIEdgeInsets, end: CGFloat) -> (CGRect, tip: CGPoint?) {
-        let m = popoverLayoutMargins, (most, least) = (max(10, m.left), max(10, m.right)), high = safe.top + max(0, m.top - 10), all = CGRect(x: 0, y: high, width: s.bounds.width, height: end - high - max(0, m.bottom - 10)), (left, right, arrow) = (safe.left + most, all.maxX - safe.right - least, Self.arrow)
-        let from = (sourceView.map { let r = follows?() ?? sourceRect; return $0.convert(r.isNull ? $0.bounds : r, to: s) } ?? (sourceItem ?? barButtonItem)?.frame(in: s) ?? all).intersection(all), (x, y) = (from.midX, from.midY)
+        let m = popoverLayoutMargins, (most, least) = (max(10, m.left), max(10, m.right)), high = max(10, safe.top) + max(0, m.top - 10), all = CGRect(x: 0, y: high, width: s.bounds.width, height: end - high - max(0, m.bottom - 10)), (left, right, arrow) = (safe.left + most, all.maxX - safe.right - least, Self.arrow)
+        let whole = sourceView.map { let r = follows?() ?? sourceRect; return $0.convert(r.isNull ? $0.bounds : r, to: s) } ?? (sourceItem ?? barButtonItem)?.frame(in: s) ?? all, from = whole.intersection(all), (x, y) = (from.midX, from.midY)
         var best: (r: CGRect, tip: CGPoint, to: UIPopoverArrowDirection, far: CGFloat, half: CGFloat)?
         /// Where a side begins that is that long, which is whole points from where what it comes from does, and how far that is from where it would be: 1 is as far as its arrow can go.
         func along(_ start: CGFloat, _ high: CGFloat, _ long: CGFloat, _ from: CGFloat, _ to: CGFloat) -> (at: CGFloat, far: CGFloat) { let mid = start + high / 2, at = min(max(start + ((high - long) / 2 + 1e-4).rounded(.down), from), to - long); return (at, abs(min(max(mid - long / 2, from), to - long) + long / 2 - mid) / max(1, long / 2 - arrow)) }
@@ -598,7 +598,8 @@ extension UIPopoverPresentationController {
         }
         if let best { return (best.r, best.tip) }
         guard presentedViewController is UIAlertController else { return (CGRect(origin: CGPoint(x: left, y: all.minY), size: size), nil) }
-        return (CGRect(x: max(left, min(right - size.width, x - size.width / 2)), y: (max(all.minY, y - size.height / 2 - 0.83) * 3).rounded() / 3, width: size.width, height: size.height), nil)
+        // That is the middle of all of it, also of what isn't on the screen.
+        return (CGRect(x: max(left, min(right - size.width, x - size.width / 2)), y: (max(all.minY, min(all.maxY - size.height, whole.midY - size.height / 2 - 0.83)) * 3).rounded() / 3, width: size.width, height: size.height), nil)
     }
     /// With its arrow
     open override var frameOfPresentedViewInContainerView: CGRect {
@@ -659,7 +660,7 @@ final class QuestionView: UIView {
         let clear: CGFloat = isBalloon ? 34 : 0
         func part(_ r: CGRect, _ inside: [NSObject], isFirst: Bool) -> AskedPiece {
             let x = turned ? r.minX - (isFirst ? 33 : 24) : r.maxX - 33, high = min(30, r.height / 2), side = isFirst ? 0 : clear, at: CGFloat = isFirst ? -39 : 90, long: CGFloat = isFirst ? 36 : 7
-            func up() -> AskedPiece { bar(String(system: "Vertical scroll bar"), CGRect(x: x, y: r.minY + (isFirst ? min(clear, r.height / 2) : 0), width: 30, height: r.height - min(clear, r.height / 2)), CGRect(x: x + 27, y: r.minY + at, width: 3, height: long)) }
+            func up() -> AskedPiece { bar(String(system: "Vertical scroll bar"), CGRect(x: x, y: r.minY + (isFirst || end <= 0 ? min(clear, r.height / 2) : 0), width: 30, height: r.height - min(clear, r.height / 2) * (end <= 0 ? 2 : 1)), CGRect(x: x + 27, y: r.minY + at, width: 3, height: long)) }
             func along() -> AskedPiece { bar(String(system: "Horizontal scroll bar"), across: true, CGRect(x: r.minX + side, y: r.maxY - 3 - high, width: r.width - 2 * side, height: high), CGRect(x: r.minX + at, y: r.maxY - 6, width: long, height: 3)) }
             let line = isFirst && !isBalloon && !isTight ? [box(CGRect(x: r.minX, y: r.maxY - 2, width: r.width, height: 2))] : []
             return AskedPiece(self, .scrollView, r, in: [box(r, inside)] + line + (isFirst && isBalloon ? [along(), up(), up(), along()] : [up(), along(), up(), along()]))

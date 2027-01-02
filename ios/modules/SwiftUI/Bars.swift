@@ -1042,7 +1042,9 @@ final class ScreenBox: Box, Drawn {
     }
     override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
     /// How far down the bar begins: a sheet leaves some room over it.
-    private var over_: CGFloat { lies ? 24 : env.told("barTop") ?? canvas?.view.roomOverBar ?? 0 }
+    private var over_: CGFloat { lies ? 24 : env.told("barTop") ?? (apart ? 10 : canvas?.view.roomOverBar ?? 0) }
+    /// The stack begins somewhere down the screen, with nothing over it that isn't clear: its bar is a little lower then.
+    private(set) var apart = false
     /// The phone lies on its side: the bars go from edge to edge, and what is in the lower one is as high as in the upper.
     private var lies: Bool { env.verticalSizeClass == .compact && !isKeys }
     /// From where to where the bars go, and how far from there their buttons are.
@@ -1054,6 +1056,9 @@ final class ScreenBox: Box, Drawn {
     static let high: CGFloat = 54
 
     override func place(_ g: Ground) {
+        apart = !lies && frame.minY > g.safe.minY + 0.5 && frame.minY > g.whole.minY + 0.5
+        // It is a view of UIKit's, which lies on whole px.
+        let frame = apart ? CGRect(x: self.frame.minX, y: onPixels.minY, width: self.frame.width, height: self.frame.maxY - onPixels.minY) : self.frame
         span = lies ? CGRect(x: g.whole.minX, y: frame.minY, width: g.whole.width, height: frame.height) : frame
         if fits > 0, span.width > 0, fits != span.width, !spilled.isEmpty || trail.count + lead.count > 1, let host = node?.host, span.width == host.view.bounds.width { host.settled { [weak node] in (node as? any Overflows)?.refits() } }
         let lower: (high: CGFloat, up: CGFloat, side: CGFloat, over: CGFloat) = lies ? (44, 68, 38, 52) : (48, 76, 28, 56)
