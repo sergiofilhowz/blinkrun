@@ -383,7 +383,7 @@ fn (w: Program).self_at(node: u32) u32 {
 
 // Whether a member is a part of the value that it is taken of, so that this one changes with it: an
 // object stays the same whatever becomes of its variables.
-fn (w: mut Program)->lies_in_base(decl: u32) bool {
+pub fn (w: mut Program)->lies_in_base(decl: u32) bool {
     let d: Decl = w.decl(decl)
     let holder: u32 = w.holder(decl)
     if holder == 0 || (d.flags & (D_STATIC | D_NONMUTATING)) != 0 {

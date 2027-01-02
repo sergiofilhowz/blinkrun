@@ -150,6 +150,9 @@ IN_A_ROW modules_UIKit_Zooming_swift[] = {
 IN_A_ROW modules_UIKit_ZoomTurn_swift[] = {
 #embed "../../ios/modules/UIKit/ZoomTurn.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_WritingTools_swift[] = {
+#embed "../../ios/modules/UIKit/WritingTools.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_Wheels_swift[] = {
 #embed "../../ios/modules/UIKit/Wheels.swift" suffix(,)
 10};
@@ -200,6 +203,9 @@ IN_A_ROW modules_UIKit_TextNames_swift[] = {
 10};
 IN_A_ROW modules_UIKit_TextItems_swift[] = {
 #embed "../../ios/modules/UIKit/TextItems.swift" suffix(,)
+10};
+IN_A_ROW modules_UIKit_TextInteraction_swift[] = {
+#embed "../../ios/modules/UIKit/TextInteraction.swift" suffix(,)
 10};
 IN_A_ROW modules_UIKit_TextInput_swift[] = {
 #embed "../../ios/modules/UIKit/TextInput.swift" suffix(,)
@@ -4311,6 +4317,7 @@ static const struct {
     {"modules/UIKit/TextDrag.swift", modules_UIKit_TextDrag_swift, sizeof modules_UIKit_TextDrag_swift - 1},
     {"modules/UIKit/TextDrop.swift", modules_UIKit_TextDrop_swift, sizeof modules_UIKit_TextDrop_swift - 1},
     {"modules/UIKit/TextInput.swift", modules_UIKit_TextInput_swift, sizeof modules_UIKit_TextInput_swift - 1},
+    {"modules/UIKit/TextInteraction.swift", modules_UIKit_TextInteraction_swift, sizeof modules_UIKit_TextInteraction_swift - 1},
     {"modules/UIKit/TextItems.swift", modules_UIKit_TextItems_swift, sizeof modules_UIKit_TextItems_swift - 1},
     {"modules/UIKit/TextNames.swift", modules_UIKit_TextNames_swift, sizeof modules_UIKit_TextNames_swift - 1},
     {"modules/UIKit/TextScope.swift", modules_UIKit_TextScope_swift, sizeof modules_UIKit_TextScope_swift - 1},
@@ -4328,6 +4335,7 @@ static const struct {
     {"modules/UIKit/ViewMore.swift", modules_UIKit_ViewMore_swift, sizeof modules_UIKit_ViewMore_swift - 1},
     {"modules/UIKit/VisualFormat.swift", modules_UIKit_VisualFormat_swift, sizeof modules_UIKit_VisualFormat_swift - 1},
     {"modules/UIKit/Wheels.swift", modules_UIKit_Wheels_swift, sizeof modules_UIKit_Wheels_swift - 1},
+    {"modules/UIKit/WritingTools.swift", modules_UIKit_WritingTools_swift, sizeof modules_UIKit_WritingTools_swift - 1},
     {"modules/UIKit/ZoomTurn.swift", modules_UIKit_ZoomTurn_swift, sizeof modules_UIKit_ZoomTurn_swift - 1},
     {"modules/UIKit/Zooming.swift", modules_UIKit_Zooming_swift, sizeof modules_UIKit_Zooming_swift - 1},
     {"modules/UniformTypeIdentifiers/UTType.swift", modules_UniformTypeIdentifiers_UTType_swift, sizeof modules_UniformTypeIdentifiers_UTType_swift - 1},
