@@ -261,7 +261,12 @@ public func CTLineCreateJustifiedLine(_ l: CTLine, _ factor: CGFloat, _ width: D
     out.fill(gap * part)
     return out
 }
-public func CTRunGetStringRange(_ r: CTRun) -> CFRange { let a = r.indices.min() ?? r.start; if let n = r.covers { return CFRange(location: a, length: n) }; return CFRange(location: a, length: (r.indices.max() ?? a - 1) + 1 - a) }
+public func CTRunGetStringRange(_ r: CTRun) -> CFRange {
+    let a = r.indices.min() ?? r.start
+    if let n = r.covers { return CFRange(location: r.base + a, length: n) }
+    guard let last = r.indices.indices.max(by: { r.indices[$0] < r.indices[$1] }) else { return CFRange(location: r.base + a, length: 0) }
+    return CFRange(location: r.base + a, length: r.indices[last] + (r.isLeftward ? 1 : max(1, r.texts[last].utf16.count)) - a)
+}
 public func CTRunGetTypographicBounds(_ r: CTRun, _ range: CFRange, _ a: UnsafeMutablePointer<CGFloat>?, _ d: UnsafeMutablePointer<CGFloat>?, _ g: UnsafeMutablePointer<CGFloat>?) -> Double {
     let (up, down, lead) = r.heights
     a?.pointee = up

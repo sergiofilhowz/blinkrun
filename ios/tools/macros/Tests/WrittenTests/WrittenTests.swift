@@ -7,6 +7,8 @@ import XCTest
 @AllFloor struct Money { var cents: Int; var notes: Int }
 enum Inside { @Title struct Deep {}; #empties("Third") }
 #empties("First", "Second")
+struct Shelf { @Seen var name = "none"; @Seen var size: Int; @Silent var plain = 1; var sets = 0; init(size: Int) { self.size = size; self.size += 1 } }
+struct Plain { @Seen var name = "none"; @Seen var size: Int; var sets = 0 }
 final class Counter { var n = 0; @Doubled func add() { n += 1 } }
 
 final class WrittenTests: XCTestCase {
@@ -17,7 +19,7 @@ final class WrittenTests: XCTestCase {
         XCTAssertEqual([1, 2].map { #twice($0) }, [2, 4])
     }
     func testResultIsOfTheDeclaredType() { XCTAssertEqual(#half(3), 1.5) }
-    func testLine() { XCTAssertEqual(#lineHere(), #line); XCTAssertEqual(#lineHere(), 20) }
+    func testLine() { XCTAssertEqual(#lineHere(), #line); XCTAssertEqual(#lineHere(), 22) }
     func testMember() { XCTAssertEqual(Point.typeName, "Point") }
     func testExtension() {
         XCTAssertEqual(Page.title, "Page")
@@ -35,5 +37,14 @@ final class WrittenTests: XCTestCase {
         XCTAssertEqual(#tries("the network"), "refused")
         XCTAssertEqual(#tries("a process"), "refused")
         XCTAssertEqual(#tries("the environment"), "refused")
+    }
+    func testFirstValueGoesToAnInit() {
+        var s = Shelf(size: 2)
+        XCTAssertEqual(s.sets, 1)
+        s.name = "top"
+        XCTAssertEqual([s.sets, s.size, s.plain], [2, 3, 1])
+        XCTAssertEqual(s.$name.0, "top")
+        XCTAssertEqual(s.$size.1, 70)
+        XCTAssertEqual([Plain(size: 4).name, Plain(name: "a", size: 5).name], ["none", "a"])
     }
 }

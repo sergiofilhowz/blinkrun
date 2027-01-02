@@ -32,6 +32,9 @@ pub struct Environment implements std::Equality {
     pub least_font: f32,
     // A web view of an app, where sheets may say what only WebKit knows.
     pub in_app: bool,
+    // What the corners and bars of a phone take of a page that goes on under them, in px, from
+    // above clockwise: `env(safe-area-inset-top)`.
+    pub edges: [4]f32,
 }
 
 pub fn Environment.desktop(width: f32, height: f32, scale: f32) Environment {
@@ -55,6 +58,7 @@ pub fn Environment.desktop(width: f32, height: f32, scale: f32) Environment {
         fullscreen: false,
         least_font: 0.0,
         in_app: false,
+        edges: [0.0, 0.0, 0.0, 0.0],
     }
 }
 

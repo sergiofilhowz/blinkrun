@@ -194,12 +194,12 @@ struct Searched<Content: View>: View {
     private func begins() { if !on.wrappedValue { withAnimation(.keys) { on.wrappedValue = true } } }
     private func ends() { withAnimation(.keys) { (link?.own ?? turn).leave(); on.wrappedValue = false; if !text.wrappedValue.isEmpty { text.wrappedValue = "" }; if tokens?.all().isEmpty == false { tokens?.drop(nil) } } }
     var body: some View {
-        let on = on
+        let on = on, isUp = place.isUp || place.own == .middle
         content
             .modifier(Suggesting(text: text, tokens: tokens, isOn: on.wrappedValue))
             .environment(\.isSearching, on.wrappedValue)
             .environment(\.dismissSearch, DismissSearchAction(run: ends))
-            .kept("searchable", SearchField(text: text, on: on, prompt: prompt, tokens: tokens, isUp: place.isUp, isNamed: place.isUp || (link?.own ?? turn).isIn, ends: ends), Seek(on: on.wrappedValue, place: place.own, isOffered: shown != nil, turn: turn, begins: begins, ends: ends))
+            .kept("searchable", SearchField(text: text, on: on, prompt: prompt, tokens: tokens, isUp: isUp, isNamed: isUp || (link?.own ?? turn).isIn, ends: ends), Seek(on: on.wrappedValue, place: place.own, isOffered: shown != nil, turn: turn, begins: begins, ends: ends))
             .kept("searchBegins", SearchBegins { if let link, link.begins { begins() } })
             .onChange(of: now) { if let now { shown?.wrappedValue = now; self.now = nil } }
     }

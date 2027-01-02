@@ -41,6 +41,7 @@ Toolkit (http://www.openssl.org/), cryptographic software written by Eric Young 
 | [SCOWL](http://wordlist.aspell.net)'s words of American English, 2020.12.07, as Debian packs them for Hunspell | What `UITextChecker` takes for a word: `packages/text/data/words.bin` | [its own](#scowl) |
 | [SQLite](https://sqlite.org) 3.54.0 | What `import SQLite3` is in an iPhone app: `ios/lib/C/include/sqlite3.h` and `ios/lib/C/src/sqlite3.c.z`, without their comments, as [ios/lib/C/SQLITE.md](ios/lib/C/SQLITE.md) says | Public domain |
 | [zlib](https://zlib.net) 1.2.12 | What `import zlib` is in an iPhone app: `ios/lib/C/include/zlib.h` and `ios/lib/C/src/zlib.c.z`, in one file, without their comments and with a cure of 1.2.13's, as `ios/tools/zlib_source.py` says | [zlib](#zlib) |
+| [Box2D](https://github.com/erincatto/box2d) 2.3, © 2006-2013 Erin Catto | How the bodies of SpriteKit meet, push, join, stop and rest, written anew in Swift and altered: `ios/modules/SpriteKit/Solver.swift`, and the joints in `Physics.swift` beside it | [zlib](#box2d) |
 | The [tz database](https://www.iana.org/time-zones) 2026f | Every time zone: `packages/text/data/zones.bin` | Public domain |
 | Standards of the [W3C](https://www.w3.org), SVG's reference code for `feTurbulence` among them | Interfaces in `packages/web/src/idl_*.kova`, `packages/gfx/src/noise.kova` | [W3C](#w3c) |
 | Standards of the [WHATWG](https://whatwg.org), and [web-platform-tests](https://github.com/web-platform-tests/wpt), which has the interfaces of all | Interfaces in `packages/web/src/idl_*.kova`, names of characters in `packages/dom/src/html/entities.kova`, labels of encodings in `packages/charset` | [BSD-3-Clause](#whatwg-and-web-platform-tests) |
@@ -1775,6 +1776,28 @@ assumed by the product vendor.
 
   Jean-loup Gailly        Mark Adler
   jloup@gzip.org          madler@alumni.caltech.edu
+```
+
+## Box2D
+
+```
+Copyright (c) 2006-2013 Erin Catto http://www.gphysics.com
+
+This software is provided 'as-is', without any express or implied
+warranty.  In no event will the authors be held liable for any damages
+arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not
+claim that you wrote the original software. If you use this software
+in a product, an acknowledgment in the product documentation would be
+appreciated but is not required.
+2. Altered source versions must be plainly marked as such, and must not be
+misrepresented as being the original software.
+3. This notice may not be removed or altered from any source distribution.
 ```
 
 ## Brotli

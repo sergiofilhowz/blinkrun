@@ -49,6 +49,8 @@ open class RunLoop: NSObject, @unchecked Sendable {
         wake()
     }
     func remove(_ timer: Timer) { timers.removeAll { $0.timer === timer } }
+    func remove(_ timer: Timer, _ mode: Mode) { if let i = timers.firstIndex(where: { $0.timer === timer }) { timers[i].modes.remove(mode); if timers[i].modes.isEmpty { timers.remove(at: i) } } }
+    func has(_ timer: Timer, _ mode: Mode) -> Bool { timers.contains { $0.timer === timer && $0.modes.contains(mode) } }
     open func add(_ port: Port, forMode mode: Mode) { ports.append((port, [mode])); wake() }
     open func remove(_ port: Port, forMode mode: Mode) { ports.removeAll { $0.port === port && $0.modes.contains(mode) } }
     public func perform(_ block: @escaping @Sendable () -> Void) { perform(inModes: [.default], block: block) }
@@ -185,7 +187,7 @@ open class Timer: NSObject, @unchecked Sendable {
     fileprivate var due: UInt64
     fileprivate var loops: [Weak<RunLoop>] = []
     public private(set) var timeInterval: TimeInterval
-    private let repeats: Bool
+    fileprivate let repeats: Bool
     open var tolerance: TimeInterval = 0
     open private(set) var userInfo: Any?
     open var isValid: Bool { told != nil }
@@ -336,4 +338,19 @@ func _serveMain(_ body: @escaping () async throws -> Void) {
 }
 public func CFRunLoopPerformBlock(_ loop: CFRunLoop!, _ mode: CFTypeRef!, _ block: (() -> Void)!) { loop.own.ask([RunLoop.Mode("\(mode!)")], block) }
 public func CFRunLoopCopyCurrentMode(_ loop: CFRunLoop!) -> CFRunLoopMode? { loop.own.currentMode.map { CFRunLoopMode($0.rawValue as CFString) } }
-public func CFRunLoopAddTimer(_ loop: CFRunLoop!, _ timer: Timer!, _ mode: CFRunLoopMode!) { loop.own.add(timer, forMode: mode.own) }
+/// A timer of Core Foundation's is Foundation's: each can be given where the other is asked for.
+public typealias CFRunLoopTimer = Timer
+public func CFRunLoopTimerCreateWithHandler(_ allocator: CFAllocator!, _ fireDate: CFAbsoluteTime, _ interval: CFTimeInterval, _ flags: CFOptionFlags, _ order: CFIndex, _ block: ((CFRunLoopTimer?) -> Void)!) -> CFRunLoopTimer! {
+    Timer(Date(timeIntervalSinceReferenceDate: fireDate), interval, interval > 0, nil) { block($0) }
+}
+public func CFRunLoopAddTimer(_ loop: CFRunLoop!, _ timer: CFRunLoopTimer!, _ mode: CFRunLoopMode!) { loop.own.add(timer, forMode: mode.own) }
+public func CFRunLoopRemoveTimer(_ loop: CFRunLoop!, _ timer: CFRunLoopTimer!, _ mode: CFRunLoopMode!) { loop.own.remove(timer, mode.own) }
+public func CFRunLoopContainsTimer(_ loop: CFRunLoop!, _ timer: CFRunLoopTimer!, _ mode: CFRunLoopMode!) -> Bool { loop.own.has(timer, mode.own) }
+public func CFRunLoopTimerGetNextFireDate(_ timer: CFRunLoopTimer!) -> CFAbsoluteTime { timer.isValid ? timer.fireDate.timeIntervalSinceReferenceDate : 0 }
+public func CFRunLoopTimerSetNextFireDate(_ timer: CFRunLoopTimer!, _ date: CFAbsoluteTime) { timer.fireDate = Date(timeIntervalSinceReferenceDate: date) }
+public func CFRunLoopTimerGetInterval(_ timer: CFRunLoopTimer!) -> CFTimeInterval { timer.timeInterval }
+public func CFRunLoopTimerDoesRepeat(_ timer: CFRunLoopTimer!) -> Bool { timer.repeats }
+public func CFRunLoopTimerInvalidate(_ timer: CFRunLoopTimer!) { timer.invalidate() }
+public func CFRunLoopTimerIsValid(_ timer: CFRunLoopTimer!) -> Bool { timer.isValid }
+public func CFRunLoopTimerGetTolerance(_ timer: CFRunLoopTimer!) -> CFTimeInterval { timer.tolerance }
+public func CFRunLoopTimerSetTolerance(_ timer: CFRunLoopTimer!, _ tolerance: CFTimeInterval) { timer.tolerance = tolerance }

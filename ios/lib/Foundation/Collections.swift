@@ -8,7 +8,7 @@ func eachUntilStopped<S: Sequence>(_ all: S, _ body: (S.Element, UnsafeMutablePo
 func same(_ a: Any, _ b: Any) -> Bool {
     if let a = a as? AnyHashable, let b = b as? AnyHashable, a == b { return true }
     if let x = boxed(a), let y = boxed(b) { return x.isEqual(y) }
-    return type(of: a) is AnyClass && type(of: b) is AnyClass && a as AnyObject === b as AnyObject
+    return type(of: a) is AnyClass && type(of: b) is AnyClass && _EveryObject(it: a as AnyObject).isEqual(b)
 }
 /// As Swift has it, for a key: "a" is the same one whether it comes as a String or as an NSString.
 func plainKey(_ key: Any) -> AnyHashable {
@@ -25,6 +25,21 @@ extension NSSet: NSFastEnumeration {}
 extension NSDictionary: NSFastEnumeration {}
 extension NSOrderedSet: NSFastEnumeration {}
 extension NSEnumerator: NSFastEnumeration {}
+/// One after the other of whatever can be gone through: the things of a list, the keys of a dictionary.
+public struct NSFastEnumerationIterator: IteratorProtocol {
+    private let next_: () -> Any?
+    public init(_ all: any NSFastEnumeration) {
+        switch all {
+        case let e as NSEnumerator: next_ = { e.nextObject() }
+        case let a as NSArray: let e = a.objectEnumerator(); next_ = { e.nextObject() }
+        case let s as NSSet: let e = s.objectEnumerator(); next_ = { e.nextObject() }
+        case let o as NSOrderedSet: let e = o.objectEnumerator(); next_ = { e.nextObject() }
+        case let d as NSDictionary: let e = d.keyEnumerator(); next_ = { e.nextObject() }
+        default: unready("NSFastEnumerationIterator of \(type(of: all))")
+        }
+    }
+    public mutating func next() -> Any? { next_() }
+}
 open class NSEnumerator: NSObject, Sequence, IteratorProtocol {
     open func nextObject() -> Any? { nil }
     public func next() -> Any? { nextObject() }
@@ -435,6 +450,8 @@ open class NSOrderedSet: NSObject, NSCopying, NSMutableCopying, Sequence, Expres
     open var firstObject: Any? { list.first }
     open var lastObject: Any? { list.last }
     open var reversed: NSOrderedSet { NSOrderedSet(array: list.reversed()) }
+    open func objectEnumerator() -> NSEnumerator { Listing(list) }
+    open func reverseObjectEnumerator() -> NSEnumerator { Listing(list.reversed()) }
     open func object(at i: Int) -> Any { i >= 0 && i < list.count ? list[i] : beyond(i, list.count) }
     public subscript(i: Int) -> Any { object(at: i) }
     open func contains(_ x: Any) -> Bool { there.contains(plainKey(x)) }

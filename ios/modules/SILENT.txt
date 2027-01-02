@@ -70,3 +70,27 @@ SwiftUI View.sensoryFeedback: felt, not seen; a simulator does nothing
 SwiftUI View.userActivity: for Handoff and Spotlight on other devices
 SwiftUI View.writingToolsBehavior: a simulator has no Apple Intelligence
 SwiftUI View.writingToolsAffordanceVisibility(): a simulator has no Apple Intelligence
+
+# An activity is for other devices, the system's search and Siri: one phone by itself has nobody who takes it up.
+Foundation NSUserActivity.isEligibleForHandoff: another device goes on with it
+Foundation NSUserActivity.isEligibleForPrediction: Siri's suggestions, which nobody sees in a test
+Foundation NSUserActivity.isEligibleForPublicIndexing: a search that everybody shares
+Foundation NSUserActivity.isEligibleForSearch: the system's search, which nobody opens in a test
+Foundation NSUserActivity.referrerURL: told to who goes on with it elsewhere
+Foundation NSUserActivity.requiredUserInfoKeys: what goes along to another device
+Foundation NSUserActivity.supportsContinuationStreams: streams between two devices
+Foundation NSUserActivity.webpageURL: what a device without the app opens instead
+
+Foundation NSFileCoordinator.purposeIdentifier: between an app and its extensions, so that none is told of what it did itself
+
+# For an account that nobody has here: `performRequests` says so and fails as on a phone without one.
+AuthenticationServices ASAuthorizationOpenIDRequest.requestedScopes: what the account would tell
+AuthenticationServices ASAuthorizationOpenIDRequest.requestedOperation: what the account would be asked for
+AuthenticationServices ASAuthorizationController.customAuthorizationMethods: buttons of the sheet with the accounts, which there is none of without one
+
+# SpriteKit
+SpriteKit SKLightNode.lightColor: as soon as a sprite is to be lit, the console says that lights aren't drawn
+SpriteKit SKLightNode.ambientColor: as soon as a sprite is to be lit, the console says that lights aren't drawn
+SpriteKit SKView.disableDepthStencilBuffer: saves memory, and shows nothing
+SpriteKit SKTileSet.defaultTileGroup: what Xcode's editor fills a new map with
+SpriteKit SKTileSet.defaultTileSize: what Xcode's editor makes a new map of

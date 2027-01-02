@@ -196,6 +196,18 @@ private let afterwards: Set<String> = ["accessibilityFocused"]
 extension EnvironmentValues {
     subscript(told name: String) -> [Any]? { get { told[name] } set { if let v = newValue { if let was = told[name], alikeAll(v, was) { return } } else if told[name] == nil { return }; told[name] = newValue; changed(acts: Self.tellingWhatToDo.contains(name)) } }
     func told<T>(_ name: String, _ i: Int = 0) -> T? { told[name].flatMap { i < $0.count ? $0[i] as? T : nil } }
+    @_spi(Modules) public var canFind: Bool { told["findDisabled"] == nil }
+    /// The bar that finds words comes and goes as the app says, which hears it when somebody puts it away.
+    @_spi(Modules) public func finds(with i: UIFindInteraction?, while isHere: @escaping () -> Bool) {
+        guard let shown: Binding<Bool> = told("findNavigator") else { return }
+        let wants = shown.wrappedValue
+        i?.turned = { now in if shown.wrappedValue != now { shown.wrappedValue = now } }
+        guard let i, wants != i.isFindNavigatorVisible else { return }
+        DispatchQueue.main.async {
+            guard isHere(), shown.wrappedValue == wants else { return }
+            if wants { i.presentFindNavigator(showingReplace: false) } else { i.dismissFindNavigator() }
+        }
+    }
 }
 private let inherited: Set<String> = [
     "contentTransition", "fontWeight", "fontDesign", "fontWidth", "italic", "monospaced", "monospacedDigit", "underline", "strikethrough", "kerning", "tracking", "baselineOffset", "textCase", "lineHeight", "allowsTightening", "textSelection", "typesettingLanguage", "textRenderer",

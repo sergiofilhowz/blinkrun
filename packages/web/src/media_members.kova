@@ -199,6 +199,7 @@ pub fn (p: mut Page)->set_html_media_element_volume(
     if it.volume != value {
         it.volume = value
         p->say_media(this, "volumechange")
+        p->mind_sound(this)
     }
 }
 
@@ -212,6 +213,7 @@ pub fn (p: mut Page)->set_html_media_element_muted(this: u32, value: bool) {
     if it.muted != value {
         it.muted = value
         p->say_media(this, "volumechange")
+        p->mind_sound(this)
     }
 }
 

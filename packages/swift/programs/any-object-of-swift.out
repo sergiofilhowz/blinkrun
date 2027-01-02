@@ -1,0 +1,11 @@
+super A _TtCs12_SwiftObject A
+kind true false false true true false
+equal true false false false
+hash false false true
+text Optional(true) Optional(true)
+responds true false true
+equatable true false true true false false
+false Optional(1) Optional("E 1") Optional("E 1")
+hashable true false true Optional("H! 1") Optional("H! 1")
+sets 2 1
+exit 0

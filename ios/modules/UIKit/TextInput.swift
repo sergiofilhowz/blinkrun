@@ -56,7 +56,8 @@ extension UITextInputTraits {
 @MainActor @preconcurrency open class UITextPosition: NSObject { @MainActor public override init() { super.init() } }
 @MainActor @preconcurrency open class UITextRange: NSObject { @MainActor public override init() { super.init() }; open var start: UITextPosition { UITextPosition() }; open var end: UITextPosition { UITextPosition() }; open var isEmpty: Bool { true } }
 @MainActor @preconcurrency open class UITextSelectionRect: NSObject { @MainActor public override init() { super.init() }; open var rect: CGRect { .zero }; open var writingDirection: NSWritingDirection { .natural }; open var containsStart: Bool { false }; open var containsEnd: Bool { false }; open var isVertical: Bool { false } }
-@MainActor @preconcurrency public protocol UITextInputDelegate: AnyObject { func selectionWillChange(_ i: (any UITextInput)?); func selectionDidChange(_ i: (any UITextInput)?); func textWillChange(_ i: (any UITextInput)?); func textDidChange(_ i: (any UITextInput)?) }
+@MainActor @preconcurrency public protocol UITextInputDelegate: AnyObject { func selectionWillChange(_ i: (any UITextInput)?); func selectionDidChange(_ i: (any UITextInput)?); func textWillChange(_ i: (any UITextInput)?); func textDidChange(_ i: (any UITextInput)?); func conversationContext(_ context: UIConversationContext?, didChange i: (any UITextInput)?) }
+extension UITextInputDelegate { public func conversationContext(_ context: UIConversationContext?, didChange i: (any UITextInput)?) {} }
 @MainActor @preconcurrency public protocol UITextInputTokenizer: NSObjectProtocol {
     func rangeEnclosingPosition(_ p: UITextPosition, with: UITextGranularity, inDirection: UITextDirection) -> UITextRange?
     func isPosition(_ p: UITextPosition, atBoundary: UITextGranularity, inDirection: UITextDirection) -> Bool
@@ -203,6 +204,7 @@ final class _UITextInputControllerTokenizer: UITextInputStringTokenizer {
     var markedTextRange: UITextRange? { get }
     var markedTextStyle: [NSAttributedString.Key: Any]? { get set }
     func setMarkedText(_ text: String?, selectedRange: NSRange)
+    func setAttributedMarkedText(_ text: NSAttributedString?, selectedRange: NSRange)
     func unmarkText()
     var beginningOfDocument: UITextPosition { get }
     var endOfDocument: UITextPosition { get }
@@ -225,8 +227,11 @@ final class _UITextInputControllerTokenizer: UITextInputStringTokenizer {
     func characterRange(at: CGPoint) -> UITextRange?
     func shouldChangeText(in: UITextRange, replacementText: String) -> Bool
     var textInputView: UIView { get }
+    func editMenu(for range: UITextRange, suggestedActions: [UIMenuElement]) -> UIMenu?
 }
 extension UITextInput {
+    public func setAttributedMarkedText(_ text: NSAttributedString?, selectedRange r: NSRange) { setMarkedText(text?.string, selectedRange: r) }
+    public func editMenu(for range: UITextRange, suggestedActions all: [UIMenuElement]) -> UIMenu? { UIMenu(children: all) }
     public func shouldChangeText(in: UITextRange, replacementText: String) -> Bool { true }
     public var textInputView: UIView { self as! UIView }
 }
@@ -244,15 +249,29 @@ extension UIInputViewAudioFeedback { public var enableInputClicksWhenVisible: Bo
 /// The old menu of a selection: what the app adds to it, for who can do it.
 @MainActor @preconcurrency public final class UIMenuItem: NSObject { public var title: String, action: Selector; public init(title: String, action: Selector) { (self.title, self.action) = (title, action) } }
 @MainActor @preconcurrency public final class UIMenuController: NSObject {
+    @_foreign public nonisolated enum ArrowDirection: Int, Sendable { case `default`, up, down, left, right }
+    public nonisolated static let willShowMenuNotification = Notification.Name("UIMenuControllerWillShowMenuNotification"), didShowMenuNotification = Notification.Name("UIMenuControllerDidShowMenuNotification")
+    public nonisolated static let willHideMenuNotification = Notification.Name("UIMenuControllerWillHideMenuNotification"), didHideMenuNotification = Notification.Name("UIMenuControllerDidHideMenuNotification"), menuFrameDidChangeNotification = Notification.Name("UIMenuControllerMenuFrameDidChangeNotification")
     private static let one = UIMenuController()
     public class var shared: UIMenuController { one }
-    public var menuItems: [UIMenuItem]?, arrowDirection = 0
+    public var menuItems: [UIMenuItem]?, arrowDirection = ArrowDirection.default
     public private(set) var isMenuVisible = false
+    /// Where it is on the screen.
+    public var menuFrame: CGRect { isMenuVisible ? Menus.row : .zero }
+    private func tell(_ n: Notification.Name) { NotificationCenter.default.post(name: n, object: self) }
     public func showMenu(from v: UIView, rect: CGRect) {
         let all = (menuItems ?? []).filter { v.target(forAction: $0.action, withSender: self) != nil }
         guard !all.isEmpty else { return }
+        tell(Self.willShowMenuNotification)
+        Menus.words(UIMenu(children: all.map { UICommand(title: $0.title, action: $0.action) }), at: rect, of: v, by: v, over: arrowDirection == .down ? true : arrowDirection == .up ? false : nil) { [weak self] in
+            guard let self, isMenuVisible else { return }
+            tell(Self.willHideMenuNotification)
+            isMenuVisible = false
+            tell(Self.didHideMenuNotification)
+        }
         isMenuVisible = true
-        Menus.words(UIMenu(children: all.map { UICommand(title: $0.title, action: $0.action) }), at: rect, of: v, by: v) { [weak self] in self?.isMenuVisible = false }
+        tell(Self.menuFrameDidChangeNotification)
+        tell(Self.didShowMenuNotification)
     }
     public func hideMenu(from: UIView) { hideMenu() }
     public func hideMenu() { if isMenuVisible { Menus.close() } }
@@ -422,14 +441,21 @@ extension UITextViewDelegate {
     }
 
     private var told: (any UITextViewDelegate)? { delegate as? any UITextViewDelegate }
-    private var marked: NSRange?, picked = NSRange(location: 0, length: 0)
+    private var marked: NSRange?, held = NSRange(location: 0, length: 0)
+    /// What is chosen: the same letters by number when the app changes the text in its storage, and no more than there are.
+    private var picked: NSRange {
+        get { let n = textStorage.length; if NSMaxRange(held) > n { held = NSRange(location: min(held.location, n), length: max(0, min(held.length, n - held.location))) }; return held }
+        set { held = newValue }
+    }
+    /// What stood where somebody is putting letters together: all of that is undone at once.
+    private var beneath: NSAttributedString?
     open var text: String! {
         get { textStorage.string }
-        set { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: NSAttributedString(string: newValue ?? "", attributes: look)); marked = nil; typingAttributes = look; changes.removeAllActions(); move(to: NSRange(location: textStorage.length, length: 0)) }
+        set { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: NSAttributedString(string: newValue ?? "", attributes: look)); (marked, beneath) = (nil, nil); typingAttributes = look; changes.removeAllActions(); move(to: NSRange(location: textStorage.length, length: 0)) }
     }
     open var attributedText: NSAttributedString! {
         get { NSAttributedString(attributedString: textStorage) }
-        set { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: newValue ?? NSAttributedString(string: "")); marked = nil; changes.removeAllActions(); move(to: NSRange(location: textStorage.length, length: 0)); learn() }
+        set { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: newValue ?? NSAttributedString(string: "")); (marked, beneath) = (nil, nil); changes.removeAllActions(); move(to: NSRange(location: textStorage.length, length: 0)); learn() }
     }
     private var look: [NSAttributedString.Key: Any] { var a: [NSAttributedString.Key: Any] = [:]; a[.font] = font; a[.foregroundColor] = textColor; if textAlignment != .natural { let p = NSMutableParagraphStyle(); p.alignment = textAlignment; a[.paragraphStyle] = p }; return a }
     private func relook(_ k: NSAttributedString.Key, _ v: Any?) { let all = NSRange(location: 0, length: textStorage.length); if let v { textStorage.addAttribute(k, value: v, range: all) } else { textStorage.removeAttribute(k, range: all) }; typingAttributes[k] = v }
@@ -449,7 +475,7 @@ extension UITextViewDelegate {
     open var typingAttributes: [NSAttributedString.Key: Any] = [.foregroundColor: UIColor.label]
     /// What is written looks as what it comes after, or as what it takes the place of.
     private func learn() {
-        guard textStorage.length > 0 else { return }
+        guard marked == nil, textStorage.length > 0 else { return }
         var a = textStorage.attributes(at: picked.length > 0 ? picked.location : max(0, picked.location - 1), effectiveRange: nil)
         (a[.attachment], a[.link]) = (nil, nil)
         typingAttributes = a
@@ -577,16 +603,18 @@ extension UITextViewDelegate {
     }
 
     // MARK: Typing
-    private func put(_ s: String, in r: NSRange, asking: Bool = true) {
+    private func put(_ s: String, in r: NSRange, asking: Bool = true, looks: NSAttributedString? = nil, marks: Bool = false) {
         if asking, told?.textView(self, shouldChangeTextIn: r, replacementText: s) == false { return }
+        if let marked, marked != r { unmarkText() }
         // A menu that is open goes as soon as somebody writes.
         choosing.close()
-        let old = textStorage.attributedSubstring(from: r)
+        let old = beneath ?? textStorage.attributedSubstring(from: r), new = NSRange(location: r.location, length: s.utf16.count), words = NSMutableAttributedString(string: s, attributes: typingAttributes)
+        looks?.enumerateAttributes(in: NSRange(location: 0, length: new.length)) { a, r, _ in words.addAttributes(a, range: r) }
         inputDelegate?.textWillChange(self)
-        textStorage.replaceCharacters(in: r, with: NSAttributedString(string: s, attributes: typingAttributes))
+        textStorage.replaceCharacters(in: r, with: words)
         inputDelegate?.textDidChange(self)
-        let new = NSRange(location: r.location, length: s.utf16.count)
-        changes.registerUndo(withTarget: self) { $0.restore(old, in: new) }
+        (marked, beneath) = marks && new.length > 0 ? (new, old) : (nil, nil)
+        if marked == nil, old.length + new.length > 0 { changes.registerUndo(withTarget: self) { $0.restore(old, in: new) } }
         move(to: NSRange(location: NSMaxRange(new), length: 0))
         said()
     }
@@ -612,9 +640,9 @@ extension UITextViewDelegate {
     }
     private func said() { setNeedsLayout(); told?.textViewDidChange(self); NotificationCenter.default.post(name: UITextView.textDidChangeNotification, object: self) }
     open var hasText: Bool { textStorage.length > 0 }
-    open func insertText(_ s: String) { let r = marked ?? picked; marked = nil; put(s, in: r) }
+    open func insertText(_ s: String) { put(s, in: marked ?? picked) }
     open func deleteBackward() {
-        if let r = marked { marked = nil; return put("", in: r) }
+        if let marked { return put("", in: marked) }
         guard picked.length == 0 else { return put("", in: picked) }
         guard picked.location > 0 else { return }
         put("", in: (textStorage.string as NSString).rangeOfComposedCharacterSequence(at: picked.location - 1))
@@ -646,13 +674,18 @@ extension UITextViewDelegate {
     open var selectedTextRange: UITextRange? { get { Span(picked) } set { if let newValue { selectedRange = range(newValue) } } }
     open var markedTextRange: UITextRange? { marked.map(Span.init) }
     open var markedTextStyle: [NSAttributedString.Key: Any]?
-    open func setMarkedText(_ s: String?, selectedRange inside: NSRange) {
-        let r = marked ?? picked, s = s ?? ""
-        put(s, in: r)
-        marked = s.isEmpty ? nil : NSRange(location: r.location, length: s.utf16.count)
-        move(to: NSRange(location: r.location + inside.location, length: inside.length))
+    open func setMarkedText(_ s: String?, selectedRange inside: NSRange) { mark(s ?? "", nil, inside) }
+    open func setAttributedMarkedText(_ s: NSAttributedString?, selectedRange inside: NSRange) { mark(s?.string ?? "", s, inside) }
+    private func mark(_ s: String, _ looks: NSAttributedString?, _ inside: NSRange) {
+        let r = marked ?? picked
+        put(s, in: r, looks: looks, marks: true)
+        if marked != nil || s.isEmpty { move(to: NSRange(location: r.location + inside.location, length: inside.length)) }
     }
-    open func unmarkText() { marked = nil }
+    open func unmarkText() {
+        guard let new = marked, let old = beneath else { return }
+        (marked, beneath) = (nil, nil)
+        changes.registerUndo(withTarget: self) { $0.restore(old, in: new) }
+    }
     /// Of views that share a layout the first one answers for all of the text, and the others know no place in it.
     private var isLent: Bool { laying.textContainers.count > 1 && laying.textContainers[0] !== textContainer }
     open var beginningOfDocument: UITextPosition { Place(0) }
@@ -731,14 +764,14 @@ extension UITextViewDelegate {
         let all = r.isEmpty ? [] : shown(pieces(r)), from = at(r.start), to = at(r.end)
         guard let top = all.first?.minY, let low = all.last?.minY else { return r.isEmpty ? [] : [Picked(.null, first: false, last: false, .leftToRight)] }
         guard laying.startsParagraphsApart else {
-            func edge(_ i: Int, _ off: CGFloat, first: Bool) -> Picked { let c = spot(i); return Picked(CGRect(x: px(c.minX) + off, y: px(c.minY - 1), width: 0, height: px(c.height + 2, .down)), first: first, last: !first, .leftToRight) }
+            func edge(_ i: Int, _ off: CGFloat, first: Bool) -> Picked { let c = spot(i); return Picked(CGRect(x: px(c.minX) + off, y: px(c.minY - 1), width: 0, height: px(max(c.height, laying.height(at: i, whole: first)) + 2, .down)), first: first, last: !first, .leftToRight) }
             return all.map { Picked($0, first: false, last: false, .leftToRight) } + [edge(from, -2.0 / 3, first: true), edge(to, 1.0 / 3, first: false)]
         }
         func isLeftward(_ i: Int) -> Bool { laying.isLeftward(paragraphAt: i) }
         let firsts = all.indices.filter { all[$0].minY == top }, lasts = all.indices.filter { all[$0].minY == low }, start = isLeftward(from) ? firsts.last : firsts.first, end = isLeftward(to - 1) ? lasts.first : lasts.last
         return all.enumerated().map { Picked($1, first: $0 == start, last: $0 == end, isLeftward(from) ? .rightToLeft : .leftToRight) }
     }
-    open func closestPosition(to p: CGPoint) -> UITextPosition? { if isLent { return nil }; fit(); return Place(laying.place(CGPoint(x: p.x - corner.x, y: p.y - corner.y), in: textContainer)) }
+    open func closestPosition(to p: CGPoint) -> UITextPosition? { if isLent { return nil }; fit(); return Place(laying.closest(CGPoint(x: p.x - corner.x, y: p.y - corner.y), in: textContainer)) }
     open func closestPosition(to p: CGPoint, within r: UITextRange) -> UITextPosition? { closestPosition(to: p).map { Place(min(max(at($0), at(r.start)), at(r.end))) } }
     open func characterRange(at p: CGPoint) -> UITextRange? {
         guard hasText else { return nil }
@@ -750,7 +783,7 @@ extension UITextViewDelegate {
         // What is laid out already, and whole, needn't be again.
         if was.width != wide || was.height < 1e6 && !laying.isWhole { textContainer.size = CGSize(width: wide, height: .greatestFiniteMagnitude) }
         defer { if textContainer.size != was { textContainer.size = was } }
-        let used = laying.usedRect(for: textContainer), px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
+        let used = laying.usedRect(for: textContainer), px = traitCollection.displayScale > 0 ? traitCollection.displayScale : Phone.current.scale
         // The older way to lay out text doesn't count what a shape has free above the first line.
         let high = textStorage.length == 0 ? font?.lineHeight ?? used.height : laying.startsParagraphsApart ? used.maxY : used.height
         return CGSize(width: textStorage.length == 0 ? 0 : ((min(used.width, textContainer.size.width) + i.left + i.right) * px - 0.001).rounded(.up) / px + 0, height: ((high + i.top + i.bottom) * px - 0.001).rounded(.up) / px)
@@ -1046,7 +1079,7 @@ extension UITextFieldDelegate {
     open func characterRange(at p: CGPoint) -> UITextRange? { let i = (0..<words.utf16.count).last { pen($0) <= p.x }; return i.map { Span((words as NSString).rangeOfComposedCharacterSequence(at: $0)) } }
     open override func sizeThatFits(_ size: CGSize) -> CGSize {
         let f = font ?? .systemFont(ofSize: 17), held = words.isEmpty ? attributedPlaceholder?.string ?? placeholder ?? "" : words, shown = held.isEmpty ? " " : held.contains("\n") ? held.replacingOccurrences(of: "\n", with: " ") : held
-        let w = (words.isEmpty ? NSAttributedString(string: shown, attributes: [.font: f]) : dressed(shown)).lines(font: f).whole.width, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
+        let w = (words.isEmpty ? NSAttributedString(string: shown, attributes: [.font: f]) : dressed(shown)).lines(font: f).whole.width, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : Phone.current.scale
         // Apple's at the twelve sizes of text: a line in whole pixels and a little more, whatever room its style wants between lines. With nothing in it, it isn't lower than 22.
         let tall = ((font?.lineHeight ?? 0) * px - 0.002).rounded(.up) / px + (isSecureTextEntry ? 0 : 5 / 3.0), high = held.isEmpty ? bare : tall
         return borderStyle == .roundedRect ? CGSize(width: w.rounded(.up) + 28, height: max(34, high + 8)) : CGSize(width: w.rounded(.up) + 2 * side, height: high + (borderStyle == .line ? 8 : borderStyle == .bezel ? 10 : 0))
@@ -1221,6 +1254,8 @@ extension UITextField: Choosable {
     public static var isOn = false
     private static var last: (view: ObjectIdentifier, at: CGRect)?, since = 0.0, asked = 0.0
     private static let steps: [(until: Double, seen: CGFloat)] = [(0.5375, 1), (0.575, 0.75), (0.6125, 0.5), (0.65, 0.25), (0.8875, 0), (0.925, 0.25), (0.9625, 0.5), (1, 0.75)]
+    /// It is whole again for half a second.
+    static func again(_ v: UIView) { if last?.view == ObjectIdentifier(v) { last = nil } }
     static func seen(_ v: UIView, _ r: CGRect) -> CGFloat {
         guard isOn else { return 1 }
         let now = Frame.time, id = ObjectIdentifier(v)

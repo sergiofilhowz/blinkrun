@@ -129,7 +129,12 @@ struct Flight {
     is_apps: bool = false,
     // Nobody is asked for it but the app: `data:`, `blob:`.
     is_local: bool = false,
-    is_silenced: bool = false,
+    // What the app has said of the document.
+    manner: Manner = Manner{ .. },
+    // Its address without the HTTPS that it was given, null when it was given none; and whether it
+    // goes without now.
+    plain: ?url::Url = null,
+    is_plain: bool = false,
     // The app thinks about the answer; what comes meanwhile.
     is_held: bool = false,
     held: List<web::IoEvent> = List<web::IoEvent>.new(),
@@ -304,17 +309,16 @@ fn (e: Engine).tell_action(question: u32, view: u32, request: web::FetchRequest,
 }
 
 const SAYS_NO: u8 = 0
+// For a document to be asked for, how comes next: `Manner.of`.
 const SAYS_YES: u8 = 1
 // It becomes a file, and its number comes next.
 const SAYS_SAVE: u8 = 2
-// Yes, and the document that comes runs no scripts of its own.
-const SAYS_SILENTLY: u8 = 3
 
 // What the app has decided.
 fn (e: mut Engine)->decide(r: mut Reader) {
     let question: ?Question = e.questions->remove(r->word())
     let word: u8 = r->byte()
-    let is_yes: bool = word == SAYS_YES || word == SAYS_SILENTLY
+    let is_yes: bool = word == SAYS_YES
     var number: u32 = 0
     if word == SAYS_SAVE {
         number = r->word()
@@ -327,7 +331,11 @@ fn (e: mut Engine)->decide(r: mut Reader) {
             if number != 0 {
                 e->save_action(question.store, question.id, number)
             } else {
-                e->decide_action(question.store, question.id, is_yes, word != SAYS_SILENTLY)
+                var manner = Manner{ .. }
+                if is_yes {
+                    manner = Manner.of(r->byte())
+                }
+                e->decide_action(question.store, question.id, is_yes, manner)
             }
         }
         Question.Redirect => {
@@ -383,13 +391,14 @@ const INTERRUPTED: String = "interrupted"
 // 104, and the word for what isn't a document.
 const BLOCKED: String = "blocked"
 
-fn (e: mut Engine)->decide_action(store: u32, id: u32, is_yes: bool, scripts: bool) {
-    let flight: ?Flight = e.flight(store, id)
+fn (e: mut Engine)->decide_action(store: u32, id: u32, is_yes: bool, manner: Manner) {
+    let flight: ?mut Flight = mut e->flight_mut(store, id)
     if flight == null {
         return
     }
     let view: u32 = flight.view
     let frame: u32 = flight.frame
+    flight.manner = manner
     let scheme: String = flight.request.ask.url.scheme().clone()
     let is_window: bool = flight.request.new_window
     let goes: bool = e->in_page(view, fn(v: mut View) bool {
@@ -411,13 +420,13 @@ fn (e: mut Engine)->decide_action(store: u32, id: u32, is_yes: bool, scripts: bo
             v.handed = web::LocalContent{ kind: kind.clone(), bytes: List<u8>.new() }
             return true
         }
-        return v.tab->go_on(frame, id, scripts)
+        return v.tab->go_on(frame, id, manner.leave)
     })
     let it: ?mut View = mut e.views->get(view)
     if it != null && it.handed != null {
         let kind: String = it.handed.kind.clone()
         it.handed = null
-        e->answer_local(store, id, kind, scripts)
+        e->answer_local(store, id, kind)
         return
     }
     if goes {
@@ -435,13 +444,12 @@ fn is_answered(scheme: String) bool {
 }
 
 // What is there already has an answer like any other, for the app to decide on.
-fn (e: mut Engine)->answer_local(store: u32, id: u32, kind: String, scripts: bool) {
+fn (e: mut Engine)->answer_local(store: u32, id: u32, kind: String) {
     let flight: ?mut Flight = mut e->flight_mut(store, id)
     if flight == null {
         return
     }
     flight.is_local = true
-    flight.is_silenced = !scripts
     let view: u32 = flight.view
     let frame: u32 = flight.frame
     var list = headers::Headers.new()
@@ -457,10 +465,10 @@ fn (e: mut Engine)->decide_local(store: u32, id: u32, is_yes: bool) {
         return
     }
     let frame: u32 = flight.frame
-    let scripts: bool = !flight.is_silenced
+    let manner: Manner = flight.manner
     e->in_page(flight.view, fn(v: mut View) bool {
         if is_yes {
-            return v.tab->go_on(frame, id, scripts)
+            return v.tab->go_on(frame, id, manner.leave)
         }
         v.tab->turn_down(frame, id, INTERRUPTED)
         return false
@@ -604,6 +612,7 @@ fn (e: mut Engine)->go(store: u32, id: u32) {
     if view == null {
         return
     }
+    flight->secure()
     let address: url::Url = flight.request.ask.url.clone()
     let scheme: String = address.scheme()
     if view.schemes.contains(scheme) {
@@ -656,7 +665,7 @@ fn (e: mut Engine)->go(store: u32, id: u32) {
     )
     made.is_foreign = flight.request.foreign
     made.is_bare = flight.drops_cookies
-    home.session.who.user_agent = view.tab.page.user_agent().clone()
+    home.session.who.user_agent = view.agent_for(flight)
     home.session.who->speak(view.tab.page.options.locale)
     let step: fetch::Step = home.session->begin(mut made, e.now / 1000)
     flight.fetch = own made
@@ -691,6 +700,10 @@ fn (e: Engine).is_cut_off(address: url::Url) bool {
 }
 
 fn (e: mut Engine)->send(store: u32, id: u32, request: own net::Request) {
+    if !e.guards.lets(request.url) {
+        e->fail(store, id, INSECURE)
+        return
+    }
     if e.is_cut_off(request.url) {
         e->fail(store, id, "net::ERR_INTERNET_DISCONNECTED")
         return
@@ -862,12 +875,24 @@ fn (e: mut Engine)->hear_head(
         return
     }
     let flight: ?mut Flight = mut e.flights->get(flight_key(store, id))
-    if flight == null || flight.fetch == null {
+    if flight == null {
+        return
+    }
+    var said: headers::Headers = response.headers.clone()
+    if response.status >= 300 && response.status < 400 && flight->secures_redirect(mut said) {
+        // It wants to be without HTTPS: that leads nowhere.
+        if flight.stop != null {
+            flight.stop.request()
+        }
+        e->fail(store, id, "net::ERR_TOO_MANY_REDIRECTS")
+        return
+    }
+    if flight.fetch == null {
         return
     }
     let asks: ?View = e.views.get(flight.view)
     if asks != null {
-        home.session.who.user_agent = asks.tab.page.user_agent().clone()
+        home.session.who.user_agent = asks.agent_for(flight)
     }
     let from: String = flight.fetch.hop.url.href().clone()
     let hops: usize = flight.fetch.addresses.len()
@@ -876,7 +901,7 @@ fn (e: mut Engine)->hear_head(
         mut flight.fetch,
         response.status,
         response.reason,
-        response.headers.clone(),
+        own said,
         e.now / 1000,
     )
     let is_redirect: bool = flight.fetch.addresses.len() != hops
@@ -1047,6 +1072,10 @@ fn (e: mut Engine)->fail(store: u32, id: u32, text: String) {
     if flight == null {
         return
     }
+    if flight.plain != null {
+        e->fail_securely(store, id)
+        return
+    }
     flight.is_held = false
     e->give(store, id, web::IoEvent.Failed{ id: id, text: text.clone() })
     e->forget(store, id)
@@ -1057,6 +1086,10 @@ fn (e: mut Engine)->break_off(store: u32, id: u32, text: String) {
     let flight: ?Flight = e.flight(store, id)
     if flight != null && flight.stop != null {
         flight.stop.request()
+    }
+    let it: ?mut Flight = mut e->flight_mut(store, id)
+    if it != null {
+        it.plain = null
     }
     e->fail(store, id, text)
 }

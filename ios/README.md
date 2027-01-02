@@ -61,6 +61,7 @@ still differs, is in [PIXELS.md](PIXELS.md). What can't be the same:
 - **The system's font and symbols.** San Francisco and SF Symbols aren't ours to give. What stands in for them has the same widths and the same boxes, so that every line breaks where it does there; the letters themselves are Inter's.
   Who has the font may name it with `--system-font`.
 - **Emoji and scripts other than Latin, Greek and Cyrillic** are drawn with a font of the machine, and where there is none it is told once.
+  Their letters take as much room as on an iPhone, whatever the font. The signs of Sinhala, Tibetan, Javanese and the scripts like them stay where they are typed.
 
 ## How fast it is
 
@@ -90,5 +91,6 @@ The machines aren't the same: a Ryzen 7 of 8 cores here, a Mac mini with an M5 P
 ## For who works on it
 
 - `example/` is a small app whose tests are those of the modules: `blinkrun ios test ios/example`.
+- `bound/` is another, for what an app says in its Info.plist that would hold for all of the first one's pages.
 - `gallery/` has screens that are taken here and in Apple's simulator, and compared.
 - `tools/` writes tables out of what Apple's simulator was asked, and `packages/ios/tools/embed.py` puts modules and library into the program. They are Python, and nobody else needs them.

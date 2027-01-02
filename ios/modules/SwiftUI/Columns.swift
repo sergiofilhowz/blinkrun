@@ -47,7 +47,7 @@ extension NavigationSplitView where Content == EmptyView {
 }
 extension NavigationSplitView: Grown {
     static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node {
-        StackNode<Sidebar>(Self.self, up, host, env) { let v = $0 as! Self; return NavigationStack(content: v.sidebar, way: nil, columns: v.columns) }
+        StackNode<Sidebar>(Self.self, up, host, env) { let v = $0 as! Self; return NavigationStack<NavigationPath, Sidebar>(content: v.sidebar, way: nil, columns: v.columns) }
     }
 }
 

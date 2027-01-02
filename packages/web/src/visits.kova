@@ -69,6 +69,7 @@ fn (p: mut Page)->rise_after_turn(vm: mut jsvm::Vm) {
     if at != null {
         p->take_from_child(at)
         p->share_use(at)
+        p->share_fullscreen(mut vm, at)
     }
 }
 

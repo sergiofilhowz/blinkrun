@@ -22,6 +22,7 @@ func unformatted(_ s: String, _ like: String) -> CocoaError { CocoaError(.format
 public struct FormatStyleCapitalizationContext: Codable, Hashable, Sendable {
     let how: Int
     public static let unknown = Self(how: 0), standalone = Self(how: 1), listItem = Self(how: 2), beginningOfSentence = Self(how: 3), middleOfSentence = Self(how: 4)
+    var meant: Formatter.Context { [.unknown, .standalone, .listItem, .beginningOfSentence, .middleOfSentence][how] }
     func apply(_ s: String) -> String { how == 1 || how == 2 || how == 3 ? s.prefix(1).uppercased() + s.dropFirst() : s }
 }
 public struct StringStyle: FormatStyle, Sendable { public init() {}; public func format(_ v: String) -> String { v } }
@@ -153,8 +154,8 @@ public struct NumberStyling: Codable, Hashable, Sendable {
         }
         if code != nil, presentation == 3 {
             if minus { number = Array(s[4].utf8) + number } else if plus { number = Array(s[3].utf8) + number }
-            let v = abs(d.decimal.doubleValue), forms = l.currency(code!).plural.split(separator: ";").map(String.init)
-            return l.called(number, v, plural, l.form(forms, v, digits: plural) ?? code!, l.currency(code!).symbol)
+            let v = abs(d.decimal.doubleValue), forms = l.currency(code!).plural.split(separator: ";").map(String.init), other = d.kind == .finite ? nil : forms.first { $0.hasPrefix("other~") }.map { String($0.dropFirst(6)) }
+            return l.called(number, v, plural, other ?? l.form(forms, v, digits: plural) ?? code!, l.currency(code!).symbol)
         }
         let p = own ?? LocaleData.pattern(percent ? s[10] : books ? s[12] : s[11])
         var (before, after) = (p.prefix, p.suffix)
@@ -435,15 +436,16 @@ open class ListFormatter: Formatter, @unchecked Sendable {
 // MARK: Sizes
 
 /// `kB` in a style and `KB` in a formatter is how Apple has it.
-private func size(_ n: Int64, _ l: LocaleData, binary: Bool, units: UInt, zero: Bool, actual: Bool, old: Bool, adaptive: Bool = true, pad: Bool = false, count: Bool = true, unit: Bool = true) -> String {
+private func size(_ n: Int64, _ l: LocaleData, binary: Bool, units: UInt, zero: Bool, actual: Bool, old: Bool, adaptive: Bool = true, pad: Bool = false, count: Bool = true, unit: Bool = true, marks: Bool = false) -> String {
     let names = ["byte", "kilobyte", "megabyte", "gigabyte", "terabyte", "petabyte", "exabyte"], base = binary ? 1024.0 : 1000, every = Array(0..<(old ? 7 : 6)), allowed = every.filter { units & 1 << UInt($0) != 0 }
     // A style takes one unit alone or all of them.
     let one = allowed.count == 1 && units & ~31 == 0, ks = allowed.isEmpty || !old && !one ? every : allowed
-    func named(_ s: String, _ u: Int, _ v: Double, _ digits: Int) -> String {
+    func named(_ s: String, _ u: Int, _ v: Double, _ digits: Int, _ mark: Int = Mark.count) -> String {
         let short = ["bytes", old ? "KB" : "kB", "MB", "GB", "TB", "PB", "EB"][u]
         if !unit { return s }
         var form = l.form(l.list(u == 0 ? "uwbyte" : "us" + names[u]), v, digits: digits) ?? "{0} \(short)"
         if old, u == 1 { form = form.replacingOccurrences(of: "kB", with: "KB") }
+        if marks { return form.filled(s, mark, Mark.bytes + u) }
         return count ? form.replacingOccurrences(of: "{0}", with: s) : form.replacingOccurrences(of: "{0}", with: "").trimmingCharacters(in: .whitespaces)
     }
     if n == 0, zero, count, unit {
@@ -461,7 +463,7 @@ private func size(_ n: Int64, _ l: LocaleData, binary: Bool, units: UInt, zero: 
         case "th": none = "ศูนย์"
         default: none = l.digits.map { String(decoding: $0[0], as: UTF8.self) } ?? "0"
         }
-        return named(none, old ? ks == [0] ? 0 : 1 : one && ks != [1] ? 0 : 1, l.language == "pt" ? 2 : 0, 0)
+        return named(none, old ? ks == [0] ? 0 : 1 : one && ks != [1] ? 0 : 1, l.language == "pt" ? 2 : 0, 0, none.first!.isNumber ? Mark.count : Mark.spelled)
     }
     // The first unit in which, once rounded, it is less than one of the next.
     var u = ks[0], d = NumberDigits(0), digits = 0, least = 0
@@ -491,7 +493,7 @@ private func size(_ n: Int64, _ l: LocaleData, binary: Bool, units: UInt, zero: 
     var all: [UInt8] = []
     layout.fraction = 0
     layout.put(NumberDigits(n.magnitude), &all)
-    let whole = named((n < 0 ? s[4] : "") + String(decoding: all, as: UTF8.self), 0, Double(n), 0)
+    let whole = named((n < 0 ? s[4] : "") + String(decoding: all, as: UTF8.self), 0, Double(n), 0, Mark.exact)
     return ["ja", "ko", "yue", "zh"].contains(l.language ?? "") ? text + "（" + whole + "）" : text + " (" + whole + ")"
 }
 public struct ByteCountFormatStyle: FormatStyle, Sendable {
@@ -505,7 +507,8 @@ public struct ByteCountFormatStyle: FormatStyle, Sendable {
     public var style: Style, allowedUnits: Units, spellsOutZero: Bool, includesActualByteCount: Bool, locale: Locale
     public init(style: Style = .file, allowedUnits: Units = .all, spellsOutZero: Bool = true, includesActualByteCount: Bool = false, locale: Locale = .autoupdatingCurrent) { (self.style, self.allowedUnits, self.spellsOutZero, self.includesActualByteCount, self.locale) = (style, allowedUnits, spellsOutZero, includesActualByteCount, locale) }
     public func locale(_ l: Locale) -> Self { var s = self; s.locale = l; return s }
-    public func format(_ v: Int64) -> String { size(v, locale.held, binary: style == .memory || style == .binary, units: allowedUnits.rawValue, zero: spellsOutZero, actual: includesActualByteCount, old: false) }
+    public func format(_ v: Int64) -> String { text(v) }
+    func text(_ v: Int64, marks: Bool = false) -> String { size(v, locale.held, binary: style == .memory || style == .binary, units: allowedUnits.rawValue, zero: spellsOutZero, actual: includesActualByteCount, old: false, marks: marks) }
 }
 extension FormatStyle where Self == ByteCountFormatStyle { public static func byteCount(style: ByteCountFormatStyle.Style, allowedUnits: ByteCountFormatStyle.Units = .all, spellsOutZero: Bool = true, includesActualByteCount: Bool = false) -> Self { Self(style: style, allowedUnits: allowedUnits, spellsOutZero: spellsOutZero, includesActualByteCount: includesActualByteCount) } }
 open class ByteCountFormatter: Formatter, @unchecked Sendable {
@@ -569,7 +572,9 @@ extension Duration {
         public init(pattern: Pattern, locale: Locale = .autoupdatingCurrent) { (self.pattern, self.locale) = (pattern, locale) }
         public func locale(_ l: Locale) -> Self { var s = self; s.locale = l; return s }
         public func grouping(_ g: NumberFormatStyleConfiguration.Grouping) -> Self { var s = self; s.grouping = g; return s }
-        public func format(_ v: Duration) -> String {
+        public func format(_ v: Duration) -> String { text(v) }
+        func text(_ v: Duration, marks: Bool = false) -> String {
+            func field(_ s: String, _ i: Int) -> String { marks ? s.marked(i) : s }
             let p = pattern, all = v.atoms, minus = all < 0, l = locale.held
             var parts: Int128 = 1
             for _ in 0..<p.digits { parts *= 10 }
@@ -579,13 +584,13 @@ extension Duration {
             guard p.seconds else {
                 let m = Duration.rounded(minus ? -all : all, to: Duration.second * 60, p.rounding, minus: minus)
                 let (colon, least) = way(0)
-                return sign(m) + Duration.number(m / 60, of: 0, l, least: max(least, p.pad), fraction: 0, grouping: grouping.on) + colon + Duration.number(m % 60, of: 0, l, least: 2, fraction: 0)
+                return field(sign(m) + Duration.number(m / 60, of: 0, l, least: max(least, p.pad), fraction: 0, grouping: grouping.on), 2) + colon + field(Duration.number(m % 60, of: 0, l, least: 2, fraction: 0), 3)
             }
             let t = Duration.rounded(minus ? -all : all, to: Duration.second / parts, p.rounding, minus: minus), s = t / parts
             let (colon, least) = way(p.hours ? 1 : 2)
-            var out = sign(t) + Duration.number(p.hours ? s / 3600 : s / 60, of: 0, l, least: max(least, p.pad), fraction: 0, grouping: grouping.on)
-            if p.hours { out += colon + Duration.number(s / 60 % 60, of: 0, l, least: 2, fraction: 0) }
-            return out + colon + Duration.number(t % (60 * parts), of: p.digits, l, least: 2, fraction: p.digits)
+            var out = field(sign(t) + Duration.number(p.hours ? s / 3600 : s / 60, of: 0, l, least: max(least, p.pad), fraction: 0, grouping: grouping.on), p.hours ? 2 : 3)
+            if p.hours { out += colon + field(Duration.number(s / 60 % 60, of: 0, l, least: 2, fraction: 0), 3) }
+            return out + colon + field(Duration.number(t % (60 * parts), of: p.digits, l, least: 2, fraction: p.digits), 4)
         }
     }
     public struct UnitsFormatStyle: Foundation.FormatStyle, Sendable {
@@ -630,7 +635,8 @@ extension Duration {
             self.valueLengthLimits = valueLengthLimits.relative(to: 0..<Int.max)
         }
         public func locale(_ l: Locale) -> Self { var s = self; s.locale = l; return s }
-        public func format(_ v: Duration) -> String {
+        public func format(_ v: Duration) -> String { text(v) }
+        func text(_ v: Duration, marks: Bool = false) -> String {
             var units = allowedUnits.sorted { $0.at < $1.at }
             guard !units.isEmpty else { return "" }
             let atoms = v.atoms, minus = atoms < 0, all = minus ? -atoms : atoms, l = locale.held, show = zeroValueUnitsDisplay.length > 0
@@ -662,7 +668,8 @@ extension Duration {
                 let fraction = isLast ? fractionalPartDisplay.minimumLength : 0, of = i == end ? digits : 0
                 let text = Duration.number(n, of: of, l, least: max(1, n == 0 && show ? zeroValueUnitsDisplay.length : valueLengthLimits?.lowerBound ?? (show ? zeroValueUnitsDisplay.length : 1)), fraction: fraction)
                 let value = Double(n) / (i == end ? Double(parts) : 1), form = l.form(l.list(key + Unit.names[u.at]), value, digits: fraction) ?? "{0}"
-                out.append(form.replacingOccurrences(of: "{0}", with: (minus && out.isEmpty && values.contains { $0 != 0 } ? l.symbols[4] : "") + text))
+                let all = (minus && out.isEmpty && values.contains { $0 != 0 } ? l.symbols[4] : "") + text
+                out.append(marks ? form.filled(all).marked(u.at) : form.replacingOccurrences(of: "{0}", with: all))
             }
             return l.joined(out, ["luw", "lus", "lun", "lun"][unitWidth.how])
         }

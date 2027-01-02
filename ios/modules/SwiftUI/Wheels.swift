@@ -124,7 +124,7 @@ struct Turning<Selection: Hashable>: UIViewRepresentable {
     let selection: Binding<Selection>, tags: [Selection], rows: WheelRows
     final class Link: NSObject, UIPickerViewDataSource, UIPickerViewDelegate {
         var tags: [Selection] = [], picked: ((Selection) -> Void)?, rows: WheelRows?
-        func pickerView(_ v: UIPickerView, titleForRow r: Int, forComponent: Int) -> String? { rows?.boxes[r]?()?.spoken().compactMap(\.accessibilityLabel).joined(separator: ", ") }
+        func pickerView(_ v: UIPickerView, titleForRow r: Int, forComponent: Int) -> String? { rows?.boxes[r]?()?.spoken().compactMap(\.accessibilityLabel).joined(separator: String(system: ", ")) }
         func numberOfComponents(in v: UIPickerView) -> Int { 1 }
         func pickerView(_ v: UIPickerView, numberOfRowsInComponent: Int) -> Int { tags.count }
         func pickerView(_ v: UIPickerView, didSelectRow r: Int, inComponent: Int) { if tags.indices.contains(r) { picked?(tags[r]) } }

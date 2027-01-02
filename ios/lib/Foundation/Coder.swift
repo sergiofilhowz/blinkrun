@@ -19,9 +19,10 @@ open class NSCoder: NSObject {
     open func encode(_ v: Double, forKey k: String) { encode(NSNumber(value: v) as Any?, forKey: k) }
     open func encode(_ v: Float, forKey k: String) { encode(NSNumber(value: v) as Any?, forKey: k) }
     open func encodeConditionalObject(_ v: Any?, forKey k: String) { encode(v, forKey: k) }
-    open func encode(_ v: CGPoint, forKey k: String) { encode("{\(v.x), \(v.y)}" as Any?, forKey: k) }
-    open func encode(_ v: CGSize, forKey k: String) { encode("{\(v.width), \(v.height)}" as Any?, forKey: k) }
-    open func encode(_ v: CGRect, forKey k: String) { encode("{{\(v.origin.x), \(v.origin.y)}, {\(v.width), \(v.height)}}" as Any?, forKey: k) }
+    private func text(_ a: CGFloat, _ b: CGFloat) -> String { String(format: "{%.17g, %.17g}", a, b) }
+    open func encode(_ v: CGPoint, forKey k: String) { encode(text(v.x, v.y) as Any?, forKey: k) }
+    open func encode(_ v: CGSize, forKey k: String) { encode(text(v.width, v.height) as Any?, forKey: k) }
+    open func encode(_ v: CGRect, forKey k: String) { encode("{\(text(v.origin.x, v.origin.y)), \(text(v.width, v.height))}" as Any?, forKey: k) }
     open func encodeBytes(_ p: UnsafePointer<UInt8>?, length: Int, forKey k: String) { encodeBytes(Data(UnsafeBufferPointer(start: p, count: length)), k) }
 
     open func containsValue(forKey k: String) -> Bool { false }
@@ -91,12 +92,13 @@ open class NSKeyedArchiver: NSCoder {
     private func className(for c: AnyClass) -> String { names[ObjectIdentifier(c)] ?? NSKeyedArchiver.names[ObjectIdentifier(c)] ?? NSStringFromClass(c) }
     private func classID(_ o: NSObject) -> ArchiveID {
         // What is ours alone goes by the name of what Apple has.
-        var all: [String] = [], c: AnyClass? = type(of: o)
+        let own: AnyClass = o.classForKeyedArchiver ?? type(of: o)
+        var all: [String] = [], c: AnyClass? = own
         while let k = c { all.append(className(for: k)); c = _native_superclass(k) }
         if let at = classes[all[0]] { return ArchiveID(index: at) }
         classes[all[0]] = objects.count
         // One that was given another name says nothing of those that it comes from.
-        let named = names[ObjectIdentifier(type(of: o))] ?? NSKeyedArchiver.names[ObjectIdentifier(type(of: o))]
+        let named = names[ObjectIdentifier(own)] ?? NSKeyedArchiver.names[ObjectIdentifier(own)]
         objects.append((named == nil ? ["$classname": all[0], "$classes": all] : ["$classname": all[0]]) as [String: Any])
         return ArchiveID(index: objects.count - 1)
     }
