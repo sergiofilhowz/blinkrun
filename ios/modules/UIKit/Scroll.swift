@@ -101,6 +101,8 @@ extension UIScrollViewDelegate {
     /// What fades out at its ends, with all that lies over it there; and how much of the room at its top a large title has.
     @_spi(Modules) open var roomUnderBars: UIEdgeInsets { roomOfBars }
     /// The bar over it has nothing in its row.
+    /// How high what has nothing in it is: the row, and a field that is under a large title.
+    @_spi(Modules) open var highOfFree: CGFloat { UINavigationBar.high }
     @_spi(Modules) open var isBarFree: Bool {
         for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.navigationController.map { !$0.isNavigationBarHidden && $0.navigationBar.isFree } == true } }
         return false
