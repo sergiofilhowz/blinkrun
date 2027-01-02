@@ -160,6 +160,45 @@ import XCTest
         XCTAssertEqual(kept.taps.count, 1)
     }
 
+    private struct Paged: View {
+        let pictures: Bool, n: Int
+        @State var at = 0
+        var body: some View {
+            TabView(selection: $at) { ForEach(0..<n, id: \.self) { i in Text("Page \(i) of \(at)").tabItem { if pictures { Label("Name \(i)", systemImage: "star") } }.tag(i) } }
+                .tabViewStyle(.page).indexViewStyle(.page(backgroundDisplayMode: .always))
+        }
+    }
+    /// The places are Apple's (ios-stage-1-dots).
+    func testTheDotsUnderPagesHearAFinger() async throws {
+        func dots() -> UIPageControl? { func find(_ v: UIView) -> UIPageControl? { v as? UIPageControl ?? v.subviews.lazy.compactMap(find).first }; return find(window) }
+        func there() -> CGRect { Asked.tree().last { $0.kind == .pageIndicator }?.frame ?? .null }
+        show(Paged(pictures: false, n: 4))
+        await until { dots()?.numberOfPages == 4 }
+        await arrives()
+        XCTAssertEqual(there().minY, 802.333, accuracy: 0.01)
+        XCTAssertEqual(there().height, 30.667, accuracy: 0.01)
+        try tap(CGPoint(x: 300, y: 815))
+        await until { at("Page 1 of 1") != nil }
+        XCTAssertEqual(dots()?.currentPage, 1)
+        // On the dot that is on, which is the second of four
+        try tap(CGPoint(x: 189, y: 815))
+        await arrives()
+        XCTAssertEqual(dots()?.currentPage, 1)
+        try tap(CGPoint(x: 180, y: 815))
+        await until { at("Page 0 of 0") != nil }
+        XCTAssertEqual(dots()?.currentPage, 0)
+        // What they would have in a row of tabs stands for them.
+        show(Paged(pictures: true, n: 3))
+        await until { dots()?.numberOfPages == 3 }
+        await arrives()
+        XCTAssertEqual(there().minY, 799, accuracy: 0.01)
+        XCTAssertEqual(dots()?.accessibilityValue, "Name 0")
+        show(Paged(pictures: false, n: 1))
+        await until { dots()?.numberOfPages == 1 }
+        XCTAssertEqual(dots()?.accessibilityValue ?? "page 1 of 1", "page 1 of 1")
+        XCTAssertFalse(there().isNull)
+    }
+
     private struct Token: Identifiable { let id: Int; var text: String }
     func testTokensAreChangedInTheirView() async throws {
         final class Kept { var all: [String] = [] }

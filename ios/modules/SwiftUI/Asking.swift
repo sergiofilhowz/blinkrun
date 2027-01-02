@@ -57,7 +57,6 @@ extension Box {
             let bar = [piece(.tabBar, String(system: "Tab Bar"), at: seen(whole), in: tabs)], more = b.accessory.map { [piece(.other, at: seen($0.frame), in: $0.spoken())] } ?? []
             return [piece(.other, in: b.own.spoken() + (b.isSmall ? bar + more : more + bar))]
         case let b as PagesBox:
-            let n = b.dots(), at = b.at
             // Only the page that shows is there.
             // It lies on whole px, as a view of UIKit does.
             let k = max(1, b.env.displayScale), (top, low) = ((frame.minY * k).rounded() / k, (frame.maxY * k).rounded() / k)
@@ -68,7 +67,7 @@ extension Box {
                 let (room, _) = v.barRoom(r), x = r.maxX - room.right - 3, y = r.minY + room.top, h = r.height - room.top - room.bottom
                 bars = (0..<2).map { _ in piece(.other, String(system: "Vertical scroll bar") + ", " + String(system: "{0} pages", one: "{0} page", b.count()), value: String(systemPercent: 0), at: CGRect(x: x - 30, y: y, width: 30, height: h), in: [piece(.other, at: CGRect(x: x - 3, y: y + h - 10, width: 3, height: 7))]) }
             }
-            return [piece(.collectionView, at: r, in: [piece(.cell, at: r, in: Asked.isDeep ? [shells(4, r, here)] : here)] + bars)] + (n > 0 ? [piece(.pageIndicator, value: String(system: "page {0} of {1}", at + 1, n), at: seen(CGRect(x: frame.minX, y: frame.maxY - 37.667, width: frame.width, height: 30.667)))] : [])
+            return [piece(.collectionView, at: r, in: [piece(.cell, at: r, in: Asked.isDeep ? [shells(4, r, here)] : here)] + bars)] + (b.dots?.spoken() ?? [])
         case let b as RowBox:
             guard let side = b.side, side.aside.to > 0 else {
                 let all = b.own.spoken()

@@ -655,7 +655,7 @@ final class ScrollTo<V: Hashable>: Doing {
         guard let node, let s = node.firstScroll, let v = s.scroll, v.bounds.width > 0 else { return }
         if was != .some(now) {
             was = .some(now)
-            if let now { node.scrollTo(AnyHashable(now), anchor, with: h.motion) }
+            if let now { node.scrollTo(AnyHashable(now), h.aim ?? anchor, with: h.motion) }
             offset = nil
             h.settled { [weak self, weak v] in if let v { self?.offset = (v.contentOffset, v.contentSize) } }
             return
@@ -698,7 +698,7 @@ final class ScrollAt: Doing {
             if was != nil { h.asksLengths(in: v) }
             was = now
             if !now.isPositionedByUser {
-                if let id = now.name { node.scrollTo(id, now.anchor ?? anchor, with: h.motion) }
+                if let id = now.name { node.scrollTo(id, h.aim ?? now.anchor ?? anchor, with: h.motion) }
                 else if let p = now.point { s.show(CGRect(x: p.x, y: p.y, width: 0, height: 0), .topLeading, with: h.motion) }
                 else if let e = now.edge { to(e, h.motion) }
             }

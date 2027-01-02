@@ -106,13 +106,15 @@ final class Moving {
     var touched = false
     /// Nothing under it is to move either, whatever it says.
     let isStill: Bool
-    init(_ a: Animation?, still: Bool = false) { (animation, isStill) = (a, still) }
+    /// Where what is scrolled to is to stand, whatever whoever names it says
+    let anchor: UnitPoint?
+    init(_ a: Animation?, still: Bool = false, anchor: UnitPoint? = nil) { (animation, isStill, self.anchor) = (a, still, anchor) }
     /// Whether changes of both can go together.
-    static func alike(_ a: Moving?, _ b: Moving?) -> Bool { a === b || a?.animation == b?.animation && (a?.isStill ?? false) == (b?.isStill ?? false) }
+    static func alike(_ a: Moving?, _ b: Moving?) -> Bool { a === b || a?.animation == b?.animation && (a?.isStill ?? false) == (b?.isStill ?? false) && a?.anchor == b?.anchor }
 }
 public func withTransaction<R>(_ t: Transaction, _ body: () throws -> R) rethrows -> R {
     guard Thread.isMainThread else { let r = try body(); for (_, end) in t.ends { nonisolated(unsafe) let end = end; DispatchQueue.main.async { end() } }; return r }
-    let was = Moving.now, m = Moving(t.disablesAnimations ? nil : t.animation, still: t.disablesAnimations)
+    let was = Moving.now, m = Moving(t.disablesAnimations ? nil : t.animation, still: t.disablesAnimations, anchor: t.scrollTargetAnchor)
     Moving.now = m
     defer { Moving.now = was }
     let r = try body()

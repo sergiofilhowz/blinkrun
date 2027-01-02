@@ -291,14 +291,31 @@ final class Matching: Around {
 final class Past {
     let at: CGRect, coming: Coming?, going: Going?
     weak var canvas: Board?
-    init(_ r: CGRect, _ c: Board?, _ coming: Coming?, _ going: Going?) { (at, canvas, self.coming, self.going) = (r, c, coming, going) }
+    let reach: Reach?
+    init(_ r: CGRect, _ c: Board?, _ coming: Coming?, _ going: Going?, _ reach: Reach?) { (at, canvas, self.coming, self.going, self.reach) = (r, c, coming, going, reach) }
 }
 /// The way of a box from one place to another.
 final class Going {
     typealias Place = CGRect.AnimatableData
     var flow: Flow<Place>
     init(_ r: CGRect) { flow = Flow(r.animatableData) }
+    /// What is to be here in something that is on its way goes along with it: as far from it now as in the end.
+    init(_ r: CGRect, with g: Going, of room: CGRect) {
+        let d = CGRect(x: r.minX - room.minX, y: r.minY - room.minY, width: 0, height: 0).animatableData, own = r.animatableData
+        flow = g.flow.changed { Place(($0 + d).first, own.second) }
+    }
     var now: CGRect { var r = CGRect.zero; r.animatableData = flow.now(); return r }
+}
+
+/// How far a background goes on under the edges of the screen: that changes on its way too, and not as the view itself does.
+final class Reach {
+    private var flow: Flow<CGRect.AnimatableData>
+    private(set) var end: CGRect
+    init(_ d: CGRect) { (end, flow) = (d, Flow(d.animatableData)) }
+    var now: CGRect { var r = CGRect.zero; r.animatableData = flow.now(); return r }
+    /// Where it is put it says how far it is to be; who stirs says then how it gets there, if anything stirs.
+    func put(_ d: CGRect) { end = d }
+    func moved(_ goes: Bool, _ a: Animation?) { if goes { flow.go(to: end.animatableData, a) } else if flow.goal != end.animatableData { flow = Flow(end.animatableData) } }
 }
 
 // MARK: Coming and going

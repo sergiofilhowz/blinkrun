@@ -73,7 +73,7 @@
     @discardableResult func renew() -> Bool {
         guard !late.isEmpty else { return false }
         changes += 1
-        (motion, isStill, overrides, calm) = (late[0].how?.animation, late[0].how?.isStill == true, [:], [])
+        (motion, isStill, overrides, calm, aim) = (late[0].how?.animation, late[0].how?.isStill == true, [:], [], late[0].how?.anchor)
         turn += 1
         var turns = 0, all: [Node] = []
         while !late[0].nodes.isEmpty, turns < 10_000 {
@@ -92,6 +92,8 @@
     private(set) var turn = 0
     /// How what has changed since the last frame changes.
     private(set) var motion: Animation?
+    /// Where what is scrolled to now is to stand, if what changed says it.
+    private(set) var aim: UnitPoint?
     /// The keyboard comes or goes, and what it moves goes with it.
     var sways = false { didSet { if sways, busy { sway() } } }
     private func sway() { if sways, motion == nil { motion = .keys }; sways = false }
@@ -210,14 +212,15 @@
         match(new)
         guard stirs || flowing else { return }
         flowing = flowing || stirs
-        func visit(_ b: Box, _ by: Node?) {
+        // `within`: the group around it that is on its way.
+        func visit(_ b: Box, _ by: Node?, _ within: Box?) {
             guard b.canvas != nil else { return }
-            let group = (b as? Marked)?.name == "geometryGroup" && b.isElsewhere(self) ? b.node : nil
-            b.moved(self, by: by)
-            let by = by ?? group
-            for one in b.inside { visit(one, by) }
+            let isGroup = (b as? Marked)?.name == "geometryGroup", group = isGroup && b.isElsewhere(self) ? b.node : nil
+            b.moved(self, by: by, within: within)
+            let by = by ?? group, within = isGroup && b.going != nil ? b : within
+            for one in b.inside { visit(one, by, within) }
         }
-        visit(shown, nil)
+        visit(shown, nil, nil)
     }
     /// The screens of stacks that have just come. Apple's hear that they came before they have their size: a first screen has none yet, and one that is pushed all of the phone.
     /// So a `scrollTo` said there to what is in a lazy stack of a first screen leads nowhere, and whoever reads sizes reads those.
@@ -245,7 +248,7 @@
     private func go() {
         guard !busy else { return }
         busy = true
-        defer { busy = false; (motion, overrides, calm, isStill) = (nil, [:], [], false) }
+        defer { busy = false; (motion, overrides, calm, isStill, aim) = (nil, [:], [], false, nil) }
         turn += 1
         sway()
         // A menu that is open says what has changed too.

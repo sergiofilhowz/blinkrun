@@ -193,6 +193,10 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
         if pages != nil {
             open(GeometryReader { g in ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 0) { view.content.kept("page").frame(width: g.size.width, height: g.size.height) } }.scrollTargetBehavior(.paging) })
             reading { _ = view.selection?.wrappedValue }
+            if let style = pages, style.dots.own != 2 {
+                dots.goes = { [weak self] in self?.show($0) }
+                row = grow(row, PageDotsView(own: dots, style: style, ground: env.told("indexViewStyle")), inner, self)
+            } else { row?.end(); row = nil }
             return
         }
         open(view.content)
@@ -267,12 +271,18 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
         return tabs.enumerated().contains { i, b in i != seen && ups.contains { $0 === b.node } }
     }
     func screen(of n: Node) -> Node? { pages == nil ? n.ups().prefix { $0 !== self }.last { $0.boxes.count == 1 } : nil }
+    private let dots = PageDots()
+    private func show(_ i: Int) {
+        guard let v = kid?.firstScroll?.scroll, v.bounds.width > 0 else { return }
+        v.setContentOffset(CGPoint(x: v.start(CGFloat(i) * v.bounds.width, env.isTurned), y: v.contentOffset.y), animated: true)
+    }
     /// Pages go with the finger, and with what the app says.
     private var last: (page: Int, asked: S?)?
     private var page: Int { kid?.firstScroll?.scroll?.page(env.isTurned) ?? 0 }
     func settle(_ h: Host) {
         guard pages != nil, let v = kid?.firstScroll?.scroll, v.bounds.width > 0 else { return }
         let all = turned, asked = view?.selection?.wrappedValue
+        defer { if dots.now(max(0, min(all.count - 1, page)), all.map(Self.face), env) { row?.reshaped() } }
         func tag(_ i: Int) -> S? { self.tag(all[i], i) }
         if let asked, last == nil || last!.asked != asked, let to = all.indices.first(where: { tag($0) == asked }) {
             if to != page { v.setContentOffset(CGPoint(x: v.start(CGFloat(to) * v.bounds.width, env.isTurned), y: v.contentOffset.y), animated: last != nil) }
@@ -304,7 +314,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
         return out
     }
     override func makeBoxes() -> [Box] {
-        if let style = pages { return tabs.map { PagesBox($0, dots: { [weak self] in guard style.dots.own != 2, let n = self?.turned.count, n > 1 else { return 0 }; return n }, count: { [weak self] in self?.turned.count ?? 0 }, self) } }
+        if pages != nil { return tabs.map { PagesBox($0, dots: row?.boxes.first, count: { [weak self] in self?.turned.count ?? 0 }, self) } }
         // One that has another name or badge since the row was made.
         let said = said
         if tabs.map(Self.face) != faces || said.scheme != scheme || (sought != nil) != isSeeking { changed() }
@@ -494,17 +504,53 @@ private extension UIScrollView {
     func start(_ x: CGFloat, _ turned: Bool) -> CGFloat { turned ? contentSize.width - bounds.width - x : x }
     func page(_ turned: Bool) -> Int { bounds.width > 0 ? Int((start(contentOffset.x, turned) / bounds.width).rounded()) : 0 }
 }
-final class PagesBox: Around, Drawn {
-    /// How many; only known once the pages have their places.
-    let dots: () -> Int, count: () -> Int
-    init(_ own: Box, dots: @escaping () -> Int, count: @escaping () -> Int, _ n: Node) { (self.dots, self.count) = (dots, count); super.init(own, n) }
-    /// The page that shows
-    var at: Int { node?.firstScroll?.scroll.map { max(0, min(dots() - 1, $0.page(turned))) } ?? 0 }
-    func look(_ pen: Pen) {
-        own.write(pen)
-        let dots = dots()
-        if let s: PageIndexViewStyle = env.told("indexViewStyle"), s.ground == .always { unready("the ground behind a page's dots") }
-        guard dots > 0, let v = node?.firstScroll?.scroll, v.bounds.width > 0 else { return }
-        Looks.dots(into: pen.list, middle: CGPoint(x: frame.midX, y: frame.maxY - 24.83), dots, at: turned ? dots - 1 - at : at, on: Stamps.ink(\UIPageControl.currentPageIndicatorTintColor, env.traits) ?? CGColor(gray: 1, alpha: 1), off: Stamps.ink(\UIPageControl.pageIndicatorTintColor, env.traits) ?? CGColor(gray: 1, alpha: 0.45), scale: pen.scale)
+final class PagesBox: Around {
+    /// Those dots, if the app wants any
+    let dots: Box?
+    /// How many pages there are; only known once they have their places.
+    let count: () -> Int
+    init(_ own: Box, dots: Box?, count: @escaping () -> Int, _ n: Node) { (self.dots, self.count) = (dots, count); super.init(own, n) }
+    override var inside: [Box] { [own] + (dots.map { [$0] } ?? []) }
+    override func place(_ g: Ground) {
+        super.place(g)
+        guard let dots else { return }
+        let h = dots.size(ProposedViewSize(width: frame.width, height: nil)).height
+        dots.put(CGPoint(x: frame.minX, y: frame.maxY - 12 - h), ProposedViewSize(width: frame.width, height: h), g, by: self)
     }
+}
+/// The dots are a control of UIKit's. What its pages show in the row of other tabs stands for them, if they have that.
+@MainActor final class PageDots {
+    fileprivate weak var control: UIPageControl?
+    fileprivate var goes: ((Int) -> Void)?
+    private var faces: [TabFace] = []
+    /// Whether they take another room than before
+    func now(_ page: Int, _ all: [TabFace], _ e: EnvironmentValues) -> Bool {
+        guard let c = control else { return false }
+        let was = c.intrinsicContentSize
+        if c.numberOfPages != all.count { c.numberOfPages = all.count }
+        if c.currentPage != page { c.currentPage = page }
+        if all != faces {
+            faces = all
+            for (i, f) in all.enumerated() { c.setIndicatorImage(f.picture.flatMap { UIImage(systemName: Symbol.isKnown($0 + ".fill") ? $0 + ".fill" : $0) } ?? f.own?.uiKit(e), forPage: i) }
+        }
+        let f = all.indices.contains(page) ? all[page] : TabFace()
+        c.accessibilityIdentifier = f.picture
+        c.accessibilityValue = f.words.isEmpty ? nil : f.words
+        return c.intrinsicContentSize != was
+    }
+}
+struct PageDotsView: UIViewRepresentable {
+    let own: PageDots, style: PageTabViewStyle, ground: PageIndexViewStyle?
+    func makeUIView(context: Context) -> UIPageControl {
+        let c = UIPageControl(), own = own
+        c.isOfPages = true
+        own.control = c
+        c.addAction(UIAction { [weak c] _ in if let c { own.goes?(c.currentPage) } }, for: .valueChanged)
+        return c
+    }
+    func updateUIView(_ c: UIPageControl, context: Context) {
+        c.hidesForSinglePage = style.dots.own == 0
+        c.backgroundStyle = ground?.ground == .always ? .prominent : ground?.ground == .never ? .minimal : .automatic
+    }
+    func sizeThatFits(_ p: ProposedViewSize, uiView c: UIPageControl, context: Context) -> CGSize? { CGSize(width: p.width ?? c.intrinsicContentSize.width, height: c.intrinsicContentSize.height) }
 }

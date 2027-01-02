@@ -502,9 +502,9 @@ extension Marked {
     }
     /// All that a background covers that goes on under the edges, as far as it is on its way.
     var reachWide: CGRect {
-        guard let wide else { return frame }
-        let (now, end) = (frame, spot)
-        return CGRect(x: now.minX + wide.minX - end.minX, y: now.minY + wide.minY - end.minY, width: now.width + wide.width - end.width, height: now.height + wide.height - end.height)
+        guard wide != nil, let beyond else { return frame }
+        let now = frame, d = Box.isDrawn ? beyond.now : beyond.end
+        return CGRect(x: now.minX + d.minX, y: now.minY + d.minY, width: now.width + d.width, height: now.height + d.height)
     }
     func look(_ pen: Pen) {
         let v = node?.ways == nil ? values : node!.now(values), list = pen.list, e = env

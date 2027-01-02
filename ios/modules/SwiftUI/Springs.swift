@@ -242,6 +242,8 @@ struct Flow<V: VectorArithmetic> {
         ways.append(Way(to: new, by: a, from: t))
     }
     var isMoving: Bool { !ways.isEmpty }
+    /// The same way from and to other places
+    func changed(_ f: (V) -> V) -> Self { var s = self; (s.goal, s.start) = (f(goal), f(start)); for i in ways.indices { s.ways[i].to = f(ways[i].to) }; return s }
     private mutating func now(_ t: Double) -> V {
         var at = start, over: Int?
         for i in ways.indices {

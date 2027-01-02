@@ -285,7 +285,11 @@ final class Marked: Around {
     override func place(_ g: Ground) {
         var g = g
         if name == "opacity" { g.alpha *= CGFloat(max(0, min(1, values[0] as! Double))) } else if name == "hidden" { g.alpha = 0; g.hidden = true }
-        if name == "background" || name == "overlay", values.count > 1, let e = values[1] as? Edge.Set { wide = bled(frame, g, e) }
+        if name == "background" || name == "overlay", values.count > 1, let e = values[1] as? Edge.Set {
+            let r = bled(frame, g, e), d = CGRect(x: r.minX - frame.minX, y: r.minY - frame.minY, width: r.width - frame.width, height: r.height - frame.height)
+            wide = r
+            if let beyond { beyond.put(d) } else if d != .zero { beyond = Reach(d) }
+        }
         if name == "onDrag" { node?.host?.givesSome() }
         own.put(frame.origin, proposal, g, by: self)
     }

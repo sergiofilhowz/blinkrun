@@ -68,14 +68,22 @@ struct Ground {
     final var going: Going?, coming: Coming?
     final var past: Past?
     final var before: CGRect?
+    /// How far a background goes on under the edges of the screen, if it ever did.
+    final var beyond: Reach?
     private var turn = -1
-    final var asPast: Past? { canvas == nil ? past : Past(spot, canvas, coming, going) }
+    final var asPast: Past? { canvas == nil ? past : Past(spot, canvas, coming, going, beyond) }
     /// The view that it is around, if it is around one.
     final var core: Box { var at = self; while let a = at as? Around { at = a.own }; return at }
     /// It is in another place than before the turn: it goes there, if anything is to move it. As is said for it, whoever moved it: an offset, a padding or a place that is said around an animation goes by that too.
-    /// `by`: the group around it that is in another place, which moves all in it as one.
-    final func moved(_ host: Host, by: Node? = nil) {
-        guard turn == host.turn, let was = before else { return }
+    /// `by`: the group around it that is in another place, which moves all in it as one. `within`: the one that is on its way.
+    final func moved(_ host: Host, by: Node? = nil, within: Box? = nil) {
+        guard turn == host.turn else { return }
+        beyond?.moved(within == nil && before != nil, node.flatMap { host.motion(for: by ?? $0) })
+        guard let was = before else {
+            // What is new in a group comes where the group is now, and goes on with it.
+            if going == nil, let within, let g = within.going { going = Going(spot, with: g, of: within.spot); before = spot }
+            return
+        }
         let now = spot
         before = now
         guard was != now, let node else { return }
@@ -115,7 +123,7 @@ struct Ground {
             host.count()
             if turn != host.turn {
                 turn = host.turn
-                if let past { self.past = nil; if past.canvas === g.canvas { (before, coming, going) = (past.at, past.coming, past.going) } }
+                if let past { self.past = nil; if past.canvas === g.canvas { (before, coming, going, beyond) = (past.at, past.coming, past.going, past.reach) } }
                 else { before = canvas === g.canvas ? spot : nil; if before == nil { going = nil } }
             }
         }
