@@ -835,6 +835,50 @@ fn (w: mut Program)->fail(node: u32, text: String) bool {
     return w->fail_after(w.s.trail.len() << 32, node, text)
 }
 
+// What a function asks of its type parameters. Of an operator there are many, and what one of them
+// asks for says less than what its two sides are.
+fn (w: mut Program)->fail_asked(node: u32, of: u32, text: String) bool {
+    if node != 0 && w.operator_at(node) == 0 {
+        return w->fail(node, text)
+    }
+    for i in 0..<w.s.calls.len() {
+        let call: CallInfo = w.s.calls[i]
+        let name: u32 = w.operator_at(call.node)
+        if name == 0 || call.count == 0 || (node != 0 && call.node != node) {
+            continue
+        }
+        for k in 0..<usize(call.count) {
+            let given: u32 = w.s.args[usize(call.first) + k].type
+            if w->told_given(given) == of {
+                return w->fail_after(0, call.node, w->said_operator(name, call))
+            }
+        }
+    }
+    return w->fail_after(0, node, text)
+}
+
+// The name of the operator that stands there, or 0
+fn (w: Program).operator_at(node: u32) u32 {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.Infix => return n.c
+        Nk.Prefix, Nk.Postfix => return n.a
+        _ => return 0
+    }
+}
+
+// What something is that is given on: a literal what it would be by itself
+fn (w: mut Program)->told_given(type: u32) u32 {
+    let at: u32 = w->head(type)
+    if w.types.kind(at) == Kd.Var && w.info(at).kind == V_LITERAL {
+        let plain: u32 = w->default_type(at)
+        if plain != 0 {
+            return plain
+        }
+    }
+    return w->clear(type)
+}
+
 // In the body of a closure, which did up to `node`.
 fn (w: mut Program)->fail_inside(node: u32, text: String) bool {
     return w->fail_after((w.s.trail.len() << 32) + usize(w.node(node).at), node, text)
@@ -1009,7 +1053,7 @@ fn (w: mut Program)->run(con: u32) bool {
             }
             let text: String = w->told_type(w->clear(a))
             let name: String = w.name_of(w.decl(c.b).name)
-            return w->fail(c.node, "type '${text}' does not conform to protocol '${name}'")
+            return w->fail_asked(c.node, a, "type '${text}' does not conform to protocol '${name}'")
         }
         Ck.Literal => return w->run_literal(con, c)
         Ck.Member, Ck.Implicit => return w->run_member(con, c)
@@ -1202,7 +1246,8 @@ fn (w: mut Program)->run(con: u32) bool {
             let member: u32 = w->member_asked(of, w.types.part(c.a, 0), w.env, w->asker_of(c.a, 0))
             if member == T_ERROR && of != T_ERROR {
                 let text: String = w->show_type(of)
-                return w->fail(c.node, "`${text}` has no type `${w.name_of(w.types.part(c.a, 0))}`")
+                let of_it: String = w.name_of(w.types.part(c.a, 0)).clone()
+                return w->fail_asked(c.node, of, "`${text}` has no type `${of_it}`")
             }
             let now: u32 = w->clear(member)
             if w->relate(w->head(now), w->head(c.b), Ck.Equal, c.node) {
@@ -2373,6 +2418,18 @@ fn (w: mut Program)->relate_functions(a: u32, b: u32, node: u32) bool {
         }
         w->cost(SC_FUNCTION)
         return w->relate_functions(a, w.types->make(Kd.Function, y.a, list), node)
+    }
+    if (
+        x.kind == Kd.Function
+        && w.types.arity(a) == 1
+        && w.types.arity(b) == 0
+        && w->head(w.types.param(a, 0)) == T_VOID
+        && w.modules[usize(w.module_of(w.s.ctx))].four
+    ) {
+        // Swift 4 took one of `()` for one of nothing.
+        w->cost(SC_FUNCTION)
+        let plain: u32 = w.types->make(Kd.Function, x.a, [w.types.part(a, 0), w.types.part(a, 1)])
+        return w->relate_functions(plain, b, node)
     }
     if x.kind != Kd.Function || x.count != y.count {
         return false

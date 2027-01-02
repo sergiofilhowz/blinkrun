@@ -8,9 +8,10 @@ import swiftc::lang
 // What never changes they get as a value. A variable that a closure sees which stays after the
 // function is in an object of its own, and they share that; other closures get its address, and
 // what they hold is on the stack.
-
-// In a list of what is seen, with the number of `self`: only which class the object is of.
-pub const ONLY_CLASS: u32 = 0x8000_0000
+//
+// `Self` in a class is the class of whoever was called. A closure holds that one and not the
+// object, which would live as long as the closure: in the lists it stands as the class's own
+// declaration.
 
 enum Cap implements std::Equality {
     Value,
@@ -80,10 +81,6 @@ fn (m: mut Maker)->seen_by(node: u32) u32 {
         var called = List<u32>.new()
         for k in 0..<usize(m.lists[usize(list)]) {
             let one: u32 = m.lists[usize(list) + 1 + k]
-            if (one & ONLY_CLASS) != 0 {
-                out->push(one)
-                continue
-            }
             let d: lang::Decl = m.w.decl(one)
             let runs: bool = d.kind == lang::Dk.Function || (d.flags & lang::D_COMPUTED) != 0
             if !runs && !m.is_of_part(d.node, parts[i], inside, i == 0) {
@@ -112,12 +109,8 @@ fn (m: mut Maker)->seen_by(node: u32) u32 {
                 }
                 let theirs: List<u32> = all[j].clone()
                 for one in theirs {
-                    let at: u32 = m.w.decl(one & ~ONLY_CLASS).node
-                    let apart: bool = (one & ONLY_CLASS) != 0
-                    if (
-                        !all[k].contains(one)
-                        && (apart || !m.is_of_part(at, parts[k], inside, k == 0))
-                    ) {
+                    let at: u32 = m.w.decl(one).node
+                    if !all[k].contains(one) && !m.is_of_part(at, parts[k], inside, k == 0) {
                         all[k]->push(one)
                         more = true
                     }
@@ -197,13 +190,10 @@ fn (m: mut Maker)->see(out: mut List<u32>, node: u32, whole: lang::Node) {
     }
     match n.kind {
         lang::Nk.Struct, lang::Nk.Class, lang::Nk.Enum, lang::Nk.Actor => return
-        lang::Nk.Name => {
-            if n.a == lang::W_BIG_SELF {
-                // It is what the object is.
-                let self: u32 = m->self_of_class()
-                if self != 0 && !out.contains(self | ONLY_CLASS) {
-                    out->push(self | ONLY_CLASS)
-                }
+        lang::Nk.Name, lang::Nk.TypeName => {
+            let class: u32 = m.class_called(node, n)
+            if class != 0 && !out.contains(class) {
+                out->push(class)
             }
         }
         _ => {}
@@ -212,6 +202,27 @@ fn (m: mut Maker)->see(out: mut List<u32>, node: u32, whole: lang::Node) {
     m->see_part(mut out, n.kind, parts[0], n.a, whole)
     m->see_part(mut out, n.kind, parts[1], n.b, whole)
     m->see_part(mut out, n.kind, parts[2], n.c, whole)
+}
+
+// The class around it if this is a `Self` that may be one below that, or 0
+fn (m: Maker).class_called(node: u32, n: lang::Node) u32 {
+    if n.a != lang::W_BIG_SELF || n.c != 0 || usize(node) >= m.w.facts.len() {
+        return 0
+    }
+    let t: lang::Ty = m.w.types.at(m.w.facts.at(node).type)
+    if t.kind != lang::Kd.Meta && t.kind != lang::Kd.Dynamic {
+        return 0
+    }
+    var of: u32 = t.a
+    if m.w.types.kind(of) == lang::Kd.Dynamic {
+        of = m.w.types.at(of).a
+    }
+    let class: u32 = m.decl_of(of)
+    let d: lang::Decl = m.w.decl(class)
+    if class == 0 || d.kind != lang::Dk.Class || (d.flags & lang::D_FINAL) != 0 {
+        return 0
+    }
+    return class
 }
 
 fn (m: mut Maker)->see_part(
@@ -394,10 +405,10 @@ fn (m: mut Maker)->let_stay(node: u32) {
     let list: u32 = m->seen_by(node)
     for i in 0..<usize(m.lists[usize(list)]) {
         let one: u32 = m.lists[usize(list) + 1 + i]
-        if (one & ONLY_CLASS) != 0 {
+        let d: lang::Decl = m.w.decl(one)
+        if d.kind == lang::Dk.Class {
             continue
         }
-        let d: lang::Decl = m.w.decl(one)
         if (d.flags & (lang::D_LET | lang::D_ARGUMENT)) == 0 || m->is_sole_name(one) {
             m.boxed->put(one, true)
         }
@@ -501,7 +512,7 @@ fn (m: Maker).capture_kind(decl: u32) Cap {
     if m.boxed.get(decl) ?? false {
         return Cap.Box
     }
-    if (d.flags & lang::D_LET) != 0 {
+    if (d.flags & lang::D_LET) != 0 || d.kind == lang::Dk.Class {
         return Cap.Value
     }
     return Cap.Address
@@ -529,12 +540,9 @@ pub fn (m: mut Maker)->local_type(decl: u32) u32 {
 }
 
 fn (m: mut Maker)->capture_type(decl: u32) u32 {
-    if (decl & ONLY_CLASS) != 0 {
-        let object: u32 = m->local_type(decl & ~ONLY_CLASS)
-        if m.is_class(object) {
-            return m.w.types->make(lang::Kd.Meta, object, [])
-        }
-        return object
+    if m.w.decl(decl).kind == lang::Dk.Class {
+        let class: u32 = m->here(m.w->own_type(decl))
+        return m.w.types->make(lang::Kd.Meta, class, [])
     }
     let type: u32 = m->local_type(decl)
     if m.is_class(type) && m.w.decl(decl).name == lang::W_SELF {
@@ -557,7 +565,7 @@ fn (m: mut Maker)->context_type(list: u32) u32 {
 
 // What a closure holds of a name, to be put into its object.
 fn (m: mut Maker)->captured(decl: u32, type: u32) Val {
-    if (decl & ONLY_CLASS) != 0 {
+    if m.w.decl(decl).kind == lang::Dk.Class {
         return m->self_meta(type)
     }
     let found: ?Bind = m.find(decl)
@@ -714,6 +722,7 @@ pub fn (m: mut Maker)->solid(v: Val) Val {
         pack: f.pack,
         type: f.self_type,
         b: type,
+        called: f.called,
     }
     let id: u32 = m->instance(key)
     let context: Val = m->make_context(v.node)
@@ -779,7 +788,11 @@ pub fn (m: mut Maker)->function_value(
     }
     if m.w.holder(decl) == 0 && d.kind == lang::Dk.Function {
         if m.native_of(d.mods).len() == 0 {
-            let id: u32 = m->instance(Key.of(Ik.Body, decl, pack))
+            var key: Key = Key.of(Ik.Body, decl, pack)
+            if (d.flags & lang::D_LOCAL) != 0 {
+                key.called = m.frames[m.at].called
+            }
+            let id: u32 = m->instance(key)
             if (d.flags & lang::D_LOCAL) == 0 {
                 return m->code_value(id, of)
             }
@@ -898,6 +911,7 @@ fn (m: mut Maker)->expand_closure(f: Val, args: []Val, result: u32) Val {
     m.frames[frame].inst = around.inst
     m.frames[frame].outer = f.frame
     m.frames[frame].context = around.context
+    m.frames[frame].called = around.called
     m.frames[frame].base = m.mark()
     let own_type: u32 = m->type_of_node(f.node)
     m.frames[frame].result = m.w.types.result(own_type)

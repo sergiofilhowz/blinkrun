@@ -72,7 +72,7 @@ fn (w: mut Program)->check_override(one: u32) {
             let near: u32 = w->nearness(one, above, at, env)
             if near >= NEAR_SELF {
                 if near == NEAR_SELF {
-                    w->problem(d.node, "the one above, in ${w.whose(above)}, gives `Self`")
+                    w->problem_at_name(one, "the one above, in ${w.whose(above)}, gives `Self`")
                 } else {
                     w->check_over(one, above, at, env)
                 }
@@ -92,7 +92,7 @@ fn (w: mut Program)->check_override(one: u32) {
     }
     let name: String = w.name_of(d.name).clone()
     if nearest == 0 {
-        w->problem(d.node, d.kind.overrides_nothing())
+        w->problem_at_name(one, d.kind.overrides_nothing())
         return
     }
     let type: String = w->told_type(w->type_of(nearest))
@@ -146,19 +146,19 @@ fn (w: mut Program)->check_over(one: u32, above: u32, at: u32, env: u32) {
     if (a.flags & D_FINAL) != 0 {
         let kind: String = w.told_kind(above)
         if (a.flags & D_STATIC) != 0 {
-            w->problem(d.node, "cannot override ${kind}")
+            w->problem_at_name(one, "cannot override ${kind}")
         } else {
-            w->problem(d.node, "${w.told_kind(one)} overrides a 'final' ${kind}")
+            w->problem_at_name(one, "${w.told_kind(one)} overrides a 'final' ${kind}")
         }
         return
     }
     if (d.flags & D_OVERRIDE) == 0 {
-        w->problem(d.node, "overriding declaration requires an 'override' keyword")
+        w->problem_at_name(one, "overriding declaration requires an 'override' keyword")
         return
     }
     if w.is_unavailable(above) && !w.is_unavailable(one) {
         let name: String = w->told_name(above)
-        w->problem(d.node, "cannot override '${name}' which has been marked unavailable")
+        w->problem_at_name(one, "cannot override '${name}' which has been marked unavailable")
         return
     }
     if !library {
@@ -177,7 +177,10 @@ fn (w: mut Program)->check_over(one: u32, above: u32, at: u32, env: u32) {
             return
         }
         if w.decl(d.parent).kind == Dk.Extension && !w->is_dynamic(above) {
-            w->problem(d.node, "cannot override a non-dynamic class declaration from an extension")
+            w->problem_at_name(
+                one,
+                "cannot override a non-dynamic class declaration from an extension",
+            )
             return
         }
     }
@@ -186,12 +189,12 @@ fn (w: mut Program)->check_over(one: u32, above: u32, at: u32, env: u32) {
     }
     if (d.flags & D_THROWS) != 0 && (a.flags & D_THROWS) == 0 {
         let kind: String = w.told_kind(one)
-        w->problem(d.node, "cannot override non-throwing ${kind} with throwing ${kind}")
+        w->problem_at_name(one, "cannot override non-throwing ${kind} with throwing ${kind}")
         return
     }
     if d.kind == Dk.Function && !w->throws_no_more(one, above, at, env) {
         let kind: String = w.told_kind(one)
-        w->problem(d.node, "${kind} throws something that the one of ${whose} doesn't")
+        w->problem_at_name(one, "${kind} throws something that the one of ${whose} doesn't")
         return
     }
     w->check_reach(one, above)
@@ -208,7 +211,7 @@ fn (w: mut Program)->check_kept(one: u32, above: u32, at: u32, env: u32) bool {
     if d.kind == Dk.Var {
         let kept: bool = !computed && !watches
         if kept || value || (d.flags & (D_LAZY | D_WRAPPED | D_LET)) != 0 {
-            w->problem(d.node, "cannot override with a stored property '${name}'")
+            w->problem_at_name(one, "cannot override with a stored property '${name}'")
             return false
         }
         // What is only read of Apple's classes is no `let`, however ours have it.
@@ -236,17 +239,20 @@ fn (w: mut Program)->check_kept(one: u32, above: u32, at: u32, env: u32) bool {
             if settable && w->takes_place_of(given, asked, false) {
                 text = "cannot override mutable property '${name}' of type '${other}' with covariant type '${mine}'"
             }
-            w->problem(d.node, text)
+            w->problem_at_name(one, text)
             return false
         }
     }
     if !w.is_settable(above, one) {
         if watches {
-            w->problem(d.node, "cannot observe read-only property '${name}'; it can't change")
+            w->problem_at_name(one, "cannot observe read-only property '${name}'; it can't change")
             return false
         }
     } else if computed && (d.flags & D_SETTABLE) == 0 {
-        w->problem(d.node, "cannot override mutable property with read-only property '${name}'")
+        w->problem_at_name(
+            one,
+            "cannot override mutable property with read-only property '${name}'",
+        )
         return false
     }
     return true
@@ -282,21 +288,52 @@ fn (w: Program).is_settable(one: u32, other: u32) bool {
 // Who stands for something is seen by all who see that, and the class.
 fn (w: mut Program)->check_reach(one: u32, above: u32) {
     let d: Decl = w.decl(one)
-    let whole: u32 = w.reach_of(w.subject(w.holder(one)))
-    let other: u32 = w.reach_of(above)
-    var least: u32 = other
-    if whole < least {
-        least = whole
+    let class: u32 = w.subject(w.holder(one))
+    let module: u32 = w.module_of(above)
+    let library: bool = w.modules[usize(module)].library
+    let kind: String = w.told_kind(one)
+    let open: bool = library || w.is_open_to(above, d.file)
+    if !open && module != w.module_of(one) && d.kind != Dk.Init {
+        w->problem_at_name(one, "overriding non-open ${kind} outside of its defining module")
+        return
     }
-    let reach: u32 = w.said_reach(one)
-    if reach < least {
-        var than = "the declaration it overrides"
-        if least == whole {
-            than = "its enclosing type"
+    let said: u32 = w->said_access(one)
+    let other: Sight = w->sight_of(above, d.file)
+    let whole: Sight = w->sight_of(class, d.file)
+    let all: bool = u32(w.decl(class).access) == ACCESS_OPEN
+    if open && all && other.level == ACCESS_PUBLIC && d.kind != Dk.Init {
+        if said < ACCESS_PUBLIC && (d.flags & D_FINAL) == 0 {
+            let text = "overriding ${kind} must be as accessible as the declaration it overrides"
+            w->problem_at_name(one, text)
+            return
         }
-        let text = "overriding ${w.told_kind(one)} must be as accessible as ${than}"
-        w->problem(d.node, text)
     }
+    var owed: Sight = w.in_both(other, whole)
+    var what = "overriding"
+    let mine: Sight = w->sight_of(one, d.file)
+    if w.covers(mine, owed) {
+        if d.kind != Dk.Var && d.kind != Dk.Subscript {
+            return
+        }
+        let settable: bool = (d.flags & D_SETTABLE) != 0 || (d.flags & D_COMPUTED) == 0
+        if !settable || !w.is_settable(above, one) {
+            return
+        }
+        let asked: u32 = w->set_access(above)
+        let setter: Sight = w->sight_with(above, asked, d.file)
+        let given: u32 = w->set_access(one)
+        let set: Sight = w->sight_with(one, given, d.file)
+        owed = w.in_both(setter, whole)
+        if w.covers(set, owed) {
+            return
+        }
+        what = "setter of overriding"
+    }
+    var than = "its enclosing type"
+    if Program.is_same_sight(owed, other) && !open {
+        than = "the declaration it overrides"
+    }
+    w->problem_at_name(one, "${what} ${kind} must be as accessible as ${than}")
 }
 
 // How far a declaration is seen, with what is around it; what is said to be open is public here.
@@ -356,25 +393,31 @@ fn (w: mut Program)->check_init(one: u32, subject: u32) {
             }
         } else if (a.flags & D_CONVENIENCE) != 0 {
             if says {
-                w->problem(d.node, d.kind.overrides_nothing())
+                w->problem_at_name(one, d.kind.overrides_nothing())
             }
             return
         } else if !says {
-            w->problem(d.node, "overriding declaration requires an 'override' keyword")
+            w->problem_at_name(one, "overriding declaration requires an 'override' keyword")
             return
         }
         if (d.flags & (D_FAILABLE | D_FORCED)) == D_FAILABLE && (a.flags & D_FAILABLE) == 0 {
-            w->problem(d.node, "failable initializer cannot override a non-failable initializer")
+            w->problem_at_name(
+                one,
+                "failable initializer cannot override a non-failable initializer",
+            )
             return
         }
         if (d.flags & D_THROWS) != 0 && (a.flags & D_THROWS) == 0 {
-            w->problem(d.node, "cannot override non-throwing initializer with throwing initializer")
+            w->problem_at_name(
+                one,
+                "cannot override non-throwing initializer with throwing initializer",
+            )
             return
         }
         return
     }
     if says {
-        w->problem(d.node, d.kind.overrides_nothing())
+        w->problem_at_name(one, d.kind.overrides_nothing())
     }
 }
 
@@ -479,12 +522,12 @@ fn (w: mut Program)->check_class(class: u32) {
     let env: u32 = w->generics_of(class)
     let above: u32 = w->superclass(type, env)
     if above != 0 && (w.decl(w.types.at(above).a).flags & D_FINAL) != 0 {
-        w->problem(d.node, "inheritance from a final class '${w->told_type(above)}'")
+        w->problem_at_name(class, "inheritance from a final class '${w->told_type(above)}'")
         return
     }
     let name: String = w.name_of(d.name).clone()
     // What is made by the `init` of the class above has all that that one has.
-    var owns: bool = w.has_designated(class)
+    var owns: bool = w.has_designated(class) || w.lacks_some(d.node)
     if !owns {
         let info: usize = usize(d.info)
         for i in 0..<w.nominals[info].fields.len() {

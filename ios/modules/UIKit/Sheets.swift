@@ -590,7 +590,7 @@ final class QuestionView: UIView {
             high.append(boxes(2, list, [AskedPiece(self, .collectionView, list, in: cells + bars() + bars())]))
         }
         let answers = CGRect(x: 0, y: end, width: all.width, height: all.height - end)
-        let parts = [part(CGRect(x: 0, y: 0, width: all.width, height: end), high, isFirst: true), part(answers, [box(answers.insetBy(dx: 16, dy: 16), buttons)], isFirst: false)]
+        let parts = (end > 0 ? [part(CGRect(x: 0, y: 0, width: all.width, height: end), high, isFirst: true)] : []) + [part(answers, [box(answers.insetBy(dx: 16, dy: 16), buttons)], isFirst: false)]
         let screen = CGRect(origin: .zero, size: window?.bounds.size ?? all.size)
         let glass = isBalloon ? [] : [boxes(3, all, [boxes(2, all, [box(screen)]), box(all, [box(screen)])])]
         return AskedPiece(self, isSheet ? .sheet : .alert, c.title ?? c.message, in: [boxes(2, all, [box(all), box(all, parts)])] + glass)
@@ -627,6 +627,8 @@ final class QuestionView: UIView {
         if !words.isHidden { if !title.isHidden { y += isBalloon ? 23 / px : 22 / px }; words.frame = CGRect(x: 30, y: y, width: room.width, height: up(words.sizeThatFits(room).height)); y = words.frame.maxY + 1 / px }
         plates = []
         let fields = c.textFields ?? []
+        // Over the answers of a balloon that says nothing there is nothing, not even room.
+        if isBalloon, title.isHidden, words.isHidden { y = -4 }
         if !fields.isEmpty { y = (y + 16 - less * 0.6).rounded() }
         if !fields.isEmpty { plates = [CGRect(x: 15, y: y, width: wide - 30, height: 48 * CGFloat(fields.count))] }
         for f in fields {
@@ -642,7 +644,7 @@ final class QuestionView: UIView {
         var all = c.actions.filter { !isBalloon || $0.style != .cancel }
         let cancel = all.filter { $0.style == .cancel }, half = (wide - 40) / 2, font = Answer.font
         all.removeAll { $0.style == .cancel }
-        let two = !isSheet && all.count + cancel.count == 2 && (all + cancel).allSatisfy { NSAttributedString(string: $0.title ?? "", attributes: [.font: font]).lines(font: font).size.width <= half - 24 }
+        let two = !isBalloon && all.count + cancel.count == 2 && (all + cancel).allSatisfy { NSAttributedString(string: $0.title ?? "", attributes: [.font: font]).lines(font: font).size.width <= half - 24 }
         all = two ? cancel + all : all + cancel
         if buttons.map(\.own) != all { buttons.forEach { $0.removeFromSuperview() }; buttons = all.map { a in Answer(a, first: a === c.preferredAction) { [weak c] in c?.answer(a) } }; buttons.forEach(addSubview) }
         for (i, b) in buttons.enumerated() {

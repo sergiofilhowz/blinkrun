@@ -172,8 +172,7 @@ fn (w: mut Program)->has_there(decl: u32, place: u32, other: u32) bool {
 fn (w: mut Program)->add_text(place: u32, decl: u32, text: String) {
     let range: [2]u32 = w.p->add(text)
     let list: u32 = w.p->members_at(range[0], range[1])
-    if w.p.failure != null {
-        w->say_failure()
+    if w->say_failure() {
         return
     }
     let first: usize = w.decls.len()
@@ -206,8 +205,7 @@ fn (w: mut Program)->declare_entry(decl: u32, holder: u32) {
     let asks = "self[${key}.self]"
     let range: [2]u32 = w.p->add("var x: Any { get { ${asks} } set { ${asks} = newValue } }")
     let read: u32 = w.p->members_at(range[0], range[1])
-    if w.p.failure != null {
-        w->say_failure()
+    if w->say_failure() {
         return
     }
     let made: u32 = w.p.tree.item(w.node(w.p.tree.item(read, 0)).a, 0)
@@ -537,6 +535,8 @@ fn (w: mut Program)->solve_wrapper(decl: u32) u32 {
     let attribute: Node = w.node(w.wrapper_of(of.mods))
     let pattern: Node = w.node(bind.a)
     var wanted: u32 = 0
+    // A type that is written without all that it takes
+    var partly: u32 = 0
     w.env = w->generics_of(d.parent)
     let lost: String = w->said_attribute(w.wrapper_of(of.mods), d.parent, d.file)
     if lost.len() > 0 {
@@ -548,9 +548,14 @@ fn (w: mut Program)->solve_wrapper(decl: u32) u32 {
         if ctx == 0 {
             ctx = decl
         }
-        wanted = w->type_at(pattern.b, ctx)
-        if wanted == T_ERROR {
-            return T_ERROR
+        let here = Where{ ctx: d.parent, file: d.file, some: Some.No, whose: 0 }
+        if w->leaves_open(pattern.b, here) {
+            partly = pattern.b
+        } else {
+            wanted = w->type_at(pattern.b, ctx)
+            if wanted == T_ERROR {
+                return T_ERROR
+            }
         }
     }
     var call: u32 = w.wrappers.get(decl) ?? 0
@@ -593,16 +598,16 @@ fn (w: mut Program)->solve_wrapper(decl: u32) u32 {
     }
     let problems: usize = w.problems.len()
     let logged: usize = w.log.len()
-    let type: u32 = w->wrapper_call(decl, call, wanted, true)
+    let type: u32 = w->wrapper_call(decl, call, wanted, partly, true)
     if type != T_ERROR {
         return type
     }
-    if bind.b != 0 || attribute.b != 0 || wanted == 0 {
+    if bind.b != 0 || attribute.b != 0 || (wanted == 0 && partly == 0) {
         return T_ERROR
     }
     w->forget(problems, call)
     w.log->keep_first(logged)
-    if w.unwrapped(wanted) != 0 {
+    if wanted != 0 && w.unwrapped(wanted) != 0 {
         // `@Published var x: Int?` begins with nothing in it.
         let none = Node{ kind: Nk.NilLiteral, at: bind.at, end: bind.end, a: 0, b: 0, c: 0 }
         let value: u32 = w.p.tree->push(none)
@@ -619,7 +624,7 @@ fn (w: mut Program)->solve_wrapper(decl: u32) u32 {
         again.b = w.p.tree->list([only])
         let second: u32 = w.p.tree->push(again)
         w.wrappers->put(decl, second)
-        let made: u32 = w->wrapper_call(decl, second, wanted, true)
+        let made: u32 = w->wrapper_call(decl, second, wanted, 0, true)
         if made != T_ERROR {
             return made
         }
@@ -628,7 +633,7 @@ fn (w: mut Program)->solve_wrapper(decl: u32) u32 {
     }
     // `@Binding var x: Int`: whoever makes the value gives it.
     w.wrappers->put(decl, 0)
-    return w->wrapper_call(decl, attribute.c, wanted, false)
+    return w->wrapper_call(decl, attribute.c, wanted, partly, false)
 }
 
 // The type that the name of an attribute stands for, also by a `typealias`; or 0
@@ -699,7 +704,14 @@ fn (w: mut Program)->made_later(name: u32, ctx: u32, file: u32) bool {
     return false
 }
 
-fn (w: mut Program)->wrapper_call(decl: u32, node: u32, wanted: u32, called: bool) u32 {
+// Solves a wrapper, with what is in it of the type `wanted`, or of the one written at `partly`.
+fn (w: mut Program)->wrapper_call(
+    decl: u32,
+    node: u32,
+    wanted: u32,
+    partly: u32,
+    called: bool,
+) u32 {
     let from: Solver = Solver.new(u32(w.vars.len()))
     let saved: Solver = mem::replace(mut w.s, own from)
     w.s.ctx = w.decl(decl).info
@@ -709,9 +721,16 @@ fn (w: mut Program)->wrapper_call(decl: u32, node: u32, wanted: u32, called: boo
     } else {
         type = w->written(node)
     }
-    if wanted != 0 {
+    if wanted != 0 || partly != 0 {
+        var whole: u32 = wanted
+        if partly != 0 {
+            let holes: bool = w.open_holes
+            w.open_holes = true
+            whole = w->type_at(partly, w.decl(decl).parent)
+            w.open_holes = holes
+        }
         let value: u32 = w->result_of(Ck.Member, type, W_WRAPPED_VALUE, 0, w.decl(decl).node)
-        w->equal(value, wanted, w.decl(decl).node)
+        w->equal(value, whole, w.decl(decl).node)
     }
     let out: u32 = w->finish(node, type)
     if wanted == 0 && w.types.kind(out) == Kd.Nominal {

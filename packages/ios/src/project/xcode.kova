@@ -281,9 +281,6 @@ fn (x: Xcode).module(t: Target, io: std::Io) Module!ProjectError {
             return wrong("${t.name}: there is no folder ${folder}")
         }
         m->take_folder(folder, "", x.exceptions(id, t.id, true), io)
-        if t.kind.contains("framework") {
-            try m->show("${folder}/${m.name}.h", io)
-        }
     }
     let bridge: String = t.settings.get("SWIFT_OBJC_BRIDGING_HEADER")
     if bridge != "" {
@@ -300,6 +297,10 @@ fn (x: Xcode).module(t: Target, io: std::Io) Module!ProjectError {
                 m->take(at, path::basename(at))
             }
         }
+    }
+    if m.header != "" && t.kind.contains("framework") {
+        let header: String = m.header.clone()
+        try m->show(header, io)
     }
     for i in 0..<m.files.len() {
         m.files[i] = as_it_is(m.files[i], io)

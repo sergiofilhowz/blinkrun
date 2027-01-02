@@ -96,6 +96,8 @@ import XCTest
         for n in ["tray", "flask", "crown", "ruler", "person.badge.key", "paperplane"] { XCTAssertGreaterThan(try ink(n + ".fill", 40), try 1.2 * ink(n, 40), n) }
         let all = try stride(from: 20.0, to: 60, by: 4).map { try ink("internaldrive.fill", $0) }
         XCTAssertLessThan(all.max()!, 1.04 * all.min()!)
+        XCTAssertGreaterThan(try ink("externaldrive.fill.trianglebadge.exclamationmark", 40), try 1.2 * ink("externaldrive.trianglebadge.exclamationmark", 40), "a badge fills nothing but itself")
+        for n in ["photo", "photo.artframe", "photo.on.rectangle"] { XCTAssertGreaterThan(try ink(n, 40), try 1.4 * ink("rectangle", 40), "the mountains of \(n) are full") }
     }
 
     /// What is cut out around a badge and a stroke belongs to the room, and nothing is painted there: in 300ths of the letters' size from the left, the top, the right and the bottom, as on a phone.

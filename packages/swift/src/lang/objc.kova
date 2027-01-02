@@ -238,6 +238,30 @@ fn (w: mut Program)->in_classes(name: u32, by_type: bool) List<u32> {
     return out
 }
 
+// Whether it is one of what NSObject has that Apple's gives to objects of every class, also of
+// those that don't come from it
+pub fn (w: mut Program)->is_of_every_object(decl: u32) bool {
+    let d: Decl = w.decl(decl)
+    let root: u32 = w->type_by_name("NSObject", Dk.Class)
+    if root == 0 || root != w.subject(w.holder(decl)) {
+        return false
+    }
+    return [
+        "superclass",
+        "isSubclass",
+        "isKind",
+        "isMember",
+        "isEqual",
+        "isProxy",
+        "hash",
+        "description",
+        "debugDescription",
+        "responds",
+        "conforms",
+        "perform",
+    ].contains(w.name_of(d.name))
+}
+
 // The members of other classes that `x.name` may come to as well as this one, which is the first:
 // those that are like it, or those of its name that aren't.
 pub fn (w: mut Program)->namesakes(decl: u32, alike: bool) List<u32> {

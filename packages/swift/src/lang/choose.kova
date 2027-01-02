@@ -81,7 +81,15 @@ fn (w: mut Program)->look_in(type: u32, name: u32, by_type: bool, file: u32) {
     }
     match t.kind {
         Kd.Nominal => w->look_in_nominal(type, name, by_type, file)
-        Kd.Dynamic => w->look_in(t.a, name, by_type, file)
+        Kd.Dynamic => {
+            w->look_in(t.a, name, by_type, file)
+            // What a protocol has for everyone has this very `Self`.
+            for i in first..<w.s.choices.len() {
+                if w.s.choices[i].base == t.a {
+                    w.s.choices[i].base = type
+                }
+            }
+        }
         Kd.Param, Kd.Member, Kd.Opaque, Kd.Opened, Kd.Any, Kd.Var => {
             let all: u32 = w->bound(type, w.env)
             var base: u32 = type
@@ -1067,6 +1075,8 @@ fn (w: mut Program)->take(var_type: u32, c: Choice, node: u32, call: u32) bool {
         return w->relate(T_ERROR, into, Ck.Equal, node)
     }
     if w.has_lost_part(type) {
+        // Takes anything: one of its name that is whole comes first.
+        w->cost(SC_BARRED)
         w->lose()
     }
     // `f<Int>(…)`
@@ -3822,6 +3832,10 @@ fn (w: mut Program)->run_named(c: Con) bool {
 // wrong with any other.
 fn (w: mut Program)->no_operator(name: u32, node: u32, otherwise: String) bool {
     let text: String = w.name_of(name).clone()
+    if text == "++" || text == "--" {
+        let hint: String = "did you mean '${text[..<1]}= 1'?"
+        return w->fail(node, "cannot find operator '${text}' in scope; ${hint}")
+    }
     if w.operators.get(name) == null && text.len() > 1 {
         let last: String = text[(text.len() - 1)..]
         let before: String = text[..<(text.len() - 1)]
@@ -4338,9 +4352,12 @@ fn (w: mut Program)->meet(a: u32, b: u32) u32 {
 }
 
 // Whether a value of one known type goes to another. To a `T: Shape` of the function that this
-// stands in no `Shape` does.
+// stands in no `Shape` does, and to `Self` nothing of the class around it.
 fn (w: mut Program)->comes_to(a: u32, b: u32) bool {
     let of: Kd = w.types.kind(b)
+    if of == Kd.Dynamic && w.types.kind(a) != Kd.Dynamic {
+        return false
+    }
     return a == b || (of != Kd.Param && of != Kd.Member && w->may_go(a, b, NO_GENERICS))
 }
 
@@ -4388,6 +4405,15 @@ fn (w: mut Program)->is_below(class: u32, other: u32) bool {
     )
 }
 
+// The class that is written around `Self`
+fn (w: Program).class_of_self(type: u32) u32 {
+    let t: Ty = w.types.at(type)
+    if t.kind == Kd.Dynamic {
+        return t.a
+    }
+    return type
+}
+
 // The type that values of both types can go to.
 fn (w: mut Program)->join(a: u32, b: u32) u32 {
     if a == b || a == T_ERROR {
@@ -4420,10 +4446,16 @@ fn (w: mut Program)->join(a: u32, b: u32) u32 {
         let inner: u32 = w->join(x, y)
         return w->optional(inner)
     }
+    if w.types.kind(a) == Kd.Dynamic || w.types.kind(b) == Kd.Dynamic {
+        // `[Self(), Other()]`
+        return w->join(w.class_of_self(a), w.class_of_self(b))
+    }
     if w.types.kind(a) == Kd.Meta && w.types.kind(b) == Kd.Meta {
         // `[B.self, C.self]`, both being an `A`
-        let one: u32 = w->head(w.types.at(a).a)
-        let other: u32 = w->head(w.types.at(b).a)
+        let one_head: u32 = w->head(w.types.at(a).a)
+        let one: u32 = w.class_of_self(one_head)
+        let other_head: u32 = w->head(w.types.at(b).a)
+        let other: u32 = w.class_of_self(other_head)
         if w.types.kind(one) == Kd.Any && w->may_go(b, a, NO_GENERICS) {
             return a
         }

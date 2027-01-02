@@ -196,8 +196,16 @@ extension CALayerDelegate {
     open var sublayerTransform = CATransform3DIdentity { didSet { if sublayerTransform != oldValue { turned("sublayerTransform", oldValue) } } }
     open func affineTransform() -> CGAffineTransform { transform.flat }
     open func setAffineTransform(_ t: CGAffineTransform) { transform = CATransform3D(t) }
+    /// What is in it is counted from its right edge, as a collection has it where one reads from there. Its own space is turned over,
+    /// and what is in it is turned back, so that each thing there looks as ever.
+    @_spi(Modules) public final var isMirrored = false { didSet { if isMirrored != oldValue { Self.mirrors = true; setNeedsDisplay() } } }
+    nonisolated(unsafe) private static var mirrors = false
+    final var turnsOver: Bool { Self.mirrors && isMirrored != (superlayer?.isMirrored ?? false) }
     /// From this layer's own space to its superlayer's.
     public var toSuper: CGAffineTransform {
+        turnsOver ? CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 2 * bounds.midX, ty: 0).concatenating(asItLies) : asItLies
+    }
+    private var asItLies: CGAffineTransform {
         CGAffineTransform(translationX: -bounds.minX - anchorPoint.x * bounds.width, y: -bounds.minY - anchorPoint.y * bounds.height).concatenating(transform.flat).concatenating(CGAffineTransform(translationX: position.x, y: position.y))
     }
     open var frame: CGRect {
@@ -637,6 +645,7 @@ extension CALayerDelegate {
     func take(from o: CALayer) {
         own = o.own
         (bounds, position, anchorPoint, zPosition, transform, sublayerTransform) = (o.bounds, o.position, o.anchorPoint, o.zPosition, o.transform, o.sublayerTransform)
+        isMirrored = o.isMirrored
         (opacity, isHidden, masksToBounds, backgroundColor, cornerRadius, cornerCurve, maskedCorners) = (o.opacity, o.isHidden, o.masksToBounds, o.backgroundColor, o.cornerRadius, o.cornerCurve, o.maskedCorners)
         (borderWidth, borderColor, shadowColor, shadowOpacity, shadowOffset, shadowRadius, shadowPath) = (o.borderWidth, o.borderColor, o.shadowColor, o.shadowOpacity, o.shadowOffset, o.shadowRadius, o.shadowPath)
         (contents, contentsScale, contentsRect, contentsCenter, contentsGravity) = (o.contents, o.contentsScale, o.contentsRect, o.contentsCenter, o.contentsGravity)

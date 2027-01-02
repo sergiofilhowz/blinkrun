@@ -123,41 +123,28 @@ public final class AVAssetResourceLoadingRequest: NSObject, @unchecked Sendable 
     public func finishLoading(with e: (any Error)?) { end(e ?? URLError(.unknown)) }
 }
 open class AVAssetImageGenerator: NSObject, @unchecked Sendable {
-    @_foreign public enum Result: Int, Sendable { case succeeded, failed, cancelled }
+    @_foreign("AVAssetImageGeneratorResult") public enum Result: Int, Sendable { case succeeded, failed, cancelled }
+    public typealias CompletionHandler = @Sendable (CMTime, CGImage?, CMTime, Result, (any Error)?) -> Void
     public let asset: AVAsset
     open var appliesPreferredTrackTransform = false, maximumSize = CGSize.zero, requestedTimeToleranceBefore = CMTime.positiveInfinity, requestedTimeToleranceAfter = CMTime.positiveInfinity
-    private let lock = NSLock()
-    private var going: [Task<Void, Never>] = []
     public init(asset: AVAsset) { self.asset = asset; super.init() }
-    open func image(at: CMTime) async throws -> (image: CGImage, actualTime: CMTime) {
-        if try await asset.film().tracks.contains(where: { $0.type == .video }) { unready("a picture of a film") }
-        throw AVError(.noImageAtTime)
-    }
-    open func generateCGImagesAsynchronously(forTimes all: [NSValue], completionHandler f: @escaping AVAssetImageGeneratorCompletionHandler) {
-        let t = Task.detached { [self] in
-            for one in all {
-                let time = one.timeValue
-                if Task.isCancelled { f(time, nil, .invalid, .cancelled, nil); continue }
-                do { let (image, actual) = try await image(at: time); f(time, image, actual, .succeeded, nil) } catch { f(time, nil, .invalid, .failed, error) }
+    /// A film isn't unpacked here. Of what has no picture in it there is none at Apple's either.
+    private static func picture(_ f: Film) throws -> Never { if f.tracks.contains(where: { $0.type == .video }) { unready("a picture of a film") }; throw AVError(.noImageAtTime) }
+    open func image(at: CMTime) async throws -> (image: CGImage, actualTime: CMTime) { try Self.picture(try await asset.film()) }
+    open func copyCGImage(at: CMTime, actualTime: UnsafeMutablePointer<CMTime>?) throws -> CGImage { try Self.picture(try asset.read()) }
+    open func generateCGImagesAsynchronously(forTimes all: [NSValue], completionHandler: @escaping CompletionHandler) {
+        Task.detached { [self] in
+            for t in all.map(\.timeValue) {
+                do { let i = try await image(at: t); completionHandler(t, i.image, i.actualTime, .succeeded, nil) } catch { completionHandler(t, nil, .zero, .failed, error) }
             }
         }
-        lock.withLock { going.append(t) }
     }
-    open func copyCGImage(at time: CMTime, actualTime: UnsafeMutablePointer<CMTime>?) throws -> CGImage {
-        let done = DispatchSemaphore(value: 0)
-        nonisolated(unsafe) var out: Swift.Result<(image: CGImage, actualTime: CMTime), any Error>?
-        Task.detached { [self] in do { out = .success(try await image(at: time)) } catch { out = .failure(error) }; done.signal() }
-        done.wait()
-        let got = try out!.get()
-        actualTime?.pointee = got.actualTime
-        return got.image
+    open func generateCGImageAsynchronously(for t: CMTime, completionHandler: @escaping @Sendable (CGImage?, CMTime, (any Error)?) -> Void) {
+        generateCGImagesAsynchronously(forTimes: [NSValue(time: t)]) { completionHandler($1, $2, $4) }
     }
-    open func generateCGImageAsynchronously(for t: CMTime, completionHandler f: @escaping @Sendable (CGImage?, CMTime, (any Error)?) -> Void) {
-        Task.detached { [self] in do { let (image, actual) = try await image(at: t); f(image, actual, nil) } catch { f(nil, .zero, error) } }
-    }
-    open func cancelAllCGImageGeneration() { lock.withLock { for t in going { t.cancel() }; going = [] } }
+    open func cancelAllCGImageGeneration() {}
 }
-public typealias AVAssetImageGeneratorCompletionHandler = @Sendable (CMTime, CGImage?, CMTime, AVAssetImageGenerator.Result, (any Error)?) -> Void
+public typealias AVAssetImageGeneratorCompletionHandler = AVAssetImageGenerator.CompletionHandler
 /// Tracks put together from others. Those of other assets can't be put into it yet.
 open class AVComposition: AVAsset, @unchecked Sendable {
     override func read() async throws -> Film { .empty }
@@ -191,7 +178,7 @@ public final class AVCaptureDevice: NSObject, @unchecked Sendable {
     public class func requestAccess(for t: AVMediaType) async -> Bool { await withCheckedContinuation { c in requestAccess(for: t) { c.resume(returning: $0) } } }
 }
 
-extension NSValue { public convenience init(time t: CMTime) { self.init(holding: t) }; public var timeValue: CMTime { held as? CMTime ?? .invalid }; public var timeRangeValue: CMTimeRange { held as? CMTimeRange ?? CMTimeRange(start: .invalid, duration: .invalid) }; public static func timeRange(_ r: CMTimeRange) -> NSValue { NSValue(holding: r) } }
+extension NSValue { public convenience init(time t: CMTime) { self.init(holding: t) }; public convenience init(timeRange r: CMTimeRange) { self.init(holding: r) }; public var timeValue: CMTime { held as? CMTime ?? .invalid }; public var timeRangeValue: CMTimeRange { held as? CMTimeRange ?? CMTimeRange(start: .invalid, duration: .invalid) }; public static func timeRange(_ r: CMTimeRange) -> NSValue { NSValue(holding: r) } }
 
 // MARK: Films piece by piece, which nobody packs or unpacks here
 

@@ -325,15 +325,14 @@ fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
             return m->owed(home)
         }
         lang::Nk.Cast => {
-            let to: u32 = m->type_of_node(n.b)
             let v: Val = m->expr(n.a)
             m.node = node
             match n.c {
                 0 => return m->convert(v, type)
-                1 => return m->cast(v, to)
-                2 => return m->unwrap(m->cast(v, to), code::TRAP_CAST)
+                1 => return m->cast_to(v, n.b)
+                2 => return m->unwrap(m->cast_to(v, n.b), code::TRAP_CAST)
                 _ => {
-                    let made: Val = m->cast(v, to)
+                    let made: Val = m->cast_to(v, n.b)
                     return m->has_some(made)
                 }
             }
@@ -594,8 +593,9 @@ fn (m: mut Maker)->local_computed(decl: u32) Val {
     let list: [_]u32 = [m->local_context(decl)]
     var all = List<u32>.new()
     all->append(list)
-    let id: u32 = m->instance(Key.of(Ik.Getter, decl, m.frames[m.at].pack))
-    let t = Target{ kind: Tk.Entry, at: id, cell: 0, word: 0 }
+    var key: Key = Key.of(Ik.Getter, decl, m.frames[m.at].pack)
+    key.called = m.frames[m.at].called
+    let t = Target{ kind: Tk.Entry, at: m->instance(key), cell: 0, word: 0 }
     return m->finish_call(m->emit_call(t, own all, type, m->getter_how(decl)), mark)
 }
 
@@ -778,20 +778,13 @@ fn (m: mut Maker)->base_type(p: lang::Pick) u32 {
     return base
 }
 
-// The `self` that says what `Self` is, where that is a class's. In a protocol's extension it is
-// what the caller knows the value as, not what it turns out to be.
-pub fn (m: mut Maker)->self_of_class() u32 {
-    var ctx: u32 = m.looked
-    if ctx == 0 && m.at < m.frames.len() {
-        ctx = m.frames[m.at].decl
-    }
+// The member that the code is in
+fn (m: Maker).member_around() u32 {
+    var ctx: u32 = m.frames[m.at].decl
     for ctx != 0 && m.w.holder(ctx) == 0 {
         ctx = m.w.decl(ctx).parent
     }
-    if ctx == 0 || m.w.decl(m.w.subject(m.w.holder(ctx))).kind != lang::Dk.Class {
-        return 0
-    }
-    return m.w->self_decl(ctx)
+    return ctx
 }
 
 // `Self`: of an object, its own class
@@ -800,12 +793,17 @@ pub fn (m: mut Maker)->self_meta(type: u32) Val {
     if !m.is_class(of) {
         return m->meta(of)
     }
-    let name: u32 = m->self_of_class()
-    if name != 0 {
-        var found: ?Bind = m.find(name)
-        if found == null {
-            found = m.find(name | ONLY_CLASS)
-        }
+    // A closure has it from where it was made.
+    let kept: ?Bind = m.find(m.decl_of(of))
+    if kept != null {
+        return kept.val.as_type(type)
+    }
+    let ctx: u32 = m.member_around()
+    // In a protocol's extension it is what the caller knows the value as, not what it turns out to
+    // be.
+    if ctx != 0 && m.w.decl(m.w.subject(m.w.holder(ctx))).kind != lang::Dk.Protocol {
+        let name: u32 = m.w->self_decl(ctx)
+        let found: ?Bind = m.find(name)
         if found != null {
             let v: Val = m->loaded(found.val)
             if m.is_class(v.type) && v.n == 1 {
@@ -980,8 +978,13 @@ fn (m: mut Maker)->read_looked(decl: u32, of: Val) Val {
         m.c->put(no)
         m->close(mark)
     }
-    m->settle(m->nil(type), home)
-    m.c->jump(done)
+    if m.w->is_of_every_object(decl) {
+        let name: String = m.w.name_of(m.w.decl(decl).name)
+        m->unready("`${name}` asked of an `AnyObject` whose class isn't below NSObject")
+    } else {
+        m->settle(m->nil(type), home)
+        m.c->jump(done)
+    }
     m.c->put(done)
     return m->owed(home)
 }
