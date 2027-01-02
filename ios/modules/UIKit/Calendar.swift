@@ -150,7 +150,8 @@ final class MonthView: UIView {
         let high = isView ? max(g.high * min(1, 5 / CGFloat(weeks)), ((bounds.height - 313 / 3) / CGFloat(max(5, weeks)) * 3 + 0.01).rounded(.down) / 3) : (6 * g.high / CGFloat(max(1, weeks)) * 3).rounded(.down) / 3
         for v in cells {
             v.isHidden = wheels != nil
-            (v.round, v.low) = (g.round, g.low)
+            // In a view it is as large as there is room for.
+            (v.round, v.low) = (isView ? min(44, g.wide, high - g.low) : g.round, g.low)
             v.frame = CGRect(x: g.left + CGFloat(v.at % 7) * g.wide, y: 259 / 3 + CGFloat(v.at / 7) * high, width: g.wide, height: high)
         }
         (back.isHidden, ahead.isHidden) = (wheels != nil, wheels != nil)
@@ -171,9 +172,11 @@ final class MonthView: UIView {
     private final class Cell: UIControl {
         weak var page: MonthView?
         /// What stands under its number
-        var mark: UICalendarView.Decoration? { didSet { if mark !== oldValue { own?.removeFromSuperview(); own = mark?.view?(); if let own { own.isUserInteractionEnabled = false; addSubview(own) } } } }
+        var mark: UICalendarView.Decoration? { didSet { if mark !== oldValue { own?.removeFromSuperview(); own = mark?.view?(); if let own { frameOfMark.isUserInteractionEnabled = false; frameOfMark.clipsToBounds = true; addSubview(frameOfMark); frameOfMark.addSubview(own) } } } }
         private var own: UIView?
-        override func layoutSubviews() { super.layoutSubviews(); if let own { let s = own.intrinsicContentSize.width > 0 ? own.intrinsicContentSize : own.bounds.size; own.frame = CGRect(x: (bounds.width - s.width) / 2, y: bounds.height - low / 2 - s.height / 2, width: s.width, height: s.height) } }
+        /// An app's view under a day is cut off where the next day's begins.
+        private lazy var frameOfMark = UIView()
+        override func layoutSubviews() { super.layoutSubviews(); if let own { let s = own.intrinsicContentSize.width > 0 ? own.intrinsicContentSize : own.bounds.size; frameOfMark.frame = CGRect(x: 2, y: bounds.height - low, width: bounds.width - 4, height: low); own.frame = CGRect(x: (bounds.width - 4 - s.width) / 2, y: (low - s.height) / 2, width: s.width, height: s.height) } }
         var day = Date(), at = 0, words = "", isNow = false, round: CGFloat = 44, low: CGFloat = 0
         /// The middle of its number: over the room for what stands under it
         private var middle: CGFloat { (bounds.height - low) / 2 }
@@ -342,8 +345,8 @@ extension MonthView {
         for (c, day) in zip(cells, (all[1] as? AskedPiece)?.part?.inside ?? []) {
             guard let day = day as? AskedPiece, let number = day.part?.inside else { continue }
             let low: CGFloat = picker.hasMarks ? 52 / 3 : 0, r = c.bounds, top = CGRect(x: 0, y: 0, width: r.width, height: r.height - low)
-            let round = CGRect(x: ((r.width - 44) * 3 / 2).rounded() / 3, y: ((top.height - 44) * 3 / 2).rounded() / 3, width: 44, height: 44)
-            _ = day.holds([box(c, r, [box(c, top, [box(c, round)] + number)] + (low > 0 ? [box(c, CGRect(x: 2, y: top.maxY - 1 / 3, width: r.width - 4, height: low), c.mark?.sign(in: c, under: top.maxY - 1 / 3, low) ?? c.subviews)] : []))])
+            let d = isView ? c.round : 44, round = CGRect(x: ((r.width - d) * 3 / 2).rounded() / 3, y: ((top.height - d) * 3 / 2).rounded() / 3, width: d, height: d)
+            _ = day.holds([box(c, r, [box(c, top, [box(c, round)] + number)] + (low > 0 ? [box(c, CGRect(x: 2, y: top.maxY - 1 / 3, width: r.width - 4, height: low), c.mark?.sign(in: c, under: top.maxY - 1 / 3, low) ?? c.subviews.flatMap(\.subviews))] : []))])
         }
         return whole([all[0], box(self, names), all[1]])
     }

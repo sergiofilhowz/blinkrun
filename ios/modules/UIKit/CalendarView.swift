@@ -21,6 +21,12 @@ extension UICalendarViewDelegate {
     func has(_ d: DateComponents) -> Bool { true }
     func isPicked(_ d: Date, _ c: Calendar) -> Bool { false }
     func picks(_ d: DateComponents, _ c: Calendar) {}
+    /// What was chosen before is told in the calendar that it comes to.
+    func joins(_ c: Calendar) {}
+    fileprivate static func told(_ d: DateComponents, in c: Calendar) -> DateComponents {
+        guard let own = d.calendar, own != c, let at = own.date(from: d) else { return d }
+        var p = c.dateComponents([.era, .year, .month, .day], from: at); p.calendar = c; return p
+    }
 }
 @MainActor @preconcurrency public protocol UICalendarSelectionSingleDateDelegate: NSObjectProtocol {
     func dateSelection(_ s: UICalendarSelectionSingleDate, didSelectDate: DateComponents?)
@@ -34,6 +40,7 @@ extension UICalendarSelectionSingleDateDelegate { public func dateSelection(_ s:
     open func setSelected(_ d: DateComponents?, animated: Bool) { selectedDate = d }
     override func has(_ d: DateComponents) -> Bool { delegate?.dateSelection(self, canSelectDate: d) ?? true }
     override func isPicked(_ d: Date, _ c: Calendar) -> Bool { selectedDate.flatMap(c.date(from:)).map { c.isDate($0, inSameDayAs: d) } ?? false }
+    override func joins(_ c: Calendar) { if let d = selectedDate { selectedDate = Self.told(d, in: c) } }
     /// A day that is chosen already stays so.
     override func picks(_ d: DateComponents, _ c: Calendar) { selectedDate = d; delegate?.dateSelection(self, didSelectDate: d) }
 }
@@ -52,6 +59,7 @@ extension UICalendarSelectionMultiDateDelegate {
     public init(delegate: (any UICalendarSelectionMultiDateDelegate)?) { self.delegate = delegate; super.init() }
     open var selectedDates: [DateComponents] = [] { didSet { view?.renew() } }
     open func setSelectedDates(_ d: [DateComponents], animated: Bool) { selectedDates = d }
+    override func joins(_ c: Calendar) { selectedDates = selectedDates.map { Self.told($0, in: c) } }
     private func at(_ d: Date, _ c: Calendar) -> Int? { selectedDates.firstIndex { c.date(from: $0).map { c.isDate($0, inSameDayAs: d) } ?? false } }
     override func has(_ d: DateComponents) -> Bool { delegate?.multiDateSelection(self, canSelectDate: d) ?? true }
     override func isPicked(_ d: Date, _ c: Calendar) -> Bool { at(d, c) != nil }
@@ -85,21 +93,21 @@ extension UICalendarSelectionWeekOfYearDelegate { public func week(ofYearSelecti
     public typealias DecorationSize = UICalendarViewDecorationSize
     /// What stands under a day: a dot, a picture or a view of the app's
     @MainActor @preconcurrency open class Decoration: NSObject {
-        enum Kind { case dot, image(UIImage?), view }
+        enum Kind { case dot, image(UIImage), view }
         let kind: Kind, color: UIColor?, size: DecorationSize, view: (() -> UIView)?
         init(_ k: Kind, _ c: UIColor?, _ s: DecorationSize, _ v: (() -> UIView)? = nil) { (kind, color, size, view) = (k, c, s, v) }
         public override convenience init() { self.init(.dot, nil, .medium) }
-        public convenience init(image: UIImage?, color: UIColor? = nil, size: DecorationSize = .medium) { self.init(.image(image), color, size) }
+        public convenience init(image: UIImage?, color: UIColor? = nil, size: DecorationSize = .medium) { self.init(image.map(Kind.image) ?? .dot, color, size) }
         public convenience init(customViewProvider: @escaping () -> UIView) { self.init(.view, nil, .medium, customViewProvider) }
         public static func `default`(color: UIColor? = nil, size: DecorationSize = .medium) -> Self { Self.init(.dot, color, size) }
-        public static func image(_ i: UIImage?, color: UIColor? = nil, size: DecorationSize = .medium) -> Self { Self.init(.image(i), color, size) }
+        public static func image(_ i: UIImage?, color: UIColor? = nil, size: DecorationSize = .medium) -> Self { Self.init(i.map(Kind.image) ?? .dot, color, size) }
         public static func customView(_ p: @escaping () -> UIView) -> Self { Self.init(.view, nil, .medium, p) }
         /// Dots and symbols of Apple's are as large as letters of 11 points.
         func write(into list: DisplayList, at p: CGPoint, _ tint: UIColor, _ t: UITraitCollection, _ scale: CGFloat) {
             let ink = Looks.ink(color ?? .systemFill, t)
             switch kind {
             case .dot: let d: CGFloat = size == .small ? 6.43 : size == .large ? 10.61 : 8.21; list.fill(.ellipse(CGRect(x: p.x - d / 2, y: p.y - d / 2, width: d, height: d)), .color(ink))
-            case .image(let i?):
+            case .image(let i):
                 let high: CGFloat = size == .small ? 10 : size == .large ? 14 : 12
                 if let n = i.symbolName { Looks.symbol(n, 11, .regular, size == .small ? .small : size == .large ? .large : .medium, at: p, ink, into: list, scale: scale) } else { let k = high / max(1, i.size.height); i.write(into: list, in: CGRect(x: p.x - i.size.width * k / 2, y: p.y - high / 2, width: i.size.width * k, height: high), tint: ink) }
             default: break
@@ -111,7 +119,7 @@ extension UICalendarSelectionWeekOfYearDelegate { public func week(ofYearSelecti
     public override init(frame: CGRect) { seen = Date(); super.init(frame: frame); addSubview(page) }
     public required init?(coder: NSCoder) { seen = Date(); super.init(coder: coder); addSubview(page); coder.nib?.read(self) }
     open weak var delegate: (any UICalendarViewDelegate)? { didSet { renew() } }
-    open var selectionBehavior: UICalendarSelection? { didSet { oldValue?.view = nil; selectionBehavior?.view = self; renew() } }
+    open var selectionBehavior: UICalendarSelection? { didSet { oldValue?.view = nil; selectionBehavior?.view = self; selectionBehavior?.joins(calendar); renew() } }
     open var calendar = Calendar.current { didSet { renew() } }
     open var locale = Locale.current { didSet { renew() } }
     open var timeZone: TimeZone? { didSet { renew() } }
@@ -127,13 +135,16 @@ extension UICalendarSelectionWeekOfYearDelegate { public func week(ofYearSelecti
     private var formats: [String: DateFormatter] = [:]
     open override func layoutSubviews() { super.layoutSubviews()
         page.frame = bounds
-        // As high as it is wide allows.
-        if wide != bounds.width { wide = bounds.width; invalidateIntrinsicContentSize() }
+        // As high as its width allows.
+        if given == nil, wide != bounds.width { wide = bounds.width; invalidateIntrinsicContentSize() }
         if stale { stale = false; page.show() }
     }
     /// No wider than what it has, nor than 391.
-    open override var intrinsicContentSize: CGSize { sizeThatFits(bounds.size) }
+    open override var intrinsicContentSize: CGSize { sizeThatFits(CGSize(width: given ?? bounds.width, height: 0)) }
     open override func sizeThatFits(_ s: CGSize) -> CGSize { let w = s.width > 0 ? min(391, s.width) : 391; return CGSize(width: w, height: page.high(w)) }
+    override var wrapsWords: Bool { true }
+    private var given: CGFloat?
+    override var roomGiven: CGFloat? { get { given } set { given = newValue } }
     override open var part: AskedPart? { layoutIfNeeded(); return AskedPart(.other, page.shells) }
 }
 extension UICalendarView: Days {
