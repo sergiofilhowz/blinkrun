@@ -98,7 +98,9 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
     public func delete<T: PersistentModel>(model t: T.Type, where p: Predicate<T>? = nil, includeSubclasses: Bool = true) throws {
         let c = NSManagedObjectContext(concurrencyType: .confinementConcurrencyType)
         (c.persistentStoreCoordinator, c.transactionAuthor) = (core.persistentStoreCoordinator, author)
-        for o in try asked({ try c.fetch(FetchDescriptor<T>(predicate: p)._request() as NSFetchRequest<NSManagedObject>) }) { c.delete(o) }
+        let r = FetchDescriptor<T>(predicate: p)._request() as NSFetchRequest<NSManagedObject>
+        r.includesSubentities = includeSubclasses
+        for o in try asked({ try c.fetch(r) }) { c.delete(o) }
         c.processPendingChanges()
         let gone = c._goneObjects.map(\.objectID)
         try c.save()
@@ -179,7 +181,8 @@ public protocol SerialModelExecutor: ModelExecutor, SerialExecutor {}
 public final class DefaultSerialModelExecutor: SerialModelExecutor, @unchecked Sendable {
     public let modelContext: ModelContext
     private let queue: DispatchQueue
-    public init(modelContext: ModelContext) { (self.modelContext, queue) = (modelContext, modelContext.isOfMain ? .main : DispatchQueue(label: "SwiftData.ModelContext")) }
+    /// What an actor changes is saved when it says so.
+    public init(modelContext: ModelContext) { modelContext.autosaveEnabled = false; (self.modelContext, queue) = (modelContext, modelContext.isOfMain ? .main : DispatchQueue(label: "SwiftData.ModelContext")) }
     public func enqueue(_ job: consuming ExecutorJob) { let j = UnownedJob(job), e = asUnownedSerialExecutor(); queue.async { j.runSynchronously(on: e) } }
     public func asUnownedSerialExecutor() -> UnownedSerialExecutor { UnownedSerialExecutor(ordinary: self) }
 }
@@ -189,6 +192,7 @@ public protocol ModelActor: Actor {
 }
 extension ModelActor {
     public var modelContext: ModelContext { modelExecutor.modelContext }
+    public nonisolated var unownedExecutor: UnownedSerialExecutor { (modelExecutor as? any SerialModelExecutor)?.asUnownedSerialExecutor() ?? UnownedSerialExecutor() }
     public subscript<T: PersistentModel>(id: PersistentIdentifier, as t: T.Type) -> T? {
         guard let k = id._keptKey, let o = try? modelContext.core.existingObject(with: k) as? _Object else { return nil }
         return o.model as? T
