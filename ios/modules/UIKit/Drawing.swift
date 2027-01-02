@@ -22,12 +22,15 @@ extension NSAttributedString {
         guard length > 0 else { return }
         let units = Array(string.utf16)
         HeldInk.room = CGRect(origin: p, size: t.size)
+        let shorn = t.lines.last.flatMap { $0.isShorn ? $0 : nil }
+        if let shorn { list.save(); list.clip(.rect(CGRect(x: p.x + shorn.x, y: p.y - t.size.height, width: shorn.width, height: 3 * t.size.height))) }
         for (n, line) in t.lines.enumerated() where !line.range.isEmpty {
             let k = scale ?? max(1, UITraitCollection.current.displayScale), x = p.x + line.x, top = apart ? (line.top * k - 0.01).rounded(.up) / k : line.top, y = ((p.y + line.baseline - line.top + top) * k).rounded() / k
             mark(t, line, CGPoint(x: x, y: y), usual, color, into: list)
             if line.gone != nil { cut(t, line, CGPoint(x: x, y: y), usual, color, tint, into: list); continue }
             write(units, line.range, t, end: line.width, x, y, usual, color, tint, line, into: list)
         }
+        if shorn != nil { list.restore() }
     }
     /// What stands before an item of a list, which looks as its first letter does.
     @MainActor func mark(_ t: TextLines, _ line: TextLines.Line, _ p: CGPoint, _ usual: UIFont, _ color: Ink, into list: DisplayList) {
@@ -52,15 +55,19 @@ extension NSAttributedString {
         looks[.dots] = true
         // Nothing comes nearer to the dots.
         if let own = looks.removeValue(forKey: .tightened) { looks[looks[.tracking] == nil ? .kern : .tracking] = own }
-        m.append(NSAttributedString(string: "\u{2026}", attributes: looks))
+        // A letter keeps the form that it had beside one that is gone.
+        let before = Ways.joins(whole, front) && front > all.lowerBound ? 1 : 0, after = Ways.joins(whole, back) && back < end ? 1 : 0
+        m.append(NSAttributedString(string: (before == 1 ? "\u{200D}" : "") + "\u{2026}" + (after == 1 ? "\u{200D}" : ""), attributes: looks))
         if back < end { m.append(attributedSubstring(from: NSRange(location: back, length: end - back))) }
         m.removeAttribute(.paragraphStyle, range: NSRange(location: 0, length: m.length))
-        // At the start they go as the first letter did that they stand for.
-        let dots = front < back ? t.ways.map { front == all.lowerBound ? $0.levels[front] : $0.dots(for: gone, of: all) } : nil
+        // What is left goes as it did.
+        let ways = t.ways.map { $0.cut(all, gone: gone, dots: $0.dots(for: gone, of: all, in: whole), before: before, after: after) }
         // What is left of a paragraph goes as all of it did, whichever way its first word goes now.
         let start: UInt32? = t.ways.map { $0.level(ofParagraphAt: all.lowerBound) & 1 == 1 ? 2 : 1 }
-        var one = m.lines(font: usual) { way in way.dots = dots.map { (front - all.lowerBound, $0) }; if let start { way.start = start } }
-        one.take(t.advances[all.lowerBound..<front] + [front < back && TextLines.isChinese(whole[front]) ? t.advances[front] : one.advances.indices.contains(front - all.lowerBound) ? one.advances[front - all.lowerBound] : 0] + t.advances[back..<end])
+        var one = m.lines(font: usual) { way in way.ways = ways; if let start { way.start = start } }
+        let at = front - all.lowerBound + before, own = front < back && TextLines.dots(of: usual, for: whole[front]) != nil ? t.advances[front] : one.advances.indices.contains(at) ? one.advances[at] : 0
+        let wide = Array(t.advances[all.lowerBound..<front]) + (before == 1 ? [0, own] : [own]) + (after == 1 ? [0] : []) + Array(t.advances[back..<end])
+        if ways == nil { one.take(wide) } else { one = m.lines(font: usual) { way in (way.ways, way.wide) = (ways, wide); if let start { way.start = start } } }
         return (m, one)
     }
     /// Some letters of a line, as they are: `p` is where the line starts on its baseline.

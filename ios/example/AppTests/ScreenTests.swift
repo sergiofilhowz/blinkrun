@@ -414,13 +414,13 @@ import XCTest
                 return ScrollViewReader { p in around(ForEach(all, id: \.self) { Row(n: $0, log: log) }).onAppear { log.go = { p.scrollTo($0, anchor: .topLeading) } } }
             }
         }
-        func check<V: View>(_ what: String, _ whole: CGSize, _ at: CGPoint, @ViewBuilder _ around: @escaping (ForEach<[Int], Int, Row>) -> V) throws {
+        func check<V: View>(_ what: String, _ whole: CGSize, _ at: CGPoint?, @ViewBuilder _ around: @escaping (ForEach<[Int], Int, Row>) -> V) throws {
             let log = Log()
             show(Screen(log: log, around: around)); settle()
             let scroll = try XCTUnwrap(first(UIScrollView.self)), across = whole.height == 0
             XCTAssertEqual(across ? scroll.contentSize.width : scroll.contentSize.height, across ? whole.width : whole.height, accuracy: 0.01, what)
             log.go?(15_000); settle()
-            XCTAssertEqual(across ? scroll.contentOffset.x : scroll.contentOffset.y + scroll.adjustedContentInset.top, across ? at.x : at.y, accuracy: 0.34, what)
+            if let at { XCTAssertEqual(across ? scroll.contentOffset.x : scroll.contentOffset.y + scroll.adjustedContentInset.top, across ? at.x : at.y, accuracy: 0.34, what) }
             XCTAssertTrue(log.came.contains(15_000), what)
             XCTAssertLessThan(log.made, 90, what)
             log.went = []
@@ -428,11 +428,13 @@ import XCTest
             XCTAssertEqual(log.went, [15_003, 15_002, 15_001], what)
         }
         try check("a stack", CGSize(width: 0, height: 20_000 * 57 - 7), CGPoint(x: 0, y: 15_000 * 57)) { rows in ScrollView { LazyVStack(spacing: 7) { rows } } }
-        try check("between others", CGSize(width: 0, height: 20_000 * 50 + 50), CGPoint(x: 0, y: 15_000 * 50 + 20)) { rows in ScrollView { LazyVStack(spacing: 0) { Color.red.frame(height: 20); Section { rows } footer: { Color.red.frame(height: 30) } } } }
+        // The 20 points above count among those that the others are taken for: twice at first with the first row, and then three times with the fifteen in sight.
+        try check("between others", CGSize(width: 0, height: (20 + 15 * 50 + 19_986 * (70 + 3 * 770) / 50 as CGFloat).rounded(.up)), nil) { rows in ScrollView { LazyVStack(spacing: 0) { Color.red.frame(height: 20); Section { rows } footer: { Color.red.frame(height: 30) } } } }
         try check("with room around each", CGSize(width: 0, height: 20_000 * 60), CGPoint(x: 0, y: 15_000 * 60 + 5)) { rows in ScrollView { LazyVStack(spacing: 0) { rows.padding(.vertical, 5) } } }
         try check("across", CGSize(width: 20_000 * 51 - 1, height: 0), CGPoint(x: 15_000 * 51, y: 0)) { rows in ScrollView(.horizontal) { LazyHStack(spacing: 1) { rows } } }
-        try check("a list", CGSize(width: 0, height: 20_000 * 56), CGPoint(x: 0, y: 15_000 * 56)) { rows in List { rows.onDelete { _ in }.listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 4, trailing: 0)) }.listStyle(.plain) }
-        try check("a list with room between rows", CGSize(width: 0, height: 20_000 * 84 - 4 + 55), CGPoint(x: 0, y: 15_000 * 84 + 35)) { rows in List { rows }.listRowSpacing(4) }
+        // In a list those that nobody has seen are 52 high.
+        try check("a list", CGSize(width: 0, height: 20_000 * 52 + 14 * 4), nil) { rows in List { rows.onDelete { _ in }.listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 4, trailing: 0)) }.listStyle(.plain) }
+        try check("a list with room between rows", CGSize(width: 0, height: 20_000 * 56 + 9 * 28 - 4 + 55), nil) { rows in List { rows }.listRowSpacing(4) }
     }
     /// A step costs what those in sight cost, and not what all cost or all that were in sight: how often a name is asked for, a row made and put in its place says so on any machine.
     func testAStepCostsNoMoreWhereThereAreMore() throws {

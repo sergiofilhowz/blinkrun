@@ -99,6 +99,11 @@ extension NSObjectProtocol {
     @MainActor @preconcurrency public static var isGuidedAccessEnabled: Bool { false }
     @MainActor @preconcurrency public static func focusedElement(using: AssistiveTechnologyIdentifier?) -> Any? { nil }
     @MainActor @preconcurrency public static func convertToScreenCoordinates(_ r: CGRect, in view: UIView) -> CGRect { view.convert(r, to: UIScreen.main.coordinateSpace) }
+    @MainActor @preconcurrency public static func convertToScreenCoordinates(_ p: UIBezierPath, in view: UIView) -> UIBezierPath {
+        let o = view.convert(CGPoint.zero, to: UIScreen.main.coordinateSpace), x = view.convert(CGPoint(x: 1, y: 0), to: UIScreen.main.coordinateSpace), y = view.convert(CGPoint(x: 0, y: 1), to: UIScreen.main.coordinateSpace), to = p.copy() as! UIBezierPath
+        to.apply(CGAffineTransform(a: x.x - o.x, b: x.y - o.y, c: y.x - o.x, d: y.y - o.y, tx: o.x, ty: o.y))
+        return to
+    }
     @_foreign public nonisolated struct AssistiveTechnologyIdentifier: Hashable, Sendable { public let rawValue: String; public static let notificationVoiceOver = Self(rawValue: "UIAccessibilityNotificationVoiceOverIdentifier") }
     public nonisolated static let voiceOverStatusDidChangeNotification = Foundation.Notification.Name("UIAccessibilityVoiceOverStatusDidChangeNotification"), reduceMotionStatusDidChangeNotification = Foundation.Notification.Name("UIAccessibilityReduceMotionStatusDidChangeNotification")
     public nonisolated static let elementFocusedNotification = Foundation.Notification.Name("UIAccessibilityElementFocusedNotification"), announcementDidFinishNotification = Foundation.Notification.Name("UIAccessibilityAnnouncementDidFinishNotification"), boldTextStatusDidChangeNotification = Foundation.Notification.Name("UIAccessibilityBoldTextStatusDidChangeNotification")
@@ -106,6 +111,8 @@ extension NSObjectProtocol {
 }
 extension NSAttributedString.Key {
     public nonisolated static let accessibilitySpeechQueueAnnouncement = Self(rawValue: "UIAccessibilitySpeechAttributeQueueAnnouncement"), accessibilitySpeechLanguage = Self(rawValue: "UIAccessibilitySpeechAttributeLanguage"), accessibilitySpeechPunctuation = Self(rawValue: "UIAccessibilitySpeechAttributePunctuation"), accessibilitySpeechAnnouncementPriority = Self(rawValue: "UIAccessibilitySpeechAttributeAnnouncementPriority")
+    public nonisolated static let accessibilitySpeechPitch = Self(rawValue: "UIAccessibilitySpeechAttributePitch"), accessibilitySpeechIPANotation = Self(rawValue: "UIAccessibilitySpeechAttributeIPANotation"), accessibilitySpeechSpellOut = Self(rawValue: "UIAccessibilitySpeechAttributeSpellOut")
+    public nonisolated static let accessibilityTextHeadingLevel = Self(rawValue: "UIAccessibilityTextAttributeHeadingLevel"), accessibilityTextCustom = Self(rawValue: "UIAccessibilityTextAttributeCustom"), accessibilityTextualContext = Self(rawValue: "UIAccessibilityTextAttributeContext")
 }
 
 @_foreign public nonisolated struct UIAccessibilityTextualContext: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let wordProcessing = Self(rawValue: "wordProcessing"), narrative = Self(rawValue: "narrative"), messaging = Self(rawValue: "messaging"), spreadsheet = Self(rawValue: "spreadsheet"), fileSystem = Self(rawValue: "fileSystem"), sourceCode = Self(rawValue: "sourceCode"), console = Self(rawValue: "console") }

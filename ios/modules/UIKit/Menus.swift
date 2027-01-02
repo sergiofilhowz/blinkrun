@@ -47,6 +47,7 @@ import CoreGraphics
         away?.away = true
         (s.who, s.gone, s.fixed, s.margin) = (who, gone, fixed, margin)
         now = s
+        Shells.hasEffects = true
         w.addSubview(s)
         s.layoutIfNeeded()
         s.comes(out: away)

@@ -2,6 +2,8 @@ import Foundation
 @_spi(Modules) import QuartzCore
 
 // What can be tapped in a text that is only read: links, pictures, and words that the app has marked.
+// A guess from Apple's documentation until it is measured: what is in a link's menu and how it looks, the order in which a
+// delegate with the older methods and the newer ones is asked, and that nothing of it is there in a text that is written in.
 
 @_foreign public nonisolated enum UITextItemInteraction: Int, Sendable { case invokeDefaultAction, presentActions, preview }
 @MainActor @preconcurrency public final class UITextItem: NSObject {

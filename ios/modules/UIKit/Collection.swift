@@ -866,7 +866,7 @@ import CoreGraphics
         let keys = shown.keys.filter { !$0.isPlate }.sorted(by: order)
         keys.first.map { plate($0.path.section) }
         // What blurs at the top of the screen, and at the bottom.
-        if adjustedContentInset.top > 0 { all += [AskedPiece(self, .other, bounds, in: [AskedPiece(self, .other, CGRect(x: 0, y: bounds.minY, width: bounds.width, height: adjustedContentInset.top + 40), in: [])]), AskedPiece(self, .other, bounds, in: [])] }
+        if !Asked.isDeep, adjustedContentInset.top > 0 { all += [AskedPiece(self, .other, bounds, in: [AskedPiece(self, .other, CGRect(x: 0, y: bounds.minY, width: bounds.width, height: adjustedContentInset.top + 40), in: [])]), AskedPiece(self, .other, bounds, in: [])] }
         for k in keys {
             plate(k.path.section)
             let v = shown[k]!
@@ -886,13 +886,15 @@ extension UICollectionView: Laden, DropPlaces {
     func cargoTold(_ s: Dragging, begins: Bool) {
         guard let d = dragDelegate else { return }
         if !begins { return d.collectionView(self, dragSessionDidEnd: s) }
+        s.isRestrictedToDraggingApplication = d.collectionView(self, dragSessionIsRestrictedToDraggingApplication: s)
+        s.allowsMoveOperation = d.collectionView(self, dragSessionAllowsMoveOperation: s)
         d.collectionView(self, dragSessionWillBegin: s)
-        (s.allowsMoveOperation, s.isRestrictedToDraggingApplication) = (d.collectionView(self, dragSessionAllowsMoveOperation: s), d.collectionView(self, dragSessionIsRestrictedToDraggingApplication: s))
     }
     func cargoState(_ i: IndexPath, _ on: Int) { cellForItem(at: i)?.dragStateDidChange(.init(rawValue: on)!) }
     var rowMenus: RowMenus { menus }
     func cargoMoves(_ i: IndexPath) -> Bool { canMove(i) }
     var isDock: Bool { dropDelegate != nil }
+    var sorts: Bool { false }
     func dropPlaces(at p: CGPoint) -> [any DropPlace] { dropDelegate != nil || dock.from != nil ? [dock] : [] }
     func dockMay(_ s: Dragging) -> Bool { dropDelegate?.collectionView(self, canHandle: s) == true }
     func dockTold(_ s: Dragging, _ e: Dock.Event) {
@@ -994,13 +996,14 @@ extension UICollectionView: Menued {
     func rowMenu(_ c: UIContextMenuConfiguration, tapped a: MenuMoves) { delegate?.collectionView(self, willPerformPreviewActionForMenuWith: c, animator: a) }
     func rowMenu(_ c: UIContextMenuConfiguration, comes: Bool, _ a: MenuMoves) { if comes { delegate?.collectionView(self, willDisplayContextMenu: c, animator: a) } else { delegate?.collectionView(self, willEndContextMenuInteraction: c, animator: a) } }
     func rowMoves(_ i: IndexPath, at p: CGPoint) -> Bool { guard sides?.open == nil, let c = cellForItem(at: i) as? UICollectionViewListCell, c.handlePlace?.contains(convert(p, to: c)) == true else { return false }; return canMove(i) }
-    func rowGoal(_ from: IndexPath, over p: CGPoint, now: IndexPath) -> IndexPath {
-        if (cellForItem(at: carried?.now ?? from) as? UICollectionViewListCell)?.row == nil { return goal(from, now, plan.targetIndexPath(forInteractivelyMovingItem: now, withPosition: p)) }
+    func rowFinds(_ from: IndexPath, over p: CGPoint, now: IndexPath) -> IndexPath {
+        if (cellForItem(at: carried?.now ?? from) as? UICollectionViewListCell)?.row == nil { return plan.targetIndexPath(forInteractivelyMovingItem: now, withPosition: p) }
         // The place whose middle is nearest
         let all = (collectionViewLayout.layoutAttributesForElements(in: bounds) ?? []).filter { $0.representedElementCategory == .cell }
         guard let best = all.min(by: { abs($0.center.y - p.y) < abs($1.center.y - p.y) })?.indexPath else { return now }
-        return goal(from, now, best)
+        return best
     }
+    func rowAsks(_ from: IndexPath, _ best: IndexPath, now: IndexPath) -> IndexPath { goal(from, now, best) }
     func rowsPart(_ from: IndexPath, to: IndexPath) {
         if carried == nil { guard take(from) else { return } }
         part(to: to)

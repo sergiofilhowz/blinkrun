@@ -59,6 +59,8 @@ final class AskedPiece: UIAccessibilityElement {
 @_spi(Modules) public enum Asked {
     /// A test asks, not somebody who hears the screen: what things are in is told too.
     @MainActor public static var isOn = false
+    /// Another process asks, which finds all that Apple's puts around the things of an app too, though nobody sees or hears it.
+    @MainActor public static var isDeep = false
     /// What lies under a menu or a sheet, or beside what takes all of one's attention, is told too. Whoever looks for an element finds it there;
     /// only a snapshot is without it.
     @MainActor static var seesBelow = false
@@ -76,7 +78,7 @@ final class AskedPiece: UIAccessibilityElement {
     var kind = Kind.other, identifier = "", label = "", title = "", value: String?, placeholder: String?, frame = CGRect.zero, isEnabled = true, isSelected = false, hasFocus = false, isTurned = false, kids: [Thing] = []
     /// Where its window begins.
     private var corner = CGPoint.zero
-    private init(_ w: NSObject) { who = w }
+    init(_ w: NSObject) { who = w }
 
     /// Those of a window are found in it, and told by where they are on the screen.
     private static func all(_ w: UIWindow) -> [Thing] { of(w, true).map { $0.moved(w.frame.origin) } }
@@ -98,22 +100,16 @@ final class AskedPiece: UIAccessibilityElement {
         t.label = info.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? info.object(forInfoDictionaryKey: "CFBundleName") as? String ?? ""
         // What the app has over the keys is in a window of its own before theirs, which is there without it too.
         func over() -> Thing { let w = Thing(UIApplication.shared); (w.kind, w.frame) = (.window, t.frame); w.kids = Keyboard.over.map { of($0, true) } ?? []; return w }
-        t.kids = UIWindow.seen.filter { !($0 is Board.Pane) }.flatMap { ($0 === Keyboard.window && !$0.isHidden ? [over()] : []) + all($0) }
+        let seen = UIWindow.seen.filter { !($0 is Board.Pane) }
+        if Asked.isDeep {
+            t.kids = seen.filter { $0 !== Keyboard.window }.flatMap { all($0) } + (Shells.hasEffects ? [Shells.effects(t.frame)] : []) + seen.filter { $0 === Keyboard.window }.flatMap { all($0) }
+            return t.deepened()
+        }
+        t.kids = seen.flatMap { ($0 === Keyboard.window && !$0.isHidden ? [over()] : []) + all($0) }
         // What points at something comes with a window of its own, which has nothing, and so does a menu.
         if Menus.now?.isWhole == true { let w = Thing(UIApplication.shared), a = Thing(UIApplication.shared), b = Thing(UIApplication.shared); (w.kind, w.frame, a.frame, b.frame, a.kids, w.kids) = (.window, t.frame, t.frame, t.frame, [b], [a]); t.kids.append(w) }
         if UIWindow.seen.contains(where: { $0.subviews.contains { ($0 as? Stage)?.points == true } }) { let w = Thing(UIApplication.shared); (w.kind, w.frame) = (.window, t.frame); t.kids.append(w) }
         return t
-    }
-    /// As another process finds it: between a window and what fills it UIKit has two views, and SwiftUI one more.
-    func deepened() -> Thing {
-        for w in kids where w.kind == .window {
-            guard let fills = (w.who as? UIWindow)?.rootViewController?.viewIfLoaded else { continue }
-            w.kids = w.kids.map { k in
-                guard k.who === fills else { return k }
-                return (0..<(fills is any AskedHost ? 3 : 2)).reduce(k) { t, _ in let o = Thing(fills); (o.frame, o.kids) = (w.frame, [t]); return o }
-            }
-        }
-        return self
     }
     /// A row by itself, in its own room
     static func told(of c: UITableViewCell) -> Thing {
@@ -148,7 +144,7 @@ final class AskedPiece: UIAccessibilityElement {
     private static func answer(_ title: String) -> String { Board.service.map { $0 + (title == "Don’t Allow" ? "-deny-button" : "-allow-button") } ?? title }
     private static func isGone(_ o: NSObject) -> Bool { o.accessibilityElementsHidden || (o as? UIView).map { $0.isHidden || $0.alpha < 0.01 } == true }
     /// It, or what is in it where it is nothing by itself.
-    private static func of(_ o: NSObject, _ enabled: Bool) -> [Thing] {
+    static func of(_ o: NSObject, _ enabled: Bool) -> [Thing] {
         if let r = o as? FarRow { return [r.now(isNext: r.isNext)] }
         guard !isGone(o) else { return [] }
         let t = Thing(o), view = o as? UIView, part = (o as? UIResponder)?.part, traits = o.accessibilityTraits, reads = o.isAccessibilityElement
@@ -183,7 +179,10 @@ final class AskedPiece: UIAccessibilityElement {
         t.isTurned = part?.isTurned ?? (view?.effectiveUserInterfaceLayoutDirection == .rightToLeft)
         if part?.byPlace ?? (view.map(isPlain) == true && !t.kids.contains { [.navigationBar, .tabBar, .toolbar].contains($0.kind) }) { sort(&t.kids, line: t.kind == .navigationBar ? 21 : view is UITableViewCell ? .infinity : 8); if part != nil, t.kids.contains(where: { $0.kind == .pageIndicator }) { t.kids = t.kids.filter { $0.kind != .pageIndicator } + t.kids.filter { $0.kind == .pageIndicator } } }
         if let by = part?.aside, by != 0 { t.kids.forEach { $0.move(by) } }
-        if let s = view as? UIScrollView, t.kind != .pickerWheel { t.bars(s) }
+        if let s = view as? UIScrollView, t.kind != .pickerWheel {
+            if Asked.isDeep, !(s is UITableView || s is UITextView) { t.fades(s) }
+            t.bars(s)
+        }
         if let after = part?.after { t.kids += after.flatMap { of($0, t.isEnabled) } }
         return [t]
     }
@@ -197,13 +196,14 @@ final class AskedPiece: UIAccessibilityElement {
     private func move(_ by: CGFloat) { frame.origin.x += by; kids.forEach { $0.move(by) } }
     /// From the top to the bottom, and those of a line from one side to the other. A row of a table is one line, whatever it has over each other; one of SwiftUI's isn't.
     private static func sort(_ all: inout [Thing], line: CGFloat) {
+        all.sort { goes($0, before: $1, line: line) }
+    }
+    static func goes(_ a: Thing, before b: Thing, line: CGFloat) -> Bool {
         // What scrolls begins where nothing covers it.
         func top(_ t: Thing) -> CGFloat { t.frame.minY + max(0, (t.who as? UIScrollView)?.adjustedContentInset.top ?? 0) }
-        all.sort { a, b in
-            let over = top(a) - top(b), aside = a.isTurned && b.isTurned ? b.frame.minX - a.frame.minX : a.frame.minX - b.frame.minX
-            // Of two that begin at one place, the lower one in height comes first, but not in a row.
-            return abs(over) >= line ? over < 0 : abs(aside) > 0.34 ? aside < 0 : abs(over) > 0.01 ? over < 0 : line < .infinity && a.frame.height < b.frame.height - 0.01
-        }
+        let over = top(a) - top(b), aside = a.isTurned && b.isTurned ? b.frame.minX - a.frame.minX : a.frame.minX - b.frame.minX
+        // Of two that begin at one place, the lower one in height comes first, but not in a row.
+        return abs(over) >= line ? over < 0 : abs(aside) > 0.34 ? aside < 0 : abs(over) > 0.01 ? over < 0 : line < .infinity && a.frame.height < b.frame.height - 0.01
     }
     private static func kind(_ v: UIView?, _ traits: UIAccessibilityTraits, _ reads: Bool) -> Kind {
         switch v {
@@ -274,7 +274,18 @@ final class AskedPiece: UIAccessibilityElement {
     // MARK: For who asks
 
     private var own: UIView? { who as? UIView ?? (who as? UIAccessibilityElement)?.accessibilityContainer as? UIView }
-    private var sizes: UITraitCollection { own?.traitCollection ?? UIScreen.main.traitCollection }
+    /// How much room there is, which only a view knows: nothing that SwiftUI tells of without having a view for it, and no row of its lists.
+    private func sizes(inRow: Bool) -> Int {
+        let isView: Bool = switch kind {
+        case .application, .key, .pickerWheel, .map: false
+        case .cell: who is UIView
+        case .window, .sheet, .alert, .keyboard, .navigationBar, .tabBar, .toolbar, .table, .collectionView, .pageIndicator, .picker, .searchField, .scrollView, .textField, .secureTextField, .datePicker, .textView, .stepper, .slider: true
+        default: who is UIView || who is AskedPiece || kind == .other && !inRow && !who.isAccessibilityElement
+        }
+        guard isView else { return 0 }
+        let t = own?.traitCollection ?? UIScreen.main.traitCollection
+        return t.horizontalSizeClass.rawValue * 10 + t.verticalSizeClass.rawValue
+    }
     /// What lies over it and waits for an answer: whose it is, its name, and the answer that only makes it go, by its identifier where it has one.
     var over: String {
         func words(_ whose: String, _ q: UIAlertController, _ id: String) -> String { let a = q.leaves, t = a?.title ?? ""; return [whose, id, q.title ?? "", whose == "board" ? Self.answer(t) : t, a?.style == .cancel ? "no" : ""].joined(separator: "\u{1F}") }
@@ -285,14 +296,14 @@ final class AskedPiece: UIAccessibilityElement {
         }
         return ""
     }
-    func write(_ depth: Int, _ out: inout [UInt8], _ all: inout [Thing]) {
+    func write(_ depth: Int, _ out: inout [UInt8], _ all: inout [Thing], inRow: Bool = false) {
         all.append(self)
         func n(_ v: CGFloat) -> String { "\(Double(v))" }
         let marks = (isEnabled ? 1 : 0) | (isSelected ? 2 : 0) | (hasFocus ? 4 : 0)
-        let words = ["\(depth)", "\(kind.rawValue)", "\(marks)", n(frame.minX), n(frame.minY), n(frame.width), n(frame.height), identifier, label, title, value.map { "s" + $0 } ?? "", placeholder.map { "s" + $0 } ?? "", "\(sizes.horizontalSizeClass.rawValue * 10 + sizes.verticalSizeClass.rawValue)"]
+        let words = ["\(depth)", "\(kind.rawValue)", "\(marks)", n(frame.minX), n(frame.minY), n(frame.width), n(frame.height), identifier, label, title, value.map { "s" + $0 } ?? "", placeholder.map { "s" + $0 } ?? "", "\(sizes(inRow: inRow))"]
         out += Array(words.joined(separator: "\u{1F}").utf8)
         out.append(0x1E)
-        for k in kids { k.write(depth + 1, &out, &all) }
+        for k in kids { k.write(depth + 1, &out, &all, inRow: inRow || kind == .cell) }
     }
     /// Where a finger would be on it: its middle, or what shows of it.
     func hit() -> CGPoint? {

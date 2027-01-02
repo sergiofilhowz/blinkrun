@@ -191,9 +191,16 @@ enum Letters {
         ayHtGK8ZrxmBKUAfQD8AAAAAAAB4EngSeBIAAJsjjyOPIwAAQB9AH68ZAAAAAAAApTV6EhcPFw8AAAAAAAAAAAAAAABvYSB/YBHJHzIuAAAAAAAAehJFF0UXAAAAAAAAAAAAAAAAAAAAAPsTbggAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\
 
         """)
-    /// By size: the part of the way from small letters to large ones, and what comes to every width, in 2048ths.
-    static let systemSizes: [(size: CGFloat, large: CGFloat, more: CGFloat)] = [(6, 0, 134), (8, 0, 104), (9, 0, 90), (10, 0, 76), (11, 0, 64), (12, 0, 52), (13, 0, 40), (14, 0, 30), (15, 0, 20), (16, 0, 12), (17, 0, 0), (18, 0.0455, -1.64), (19, 0.0909, -3.27), (20, 0.2363, -12.91), (21, 0.3818, -13.55), (22, 0.5273, -14.18), (23, 0.6727, -10.82), (24, 0.8182, -7.45), (25, 0.8636, -6.09), (26, 0.9091, -3.73), (27, 0.9545, -2.36), (28, 1, 0), (30, 1, -1), (32, 1, -2), (34, 1, -5), (36, 1, -7), (40, 1, -9), (44, 1, -11), (48, 1, -13), (60, 1, -19), (72, 1, -25), (80, 1, -28), (96, 1, -28), (120, 1, -28)]
-    static let serifSizes: [(size: CGFloat, large: CGFloat, more: CGFloat)] = [(11, 0, 38.97), (13, 0, 23.98), (15, 0, 11.98), (17, 0, 0), (20, 0.3103, -7.04), (24, 0.6555, -3.51), (28, 1, 0), (34, 1, -12.95), (48, 1, -35.98)]
-    static let roundedSizes: [(size: CGFloat, large: CGFloat, more: CGFloat)] = [(11, 1, 76), (13, 1, 52), (15, 1, 32), (17, 1, 17), (20, 1, 9), (24, 1, 2), (28, 1, -2), (34, 1, -5), (48, 1, -13)]
+    /// By size: the part of the way from small letters to large ones, what comes to every width with that, and what comes to it for the size alone, which is a whole
+    /// number of 2048ths: nothing past it counts.
+    static let systemSizes: [(size: CGFloat, large: CGFloat, more: CGFloat, track: CGFloat)] = [(6, 0, 0, 134.45), (8, 0, 0, 104.55), (10, 0, 0, 76.4), (13, 0, 0, 40.55), (15, 0, 0, 20.5), (16, 0, 0, 12.5), (17, 0, 0, 0), (19, 0.0909, 0.7273, -4.25), (20, 0.2364, 5.0909, -18.05), (22, 0.5273, 13.8182, -28.15), (23, 0.6727, 18.1818, -29.1), (24, 0.8182, 22.5455, -30.85), (28, 1, 24, -24.95), (32, 1, 24, -26.85), (36, 1, 24, -31.98), (40, 1, 24, -33.8), (44, 1, 24, -35.5), (48, 1, 24, -37.5), (60, 1, 24, -43.5), (72, 1, 24, -49.5), (80, 1, 24, -52.5)]
+    static let serifSizes: [(size: CGFloat, large: CGFloat, more: CGFloat, track: CGFloat)] = [(10, -0.5179, -8.2864, 39.5), (12, -0.5179, -8.2864, 20.15), (17, 0, 0, 0), (20, 0.3103, 4.9648, -12.1), (28, 1, 16, -16.04), (33, 1.431, 22.896, -18.5), (34, 1.5172, 24.2752, -19.45), (48, 2.7241, 43.5856, -19.45)]
+    static let roundedSizes: [(size: CGFloat, large: CGFloat, more: CGFloat, track: CGFloat)] = [(10, 1, 17, 71.5), (13, 1, 17, 35.5), (15, 1, 17, 15.5), (17, 1, 17, -0.7), (22, 1, 17, -14), (29, 1, 17, -20.5), (34, 1, 17, -22.65), (48, 1, 17, -30.5)]
+    /// How much of the large letters there is at a size, and what comes to each width.
+    static func placed(_ size: CGFloat, _ all: [(size: CGFloat, large: CGFloat, more: CGFloat, track: CGFloat)]) -> (large: CGFloat, more: CGFloat) {
+        guard let i = all.firstIndex(where: { $0.size >= size }), i > 0 else { let one = size > all[0].size ? all[all.count - 1] : all[0]; return (one.large, one.more + one.track.rounded(.towardZero)) }
+        let (a, b) = (all[i - 1], all[i]), part = (size - a.size) / (b.size - a.size)
+        return (a.large + (b.large - a.large) * part, a.more + (b.more - a.more) * part + (a.track + (b.track - a.track) * part).rounded(.towardZero))
+    }
     static func numbers(_ text: String) -> [UInt16] { let d = [UInt8](Data(base64Encoded: text)!); return stride(from: 0, to: d.count, by: 2).map { UInt16(d[$0]) | UInt16(d[$0 + 1]) << 8 } }
 }
