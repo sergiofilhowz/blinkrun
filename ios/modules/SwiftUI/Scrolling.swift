@@ -58,7 +58,8 @@ final class HostingScrollView: UIScrollView {
     override func fading(at e: UIRectEdge) -> Bool? { switch node?.env.edges[e == .top ? .top : .bottom] { case .hard: true; case .hidden: false; default: nil } }
     override var contentTop: CGFloat { -contentOffset.y - aside.top }
     override var isAcross: Bool { (node as? any Scrolls)?.axes_ == .horizontal }
-    override var isOverRow: Bool { node?.ups().contains { ($0 as? any Tabbed)?.hasRow == true } == true || super.isOverRow }
+    override var isOverTabs: Bool { node?.ups().contains { ($0 as? any Tabbed)?.hasRow == true } == true || super.isOverTabs }
+    override var isOverRow: Bool { isOverTabs || super.isOverRow }
     /// The part of them at the sides that it doesn't scroll to. An app never hears of it.
     var aside = UIEdgeInsets.zero
     /// How high the title is that goes with what is in it. That room is no more once the title is gone.

@@ -12,8 +12,11 @@ import CoreGraphics
 /// The glass under it. It is no larger than that.
 final class TabAccessoryPlate: UIView {
     private let cut = UIView()
+    /// The app's own
+    let content: UIView
     var stands = UITabAccessory.Environment.regular { didSet { if stands != oldValue { traitOverrides.tabAccessoryEnvironment = stands } } }
     init(_ v: UIView) {
+        content = v
         super.init(frame: .zero)
         traitOverrides.tabAccessoryEnvironment = stands
         cut.clipsToBounds = true

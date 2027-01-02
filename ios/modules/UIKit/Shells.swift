@@ -29,6 +29,14 @@ extension Thing {
         }
         return self
     }
+    /// What a selection is taken by at either end is in a text that somebody writes in, at its beginning as long as nothing is selected.
+    static func grips(_ v: UITextView) -> Thing {
+        func one(_ r: CGRect, _ name: String = "", _ inside: [Thing] = []) -> Thing { let o = Thing(v); (o.frame, o.identifier, o.kids) = (r, name, inside); return o }
+        let p = v.convert(CGPoint.zero, to: nil), none = CGRect(origin: p, size: .zero)
+        return one(none, "_UITextSelectionRangeAdjustmentContainerView", (0..<2).map { _ in
+            one(none, "com.apple.text.grabber.leading", [one(CGRect(x: p.x - 7.25, y: p.y - 13.5, width: 16.5, height: 16.5)), one(CGRect(x: p.x, y: p.y, width: 2, height: 0))])
+        })
+    }
     private func find(_ k: Kind) -> Bool { kind == k || kids.contains { $0.find(k) } }
 }
 /// The views that the system's own glass and rows are made of. `Box` makes one, of its place and what is in it.
@@ -96,6 +104,10 @@ extension UIScrollView {
             let more: CGFloat = isOverRow ? 10 : 0, f = CGRect(x: 0, y: r.height - i.bottom - more - 40, width: r.width, height: keys > 0 ? low + more + 80 : i.bottom + more + 40)
             all.append(f)
             if fading(at: .bottom) ?? (isAcross || contentSize.height - contentOffset.y > r.height - i.bottom + 0.5) { seen.append(f) }
+        } else if keys > 0, isOverTabs, let window {
+            // Of tabs that are under the keys it is what would be over them, from the keys' side: it begins where that of the keys ends.
+            let from = Keyboard.top(in: window) + 40 - place.minY, to = window.bounds.height - safe.bottom - BarSize.tabs - 50 - place.minY
+            if to > from { let f = CGRect(x: 0, y: from, width: r.width, height: to - from); all.append(f); seen.append(f) }
         }
         return (all, seen)
     }
