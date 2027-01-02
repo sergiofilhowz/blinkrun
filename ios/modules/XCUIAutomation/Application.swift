@@ -93,6 +93,7 @@ import XCTest
     public func open(_ url: URL) { _step("Open \(name) with URL \(url.absoluteString)") { _step("Launch \(name)") { start(opens: url) } } }
     fileprivate func take(_ url: URL) { if talk == nil { start(opens: url) } else { if isOwn { Self.isLeft = false }; _ = talk?.ask("open \(url.absoluteString)"); settle() } }
     /// What this process has used, for a metric
+    var process: pid_t { talk?.pid ?? 0 }
     fileprivate var used: _Used { talk.map { _Used.now(of: $0.pid) } ?? _Used() }
     /// Notifications for all of the phone go from a test to the apps that are open and back, and what they say of how long things took.
     private static func listen() {

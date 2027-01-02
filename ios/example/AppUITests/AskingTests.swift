@@ -193,6 +193,15 @@ final class AuditTests: XCTestCase {
         XCTAssertEqual(try found(.textClipped), ["No room for more: Text clipped"])
         XCTAssertEqual(try found(.dynamicType), ["Stays: Dynamic Type font sizes are unsupported"])
     }
+    /// Names that are none, and what has none; rows that grow with their words cut nothing.
+    func testNames() throws {
+        app.launchArguments = ["-screen", "named"]
+        app.launch()
+        XCTAssertEqual(try found(.trait), ["Save button: Label duplicates traits"])
+        XCTAssertEqual(try found(.sufficientElementDescription), [": Element has no description", "IMG_1234: Label not human-readable", "www.apple.com: Label not human-readable"])
+        XCTAssertEqual(try found(.hitRegion), ["Dot: Hit area is too small", "Tiny: Hit area is too small"])
+        XCTAssertFalse(try found(.textClipped).contains { $0.hasPrefix("Row") })
+    }
     /// The app has its own letters again after that.
     func testAllOfThem() throws {
         let app = XCUIApplication()

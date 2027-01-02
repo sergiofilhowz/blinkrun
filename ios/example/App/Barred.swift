@@ -30,6 +30,7 @@ struct BarredView: View {
         case "floats": Floating().ignoresSafeArea()
         case "prompted": Prompted().ignoresSafeArea()
         case "suggested": Suggested().ignoresSafeArea()
+        case "answered": Answered()
         case "labelled": VStack { PasteButton(payloadType: String.self) { _ in }; RenameButton(); Button("Ready", systemImage: "star") {}; ShareLink(item: "x") }
         case "pages":
             VStack(spacing: 0) {
@@ -72,6 +73,26 @@ private struct OverAPlace: UIViewControllerRepresentable {
     func updateUIViewController(_ c: Shown, context: Context) {}
 }
 /// What the system suggests by itself for a view that can do some things, with no delegate; and a stepper as wide as the screen.
+private struct Answered: View {
+    @State private var told = "nothing"
+    private func ask(_ title: String, _ all: [(String, UIAlertAction.Style)]) {
+        let a = UIAlertController(title: title, message: nil, preferredStyle: .alert)
+        for (t, s) in all { a.addAction(UIAlertAction(title: t, style: s) { _ in told = t }) }
+        a.preferredAction = a.actions.first
+        let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene
+        scene?.keyWindow?.rootViewController?.present(a, animated: true)
+    }
+    var body: some View {
+        VStack(spacing: 8) {
+            Text("Told \(told)").accessibilityIdentifier("told")
+            Button("Two") { ask("Two", [("First", .default), ("Last", .default)]) }
+            Button("Destroys") { ask("Destroys", [("Delete", .destructive), ("Keep", .default)]) }
+            Button("None") { ask("None", []) }
+            Button("Nowhere") { told = "nowhere" }.frame(width: 0, height: 0).clipped()
+            Button("Outside") { told = "outside" }.offset(x: 600)
+        }
+    }
+}
 private struct Suggested: UIViewControllerRepresentable {
     final class Able: UIView {
         let said = UILabel()

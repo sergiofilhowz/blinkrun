@@ -226,7 +226,7 @@ final class AskedPiece: UIAccessibilityElement {
     private static func kind(_ v: UIView?, _ traits: UIAccessibilityTraits, _ reads: Bool) -> Kind {
         switch v {
         case is UIWindow: return .window
-        case is UILabel: return .staticText
+        case let l as UILabel: return l.isPressed ? .button : .staticText
         case is UIImageView: return .image
         case let f as UITextField: return f.isSecureTextEntry ? .secureTextField : .textField
         case let a as UITextView: return a.isField ? .textField : .textView

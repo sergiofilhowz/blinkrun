@@ -8,7 +8,7 @@ import Foundation
     public init(rawValue: UInt64) { self.rawValue = rawValue }
     public static let contrast = Self(rawValue: 1), elementDetection = Self(rawValue: 1 << 1), hitRegion = Self(rawValue: 1 << 2), sufficientElementDescription = Self(rawValue: 1 << 3)
     public static let dynamicType = Self(rawValue: 1 << 16), textClipped = Self(rawValue: 1 << 17), trait = Self(rawValue: 1 << 18)
-    public static let action = Self(rawValue: 1 << 32), parentChild = Self(rawValue: 1 << 33), all = Self(rawValue: ~0)
+    public static let all = Self(rawValue: ~0)
 }
 @MainActor @preconcurrency public final class XCUIAccessibilityAuditIssue: NSObject {
     public let element: XCUIElement?, compactDescription: String, detailedDescription: String, auditType: XCUIAccessibilityAuditType

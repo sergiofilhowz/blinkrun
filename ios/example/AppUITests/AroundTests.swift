@@ -241,6 +241,35 @@ final class AroundTests: XCTestCase {
         XCTAssertEqual(app.buttons["Paste"].frame.height, 34.3, accuracy: 0.1)
         XCTAssertEqual(app.buttons["Paste"].children(matching: .any).count, 0)
     }
+    /// An alert in the way of a test that says nothing of it is answered by its last usual button, whichever the app prefers; one without buttons stays.
+    func testAnAlertInTheWay() {
+        barred("answered")
+        let told = app.staticTexts["told"]
+        for (name, answer) in [("Two", "Last"), ("Destroys", "Keep")] {
+            app.buttons[name].tap()
+            XCTAssertTrue(app.alerts[name].waitForExistence(timeout: 2))
+            told.tap()
+            XCTAssertEqual(told.label, "Told \(answer)")
+            XCTAssertEqual(app.alerts.count, 0)
+        }
+        app.buttons["None"].tap()
+        XCTAssertTrue(app.alerts["None"].waitForExistence(timeout: 2))
+        told.tap()
+        XCTAssertEqual(app.alerts.count, 1)
+    }
+    /// What has no place on the screen, and can't be brought there, can't be touched.
+    func testATapOnWhatIsNowhere() {
+        barred("answered")
+        continueAfterFailure = true
+        for name in ["Nowhere", "Outside"] {
+            let one = app.buttons[name], o = XCTExpectedFailure.Options()
+            XCTAssertTrue(one.exists)
+            XCTAssertFalse(one.isHittable)
+            o.issueMatcher = { $0.compactDescription.contains("scroll to visible (by AX action) Button") }
+            XCTExpectFailure("as nobody can", options: o) { one.tap() }
+        }
+        XCTAssertEqual(app.staticTexts["told"].label, "Told nothing")
+    }
     /// Each of a stepper's buttons has half of it, however wide it is.
     func testAWideStepperIsHalfAndHalf() {
         barred("suggested")

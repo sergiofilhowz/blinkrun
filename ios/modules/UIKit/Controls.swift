@@ -281,6 +281,8 @@ private extension UIButton.ButtonType {
 }
 @MainActor @preconcurrency open class UISwitch: UIControl {
     public override init(frame: CGRect) { super.init(frame: CGRect(origin: frame.origin, size: Looks.switchSize)) }
+    /// It is as large as it is, whatever it is told.
+    open override var frame: CGRect { get { super.frame } set { super.frame = CGRect(origin: newValue.origin, size: Looks.switchSize) } }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     open var isOn = false { didSet { if oldValue != isOn { swing = nil }; setNeedsDisplay() } }
     private var swing: Swing?
