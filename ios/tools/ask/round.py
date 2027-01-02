@@ -582,7 +582,7 @@ def turn(q):
 
 TYPES = re.compile(r"typeText|typeKey|XCUIKeyboardKey|[bB]ecomeFirstResponder|FocusState|defaultFocus|searchFields|[tT]extFields|textViews|\.keyboards")
 SYSTEMS = re.compile(r"""UIActivityViewController|ShareLink|file(Importer|Exporter|Mover)|UIDocument(Picker|Browser|Interaction)|PHPicker|[pP]hotosPicker|UIImagePicker|WKWebView|\bWeb(View|Page)\b
-    |SFSafari|ASWebAuth|request\w*Authorization|requestAccess|MF(Mail|Message)Compose|QLPreview|quickLookPreview|UIPasteboard|PasteButton|springboard|InterruptionMonitor|Apple(Languages|Locale)""", re.X)
+    |SFSafari|ASWebAuth|request\w*Authorization|requestAccess|MF(Mail|Message)Compose|QLPreview|quickLookPreview|UIPasteControl|PasteButton|springboard|InterruptionMonitor|Apple(Languages|Locale)""", re.X)
 
 
 def kept(folder):
@@ -813,6 +813,8 @@ def serve(phone, errands):
                 phone.busy, phone.ahead, phone.over = True, seconds, passed() + seconds
                 following = None if any(e[3] for e in part) else beside.submit(lambda: ready(phone, errands.next(phone)))  # nothing beside who measures time
                 todo = [(q, [u for u, _ in us]) for q, us, _, _ in part if units(q)]
+                if todo and passed() + seconds > HARD - 45:  # what was before it took far longer than thought: it's for the next round
+                    todo = []
                 if todo:
                     phone.turn(dark)
                     phone.falls += not chunk(phone, todo)
