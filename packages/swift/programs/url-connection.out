@@ -1,0 +1,193 @@
+== plain
+  will send /a after 0 now /a -> /a main kCFRunLoopDefaultMode
+  server GET /a HTTP/1.1 
+  response 200 /a now /a first /a
+  data "hello /a"
+  will cache 8 0
+  finished main kCFRunLoopDefaultMode
+  over
+== only the end
+  server GET /a HTTP/1.1 
+  finished main kCFRunLoopDefaultMode
+  over
+== sent elsewhere
+  will send /to after 0 now /to -> /to main kCFRunLoopDefaultMode
+  server GET /to HTTP/1.1 
+  will send /end after 302 now /to -> /end main kCFRunLoopDefaultMode
+  server GET /end HTTP/1.1 
+  response 200 /end now /end first /to
+  data "hello /end"
+  will cache 10 0
+  finished main kCFRunLoopDefaultMode
+  over
+== 404
+  will send /404 after 0 now /404 -> /404 main kCFRunLoopDefaultMode
+  server GET /404 HTTP/1.1 
+  response 404 /404 now /404 first /404
+  data "none"
+  will cache 4 0
+  finished main kCFRunLoopDefaultMode
+  over
+== dropped
+  will send /drop after 0 now /drop -> /drop main kCFRunLoopDefaultMode
+  server GET /drop HTTP/1.1 
+  failed NSURLError NSURLErrorDomain -1005 ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSUnderlyingError", "_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey", "_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] main kCFRunLoopDefaultMode
+  over
+== too slow
+  will send /never after 0 now /never -> /never main kCFRunLoopDefaultMode
+  server GET /never HTTP/1.1 
+  failed NSURLError NSURLErrorDomain -1001 ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSUnderlyingError", "_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey", "_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] main kCFRunLoopDefaultMode
+  over
+== turned down at once
+  will send /a after 0 now /a -> nil main kCFRunLoopDefaultMode
+  failed NSError NSURLErrorDomain -999 [] main kCFRunLoopDefaultMode
+  over
+== turned down elsewhere
+  will send /to after 0 now /to -> /to main kCFRunLoopDefaultMode
+  server GET /to HTTP/1.1 
+  will send /end after 302 now /to -> nil main kCFRunLoopDefaultMode
+  response 302 /to now /to first /to
+  finished main kCFRunLoopDefaultMode
+  over
+== changed
+  will send /to after 0 now /to -> /to main kCFRunLoopDefaultMode
+  server GET /to HTTP/1.1 
+  will send /end after 302 now /to -> /other main kCFRunLoopDefaultMode
+  server GET /other HTTP/1.1 
+  response 200 /other now /other first /to
+  data "hello /other"
+  will cache 12 0
+  finished main kCFRunLoopDefaultMode
+  over
+== with a body
+  will send /p after 0 now /p -> /p main kCFRunLoopDefaultMode
+  sent 4 4 4
+  server POST /p HTTP/1.1 
+  response 200 /p now /p first /p
+  data "hello /p"
+  will cache 8 0
+  finished main kCFRunLoopDefaultMode
+  over
+== no such scheme
+  will send a after 0 now a -> a main kCFRunLoopDefaultMode
+  failed NSURLError NSURLErrorDomain -1002 ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSUnderlyingError", "_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey"] main kCFRunLoopDefaultMode
+  over
+== willSendRequestFor
+  will send /login after 0 now /login -> /login main kCFRunLoopDefaultMode
+  server GET /login HTTP/1.1 
+  asked NSURLAuthenticationMethodHTTPBasic here 0 true
+  server GET /login HTTP/1.1 Authorization: Basic am9lOnB3
+  response 200 /login now /login first /login
+  data "in"
+  will cache 2 0
+  finished main kCFRunLoopDefaultMode
+  over
+== the old two
+  server GET /login HTTP/1.1 
+  can it NSURLAuthenticationMethodHTTPBasic
+  received NSURLAuthenticationMethodHTTPBasic
+  server GET /login HTTP/1.1 Authorization: Basic YW5uOnB3
+  data "in"
+  finished main kCFRunLoopDefaultMode
+  over
+== nobody answers
+  server GET /login HTTP/1.1 
+  finished main kCFRunLoopDefaultMode
+  over
+== without
+  will send /login after 0 now /login -> /login main kCFRunLoopDefaultMode
+  server GET /login HTTP/1.1 
+  asked NSURLAuthenticationMethodHTTPBasic here 0 true
+  response 401 /login now /login first /login
+  data "who"
+  finished main kCFRunLoopDefaultMode
+  over
+== cancels
+  will send /login after 0 now /login -> /login main kCFRunLoopDefaultMode
+  server GET /login HTTP/1.1 
+  asked NSURLAuthenticationMethodHTTPBasic here 0 true
+  failed NSURLError NSURLErrorDomain -999 ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey"] main kCFRunLoopDefaultMode
+  over
+== as ever
+  will send /login after 0 now /login -> /login main kCFRunLoopDefaultMode
+  server GET /login HTTP/1.1 
+  asked NSURLAuthenticationMethodHTTPBasic here 0 true
+  response 401 /login now /login first /login
+  data "who"
+  finished main kCFRunLoopDefaultMode
+  over
+== rejects
+  will send /login after 0 now /login -> /login main kCFRunLoopDefaultMode
+  server GET /login HTTP/1.1 
+  asked NSURLAuthenticationMethodHTTPBasic here 0 true
+  response 401 /login now /login first /login
+  data "who"
+  finished main kCFRunLoopDefaultMode
+  over
+== not begun
+== begun later
+  will send /a after 0 now /a -> /a main kCFRunLoopDefaultMode
+  server GET /a HTTP/1.1 
+  response 200 /a now /a first /a
+  data "hello /a"
+  will cache 8 0
+  finished main kCFRunLoopDefaultMode
+  over
+== begun twice
+  will send /a after 0 now /a -> /a main kCFRunLoopDefaultMode
+  server GET /a HTTP/1.1 
+  response 200 /a now /a first /a
+  data "hello /a"
+  will cache 8 0
+  finished main kCFRunLoopDefaultMode
+  over
+== cancelled
+== cancelled when heard
+  will send /a after 0 now /a -> /a main kCFRunLoopDefaultMode
+  server GET /a HTTP/1.1 
+  response 200 /a now /a first /a
+== cancelled, then begun
+== on a queue
+  will send /a after 0 now /a -> /a other mineno mode
+  server GET /a HTTP/1.1 
+  response 200 /a now /a first /a
+  data "hello /a"
+  will cache 8 0
+  finished other mineno mode
+  over
+== in another mode
+  will send /a after 0 now /a -> /a main own
+  server GET /a HTTP/1.1 
+  response 200 /a now /a first /a
+  data "hello /a"
+  will cache 8 0
+  finished main own
+  over
+== in none
+  will send /a after 0 now /a -> /a main kCFRunLoopDefaultMode
+  server GET /a HTTP/1.1 
+  response 200 /a now /a first /a
+  data "hello /a"
+  will cache 8 0
+  finished main kCFRunLoopDefaultMode
+  over
+http://a true
+https://a true
+ftp://a true
+file:///a true
+data:,a true
+about:blank true
+nothing:a false
+a false
+sync /a "hello /a" 200
+sync /to "hello /end" 200
+sync /404 "none" 404
+sync /login "who" 401
+sync /drop threw NSURLError NSURLErrorDomain -1005 ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSUnderlyingError", "_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey", "_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] 0
+sync /never threw NSURLError NSURLErrorDomain -1001 ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSUnderlyingError", "_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey", "_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] 0
+sync nothing:a threw NSURLError NSURLErrorDomain -1002 ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSUnderlyingError", "_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey"] 0
+sync data:text/plain,abc "abc" 0
+async /a 200 "hello /a" nil true
+async /404 404 "none" nil true
+async /drop 0 nil NSURLError NSURLErrorDomain -1005 ["NSErrorFailingURLKey", "NSErrorFailingURLStringKey", "NSLocalizedDescription", "NSUnderlyingError", "_NSURLErrorFailingURLSessionTaskErrorKey", "_NSURLErrorRelatedURLSessionTaskErrorKey", "_kCFStreamErrorCodeKey", "_kCFStreamErrorDomainKey"] true
+exit 0

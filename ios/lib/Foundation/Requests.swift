@@ -47,6 +47,8 @@ public struct URLRequest: Hashable, Sendable, CustomStringConvertible, CustomDeb
     public var url: URL?, cachePolicy: CachePolicy, timeoutInterval: TimeInterval
     public var mainDocumentURL: URL?, networkServiceType = NetworkServiceType.default, attribution = Attribution.developer
     public var allowsCellularAccess = true, allowsExpensiveNetworkAccess = true, allowsConstrainedNetworkAccess = true, assumesHTTP3Capable = false, requiresDNSSECValidation = false, httpShouldHandleCookies = true, httpShouldUsePipelining = false
+    /// Names are looked up each time anew here, and cookies aren't kept apart by who stands around a page.
+    public var allowsPersistentDNS = false, cookiePartitionIdentifier: String?
     private var method = "GET", fields: [String: String]?
     public var httpBody: Data? { didSet { if fields == nil { fields = [:] }; if httpBody != nil { httpBodyStream = nil } } }
     /// It is read once; a body that is known whole takes its place.
@@ -290,4 +292,16 @@ open class HTTPCookieStorage: NSObject, @unchecked Sendable {
             (c.domain.hasPrefix(".") ? host == c.domain.dropFirst() || host.hasSuffix(c.domain) : host == c.domain) && (path == c.path || path.hasPrefix(c.path.hasSuffix("/") ? c.path : c.path + "/")) && (secure || !c.isSecure)
         }.sorted { $0.path.utf8.count > $1.path.utf8.count }
     }
+}
+extension HTTPCookieStorage {
+    /// That what it holds isn't what it was
+    public struct CookiesChangedMessage: NotificationCenter.AsyncMessage {
+        public typealias Subject = HTTPCookieStorage
+        public static var name: Notification.Name { .NSHTTPCookieManagerCookiesChanged }
+        public init() {}
+        public static func makeMessage(_ n: Notification) -> Self? { Self() }
+    }
+}
+extension NotificationCenter.MessageIdentifier where Self == NotificationCenter.BaseMessageIdentifier<HTTPCookieStorage.CookiesChangedMessage> {
+    public static var cookiesChanged: Self { .init() }
 }

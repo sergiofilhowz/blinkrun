@@ -24,6 +24,12 @@ public struct SecKeyAlgorithm: RawRepresentable, Hashable, @unchecked Sendable {
     public static let rsaSignatureMessagePSSSHA1 = Self("sign:RSA:message-PSS:SHA1:SHA1:20"), rsaSignatureMessagePSSSHA224 = Self("sign:RSA:message-PSS:SHA224:SHA224:24"), rsaSignatureMessagePSSSHA256 = Self("sign:RSA:message-PSS:SHA256:SHA256:32")
     public static let rsaSignatureMessagePSSSHA384 = Self("sign:RSA:message-PSS:SHA384:SHA384:48"), rsaSignatureMessagePSSSHA512 = Self("sign:RSA:message-PSS:SHA512:SHA512:64")
     public static let ecdsaSignatureRFC4754 = Self("sign:ECDSA:RFC4754"), ecdsaSignatureDigestX962 = Self("sign:ECDSA:digest-X962")
+    // The same signature as r and s one after the other. UNMEASURED: the text of their names.
+    public static let ecdsaSignatureDigestRFC4754 = Self("sign:ECDSA:digest-RFC4754")
+    public static let ecdsaSignatureDigestRFC4754SHA1 = Self("sign:ECDSA:digest-RFC4754:SHA1"), ecdsaSignatureDigestRFC4754SHA224 = Self("sign:ECDSA:digest-RFC4754:SHA224"), ecdsaSignatureDigestRFC4754SHA256 = Self("sign:ECDSA:digest-RFC4754:SHA256")
+    public static let ecdsaSignatureDigestRFC4754SHA384 = Self("sign:ECDSA:digest-RFC4754:SHA384"), ecdsaSignatureDigestRFC4754SHA512 = Self("sign:ECDSA:digest-RFC4754:SHA512")
+    public static let ecdsaSignatureMessageRFC4754SHA1 = Self("sign:ECDSA:message-RFC4754:SHA1"), ecdsaSignatureMessageRFC4754SHA224 = Self("sign:ECDSA:message-RFC4754:SHA224"), ecdsaSignatureMessageRFC4754SHA256 = Self("sign:ECDSA:message-RFC4754:SHA256")
+    public static let ecdsaSignatureMessageRFC4754SHA384 = Self("sign:ECDSA:message-RFC4754:SHA384"), ecdsaSignatureMessageRFC4754SHA512 = Self("sign:ECDSA:message-RFC4754:SHA512")
     public static let ecdsaSignatureDigestX962SHA1 = Self("sign:ECDSA:digest-X962:SHA1"), ecdsaSignatureDigestX962SHA224 = Self("sign:ECDSA:digest-X962:SHA224"), ecdsaSignatureDigestX962SHA256 = Self("sign:ECDSA:digest-X962:SHA256")
     public static let ecdsaSignatureDigestX962SHA384 = Self("sign:ECDSA:digest-X962:SHA384"), ecdsaSignatureDigestX962SHA512 = Self("sign:ECDSA:digest-X962:SHA512")
     public static let ecdsaSignatureMessageX962SHA1 = Self("sign:ECDSA:message-X962:SHA1"), ecdsaSignatureMessageX962SHA224 = Self("sign:ECDSA:message-X962:SHA224"), ecdsaSignatureMessageX962SHA256 = Self("sign:ECDSA:message-X962:SHA256")
@@ -314,7 +320,7 @@ public func SecKeyCreateSignature(_ key: SecKey, _ algorithm: SecKeyAlgorithm, _
     case .curve(let c, _, let s):
         if form.hasPrefix("digest"), let h = w.hash, d.count != h.size { wrong(error, errSecParam, "bad digest size for signing with algorithm \(algorithm.rawValue)"); return nil }
         let raw = c.signature(s!, d)
-        return Data(form.hasPrefix("RFC4754") ? raw : _DER.sequence(_DER.number(Array(raw[..<c.size])), _DER.number(Array(raw[c.size...])))) as CFData
+        return Data(form.hasSuffix("RFC4754") ? raw : _DER.sequence(_DER.number(Array(raw[..<c.size])), _DER.number(Array(raw[c.size...])))) as CFData
     case .twisted: return nil
     }
 }
@@ -336,7 +342,7 @@ public func SecKeyVerifySignature(_ key: SecKey, _ algorithm: SecKeyAlgorithm, _
         return good
     case .curve(let c, let p, _):
         if form.hasPrefix("digest"), let h = w.hash, d.count != h.size { wrong(error, errSecParam, "bad digest size for signing with algorithm \(algorithm.rawValue)"); return false }
-        if form.hasPrefix("RFC4754") {
+        if form.hasSuffix("RFC4754") {
             if s.count != 2 * c.size { wrong(error, errSecVerifyFailed, "Wrong ECDSA RFC4754 signature"); return false }
             if c.isValid(s, d, by: p) { return true }
         } else {
