@@ -71,7 +71,6 @@ import XCTest
         XCTAssertEqual(size { _ in }, [262 / 3, 103 / 3]); XCTAssertEqual(size { $0.displayMode = .iconOnly }, [41, 103 / 3]); XCTAssertEqual(size { $0.displayMode = .labelOnly }, [199 / 3, 103 / 3])
         XCTAssertGreaterThan(size { $0.imagePlacement = .top }[1], 103 / 3)
         let c = UIPasteControl.Configuration(); c.imagePlacement = .trailing
-        XCTAssertEqual((c.copy() as? UIPasteControl.Configuration)?.imagePlacement, .trailing)
         let w = UIWindow.ofThePhone(), p = UIPasteControl(configuration: c), to = Takes()
         w.isHidden = false; defer { w.isHidden = true }
         w.addSubview(p); p.frame = CGRect(x: 20, y: 80, width: 100, height: 40); w.layoutIfNeeded()

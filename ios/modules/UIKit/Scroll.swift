@@ -162,7 +162,8 @@ extension UIScrollViewDelegate {
         guard i != was else { return }
         // Nothing that fits stays pushed up as its room changes.
         defer { if going == .stands, contentSize.height + i.top + i.bottom <= bounds.height, contentOffset.y > -i.top { contentOffset.y = -i.top } }
-        guard contentInsetAdjustmentBehavior != .never else { if abs(contentOffset.x + was.left) < 0.5 { contentOffset.x = -i.left }; wasInset = i; return insetsChanged() }
+        // A side that was shut, as where a page has no other beside it, is no place to go along with.
+        guard contentInsetAdjustmentBehavior != .never else { if was.left >= 0, abs(contentOffset.x + was.left) < 0.5 { contentOffset.x = -i.left }; wasInset = i; return insetsChanged() }
         if Self.isByHand, i.top > was.top || abs(contentOffset.y + was.top) > 0.5 { (wasInset, wasBars) = (i, i.top - contentInset.top); return insetsChanged() }
         let bars = i.top - contentInset.top, had = wasBars
         (wasInset, wasBars) = (i, bars)
@@ -170,7 +171,7 @@ extension UIScrollViewDelegate {
         if abs(contentOffset.y + contentInset.top + had) < 0.5 { contentOffset.y = -i.top } else if abs(contentOffset.y + was.top) < 0.5 { contentOffset.y = max(-i.top, contentOffset.y + had - bars); if had == 0 { bar?.begins() } }
         // All else goes up or down with the bar too, unless it is a finger that moves both.
         else if going == .stands, had > 0, bars > 0, bars != had { let to = contentOffset.y + had - bars; contentOffset.y = bars < had ? max(contentOffset.y, min(to, ends.y.upperBound)) : to }
-        if abs(contentOffset.x + was.left) < 0.5 { contentOffset.x = -i.left }
+        if was.left >= 0, abs(contentOffset.x + was.left) < 0.5 { contentOffset.x = -i.left }
         insetsChanged()
     }
     open func setContentOffset(_ p: CGPoint, animated: Bool) {
