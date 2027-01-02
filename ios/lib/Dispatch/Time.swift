@@ -72,6 +72,7 @@ public struct DispatchWallTime: Comparable, Sendable {
 }
 // MARK: Sources
 
+public typealias dispatch_source_t = any DispatchSourceProtocol
 public protocol DispatchSourceProtocol: AnyObject {
     typealias DispatchSourceHandler = @convention(block) () -> Void
     func setEventHandler(qos: DispatchQoS, flags: DispatchWorkItemFlags, handler: DispatchSourceHandler?)

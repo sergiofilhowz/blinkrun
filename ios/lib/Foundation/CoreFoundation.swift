@@ -25,8 +25,12 @@ public typealias CFOptionFlags = UInt
 public typealias CFIndex = Int
 public typealias CFTimeInterval = Double
 public typealias CFAbsoluteTime = Double
-public final class CFAllocator: @unchecked Sendable {}
+public final class CFAllocator: @unchecked Sendable { public init() {} }
 public let kCFAllocatorDefault: CFAllocator? = nil
+public typealias CFComparatorFunction = (UnsafeRawPointer?, UnsafeRawPointer?, UnsafeMutableRawPointer?) -> CFComparisonResult
+public enum CFComparisonResult: CFIndex, Sendable { case compareLessThan = -1, compareEqualTo, compareGreaterThan }
+/// It neither makes nor frees: for memory that somebody else looks after.
+public let kCFAllocatorNull: CFAllocator! = CFAllocator(), kCFAllocatorMalloc: CFAllocator! = CFAllocator(), kCFAllocatorSystemDefault: CFAllocator! = CFAllocator()
 public typealias CFNull = NSNull
 nonisolated(unsafe) public let kCFNull: CFNull! = NSNull()
 public let kCFBooleanTrue: CFBoolean! = NSNumber(value: true)

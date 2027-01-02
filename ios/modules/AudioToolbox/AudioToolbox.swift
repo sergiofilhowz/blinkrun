@@ -85,6 +85,32 @@ public typealias AudioChannelLabel = UInt32
 @_foreign public struct AudioChannelFlags: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let rectangularCoordinates = Self(rawValue: 1), sphericalCoordinates = Self(rawValue: 2), meters = Self(rawValue: 4) }
 @_foreign public struct AudioChannelDescription: Sendable { public var mChannelLabel: AudioChannelLabel = 0, mChannelFlags: AudioChannelFlags = [], mCoordinates: (Float32, Float32, Float32) = (0, 0, 0); public init() {} }
 @_foreign public struct AudioChannelLayout: Sendable { public var mChannelLayoutTag: AudioChannelLayoutTag = 0, mChannelBitmap: AudioChannelBitmap = [], mNumberChannelDescriptions: UInt32 = 0, mChannelDescriptions = AudioChannelDescription(); public init() {} }
+/// A layout of channels with as many of them described as there are
+public struct ManagedAudioChannelLayout: @unchecked Sendable {
+    @_spi(Modules) public let data: Data
+    @_spi(Modules) public init(data: Data) { self.data = data }
+    private init(_ tag: AudioChannelLayoutTag, _ bits: AudioChannelBitmap, _ all: [AudioChannelDescription]) {
+        var l = AudioChannelLayout()
+        (l.mChannelLayoutTag, l.mChannelBitmap, l.mNumberChannelDescriptions) = (tag, bits, UInt32(all.count))
+        if let f = all.first { l.mChannelDescriptions = f }
+        var d = withUnsafeBytes(of: l) { Data($0) }
+        for x in all.dropFirst() { withUnsafeBytes(of: x) { d.append(contentsOf: $0) } }
+        data = d
+    }
+    public init(tag: AudioChannelLayoutTag) { self.init(tag, [], []) }
+    public init(channelBitmap: AudioChannelBitmap) { self.init(kAudioChannelLayoutTag_UseChannelBitmap, channelBitmap, []) }
+    public init(channelDescriptions: [AudioChannelDescription]) { self.init(kAudioChannelLayoutTag_UseChannelDescriptions, [], channelDescriptions) }
+    public func withUnsafePointer<R>(_ body: (UnsafePointer<AudioChannelLayout>) throws -> R) rethrows -> R { try data.withUnsafeBytes { try body($0.baseAddress!.assumingMemoryBound(to: AudioChannelLayout.self)) } }
+    public static func sizeInBytes(maximumDescriptions n: Int) -> Int { MemoryLayout<AudioChannelLayout>.size + max(0, n - 1) * MemoryLayout<AudioChannelDescription>.stride }
+    public var sizeInBytes: Int { data.count }
+    public var tag: AudioChannelLayoutTag { withUnsafePointer { $0.pointee.mChannelLayoutTag } }
+    public var channelBitmap: AudioChannelBitmap { withUnsafePointer { $0.pointee.mChannelBitmap } }
+}
+@_foreign public struct AudioFormatListItem: Sendable {
+    public var mASBD = AudioStreamBasicDescription(), mChannelLayoutTag: AudioChannelLayoutTag = 0
+    public init() {}
+    public init(mASBD: AudioStreamBasicDescription, mChannelLayoutTag: AudioChannelLayoutTag) { (self.mASBD, self.mChannelLayoutTag) = (mASBD, mChannelLayoutTag) }
+}
 /// How many channels there are stands in a tag's lower half.
 public func AudioChannelLayoutTag_GetNumberOfChannels(_ t: AudioChannelLayoutTag) -> UInt32 { t & 0xFFFF }
 public let kAudioChannelLayoutTag_UseChannelDescriptions: AudioChannelLayoutTag = 0, kAudioChannelLayoutTag_UseChannelBitmap: AudioChannelLayoutTag = 1 << 16, kAudioChannelLayoutTag_Mono: AudioChannelLayoutTag = 100 << 16 | 1, kAudioChannelLayoutTag_Stereo: AudioChannelLayoutTag = 101 << 16 | 2, kAudioChannelLayoutTag_StereoHeadphones: AudioChannelLayoutTag = 102 << 16 | 2, kAudioChannelLayoutTag_MidSide: AudioChannelLayoutTag = 104 << 16 | 2, kAudioChannelLayoutTag_Binaural: AudioChannelLayoutTag = 106 << 16 | 2, kAudioChannelLayoutTag_Quadraphonic: AudioChannelLayoutTag = 108 << 16 | 4, kAudioChannelLayoutTag_MPEG_5_1_A: AudioChannelLayoutTag = 121 << 16 | 6, kAudioChannelLayoutTag_MPEG_7_1_A: AudioChannelLayoutTag = 126 << 16 | 8, kAudioChannelLayoutTag_AudioUnit_5_1: AudioChannelLayoutTag = 121 << 16 | 6
