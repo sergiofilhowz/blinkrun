@@ -336,6 +336,7 @@ extension DragPicture {
     private static let least: CGFloat = 10
     public func go(to p: CGPoint) {
         guard !done else { return }
+        let moves = p != at
         at = p
         if !begun {
             guard hypot(p.x - start.x, p.y - start.y) > Self.least else { return }
@@ -347,7 +348,7 @@ extension DragPicture {
             beats = t
         }
         figure?.goes(CGPoint(x: p.x - start.x, y: p.y - start.y))
-        tell(.moved)
+        if moves { tell(.moved) }
         look()
     }
     /// The innermost that would have it, of those that are under the finger.

@@ -104,7 +104,14 @@ extension HostView: DropPlaces, Springing {
         return all.reversed().flatMap { $0 }
     }
     /// A whole row of a list takes nothing, as on Apple's.
-    func dropPlaces(at p: CGPoint) -> [any DropPlace] { reached(p).compactMap { if $0.box.name == "reorders", let r = Reorder.now, r.isIn($0.box.node), ($0.box.values[0] as? Reorders)?.isOn == true { return ReorderPlace($0.box.node!, r) }; return $0.box.name == "onDrop" && $0.box.env.isEnabled && $0.box.values.dropFirst(2).first as? Bool != false && $0.row?.wears($0.box) != true ? Taker($0) : nil } }
+    func dropPlaces(at p: CGPoint) -> [any DropPlace] {
+        var own = Reorder.now?.place(convert(p, to: nil))
+        let all: [any DropPlace] = reached(p).compactMap {
+            if $0.box.name == "reorders", let r = own, r.placeID == $0.box.node.map(ObjectIdentifier.init) { own = nil; return r }
+            return $0.box.name == "onDrop" && $0.box.env.isEnabled && $0.box.values.dropFirst(2).first as? Bool != false && $0.row?.wears($0.box) != true ? Taker($0) : nil
+        }
+        return (own.map { [$0] } ?? []) + all
+    }
     /// What can be pressed there, if it opens for who carries something
     func spring(at p: CGPoint) -> Sprung? {
         var on: (top: Box, view: UIView)? = (host.shown, self), found: Sprung?

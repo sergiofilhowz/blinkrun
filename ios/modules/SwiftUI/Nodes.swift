@@ -133,6 +133,7 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
     var carried: Carried? { didSet { if carried != nil || oldValue != nil { changed() } } }
     /// The empty place among them, and who it is in front of
     private var gap: (box: Box, at: Int)?
+    var empty: Box? { gap?.box }
     private func asCarried(_ d: Data) -> Held {
         guard let carried, carried.gap == nil, let view else { return Held(d) }
         var all = d.filter { !carried.away.contains(AnyHashable(view.id($0))) }

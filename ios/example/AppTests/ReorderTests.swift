@@ -69,6 +69,10 @@ import XCTest
         carry(CGPoint(x: 200, y: 125), CGPoint(x: 200, y: 175), CGPoint(x: 200, y: 125))
         carry(CGPoint(x: 200, y: 125), CGPoint(x: 200, y: 225), CGPoint(x: 200, y: 600)) { XCTAssertEqual(order(), ["a", "b", "c", "d"]) }
         XCTAssertEqual(seen.said, [])
+        // Anywhere in the container it is at the nearest of them.
+        carry(CGPoint(x: 200, y: 175), CGPoint(x: 200, y: 225), CGPoint(x: 200, y: 50)) { XCTAssertEqual(order(), ["b", "a", "c", "d"]) }
+        XCTAssertEqual(seen.said, ["[\"b\"] before(\"a\")"])
+        seen.said = []
         show(Column(seen, isOn: false))
         carry(CGPoint(x: 200, y: 125), CGPoint(x: 200, y: 225)) { XCTAssertEqual(order(), ["a", "b", "c", "d"]) }
         XCTAssertEqual(seen.said, [])

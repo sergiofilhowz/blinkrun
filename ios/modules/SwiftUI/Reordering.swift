@@ -51,6 +51,7 @@ struct Reorders { let isOn: Bool, of: Any.Type, among: Any.Type, moved: ([AnyHas
 @MainActor protocol Ordered: Named {
     var things: [(id: AnyHashable, it: Any)] { get }
     var carried: Carried? { get set }
+    var empty: Box? { get }
     func fits(_ one: Any) -> Bool
 }
 /// Who of it is away, and who is in front of which, or behind all. What comes from elsewhere isn't one of them: it has an empty place there,
@@ -98,14 +99,24 @@ struct Carried { let away: Set<AnyHashable>, here: [Any]?, before: AnyHashable?,
     private var says: Reorders? { (home as? any Told)?.toldValues[0] as? Reorders }
     func begins() { Self.now = self; home?.host?.redrawn(); for r in rows { r.each.boxes.forEach { $0.canvas?.view.setNeedsDisplay() } } }
     private var rows: [Row] { home.flatMap { h in says.map { Self.rows(h, $0) } } ?? [] }
-    func isIn(_ n: Node?) -> Bool { n === home }
+    /// The container, if the finger is anywhere in it, also where nothing would hear it
+    func place(_ p: CGPoint) -> ReorderPlace? { home.flatMap { h in says?.isOn == true && h.boxes.contains { b in b.canvas?.view.convert(b.frame, to: nil).contains(p) == true } ? ReorderPlace(h, self) : nil } }
 
     /// Where a view of it is in the window. Of a list it is all of the row.
     private static func room(_ b: Box) -> CGRect? { let b = sequence(first: b, next: \.over).lazy.compactMap { $0 as? RowBox }.first { _ in true } ?? b; return b.canvas?.view.convert(b.frame, to: nil) }
-    /// Who of them is there, and who is behind it
+    /// Who of them is there, or nearest to it: nobody where there is an empty place.
     static func found(_ p: CGPoint, _ rows: [Row]) -> (of: Row, at: Int)? {
-        for r in rows { for (i, n) in zip(r.each.awake, r.each.all) where n.boxes.contains(where: { room($0)?.contains(p) == true }) { return (r, i) } }
-        return nil
+        var best: (of: Row, at: Int)?, near = CGFloat.infinity
+        func look(_ b: Box, _ one: (of: Row, at: Int)?) {
+            guard let r = room(b) else { return }
+            let far = hypot(max(r.minX - p.x, 0, p.x - r.maxX), max(r.minY - p.y, 0, p.y - r.maxY))
+            if far < near { (best, near) = (one, far) }
+        }
+        for r in rows {
+            if let b = r.each.empty { look(b, nil) }
+            for (i, n) in zip(r.each.awake, r.each.all) { n.boxes.forEach { look($0, (r, i)) } }
+        }
+        return best
     }
     func goes(to p: CGPoint) {
         guard let (r, i) = Self.found(p, rows) else { over = nil; return }
