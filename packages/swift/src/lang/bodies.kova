@@ -2173,7 +2173,7 @@ fn (w: mut Program)->unwrap_locals(node: u32, scope: u32) {
 
 fn (w: mut Program)->local_vars(node: u32, scope: u32) u32 {
     w->say_local_plugins(node)
-    w->check_vars(node, false, false)
+    w->check_vars(node, false, 0, true)
     if w.node(node).b != 0 && w.has_wrapper(w.node(node).b) {
         w->unwrap_locals(node, scope)
     }
@@ -2235,7 +2235,7 @@ fn (w: mut Program)->local_vars(node: u32, scope: u32) u32 {
         }
         if type == 0 && b.b == 0 {
             if pattern.kind != Nk.PatternTyped {
-                w->problem(bind, "this has neither a type nor a value")
+                w->problem(b.a, "type annotation missing in pattern")
             }
             type = T_ERROR
         }
@@ -3354,6 +3354,14 @@ fn (w: mut Program)->check_accessors(decl: u32) {
             return
         }
         list = n.c
+        var pattern: u32 = n.a
+        if w.node(pattern).kind == Nk.PatternTyped {
+            pattern = w.node(pattern).a
+        }
+        if w.node(pattern).kind == Nk.PatternTuple {
+            // That only one variable can have a getter is told.
+            list = 0
+        }
     }
     for i in 0..<w.p.tree.count(list) {
         let a: Node = w.node(w.p.tree.item(list, i))

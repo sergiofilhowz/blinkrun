@@ -529,6 +529,10 @@ fn (w: mut Program)->solve_wrapper(decl: u32) u32 {
     let bind: Node = w.node(d.node)
     let attribute: Node = w.node(w.wrapper_of(of.mods))
     let pattern: Node = w.node(bind.a)
+    if pattern.kind == Nk.PatternTuple {
+        // That a wrapper is for one variable is told.
+        return T_ERROR
+    }
     var wanted: u32 = 0
     // A type that is written without all that it takes
     var partly: u32 = 0
@@ -556,7 +560,8 @@ fn (w: mut Program)->solve_wrapper(decl: u32) u32 {
     var call: u32 = w.wrappers.get(decl) ?? 0
     if call == 0 {
         var list = List<u32>.new()
-        if bind.b != 0 {
+        // (`@Query var all: [Note] = []`: a macro of Apple's, which takes no notice of it.)
+        if bind.b != 0 && w.name_of(attribute.a) != "Query" {
             var label: u32 = W_WRAPPED_VALUE
             if attribute.b == 0 && w->made_later(attribute.a, d.parent, d.file) {
                 label = W_X_LATER
