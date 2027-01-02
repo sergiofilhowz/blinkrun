@@ -382,7 +382,7 @@ extension ColorPicker: Made {
         let hidden = n.hidesLabels, chosen = selection.wrappedValue
         return HStack {
             if !hidden { label; Spacer() }
-            Sketch(width: 28, height: 28) { r, e, pen in Looks.well(into: pen.list, in: pen.snap(r), chosen.resolve(in: e).cgColor, e.traits) }.padding(.vertical, n.inList ? -4 : 0).contentShape(Rectangle()).onTapGesture { [weak n] in
+            Sketch(width: 28, height: 28) { r, e, pen in Looks.well(into: pen.list, in: pen.snap(r), chosen.resolve(in: e).cgColor) }.padding(.vertical, n.inList ? -4 : 0).contentShape(Rectangle()).onTapGesture { [weak n] in
                 guard let n, n.env.isEnabled else { return }
                 let c = UIColorPickerViewController()
                 (c.supportsAlpha, c.selectedColor) = (supportsOpacity, UIColor(selection.wrappedValue))

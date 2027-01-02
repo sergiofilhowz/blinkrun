@@ -208,18 +208,26 @@ extension UIImage {
 nonisolated struct Edges {
     let caps: UIEdgeInsets, tiles: Bool
     func pieces(_ size: CGSize, _ r: CGRect) -> [(CGRect, CGRect)]? {
+        // Where there is no room for both edges they share what there is.
+        func less(_ a: CGFloat, _ b: CGFloat, _ room: CGFloat) -> CGFloat { a + b > room && a + b > 0 ? room / (a + b) : 1 }
+        let kx = less(caps.left, caps.right, r.width), ky = less(caps.top, caps.bottom, r.height)
         let xs = [0, caps.left, size.width - caps.right, size.width], ys = [0, caps.top, size.height - caps.bottom, size.height]
-        let us = [r.minX, r.minX + caps.left, r.maxX - caps.right, r.maxX], vs = [r.minY, r.minY + caps.top, r.maxY - caps.bottom, r.maxY]
+        let us = [r.minX, r.minX + caps.left * kx, r.maxX - caps.right * kx, r.maxX], vs = [r.minY, r.minY + caps.top * ky, r.maxY - caps.bottom * ky, r.maxY]
         var out: [(CGRect, CGRect)] = []
         for i in 0..<3 {
             for k in 0..<3 where xs[i + 1] > xs[i] && ys[k + 1] > ys[k] && us[i + 1] > us[i] && vs[k + 1] > vs[k] {
                 let from = CGRect(x: xs[i], y: ys[k], width: xs[i + 1] - xs[i], height: ys[k + 1] - ys[k]), to = CGRect(x: us[i], y: vs[k], width: us[i + 1] - us[i], height: vs[k + 1] - vs[k])
-                guard tiles else { out.append((from, to)); continue }
+                // Only between the edges is it repeated.
+                let across = tiles && i == 1, down = tiles && k == 1
                 var y = to.minY
                 while y < to.maxY - 0.001 {
-                    let h = min(from.height, to.maxY - y)
+                    let h = down ? min(from.height, to.maxY - y) : to.height
                     var x = to.minX
-                    while x < to.maxX - 0.001 { let w = min(from.width, to.maxX - x); out.append((CGRect(x: from.minX, y: from.minY, width: w, height: h), CGRect(x: x, y: y, width: w, height: h))); x += w }
+                    while x < to.maxX - 0.001 {
+                        let w = across ? min(from.width, to.maxX - x) : to.width
+                        out.append((CGRect(x: from.minX, y: from.minY, width: across ? w : from.width, height: down ? h : from.height), CGRect(x: x, y: y, width: w, height: h)))
+                        x += w
+                    }
                     y += h
                 }
             }

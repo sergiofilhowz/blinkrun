@@ -485,7 +485,7 @@ final class MenuPanel: UIView {
         let s = Growth.at(g.swing.time, g.goes ? Growth.leaving : Growth.coming), r = g.from.offsetBy(dx: -frame.minX, dy: -frame.minY), small = CGSize(width: max(36, r.width / 2), height: min(36, max(24, r.height)))
         let w = small.width + (bounds.width - small.width) * s.w, h = small.height + (bounds.height - small.height) * s.h
         let x = r.midX + (bounds.midX - r.midX) * s.x, y = r.midY + (bounds.midY - r.midY) * s.y
-        let drop = CGRect(x: x - w / 2, y: y - h / 2, width: w, height: h), end = min(34, min(w, h) / 2), shape = Outline.rounded(drop, end + (min(w, h) / 2 - end) * s.bend, smooth: true)
+        let drop = CGRect(x: x - w / 2, y: y - h / 2, width: w, height: h), end = min(32, min(w, h) / 2), shape = Outline.rounded(drop, end + (min(w, h) / 2 - end) * s.bend, smooth: true)
         if s.glass > 0 {
             list.layer(opacity: s.glass)
             Looks.glass(into: list, shape, as: glass, dark: dark)
@@ -541,7 +541,7 @@ final class MenuPanel: UIView {
         room.transform = CGAffineTransform(scaleX: k, y: k)
         room.center = CGPoint(x: bounds.midX, y: bounds.midY)
         room.alpha = under ? 0.5 : 1
-        (room.layer.cornerRadius, room.layer.cornerCurve) = (min(34, r.height / 2), .continuous)
+        (room.layer.cornerRadius, room.layer.cornerCurve) = (min(32, r.height / 2), .continuous)
         room.isScrollEnabled = high > r.height + 0.5
         room.contentSize = CGSize(width: r.width, height: high)
         // It begins at the end that is near to what it came from.
@@ -571,18 +571,18 @@ final class MenuPanel: UIView {
     }
     private var lines: [CGFloat] = [], isPut = false
     private let glow = Looks.Glow(0.155, spread: 92)
-    fileprivate func touched(_ p: CGPoint?) { glow.show(p, on: self, min(34, bounds.height / 2)) }
+    fileprivate func touched(_ p: CGPoint?) { glow.show(p, on: self, min(32, bounds.height / 2)) }
     /// Where a row is on the stage, when nothing covers it.
     func place(of row: MenuRow) -> CGRect { stage.convert(row.bounds, from: row) }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
-        let dark = traitCollection.userInterfaceStyle == .dark, r = min(34, bounds.height / 2)
+        let dark = traitCollection.userInterfaceStyle == .dark, r = min(32, bounds.height / 2)
         if let growth { return paint(growth, into: list, dark: dark, scale: scale) }
         Looks.glass(into: list, .rounded(bounds, r, smooth: true), as: glass, dark: dark)
         paintLines(into: list, dark: dark)
     }
     private func paintLines(into list: DisplayList, dark: Bool) {
         guard !lines.isEmpty else { return }
-        let r = min(34, bounds.height / 2)
+        let r = min(32, bounds.height / 2)
         let k = isUnder ? Self.under : 1, ink = CGColor(gray: dark ? 1 : 0, alpha: 0.08 * (isUnder ? 0.5 : 1))
         list.save()
         list.clip(.rounded(bounds, r, smooth: true))
@@ -609,8 +609,10 @@ extension Looks {
         let s = Symbol(name), look = Symbol.Look(size: size, weight: weight.rawValue, scale: grade), z = s.size(look)
         s.write(into: list, in: CGRect(x: ((p.x - z.width / 2) * scale).rounded() / scale, y: ((p.y - z.height / 2) * scale).rounded() / scale, width: z.width, height: z.height), look: look, .color(ink))
     }
-    /// A picture of an app's in a row: in the ink of the words if it is only a shape.
-    static func menu(_ e: UIMenuElement?, _ t: UITraitCollection, _ i: UIImage, in r: CGRect, into list: DisplayList) {
+    /// A picture of an app's in a row, no larger than 36 x 30: in the ink of the words if it is only a shape.
+    static func menu(_ e: UIMenuElement?, _ t: UITraitCollection, _ i: UIImage, at p: CGPoint, into list: DisplayList, scale: CGFloat) {
+        func snap(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
+        let s = i.size, k = min(1, 36 / max(1, s.width), 30 / max(1, s.height)), r = CGRect(x: snap(p.x - s.width * k / 2), y: snap(p.y - s.height * k / 2), width: s.width * k, height: s.height * k)
         if i.renderingMode == .alwaysTemplate { menu(e, t, into: list) { i.write(into: list, in: r, tint: $0) } } else { i.write(into: list, in: r) }
     }
     /// Draws words or a picture of a menu, or its soft words, as a second line has them. What is soft or can't be chosen takes light
@@ -705,12 +707,10 @@ final class MenuRow: UIControl {
     func fit(_ w: CGFloat) -> CGFloat { let t = texts; return max(Self.high, (t.reduce(21.667 + (t.count > 1 ? Self.gap : 0)) { $0 + $1.1.size.height }).rounded()) }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let texts = texts, mid = bounds.midY
-        func snap(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
         if isHighlighted { list.fill(.rounded(bounds.insetBy(dx: 10, dy: 0), 24, smooth: true), .color(traitCollection.userInterfaceStyle == .dark ? CGColor(gray: 1, alpha: 0.15) : CGColor(gray: 0, alpha: 0.107))) }
         let image = image, x = left + (image == nil && !(own is UIDeferredMenuElement) ? 0 : 36)
         if let image, image.symbolName == nil {
-            let s = image.size, k = min(1, 24 / max(s.width, s.height))
-            Looks.menu(own, traitCollection, image, in: CGRect(x: snap(x - 24 - s.width * k / 2), y: snap(mid - s.height * k / 2), width: s.width * k, height: s.height * k), into: list)
+            Looks.menu(own, traitCollection, image, at: CGPoint(x: x - 24, y: mid), into: list, scale: scale)
         }
         Looks.menu(own, traitCollection, into: list) { ink in
             func symbol(_ n: String, _ size: CGFloat, _ weight: UIFont.Weight, _ x: CGFloat, _ y: CGFloat = mid) { Looks.symbol(n, size, weight, at: CGPoint(x: x, y: y), ink, into: list, scale: scale) }
@@ -821,8 +821,7 @@ private final class MenuTile: UIControl {
         let image = own.seen
         if let back { list.fill(kind == .palette ? .rounded(back, 8, smooth: true) : Looks.capsule(back), .color(traitCollection.userInterfaceStyle == .dark ? CGColor(gray: 1, alpha: 0.15) : CGColor(gray: 0, alpha: 0.122))) }
         if let image, image.symbolName == nil {
-            let z = image.size, k = min(1, 24 / max(z.width, z.height))
-            Looks.menu(own, traitCollection, image, in: CGRect(x: m.x - z.width * k / 2, y: m.y - z.height * k / 2, width: z.width * k, height: z.height * k), into: list)
+            Looks.menu(own, traitCollection, image, at: CGPoint(x: m.x, y: kind == .medium ? m.y : spot("circle").midY), into: list, scale: scale)
         }
         Looks.menu(own, traitCollection, into: list) { ink in
             if let n = image?.symbolName { let r = spot(n); Looks.symbol(n, 17, .regular, at: CGPoint(x: r.midX, y: r.midY), ink, into: list, scale: scale) }

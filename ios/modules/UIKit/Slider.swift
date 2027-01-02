@@ -97,7 +97,7 @@ import CoreGraphics
         if let p = later { later = nil; comes(to: p) }
     }
     /// Pictures of an app's own are views, which go with it.
-    private func changes() { setNeedsDisplay(); if !thumbs.isEmpty || !lows.isEmpty || !highs.isEmpty { setNeedsLayout() } }
+    private func changes() { setNeedsDisplay(); if !thumbs.isEmpty { setNeedsLayout() } }
     private var now: Float = 0
     private var long: Float { maximumValue - minimumValue }
     private var share: CGFloat { long > 0 ? CGFloat((now - minimumValue) / long) : 0 }
@@ -153,26 +153,33 @@ import CoreGraphics
     open var minimumValueImage: UIImage? { didSet { beside(least, minimumValueImage) } }
     open var maximumValueImage: UIImage? { didSet { beside(most, maximumValueImage) } }
     private func beside(_ v: UIImageView, _ i: UIImage?) { v.image = i; i == nil ? v.removeFromSuperview() : addSubview(v); setNeedsLayout(); changes() }
-    open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: 34) }
-    open override func sizeThatFits(_ size: CGSize) -> CGSize { CGSize(width: size.width, height: 34) }
+    open override var intrinsicContentSize: CGSize {
+        guard isOld else { return CGSize(width: UIView.noIntrinsicMetric, height: 34) }
+        let low = currentMinimumTrackImage, high = currentMaximumTrackImage
+        return CGSize(width: low != nil && high != nil ? low!.size.width + high!.size.width : UIView.noIntrinsicMetric, height: (currentThumbImage?.size.height ?? 34) - 1)
+    }
+    open override func sizeThatFits(_ size: CGSize) -> CGSize { CGSize(width: size.width, height: intrinsicContentSize.height) }
     open func minimumValueImageRect(forBounds b: CGRect) -> CGRect { minimumValueImage.map { CGRect(x: b.minX, y: b.midY - $0.size.height / 2, width: $0.size.width, height: $0.size.height) } ?? .zero }
     open func maximumValueImageRect(forBounds b: CGRect) -> CGRect { maximumValueImage.map { CGRect(x: b.maxX - $0.size.width, y: b.midY - $0.size.height / 2, width: $0.size.width, height: $0.size.height) } ?? .zero }
     open func trackRect(forBounds b: CGRect) -> CGRect {
-        let left = minimumValueImage == nil ? b.minX : minimumValueImageRect(forBounds: b).maxX + 10, right = maximumValueImage == nil ? b.maxX : maximumValueImageRect(forBounds: b).minX - 10
-        return CGRect(x: left, y: b.midY - 3, width: max(0, right - left), height: 6)
+        let left = minimumValueImage == nil ? b.minX : minimumValueImageRect(forBounds: b).maxX + 11, right = maximumValueImage == nil ? b.maxX : maximumValueImageRect(forBounds: b).minX - 11
+        guard isOld else { return CGRect(x: left, y: b.midY - 3, width: max(0, right - left), height: 6) }
+        let high = max(currentMinimumTrackImage?.size.height ?? 0, currentMaximumTrackImage?.size.height ?? 0), thick = currentMinimumTrackImage != nil && currentMaximumTrackImage != nil ? high : 4
+        return CGRect(x: left + 3, y: b.midY - thick / 2, width: max(0, right - left - 6), height: thick)
     }
     open func thumbRect(forBounds b: CGRect, trackRect r: CGRect, value v: Float) -> CGRect {
-        let size = currentThumbImage?.size ?? CGSize(width: 37, height: 24), p = long > 0 ? CGFloat((v - minimumValue) / long) : 0
+        let size = currentThumbImage?.size ?? (isOld ? CGSize(width: 27, height: 27) : CGSize(width: 37, height: 24)), p = long > 0 ? CGFloat((v - minimumValue) / long) : 0, r = isOld ? r.insetBy(dx: -3, dy: 0) : r
         return CGRect(x: r.minX + (r.width - size.width) * p, y: r.midY - size.height / 2, width: size.width, height: size.height)
     }
     open override func layoutSubviews() { super.layoutSubviews(); least.frame = minimumValueImageRect(forBounds: bounds); most.frame = maximumValueImageRect(forBounds: bounds); place(trackRect(forBounds: bounds)) }
 
     // MARK: Pictures of an app's own
 
+    private func restyles() { setNeedsLayout(); setNeedsDisplay(); invalidateIntrinsicContentSize() }
     private var thumbs: [UInt: UIImage] = [:], lows: [UInt: UIImage] = [:], highs: [UInt: UIImage] = [:]
-    open func setThumbImage(_ i: UIImage?, for s: State) { thumbs[s.rawValue] = i; setNeedsLayout(); setNeedsDisplay() }
-    open func setMinimumTrackImage(_ i: UIImage?, for s: State) { lows[s.rawValue] = i; setNeedsLayout(); setNeedsDisplay() }
-    open func setMaximumTrackImage(_ i: UIImage?, for s: State) { highs[s.rawValue] = i; setNeedsLayout(); setNeedsDisplay() }
+    open func setThumbImage(_ i: UIImage?, for s: State) { thumbs[s.rawValue] = i; restyles() }
+    open func setMinimumTrackImage(_ i: UIImage?, for s: State) { lows[s.rawValue] = i; restyles() }
+    open func setMaximumTrackImage(_ i: UIImage?, for s: State) { highs[s.rawValue] = i; restyles() }
     open func thumbImage(for s: State) -> UIImage? { thumbs[s.rawValue] ?? thumbs[0] }
     open func minimumTrackImage(for s: State) -> UIImage? { lows[s.rawValue] ?? lows[0] }
     open func maximumTrackImage(for s: State) -> UIImage? { highs[s.rawValue] ?? highs[0] }
@@ -181,19 +188,43 @@ import CoreGraphics
     open var currentMaximumTrackImage: UIImage? { maximumTrackImage(for: state) }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let track = trackRect(forBounds: bounds), turned = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        if isOld { return paintOld(list, track) }
         func ink(_ c: UIColor?) -> CGColor? { c?.resolvedColor(with: traitCollection).cgColor }
         if turned { list.save(); list.mirror(in: track) }
-        Looks.slider(into: list, in: CGRect(x: track.minX, y: track.midY - 15.5, width: track.width, height: 31), part: shown ?? share, enabled: isEnabled, tint: ink(minimumTrackTintColor) ?? ink(tintColor)!, rest: ink(maximumTrackTintColor), thumb: currentThumbImage != nil || sliderStyle == .thumbless ? nil : ink(thumbTintColor) ?? .white, traitCollection)
+        Looks.slider(into: list, in: CGRect(x: track.minX, y: bounds.minY, width: track.width, height: bounds.height), part: shown ?? share, enabled: isEnabled, tint: ink(minimumTrackTintColor) ?? ink(tintColor)!, rest: ink(maximumTrackTintColor), thumb: currentThumbImage != nil || sliderStyle == .thumbless ? nil : ink(thumbTintColor) ?? .white, traitCollection)
         if turned { list.restore() }
     }
-    /// An app's own pictures of the track are as high as they are, and that of the left ends under the thumb's middle.
-    private let low = UIImageView(), high = UIImageView(), knob = UIImageView()
+    /// With a picture of the track it looks as it did before there was glass: a round thumb, and a thin track, of which both pictures take all
+    /// and show what is on their side of the thumb's middle. Measured at half its way.
+    private var isOld: Bool { !lows.isEmpty || !highs.isEmpty }
+    private func paintOld(_ list: DisplayList, _ track: CGRect) {
+        let t = traitCollection, turned = effectiveUserInterfaceLayoutDirection == .rightToLeft, at = thumbRect(forBounds: bounds, trackRect: track, value: minimumValue + Float(shown ?? share) * long)
+        func side(_ i: UIImage?, _ ink: CGColor, _ r: CGRect) {
+            guard r.width > 0 else { return }
+            list.save()
+            list.clip(.rect(r))
+            if let i { i.write(into: list, in: track, tint: Looks.ink(tintColor, t)) } else { list.fill(Looks.capsule(track), .color(ink)) }
+            list.restore()
+        }
+        Looks.dimmed(list, isEnabled) {
+            if turned { list.save(); list.mirror(in: track) }
+            side(currentMaximumTrackImage, maximumTrackTintColor.map { Looks.ink($0, t) } ?? Looks.ink(.systemFill, t), CGRect(x: at.midX, y: track.minY, width: track.maxX - at.midX, height: track.height))
+            side(currentMinimumTrackImage, Looks.ink(minimumTrackTintColor ?? tintColor, t), CGRect(x: track.minX, y: track.minY, width: at.midX - track.minX, height: track.height))
+            if turned { list.restore() }
+            guard currentThumbImage == nil else { return }
+            let r = turned ? CGRect(x: track.minX + track.maxX - at.maxX, y: at.minY, width: at.width, height: at.height) : at, knob = Outline.ellipse(r.offsetBy(dx: 0.5, dy: -7 / 6.0))
+            list.shadow(knob, CGSize(width: 0, height: 6), sigma: 6, CGColor(gray: 0, alpha: 0.12))
+            list.shadow(knob, CGSize(width: 0, height: 0.5), sigma: 5 / 3.0, CGColor(gray: 0, alpha: 0.12))
+            list.fill(knob, .color(Looks.ink(thumbTintColor ?? .white, t)))
+        }
+    }
+    private let knob = UIImageView()
     private func place(_ track: CGRect) {
+        knob.image = currentThumbImage
+        guard knob.image != nil else { return knob.removeFromSuperview() }
         let at = thumbRect(forBounds: bounds, trackRect: track, value: minimumValue + Float(shown ?? share) * long)
-        func put(_ v: UIImageView, _ i: UIImage?, _ r: (UIImage) -> CGRect) { v.image = i; guard let i else { return v.removeFromSuperview() }; v.frame = r(i); if v.superview == nil { addSubview(v) } }
-        put(high, currentMaximumTrackImage) { CGRect(x: at.midX, y: track.midY - $0.size.height / 2, width: track.maxX - at.midX, height: $0.size.height) }
-        put(low, currentMinimumTrackImage) { CGRect(x: track.minX, y: track.midY - $0.size.height / 2, width: at.midX - track.minX, height: $0.size.height) }
-        put(knob, currentThumbImage) { _ in at }
+        knob.frame = effectiveUserInterfaceLayoutDirection == .rightToLeft ? CGRect(x: track.minX + track.maxX - at.maxX, y: at.minY, width: at.width, height: at.height) : at
+        if knob.superview == nil { addSubview(knob) }
     }
 
     var along: CGFloat { let p = CGFloat(share); return effectiveUserInterfaceLayoutDirection == .rightToLeft ? 1 - p : p }

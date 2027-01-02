@@ -36,6 +36,10 @@ The drawings are ours (`packages/ios/symbols/drawings.txt`, 2,400 written ones i
 
 Symbols move (`SymbolMoves.swift`): bounce, wiggle, rotate, breathe, pulse, variableColor, scale, appear, disappear and replace, and where they come to rest is as on a phone. The symbols of an app's own catalogue are read and drawn as they are.
 
+## Controls dressed in pictures
+
+Measured with `ios-pixels-dressed`. A stepper keeps its pictures and shows none of them. A progress bar stays 4 pt high and stretches its pictures over its part, with square ends; a colour said after a picture takes its place. Segments are as high as their ground's picture and have no plate then; each shows the picture of its state, which goes on under its neighbours by its caps and is cut, so that its edges are seen only at both ends of the whole; a divider's width is a gap between all of them. A slider with a picture of its track looks as it did before there was glass: 3 pt less at each end, a track of 4 pt (or as high as the higher of two pictures), each picture over all of it and cut at the middle of a round thumb of 27 pt. Dots of pages that are pictures show only their shape, 8 pt apart, and a dot that says how far its page is takes the room of two. Where a picture is smaller than its caps, these share the room there is. Pictures in menus are no larger than 36 x 30. Not measured: a thumb of the old kind away from the middle, pictures for what is disabled or held, the ground behind dots in the dark.
+
 ## From one picture to another
 
 `CATransition` and `UIView.transition`, measured at six moments each (`modules/QuartzCore/Drawing.swift` and `Curl.swift`):
@@ -76,7 +80,7 @@ The program ends with code 86 and the name of what it was asked for. It never sh
 - Layers: their `filters` and the compositing filters that aren't blend modes, transitions by names that Apple doesn't document (a page that curls aside), an animation of a key it doesn't know, particles with other contents than a `CGImage`.
 - Text: more than 2048 different emoji in lines of CoreText, columns of CoreText in a shape with a hole or around others, and tabs there that end or centre words.
 - SwiftUI: the backdrop of a `Canvas` for anything but to fill a path, a symbol in gradients of its colours, the ground behind the dots of pages, default toolbar items other than the search field, tokens and suggestions of a search field, a table with room for a second column.
-- UIKit: compiled nibs and storyboards, pictures of an app's own for steppers, progress bars, segmented controls and search bars, a text view with a border, the effects of the lines of tables and lists, a `UIPageViewController` whose pages curl and a screen that comes as one (`.partialCurl`).
+- UIKit: compiled nibs and storyboards, pictures of an app's own for search bars, a text view with a border, the effects of the lines of tables and lists, a `UIPageViewController` whose pages curl and a screen that comes as one (`.partialCurl`).
 - The keyboard of emoji, writing by voice, some return keys, and in the menu over a selection what belongs to other apps: Look Up, Translate, Share….
 - Films and sound: the picture of a film, `AVPlayer` and `AVSampleBufferDisplayLayer`.
 - Web pages, a second scene, a `CGImage` with 16 bits a part, and of PDF and SVG what `unready` names.

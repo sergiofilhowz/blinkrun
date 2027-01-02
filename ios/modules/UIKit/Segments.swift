@@ -11,7 +11,7 @@ import CoreGraphics
         let words = UILabel(), picture = UIImageView()
         var image: UIImage?, action: UIAction?, wide: CGFloat = 0, off = CGSize.zero, isOn = true
         unowned let all: UISegmentedControl
-        init(_ a: UISegmentedControl) { all = a; super.init(frame: .zero); isUserInteractionEnabled = false; words.textAlignment = .center; addSubview(words) }
+        init(_ a: UISegmentedControl) { all = a; super.init(frame: .zero); isUserInteractionEnabled = false; words.textAlignment = .center; clipsToBounds = true; addSubview(words) }
         required init?(coder: NSCoder) { nil }
         override var part: AskedPart? { all.part(of: self) }
         override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (words.text ?? image?.accessibilityLabel ?? image?.accessibilityIdentifier.map { ($0 as NSString).deletingPathExtension }, nil, all.ones.indices.contains(all.chosen) && all.ones[all.chosen] === self ? [.button, .selected] : isOn && all.isEnabled ? .button : [.button, .notEnabled]) }
@@ -99,9 +99,40 @@ import CoreGraphics
     private var words: [State: [NSAttributedString.Key: Any]] = [:]
     open func setTitleTextAttributes(_ a: [NSAttributedString.Key: Any]?, for s: State) { words[s] = a; changed() }
     open func titleTextAttributes(for s: State) -> [NSAttributedString.Key: Any]? { words[s] }
-    open func setBackgroundImage(_ i: UIImage?, for s: State, barMetrics: UIBarMetrics) { if i != nil { unready("the pictures of a segmented control") } }
-    open func backgroundImage(for s: State, barMetrics: UIBarMetrics) -> UIImage? { nil }
-    open func setDividerImage(_ i: UIImage?, forLeftSegmentState l: State, rightSegmentState r: State, barMetrics: UIBarMetrics) { if i != nil { unready("the pictures of a segmented control") } }
+    /// An app's own pictures: under each segment that of its state, and between two that of both their states, for which there is a gap then.
+    private struct Between: Hashable { var left: UInt, right: UInt, metrics: Int }
+    private struct Under: Hashable { var state: UInt, metrics: Int }
+    private var backs: [Under: UIImage] = [:], dividers: [Between: UIImage] = [:]
+    open func setBackgroundImage(_ i: UIImage?, for s: State, barMetrics m: UIBarMetrics) { backs[Under(state: s.rawValue, metrics: m.rawValue)] = i; changed() }
+    open func backgroundImage(for s: State, barMetrics m: UIBarMetrics) -> UIImage? { backs[Under(state: s.rawValue, metrics: m.rawValue)] }
+    open func setDividerImage(_ i: UIImage?, forLeftSegmentState l: State, rightSegmentState r: State, barMetrics m: UIBarMetrics) { dividers[Between(left: l.rawValue, right: r.rawValue, metrics: m.rawValue)] = i; changed() }
+    open func dividerImage(forLeftSegmentState l: State, rightSegmentState r: State, barMetrics m: UIBarMetrics) -> UIImage? { dividers[Between(left: l.rawValue, right: r.rawValue, metrics: m.rawValue)] }
+    private var backPicture: UIImage? { backgroundImage(for: .normal, barMetrics: .default) }
+    private var gap: CGFloat { dividerImage(forLeftSegmentState: .normal, rightSegmentState: .normal, barMetrics: .default)?.size.width ?? 0 }
+    private func stands(_ i: Int) -> State { !isEnabled || !ones[i].isOn ? .disabled : i == chosen ? .selected : i == took ? .highlighted : .normal }
+    /// Pictures of an app's own for all of it. Only at both ends of the whole are a picture's edges seen: between two it goes on beyond, and is cut.
+    private func pictures(_ ground: UIImage, _ list: DisplayList) {
+        let tint = Looks.ink(tintColor, traitCollection)
+        for i in ones.indices {
+            let r = ones[i].frame, m = backgroundImage(for: stands(i), barMetrics: .default) ?? ground
+            guard r.width > 0, r.height > 0, m.size.width > 0, m.size.height > 0 else { continue }
+            // One that doesn't say where it stretches does it in its middle.
+            func half(_ v: CGFloat) -> CGFloat { max(0, (v / 2).rounded(.down) - 1) }
+            let x = half(m.size.width), y = half(m.size.height), m = m.edges == nil ? m.resizableImage(withCapInsets: UIEdgeInsets(top: y, left: x, bottom: y, right: x), resizingMode: .stretch) : m
+            let left = r.minX > 0.01 ? m.capInsets.left : 0, right = r.maxX < bounds.width - 0.01 ? m.capInsets.right : 0
+            list.save()
+            list.clip(.rect(r))
+            m.write(into: list, in: CGRect(x: r.minX - left, y: r.minY, width: r.width + left + right, height: r.height), tint: tint)
+            list.restore()
+        }
+    }
+    private func between(_ list: DisplayList) {
+        guard gap > 0 else { return }
+        for i in ones.indices.dropLast() {
+            let flip = ones[i].frame.minX > ones[i + 1].frame.minX, (l, r) = flip ? (i + 1, i) : (i, i + 1)
+            dividerImage(forLeftSegmentState: stands(l), rightSegmentState: stands(r), barMetrics: .default)?.write(into: list, in: CGRect(x: ones[l].frame.maxX, y: 0, width: gap, height: bounds.height), tint: Looks.ink(tintColor, traitCollection))
+        }
+    }
     private func dress() {
         for (i, o) in ones.enumerated() {
             let on = i == chosen, off = !o.isOn
@@ -131,18 +162,19 @@ import CoreGraphics
         return max(least, NSAttributedString(string: t, attributes: [.font: font]).size().width.rounded(.up) + 18)
     }
     /// By itself it is a point lower than what it asks for when somebody fits it, if there are only words in it.
-    open override var intrinsicContentSize: CGSize { CGSize(width: ones.isEmpty ? UIView.noIntrinsicMetric : room, height: 31) }
+    open override var intrinsicContentSize: CGSize { CGSize(width: ones.isEmpty ? UIView.noIntrinsicMetric : room, height: backPicture.map { $0.size.height > 0 ? $0.size.height : UIView.noIntrinsicMetric } ?? 31) }
     /// A line of it is left out when things are lined up.
     open override var alignmentRectInsets: UIEdgeInsets { UIEdgeInsets(top: 0, left: 0, bottom: 1, right: 0) }
     private var room: CGFloat {
         let all = ones.map(wants), most = zip(ones, all).filter { $0.0.wide == 0 }.map(\.1).max() ?? 0
-        return apportionsSegmentWidthsByContent ? all.reduce(0, +) : zip(ones, all).reduce(0) { $0 + ($1.0.wide > 0 ? $1.1 : most) }
+        return (apportionsSegmentWidthsByContent ? all.reduce(0, +) : zip(ones, all).reduce(0) { $0 + ($1.0.wide > 0 ? $1.1 : most) }) + gaps
     }
-    open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: room, height: 32) }
+    private var gaps: CGFloat { gap * CGFloat(max(0, ones.count - 1)) }
+    open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: room, height: backPicture?.size.height ?? 32) }
     override var usualHug: UILayoutPriority { .defaultLow }
-    /// From where to where each is: whole points, as even as they can be.
+    /// From where to where each is without the gaps between them: whole points, as even as they can be.
     private func edges() -> [CGFloat] {
-        let w = bounds.width, set = ones.reduce(0) { $0 + $1.wide }, free = ones.filter { $0.wide == 0 }.count
+        let w = bounds.width - gaps, set = ones.reduce(0) { $0 + $1.wide }, free = ones.filter { $0.wide == 0 }.count
         var out: [CGFloat] = [0], x: CGFloat = 0
         let all = apportionsSegmentWidthsByContent ? ones.map(wants) : [], sum = all.reduce(0, +)
         for (i, o) in ones.enumerated() {
@@ -153,25 +185,31 @@ import CoreGraphics
     }
     open override func layoutSubviews() {
         super.layoutSubviews()
-        if layer.cornerRadius != bounds.height / 2 { layer.cornerRadius = bounds.height / 2 }
+        let round = backPicture == nil ? bounds.height / 2 : 0
+        if layer.cornerRadius != round { layer.cornerRadius = round }
         let e = edges(), flip = effectiveUserInterfaceLayoutDirection == .rightToLeft, px = max(1, traitCollection.displayScale)
         for (i, o) in ones.enumerated() {
             let w = e[i + 1] - e[i]
-            o.frame = CGRect(x: flip ? bounds.width - e[i + 1] : e[i], y: 0, width: w, height: bounds.height)
-            let s = o.words.intrinsicContentSize, t = CGSize(width: min(s.width, max(0, w - 8)), height: s.height), m = o.picture.image?.size ?? .zero
+            o.frame = CGRect(x: flip ? bounds.width - e[i + 1] - gap * CGFloat(i) : e[i] + gap * CGFloat(i), y: 0, width: w, height: bounds.height)
+            let s = o.words.intrinsicContentSize, t = CGSize(width: min(s.width, max(0, w - 8)), height: s.height), m = o.picture.image.map { CGSize(width: $0.size.width, height: min($0.size.height, bounds.height)) } ?? .zero
             func middle(_ s: CGSize) -> CGRect { CGRect(x: (((w - s.width) / 2 + o.off.width) * px).rounded() / px, y: (((bounds.height - s.height) / 2 + o.off.height) * px).rounded() / px, width: s.width, height: s.height) }
             (o.words.frame, o.picture.frame) = (middle(t), middle(m))
         }
     }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard !ones.isEmpty else { return }
+        defer { between(list) }
+        if let backPicture { return pictures(backPicture, list) }
         let t = traitCollection, e = edges(), flip = effectiveUserInterfaceLayoutDirection == .rightToLeft
         var on: CGRect?
         if chosen >= 0 || isMomentary && took != nil {
             let p = max(0, min(CGFloat(ones.count - 1), isMomentary ? CGFloat(took ?? 0) : plate.now())), i = min(ones.count - 1, Int(p)), k = p - CGFloat(i), j = min(ones.count - 1, i + 1)
-            let a = e[i] + (e[j] - e[i]) * k, b = e[i + 1] + (e[j + 1] - e[i + 1]) * k
+            let past = gap * p, a = e[i] + (e[j] - e[i]) * k + past, b = e[i + 1] + (e[j + 1] - e[i + 1]) * k + past
             on = CGRect(x: flip ? bounds.width - b : a, y: 0, width: b - a, height: bounds.height)
         }
+        // Nothing is where the gaps are.
+        if gap > 0 { let free = CGMutablePath(); for o in ones { free.addRect(o.frame) }; list.save(); list.clip(.path(free)) }
+        defer { if gap > 0 { list.restore() } }
         if isScopes { Looks.scopes(into: list, in: bounds, on: on, dark: t.userInterfaceStyle == .dark) } else { Looks.segments(into: list, in: bounds, on: on, ink: selectedSegmentTintColor.map { Looks.ink($0, t) }, t) }
         if !plate.rests { Frame.moves = true }
     }
@@ -180,7 +218,7 @@ import CoreGraphics
     private func segment(_ p: CGPoint) -> Int? {
         let e = edges(), x = effectiveUserInterfaceLayoutDirection == .rightToLeft ? bounds.width - p.x : p.x
         guard !ones.isEmpty else { return nil }
-        return (0..<ones.count).first { x < e[$0 + 1] } ?? ones.count - 1
+        return (0..<ones.count).first { x < e[$0 + 1] + gap * (CGFloat($0) + 0.5) } ?? ones.count - 1
     }
     open override func beginTracking(_ t: UITouch, with event: UIEvent?) -> Bool {
         guard let i = segment(t.location(in: self)), ones[i].isOn else { return false }
