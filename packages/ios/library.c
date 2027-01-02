@@ -603,6 +603,9 @@ IN_A_ROW modules_UIKit_BoardControllers_swift[] = {
 IN_A_ROW modules_UIKit_BoardCells_swift[] = {
 #embed "../../ios/modules/UIKit/BoardCells.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_Between_swift[] = {
+#embed "../../ios/modules/UIKit/Between.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_BarsHiding_swift[] = {
 #embed "../../ios/modules/UIKit/BarsHiding.swift" suffix(,)
 10};
@@ -4453,6 +4456,7 @@ static const struct {
     {"modules/UIKit/BarLooks.swift", modules_UIKit_BarLooks_swift, sizeof modules_UIKit_BarLooks_swift - 1},
     {"modules/UIKit/Bars.swift", modules_UIKit_Bars_swift, sizeof modules_UIKit_Bars_swift - 1},
     {"modules/UIKit/BarsHiding.swift", modules_UIKit_BarsHiding_swift, sizeof modules_UIKit_BarsHiding_swift - 1},
+    {"modules/UIKit/Between.swift", modules_UIKit_Between_swift, sizeof modules_UIKit_Between_swift - 1},
     {"modules/UIKit/BoardCells.swift", modules_UIKit_BoardCells_swift, sizeof modules_UIKit_BoardCells_swift - 1},
     {"modules/UIKit/BoardControllers.swift", modules_UIKit_BoardControllers_swift, sizeof modules_UIKit_BoardControllers_swift - 1},
     {"modules/UIKit/BoardControls.swift", modules_UIKit_BoardControls_swift, sizeof modules_UIKit_BoardControls_swift - 1},

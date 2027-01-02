@@ -602,7 +602,7 @@ import CoreGraphics
         if animated, counts != nil { laid() }
         let old = plan, before = shown.mapValues { $0.look! }
         // What is in the middle is there again after it.
-        let mid = CGPoint(x: bounds.midX, y: bounds.midY), middle = before.values.filter { $0.representedElementCategory == .cell }.min { a, b in func far(_ a: UICollectionViewLayoutAttributes) -> CGFloat { hypot(a.center.x - mid.x, a.center.y - mid.y) }; let (x, y) = (far(a), far(b)); return abs(x - y) > 0.01 ? x < y : a.indexPath < b.indexPath }?.indexPath
+        let middle = middle()
         old.prepareForTransition(to: l)
         l.prepareForTransition(from: old)
         for v in shown.values { v.willTransition(from: old, to: l) }
@@ -646,9 +646,31 @@ import CoreGraphics
             done?(true)
         }
     }
-    open func startInteractiveTransition(to: UICollectionViewLayout, completion: ((Bool, Bool) -> Void)? = nil) -> UICollectionViewTransitionLayout { unready("a layout that a finger turns into another") }
-    open func finishInteractiveTransition() {}
-    open func cancelInteractiveTransition() {}
+    /// The layout that a finger is turning into another
+    var over: Over?
+    /// Which item is the nearest to the middle
+    func middle() -> IndexPath? {
+        let mid = CGPoint(x: bounds.midX, y: bounds.midY)
+        func far(_ a: UICollectionViewLayoutAttributes) -> CGFloat { hypot(a.center.x - mid.x, a.center.y - mid.y) }
+        return shown.values.compactMap(\.look).filter { $0.representedElementCategory == .cell }.min { a, b in let (x, y) = (far(a), far(b)); return abs(x - y) > 0.01 ? x < y : a.indexPath < b.indexPath }?.indexPath
+    }
+    /// Where the page is when that item is in the middle, as far as it goes
+    func place(of i: IndexPath?, in l: UICollectionViewLayout) -> CGPoint {
+        var at = contentOffset
+        let e = adjustedContentInset, size = l.collectionViewContentSize
+        if let i, let a = l.layoutAttributesForItem(at: i) { at = CGPoint(x: a.center.x - bounds.width / 2 - e.left, y: a.center.y - bounds.height / 2 - e.top) }
+        return CGPoint(x: max(-e.left, min(size.width + e.right - bounds.width, at.x)), y: max(-e.top, min(size.height + e.bottom - bounds.height, at.y)))
+    }
+    /// Asks the layout and who is told where the page is to be.
+    func wanted(_ at: CGPoint, _ l: UICollectionViewLayout) -> CGPoint { l.targetContentOffset(forProposedContentOffset: told?.collectionView(self, targetContentOffsetForProposedContentOffset: at) ?? at) }
+    /// Another layout has the say from here on. What only the old one had is gone.
+    func swaps(to l: UICollectionViewLayout) {
+        plan = l
+        l.collectionView = self
+        (isLaid, sure, aisleAt) = (false, [:], [:])
+        dyes()
+        for k in shown.keys where k.isPlate { end(k) }
+    }
 
     // MARK: Changes
     var batch: Changes?, depth = 0
@@ -1086,15 +1108,4 @@ final class UICollectionViewControllerWrapperView: UIView {}
     open func numberOfSections(in collectionView: UICollectionView) -> Int { 1 }
     open func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { 0 }
     open func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell { fatalError("a collection controller that has items says what is in them") }
-}
-
-/// Halfway between two layouts.
-@MainActor @preconcurrency open class UICollectionViewTransitionLayout: UICollectionViewLayout {
-    public let currentLayout: UICollectionViewLayout, nextLayout: UICollectionViewLayout
-    open var transitionProgress: CGFloat = 0
-    public init(currentLayout a: UICollectionViewLayout, nextLayout b: UICollectionViewLayout) { (currentLayout, nextLayout) = (a, b); super.init() }
-    public required init?(coder: NSCoder) { unready("a layout between two others, out of a nib") }
-    private var values: [String: CGFloat] = [:]
-    open func updateValue(_ v: CGFloat, forAnimatedKey k: String) { values[k] = v }
-    open func value(forAnimatedKey k: String) -> CGFloat { values[k] ?? 0 }
 }

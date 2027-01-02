@@ -411,7 +411,9 @@ extension ColorPicker: Made {
                 guard let n, n.env.isEnabled else { return }
                 let c = UIColorPickerViewController()
                 (c.supportsAlpha, c.selectedColor) = (supportsOpacity, UIColor(selection.wrappedValue))
+                if let t = label as? Text { c.title = t.words }
                 c.chose = { selection.wrappedValue = Color($0) }
+                c.ofAWell()
                 c.opens(in: n.host?.view.window)
             }
         }
