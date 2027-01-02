@@ -358,8 +358,10 @@ extension UIResponder: UIResponderStandardEditActions {}
     open var highlightStateUpdateHandler: ((UIMenuElement, Bool) -> Void)?
     /// What the menu belongs to, while the element does what it does
     weak var of: AnyObject?
+    /// In a palette nothing is behind it while it is on.
+    @_spi(Modules) public var isBare = false
     init(_ title: String, _ image: UIImage?) { (self.title, self.image) = (title, image) }
-    public func copy(with zone: NSZone? = nil) -> Any { let m = twin(); (m.title, m.image, m.subtitle, m.preferredImageVisibility) = (title, image, subtitle, preferredImageVisibility); return m }
+    public func copy(with zone: NSZone? = nil) -> Any { let m = twin(); (m.title, m.image, m.subtitle, m.preferredImageVisibility, m.isBare) = (title, image, subtitle, preferredImageVisibility, isBare); return m }
     /// Another one that does the same, whose looks can be changed by themselves
     func twin() -> UIMenuElement { self }
     public required init?(coder: NSCoder) { unready("an element of a menu out of an archive") }

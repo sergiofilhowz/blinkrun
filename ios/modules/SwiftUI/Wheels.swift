@@ -150,4 +150,11 @@ enum Tags {
         defer { top.end() }
         return withExtendedLifetime(whole) { Options<S>(under: top).all.map(\.tag) }
     }
+    /// The first words in it
+    @MainActor static func words(_ v: some View, _ n: Node) -> String? {
+        let whole = WholeNode(Self.self, n, n.host, n.env), top = grow(nil, v, n.env, whole)
+        defer { top.end() }
+        func look(_ b: Box) -> String? { (b as? TextBox)?.string.string ?? b.inside.lazy.compactMap(look).first }
+        return withExtendedLifetime(whole) { top.boxes.lazy.compactMap(look).first }
+    }
 }
