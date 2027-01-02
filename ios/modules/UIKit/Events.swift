@@ -369,7 +369,15 @@ extension UIResponder: UIResponderStandardEditActions {}
     /// In a palette nothing is behind it while it is on.
     @_spi(Modules) public var isBare = false
     init(_ title: String, _ image: UIImage?) { (self.title, self.image) = (title, image) }
-    public func copy(with zone: NSZone? = nil) -> Any { let m = twin(); (m.title, m.image, m.subtitle, m.preferredImageVisibility, m.isBare) = (title, image, subtitle, preferredImageVisibility, isBare); return m }
+    public func copy(with zone: NSZone? = nil) -> Any { let m = twin(); (m.title, m.image, m.subtitle, m.preferredImageVisibility, m.isBare, m.kin) = (title, image, subtitle, preferredImageVisibility, isBare, kin); return m }
+    /// What a copy has from the one that it was made of: they are equal as long as neither is changed.
+    private var kin = NSObject()
+    open override func isEqual(_ o: Any?) -> Bool {
+        guard let o = o as? UIMenuElement, o !== self else { return o as AnyObject? === self }
+        return o.kin === kin && o.title == title && o.subtitle == subtitle && o.image == image && o.looks == looks
+    }
+    open override var hash: Int { ObjectIdentifier(kin).hashValue }
+    fileprivate var looks: [AnyHashable?] { [] }
     /// Another one that does the same, whose looks can be changed by themselves
     func twin() -> UIMenuElement { self }
     public required init?(coder: NSCoder) { unready("an element of a menu out of an archive") }
@@ -414,6 +422,7 @@ extension UIResponder: UIResponderStandardEditActions {}
         public static let paste = Self("com.apple.action.paste"), pasteAndMatchStyle = Self("com.apple.action.pasteAndMatchStyle"), pasteAndGo = Self("com.apple.action.pasteAndGo"), pasteAndSearch = Self("com.apple.action.pasteAndSearch"), newFromPasteboard = Self("com.apple.action.newFromPasteboard")
     }
     public internal(set) var handler: (UIAction) -> Void
+    fileprivate override var looks: [AnyHashable?] { [attributes.rawValue, state, discoverabilityTitle, selectedImage] }
     public let identifier: Identifier
     open var attributes: Attributes, state: State, discoverabilityTitle: String?, selectedImage: UIImage?, repeatBehavior = RepeatBehavior.automatic
     public internal(set) weak var from: AnyObject?

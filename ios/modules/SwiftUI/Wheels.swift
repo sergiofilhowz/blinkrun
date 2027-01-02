@@ -26,7 +26,7 @@ struct DateWheels: UIViewRepresentable {
         if p.date != selection.wrappedValue { p.setDate(selection.wrappedValue, animated: p.window != nil) }
     }
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIDatePicker, context: Context) -> CGSize? {
-        if style == .inline { return uiView.sizeThatFits(CGSize(width: proposal.width ?? 320, height: 0)) }
+        if style == .inline { return uiView.fits(proposal.width ?? 320) }
         let s = uiView.intrinsicContentSize
         return CGSize(width: s.width, height: high ?? s.height)
     }

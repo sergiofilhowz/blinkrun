@@ -506,14 +506,13 @@ import CoreGraphics
         let t = t.first!, hasMenu = hasMenu
         guard picks || hasMenu else { return }
         down = i
-        waits?.invalidate()
-        // A finger that scrolls doesn't light the cell that it started on.
-        let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self, let i = self.down else { return }; let q = t.location(in: self); if hasMenu, abs(q.x - p.x) < 10, abs(q.y - p.y) < 10 { self.menus.touched(i, at: p) }; self.light() } }
+        // The finger rests, as one that scrolls never comes here. Its menu is asked for a little later.
+        light()
+        let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self else { return }; let q = t.location(in: self); if hasMenu, abs(q.x - p.x) < 10, abs(q.y - p.y) < 10 { self.menus.touched(i, at: p) } } }
         waits = w
         RunLoop.main.add(w, forMode: .common)
     }
     private func light() {
-        waits?.invalidate(); waits = nil
         guard let i = down, !isLit, picks else { return }
         guard told?.collectionView(self, shouldHighlightItemAt: i) != false else { down = nil; return }
         isLit = true
@@ -532,9 +531,7 @@ import CoreGraphics
     }
     open override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) {
         if putBack() { return }
-        guard down != nil else { return super.touchesEnded(t, with: e) }
-        light()
-        guard let i = down, isLit else { return }
+        guard let i = down, isLit else { let had = down != nil; dim(); if !had { super.touchesEnded(t, with: e) }; return }
         let acts = acts(i)
         dim()
         choose(i, acts: acts)

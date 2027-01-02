@@ -62,7 +62,7 @@ struct Stand {
     /// The phone may be turned half round, and every size stays.
     @objc private func wasTurned() { measures() }
     private func sets() {
-        NotificationCenter.default.addObserver(self, selector: #selector(wasTurned), name: UIApplication.didChangeStatusBarOrientationNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(wasTurned), name: UIApplication.hasTurned, object: nil)
         backgroundColor = .white
         scroll.web = self
         scroll.frame = bounds

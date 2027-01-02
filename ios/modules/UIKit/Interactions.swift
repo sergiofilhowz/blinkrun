@@ -37,13 +37,13 @@ extension UIToolTipInteractionDelegate { public func toolTipInteraction(_ i: UIT
 @MainActor @preconcurrency public final class UIPointerHighlightEffect: UIPointerEffect {}
 @MainActor @preconcurrency public final class UIPointerLiftEffect: UIPointerEffect {}
 @MainActor @preconcurrency public final class UIPointerHoverEffect: UIPointerEffect { public var preferredTintMode = TintMode.overlay, prefersShadow = false, prefersScaledContent = true }
-@MainActor @preconcurrency public final class UIPointerRegion: NSObject { public let rect: CGRect, identifier: AnyHashable?; public var latchingAxes: UIAxis = []; public init(rect: CGRect, identifier: AnyHashable? = nil) { (self.rect, self.identifier) = (rect, identifier) } }
+@MainActor @preconcurrency public final class UIPointerRegion: NSObject { public override func isEqual(_ o: Any?) -> Bool { (o as? UIPointerRegion).map { $0.rect == rect && $0.identifier == identifier && $0.latchingAxes == latchingAxes } ?? false }; public override var hash: Int { Int(rect.width) }; public let rect: CGRect, identifier: AnyHashable?; public var latchingAxes: UIAxis = []; public init(rect: CGRect, identifier: AnyHashable? = nil) { (self.rect, self.identifier) = (rect, identifier) } }
 @MainActor @preconcurrency public final class UIPointerRegionRequest: NSObject { public let location: CGPoint, modifiers: UIKeyModifierFlags; public init(location: CGPoint, modifiers: UIKeyModifierFlags = []) { (self.location, self.modifiers) = (location, modifiers) } }
 public enum UIPointerShape { case path(UIBezierPath), roundedRect(CGRect, radius: CGFloat = 8), verticalBeam(length: CGFloat), horizontalBeam(length: CGFloat); public static let defaultCornerRadius: CGFloat = 8 }
 @MainActor @preconcurrency public final class UIPointerStyle: UIHoverStyle {
     public override func copy(with zone: NSZone? = nil) -> Any { let s = UIPointerStyle(form, axes, hides); (s.own, s.accessories) = (own, accessories); return s }
     private let form: UIPointerShape?, axes: UIAxis, hides: Bool
-    private init(_ s: UIPointerShape?, _ a: UIAxis, _ h: Bool) { (form, axes, hides) = (s, a, h); super.init(effect: nil) }
+    private init(_ s: UIPointerShape?, _ a: UIAxis, _ h: Bool) { (form, axes, hides) = (s, a, h); super.init() }
     public convenience init(shape: UIPointerShape, constrainedAxes: UIAxis = []) { self.init(shape, constrainedAxes, false) }
     private var own: UIPointerEffect?
     public var accessories: [UIPointerAccessory] = []
@@ -55,7 +55,7 @@ public enum UIPointerShape { case path(UIBezierPath), roundedRect(CGRect, radius
     public struct Position: Hashable, Sendable {
         public var offset: CGFloat, angle: CGFloat
         public static let defaultOffset: CGFloat = 14
-        public init(offset: CGFloat, angle: CGFloat) { (self.offset, self.angle) = (offset, angle) }
+        public init(offset: CGFloat = Position.defaultOffset, angle: CGFloat = 0) { (self.offset, self.angle) = (offset, angle) }
         private static func at(_ n: CGFloat) -> Position { Position(offset: defaultOffset, angle: n * .pi / 4) }
         public static let top = at(0), topRight = at(1), right = at(2), bottomRight = at(3), bottom = at(4), bottomLeft = at(5), left = at(6), topLeft = at(7)
     }
@@ -200,7 +200,7 @@ extension UIEditMenuInteractionDelegate {
         }
     }
     /// What the system suggests by itself: all that it knows and that somebody from this view on says to be able to do
-    private static func usual(_ v: UIView) -> [UIMenuElement] {
+    static func usual(_ v: UIView) -> [UIMenuElement] {
         MenuMaker.asked(v, EditMenu.words(fills: false))
     }
     public func dismissMenu() { if open != nil { Menus.close() }; open = nil }

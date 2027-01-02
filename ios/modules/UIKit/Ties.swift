@@ -168,6 +168,8 @@ struct Side {
             guard let v = one.view else { sum.add(one.at[a], times: k); if s.kind == .last { sum.add(one.long[a], times: k) }; return }
             let on = s.kind == .first ? v.forFirstBaselineLayout : v.forLastBaselineLayout
             if on !== v, let n = number(on) { return add(n, s, nil, k, into: &sum) }
+            // One that nobody ties is where its frame has it.
+            if on !== v, on.isDescendant(of: v) { let l = on.line(last: s.kind == .last, wide: nil), r = on.convert(on.bounds, to: v); sum.add(one.at[a], times: k); sum.n += k * (r.minY + l.part * r.height + l.more); return }
             let line = v.line(last: s.kind == .last, wide: one.wraps ? wide(i) : nil)
             sum.add(one.at[a], times: k); sum.add(one.long[a], times: k * line.part); sum.n += k * line.more
         }

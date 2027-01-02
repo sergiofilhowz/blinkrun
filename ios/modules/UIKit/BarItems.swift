@@ -139,14 +139,15 @@ extension UIBarItem: UIAppearance {
 
 /// What a screen shows is a document: the title has its picture, its kind and its size.
 @MainActor @preconcurrency public final class UIDocumentProperties: NSObject {
-    let url: URL?
-    public var metadata: AnyObject?
+    @_spi(Modules) public let url: URL?
+    /// What the metadata of a link say: LinkPresentation gives them their kind.
+    @_spi(Modules) public var said: AnyObject?
     public var dragItemsProvider: ((any UIDragSession) -> [UIDragItem])? { didSet { if dragItemsProvider != nil { unready("a document that is dragged out of the menu of a title") as Void } } }
     public var activityViewControllerProvider: (() -> UIActivityViewController)? { didSet { if activityViewControllerProvider != nil { unready("a document that is shared out of the menu of a title") as Void } } }
     public var wantsIconRepresentation = true
     public init(url: URL) { self.url = url; super.init() }
-    /// Of a document that is in no file: what the metadata of a link say
-    public init(metadata m: AnyObject) { let told = (m as? any Introduces)?.introduced; url = told?.from ?? URL(fileURLWithPath: "/" + (told?.title ?? "")); super.init(); metadata = m }
+    /// Of a document that is in no file
+    @_spi(Modules) public init(said m: AnyObject) { let told = (m as? any Introduces)?.introduced; url = told?.from ?? URL(fileURLWithPath: "/" + (told?.title ?? "")); super.init(); said = m }
 }
 @MainActor @preconcurrency public protocol UINavigationItemRenameDelegate: AnyObject {
     func navigationItem(_ i: UINavigationItem, didEndRenamingWith title: String)

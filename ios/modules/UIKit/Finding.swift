@@ -20,7 +20,7 @@ import CoreGraphics
     private(set) var all: [(range: UITextRange, document: DocumentIdentifier?)] = []
     private let changed: () -> Void, done: () -> Void
     init(changed: @escaping () -> Void, done: @escaping () -> Void) { (self.changed, self.done) = (changed, done); super.init() }
-    public var allFoundRanges: NSOrderedSet { NSOrderedSet(array: all.map(\.range)) }
+    public var allFoundRanges: [UITextRange] { all.map(\.range) }
     public func foundRange(_ r: UITextRange, searchString: String, document: DocumentIdentifier?) { all.append((r, document)) }
     public func finishedSearching() { done() }
     public func invalidateFoundRange(_ r: UITextRange, document: DocumentIdentifier?) { all.removeAll { $0.range == r && $0.document == document }; changed() }

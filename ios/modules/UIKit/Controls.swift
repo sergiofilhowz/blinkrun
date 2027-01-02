@@ -364,7 +364,7 @@ private extension UIButton.ButtonType {
         switch style { case .white, .whiteLarge: color = .white; case .gray: color = .gray; default: break }
     }
     public override init(frame: CGRect) { super.init(frame: frame) }
-    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
+    public required init(coder: NSCoder) { super.init(coder: coder)!; coder.nib?.read(self) }
     open override var intrinsicContentSize: CGSize { let s: CGFloat = side ?? (isLarge ? 37 : 20); return CGSize(width: s, height: s) }
     /// How large it is where that isn't for its style to say, which goes on saying what its strokes are like
     var side: CGFloat? { didSet { if side != oldValue { invalidateIntrinsicContentSize(); setNeedsDisplay() } } }

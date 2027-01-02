@@ -14,6 +14,17 @@ public nonisolated struct UIShape: UIShapeProvider, @unchecked Sendable {
         case round(CGRect?, CGFloat, UICornerCurve, UIRectCorner), capsule, circle, path(UIBezierPath), less(UIShape, UIEdgeInsets), own(any UIShapeProvider)
     }
     private let kind: Kind
+    /// As it is written in print
+    var words: String {
+        switch kind {
+        case .round(let r, let c, let curve, let which): "\(r.map { "fixedRect(\($0), " } ?? "rect(")cornerRadius: \(c), cornerCurve: \(curve), maskedCorners: \(which))"
+        case .capsule: "capsule"
+        case .circle: "circle"
+        case .path(let p): "path(\(p))"
+        case .less(let s, let i): "inset(\(s.words), insets: \(i))"
+        case .own(let p): "custom(\(p))"
+        }
+    }
     private init(_ k: Kind) { kind = k }
     public init(_ provider: some UIShapeProvider) { kind = .own(provider) }
     public static var rect: UIShape { rect() }
@@ -27,7 +38,7 @@ public nonisolated struct UIShape: UIShapeProvider, @unchecked Sendable {
 
     public struct ResolutionContext {
         /// The room, and what shape it has
-        public let contentShape: Resolved
+        public var contentShape: Resolved
         @_spi(Modules) public init(room r: CGRect) { contentShape = Resolved(shape: .rect, path: UIBezierPath(rect: r), boundingRect: r) }
     }
     public struct Resolved: Equatable {

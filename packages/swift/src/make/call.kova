@@ -668,7 +668,7 @@ pub fn (m: mut Maker)->default_value(r: Request, i: usize, type: u32) Val {
         return Val.nothing(type)
     }
     let n: lang::Node = m.w.node(p.value)
-    if n.kind == lang::Nk.MacroUse {
+    if n.kind == lang::Nk.MacroUse && n.a != lang::W_SELECTOR && n.a != lang::W_KEY_PATH {
         // `#line` is that of the caller.
         let whose: u32 = m.caller
         if whose == 0 {

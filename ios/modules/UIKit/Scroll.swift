@@ -360,10 +360,15 @@ extension UIScrollViewDelegate {
     open func touchesShouldBegin(_ touches: Set<UITouch>, with event: UIEvent?, in view: UIView) -> Bool { true }
     /// A control keeps the finger that it has.
     open func touchesShouldCancel(in view: UIView) -> Bool { !(view is UIControl) }
-    /// Whether what is in it hears of a finger only once that doesn't go anywhere.
-    @_spi(Modules) open func holdsBack(_ v: UIView) -> Bool { delaysContentTouches && isScrollEnabled && (goes.x || goes.y) && !(v is SideIndex) }
-    /// Whether it can have a finger that what is in it may already have.
-    func gets(_ t: UITouch) -> Bool { guard let v = t.told, v !== self else { return true }; return canCancelContentTouches && touchesShouldCancel(in: v) }
+    /// Whether what is in it hears of a finger only once that doesn't go anywhere, which one with nowhere to go asks for too.
+    @_spi(Modules) open func holdsBack(_ v: UIView) -> Bool { delaysContentTouches && !(v is SideIndex) }
+    /// Whether it can have a finger that what is in it may already have. Those around it are asked as well, before it.
+    func gets(_ t: UITouch) -> Bool {
+        guard let v = t.told, v !== self else { return true }
+        var mine = false
+        for s in sequence(first: self as UIView, next: \.superview).compactMap({ $0 as? UIScrollView }).filter({ $0 === self || $0.isScrollEnabled }).reversed() { let may = s.canCancelContentTouches && s.touchesShouldCancel(in: v); if s === self { mine = may } }
+        return mine
+    }
     public var contentLayoutGuide: UILayoutGuide { guide("UIScrollView-contentLayoutGuide", .content) }
     public var frameLayoutGuide: UILayoutGuide { guide("UIScrollView-frameLayoutGuide", .frame) }
     open func stopScrollingAndZooming() { stops() }

@@ -3,7 +3,7 @@
 
 // Moves of symbols on a picture's view and on a bar's button: SymbolMoves.swift says what is seen of them.
 
-public struct UISymbolEffectCompletionContext { public let sender: Any?, effect: any SymbolEffect, isFinished: Bool }
+public struct UISymbolEffectCompletionContext { public private(set) weak var sender: AnyObject?; public let effect: any SymbolEffect, isFinished: Bool }
 public typealias UISymbolEffectCompletion = @MainActor (UISymbolEffectCompletionContext) -> Void
 
 /// Who asked is told when it is over: of one that goes on for ever, when that is ended.

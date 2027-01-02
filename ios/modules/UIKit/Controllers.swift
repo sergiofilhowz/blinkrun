@@ -58,7 +58,7 @@ import CoreGraphics
     open func viewDidLayoutSubviews() {}
     open func viewSafeAreaInsetsDidChange() {}
     /// The window turns, or the view gets another size otherwise. Those that it has hear it from here.
-    @objc(viewWillTransitionToSize:withTransitionCoordinator:) open func viewWillTransition(to size: CGSize, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.viewWillTransition(to: size, with: c) } }
+    @objc(viewWillTransitionToSize:withTransitionCoordinator:) open func viewWillTransition(to size: CGSize, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.viewWillTransition(to: size, with: c) }; turnsAsBefore(c) }
     @objc(willTransitionToTraitCollection:withTransitionCoordinator:) open func willTransition(to t: UITraitCollection, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.willTransition(to: t, with: c) } }
     open func updateViewConstraints() { view.updateConstraints() }
     /// What its view keeps free at the sides at least, unless it says that it doesn't want that. A phone that lies keeps what it keeps when it stands.
@@ -300,6 +300,37 @@ import CoreGraphics
         guard let c = covers ?? presentingViewController?.over, let from = c.from else { completion?(); return }
         from.sends(c, animated, completion)
     }
+    /// A finger begins to take it away. Its screens are told at once; and that they are there again, if it lets them be: measured.
+    final func isTaken(_ t: Taking) -> Bool {
+        guard let from, from.over === self, over == nil, passage == .stands, let w = viewIfLoaded?.window else { return false }
+        passage = .goes
+        let p = Coordinator(w, lasts: 0.506, from: self, to: from, taking: t, style: standing)
+        (passes, from.passes) = (p, p)
+        t.told = parts(true)
+        Frame.over { p.goesAlong(with: t) }
+        return true
+    }
+    /// The finger has let go of it, and it goes on by itself.
+    final func goesOn(_ t: Taking, _ speed: CGFloat, _ completion: @escaping () -> Void) {
+        guard let from else { return }
+        t.goes = true
+        passes?.letsGo(speed)
+        givesFocusBack(from: [self])
+        from.leave([self], nil, true, by: t) { t.ends(); completion() }
+    }
+    final func staysAfterAll(_ t: Taking, _ speed: CGFloat) { t.goes = false; passes?.letsGo(speed) }
+    /// It stands again where it stood.
+    final func standsAgain(_ t: Taking) {
+        t.ends()
+        passage = .comes
+        coming(true)()
+        passage = .stands
+        let pass = passes
+        passes = nil
+        from?.passes = nil
+        pass?.ends()
+        passed()
+    }
     /// It goes, and all that is over it.
     private func sends(_ c: UIViewController, _ animated: Bool, _ completion: (() -> Void)?) {
         guard over === c else { completion?(); return }
@@ -312,7 +343,7 @@ import CoreGraphics
         if let own { (c.passing, passing) = (own, own) } else if let window { let p = Coordinator(window, lasts: 0, moves, from: c, to: self, style: c.standing); (c.passes, passes) = (p, p) }
         Frame.first { self.leave(all, own, moves, completion) }
     }
-    private func leave(_ all: [UIViewController], _ own: Passing?, _ moves: Bool, _ completion: (() -> Void)?) {
+    private func leave(_ all: [UIViewController], _ own: Passing?, _ moves: Bool, by hand: Taking? = nil, _ completion: (() -> Void)?) {
         if let own, let c = all.first {
             return c.leaves(own, over: self) { ok in
                 c.passage = .stands
@@ -321,7 +352,7 @@ import CoreGraphics
                 c.passed()
             }
         }
-        let away = all.reversed().map { $0.parts(moves, last: $0 === all.last) }, window = (ground?.view ?? view).window, back = all[0].fills && window != nil ? coming(moves) { stepsIn() } : {}
+        let away = hand.map { [$0.told] } ?? all.reversed().map { $0.parts(moves, last: $0 === all.last) }, window = (ground?.view ?? view).window, back = all[0].fills && window != nil ? coming(moves) { stepsIn() } : {}
         var left = all.count
         func gone() {
             left -= 1
@@ -473,7 +504,7 @@ import CoreGraphics
     open func addKeyCommand(_ k: UIKeyCommand) { ownCommands.append(k) }
     open func removeKeyCommand(_ k: UIKeyCommand) { ownCommands.removeAll { $0 === k } }
 
-    open var interfaceOrientation: UIInterfaceOrientation { viewIfLoaded?.window?.windowScene?.interfaceOrientation ?? .portrait }
+    open var interfaceOrientation: UIInterfaceOrientation { Turning.from ?? viewIfLoaded?.window?.windowScene?.interfaceOrientation ?? .portrait }
     open var prefersInterfaceOrientationLocked: Bool { false }
     open var childViewControllerForInterfaceOrientationLock: UIViewController? { nil }
     open func setNeedsUpdateOfPrefersInterfaceOrientationLocked() { if seen { Turning.asksWhetherItStays() } }
@@ -638,6 +669,7 @@ extension UIPopoverPresentationControllerDelegate {
 }
 @_foreign public nonisolated struct UIPopoverArrowDirection: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let up = Self(rawValue: 1), down = Self(rawValue: 2), left = Self(rawValue: 4), right = Self(rawValue: 8), any: Self = [.up, .down, .left, .right] }
 @MainActor @preconcurrency open class UIPopoverPresentationController: UIPresentationController {
+    @_nonoverride open weak var delegate: (any UIPopoverPresentationControllerDelegate)? { get { super.delegate as? any UIPopoverPresentationControllerDelegate } set { super.delegate = newValue } }
     /// Where what it comes from is now, if that is known better than the rectangle it was given
     @_spi(Modules) public var follows: (() -> CGRect)?
     open var sourceView: UIView?, sourceRect = CGRect.null, permittedArrowDirections = UIPopoverArrowDirection.any, barButtonItem: UIBarButtonItem?
@@ -662,7 +694,7 @@ extension UIPopoverPresentationControllerDelegate {
     open var backgroundColor: UIColor? { didSet { containerView?.setNeedsDisplay() } }
     /// The sheet that it is where there is too little room for an arrow.
     open var adaptiveSheetPresentationController: UISheetPresentationController { presentedViewController.sheet }
-    open var popoverBackgroundViewClass: AnyClass? { didSet { if popoverBackgroundViewClass != nil { unready("a popover's ground of the app's own") } } }
+    open var popoverBackgroundViewClass: (any UIPopoverBackgroundViewMethods.Type)? { didSet { if popoverBackgroundViewClass != nil { unready("a popover's ground of the app's own") } } }
     open var sourceItem: (any UIPopoverPresentationControllerSourceItem)? { didSet { if let v = sourceItem as? UIView { sourceView = v } else if let b = sourceItem as? UIBarButtonItem { barButtonItem = b } } }
 }
 @MainActor @preconcurrency public protocol UIPopoverPresentationControllerSourceItem: NSObjectProtocol { func frame(in v: UIView) -> CGRect? }
@@ -675,6 +707,7 @@ extension UISheetPresentationControllerDelegate { public func sheetPresentationC
 /// What a height of a sheet may go by: the most that there is, and what the place that it comes up in is like
 @MainActor @preconcurrency public protocol UISheetPresentationControllerDetentResolutionContext: NSObjectProtocol { var containerTraitCollection: UITraitCollection { get }; var maximumDetentValue: CGFloat { get } }
 @MainActor @preconcurrency open class UISheetPresentationController: UIPresentationController {
+    @_nonoverride open weak var delegate: (any UISheetPresentationControllerDelegate)? { get { super.delegate as? any UISheetPresentationControllerDelegate } set { super.delegate = newValue } }
     /// Told of the height that a finger left it at.
     @_spi(Modules) public var chose: ((Detent.Identifier) -> Void)?
     private final class Most: NSObject, UISheetPresentationControllerDetentResolutionContext { let maximumDetentValue: CGFloat, containerTraitCollection: UITraitCollection; init(_ m: CGFloat, _ t: UITraitCollection) { (maximumDetentValue, containerTraitCollection) = (m, t) } }

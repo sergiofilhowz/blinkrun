@@ -46,6 +46,7 @@ enum Pictures {
 /// It goes by itself only where nobody is told.
 extension UIImagePickerControllerDelegate { public func imagePickerController(_ c: UIImagePickerController, didFinishPickingMediaWithInfo: [UIImagePickerController.InfoKey: Any]) { c.dismiss(animated: true) }; public func imagePickerControllerDidCancel(_ c: UIImagePickerController) { c.dismiss(animated: true) } }
 @MainActor @preconcurrency open class UIImagePickerController: UINavigationController {
+    @_nonoverride open weak var delegate: (any UIImagePickerControllerDelegate & UINavigationControllerDelegate)? { get { super.delegate as? any UIImagePickerControllerDelegate & UINavigationControllerDelegate } set { super.delegate = newValue } }
     @_foreign public nonisolated enum SourceType: Int, Sendable { case photoLibrary, camera, savedPhotosAlbum }
     @_foreign public nonisolated enum CameraCaptureMode: Int, Sendable { case photo, video }
     @_foreign public nonisolated enum CameraDevice: Int, Sendable { case rear, front }

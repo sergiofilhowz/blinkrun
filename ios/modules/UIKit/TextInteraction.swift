@@ -106,7 +106,7 @@ extension UITextInteractionDelegate {
 
 @MainActor @preconcurrency public protocol UITextSelectionHighlightView: UIView { var selectionRects: [UITextSelectionRect] { get set } }
 @MainActor @preconcurrency public protocol UITextSelectionHandleView: UIView {
-    var direction: NSDirectionalRectEdge { get }
+    var direction: NSDirectionalRectEdge { get set }
     var isVertical: Bool { get set }
     var customShape: UIBezierPath? { get set }
     /// Where the handle is for a line that is chosen up to this end.
@@ -129,7 +129,7 @@ extension UITextInteractionDelegate {
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { for r in selectionRects where !r.rect.isEmpty { list.fill(.rect(r.rect), .color(Looks.choice(self))) } }
 }
 @MainActor @preconcurrency open class UIStandardTextSelectionHandleView: UIView, UITextSelectionHandleView {
-    public let direction: NSDirectionalRectEdge
+    public var direction: NSDirectionalRectEdge { didSet { setNeedsDisplay() } }
     open var isVertical = false { didSet { setNeedsDisplay() } }
     open var customShape: UIBezierPath? { didSet { setNeedsDisplay() } }
     public init(direction: NSDirectionalRectEdge) { self.direction = direction; super.init(frame: .zero); isOpaque = false; isUserInteractionEnabled = false }

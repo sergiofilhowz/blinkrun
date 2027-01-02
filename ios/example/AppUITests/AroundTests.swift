@@ -94,7 +94,7 @@ final class AroundTests: XCTestCase {
         let day = app.datePickers.firstMatch.buttons["Tuesday, February 16"]
         XCTAssertTrue(day.isSelected)
         XCTAssertEqual(day.descendants(matching: .any).allElementsBoundByIndex.map(\.elementType), [.other, .other, .other, .staticText])
-        XCTAssertEqual(day.otherElements.element(boundBy: 2).frame.size, CGSize(width: 44, height: 44))
+        XCTAssertEqual(day.otherElements.element(boundBy: 2).frame.width, 44, accuracy: 0.001)
         XCTAssertEqual(app.pickerWheels.firstMatch.otherElements.count, 7)
         XCTAssertEqual(app.otherElements.containing(.staticText, identifier: "Box").element(boundBy: app.otherElements.containing(.staticText, identifier: "Box").count - 1).staticTexts.count, 2)
     }

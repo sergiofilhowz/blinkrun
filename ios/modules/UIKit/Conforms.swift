@@ -45,14 +45,14 @@ extension UIDropProposal: NSCopying {
 }
 extension UIDragPreview: NSCopying { public func copy(with zone: NSZone? = nil) -> Any { UIDragPreview(view: view, parameters: parameters) } }
 extension UIHoverStyle: NSCopying { @objc open func copy(with zone: NSZone? = nil) -> Any { let s = UIHoverStyle(effect: effect, shape: shape); s.isEnabled = isEnabled; return s } }
-extension UIMotionEffect: NSCopying { @objc open func copy(with zone: NSZone? = nil) -> Any { self } }
+extension UIMotionEffect: NSCopying { @objc open func copy(with zone: NSZone? = nil) -> Any { twin() } }
 extension UIPointerAccessory: NSCopying { public func copy(with zone: NSZone? = nil) -> Any { let a = UIPointerAccessory(shape, position: position); a.orientationMatchesAngle = orientationMatchesAngle; return a } }
 extension UIPointerRegion: NSCopying { public func copy(with zone: NSZone? = nil) -> Any { let r = UIPointerRegion(rect: rect, identifier: identifier); r.latchingAxes = latchingAxes; return r } }
 extension UIMenuDisplayPreferences: NSCopying { @objc open func copy(with zone: NSZone? = nil) -> Any { let p = UIMenuDisplayPreferences(); p.maximumNumberOfTitleLines = maximumNumberOfTitleLines; return p } }
 extension UITabBarItemAppearance: NSCopying { @objc open func copy(with zone: NSZone? = nil) -> Any { let a = UITabBarItemAppearance(); a.take(self); return a } }
 extension UIViewController.Transition.ZoomOptions: NSCopying { public func copy(with zone: NSZone? = nil) -> Any { let z = UIViewController.Transition.ZoomOptions(); (z.alignmentRectProvider, z.interactiveDismissShouldBegin, z.dimmingColor, z.dimmingVisualEffect) = (alignmentRectProvider, interactiveDismissShouldBegin, dimmingColor, dimmingVisualEffect); return z } }
 /// One that goes as it does, with nothing to move yet
-extension UIViewPropertyAnimator: NSCopying { @objc open func copy(with zone: NSZone? = nil) -> Any { let a = UIViewPropertyAnimator(duration: given, timingParameters: timingParameters ?? UICubicTimingParameters()); (a.isInterruptible, a.isUserInteractionEnabled, a.isManualHitTestingEnabled, a.scrubsLinearly, a.pausesOnCompletion, a.flushUpdates) = (isInterruptible, isUserInteractionEnabled, isManualHitTestingEnabled, scrubsLinearly, pausesOnCompletion, flushUpdates); return a } }
+extension UIViewPropertyAnimator: NSCopying { @objc open func copy(with zone: NSZone? = nil) -> Any { let a = UIViewPropertyAnimator(duration: given, timingParameters: timingParameters ?? UICubicTimingParameters()); (a.isInterruptible, a.isUserInteractionEnabled, a.isManualHitTestingEnabled, a.scrubsLinearly, a.flushUpdates) = (isInterruptible, isUserInteractionEnabled, isManualHitTestingEnabled, scrubsLinearly, flushUpdates); return a } }
 // Nothing of these changes: a copy is the same one.
 extension NSLayoutAnchor: NSCopying { @objc open func copy(with zone: NSZone? = nil) -> Any { self } }
 extension NSDataAsset: NSCopying { public func copy(with zone: NSZone? = nil) -> Any { self } }

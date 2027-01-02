@@ -399,8 +399,10 @@ import CoreGraphics
     open func alignmentRect(forFrame r: CGRect) -> CGRect { r.inset(by: alignmentRectInsets) }
     open func frame(forAlignmentRect r: CGRect) -> CGRect { let e = alignmentRectInsets; return r.inset(by: UIEdgeInsets(top: -e.top, left: -e.left, bottom: -e.bottom, right: -e.right)) }
     /// Who has its first and its last line of words
-    open var forFirstBaselineLayout: UIView { self }
-    open var forLastBaselineLayout: UIView { self }
+    open var forFirstBaselineLayout: UIView { forLastBaselineLayout }
+    open var forLastBaselineLayout: UIView { forBaselineLayout() }
+    /// What was asked before there were two of them
+    open func forBaselineLayout() -> UIView { self }
     /// Where that line is: at a part of its height, and so much further down. `wide`: how wide words are that break.
     /// Whether it has words, whose line others can go by
     var hasLine: Bool { false }
@@ -553,17 +555,25 @@ import CoreGraphics
         for one in subviews.reversed() { if let hit = one.hitTest(one.layer.reach == .going ? one.convert(p, from: self) : p.applying(one.layer.asShown().toSuper.inverted()), with: event) { return hit } }
         return self
     }
-    open private(set) var gestureRecognizers: [UIGestureRecognizer]?
+    private(set) var hands: [UIGestureRecognizer]?
+    open var gestureRecognizers: [UIGestureRecognizer]? {
+        get { hands }
+        set { for g in hands ?? [] where newValue?.contains(where: { $0 === g }) != true { removeGestureRecognizer(g) }; for g in newValue ?? [] where g.on !== self { addGestureRecognizer(g) } }
+    }
     /// The finger that moved so far is for something that lies in it, and nothing around that goes with it.
     @_spi(Modules) open func isOthers(_ d: CGPoint) -> Bool { false }
     /// Before the others, which it is told of a finger before.
-    func insertGestureRecognizer(_ g: UIGestureRecognizer) { gestureRecognizers = [g] + (gestureRecognizers ?? []); g.on = self }
-    open func addGestureRecognizer(_ g: UIGestureRecognizer) { g.view?.removeGestureRecognizer(g); gestureRecognizers = (gestureRecognizers ?? []) + [g]; g.on = self }
-    open func removeGestureRecognizer(_ g: UIGestureRecognizer) { gestureRecognizers?.removeAll { $0 === g }; if g.on === self { g.on = nil } }
+    func insertGestureRecognizer(_ g: UIGestureRecognizer) { hands = [g] + (hands ?? []); g.on = self }
+    open func addGestureRecognizer(_ g: UIGestureRecognizer) { g.view?.removeGestureRecognizer(g); hands = (hands ?? []) + [g]; g.on = self }
+    open func removeGestureRecognizer(_ g: UIGestureRecognizer) { hands?.removeAll { $0 === g }; if g.on === self { g.on = nil } }
     open func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { true }
-    open var interactions: [any UIInteraction] = []
-    open func addInteraction(_ i: any UIInteraction) { i.willMove(to: self); interactions.append(i); i.didMove(to: self) }
-    open func removeInteraction(_ i: any UIInteraction) { i.willMove(to: nil); interactions.removeAll { $0 === i }; i.didMove(to: nil) }
+    private var does: [any UIInteraction] = []
+    open var interactions: [any UIInteraction] {
+        get { does }
+        set { for i in does where !newValue.contains(where: { $0 === i }) { removeInteraction(i) }; for i in newValue where !does.contains(where: { $0 === i }) { addInteraction(i) } }
+    }
+    open func addInteraction(_ i: any UIInteraction) { i.willMove(to: self); does.append(i); i.didMove(to: self) }
+    open func removeInteraction(_ i: any UIInteraction) { i.willMove(to: nil); does.removeAll { $0 === i }; i.didMove(to: nil) }
     open var canBecomeFocused: Bool { false }
     open var isFocused: Bool { false }
     open var focusEffect: UIFocusEffect?
@@ -827,8 +837,9 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
 @_foreign public nonisolated enum UIBaselineAdjustment: Int, Sendable { case alignBaselines, alignCenters, none }
 @_foreign public nonisolated enum UILabelVibrancy: Int, Sendable { case none, automatic }
 @MainActor @preconcurrency open class UILabel: UIView {
-    public override init(frame: CGRect) { super.init(frame: frame) }
-    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
+    /// It lets fingers through to what is behind it until an app says otherwise.
+    public override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false }
+    public required init?(coder: NSCoder) { super.init(coder: coder); if coder.nib != nil { isUserInteractionEnabled = false }; coder.nib?.read(self) }
     /// One of them is there: words that an app gave a look of their own, or plain ones.
     private var plain: String?, rich: NSAttributedString?
     var isRich: Bool { rich != nil }
@@ -1034,6 +1045,8 @@ extension UIFont {
     public required init?(coder: NSCoder) { style = .regular; super.init(coder: coder) }
     public init(style: Style = .regular) { self.style = style; super.init() }
     override func twin() -> UIVisualEffect { let g = UIGlassEffect(style: style); (g.tintColor, g.isInteractive) = (tintColor, isInteractive); return g }
+    open override func isEqual(_ o: Any?) -> Bool { (o as? UIGlassEffect).map { $0.style == style && $0.tintColor == tintColor && $0.isInteractive == isInteractive } ?? false }
+    open override var hash: Int { style.rawValue }
     override func draw(into list: DisplayList, _ s: Outline, _ t: UITraitCollection) { Looks.glass(into: list, s, clear: style == .clear, tint: tintColor?.resolvedColor(with: t).cgColor, dark: t.userInterfaceStyle == .dark) }
 }
 @_foreign public nonisolated enum UIVibrancyEffectStyle: Int, Sendable { case label, secondaryLabel, tertiaryLabel, quaternaryLabel, fill, secondaryFill, tertiaryFill, separator }

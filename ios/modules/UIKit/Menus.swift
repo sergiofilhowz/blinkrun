@@ -115,7 +115,8 @@ final class MenuStage: UIView {
     /// Where it is to be, if that doesn't follow from what it comes from.
     private var corner: CGPoint?
     private var panels: [MenuPanel] = [], cells: MenuCells?
-    var row: CGRect { cells?.frame ?? .zero }
+    /// What the words are in is less wide than their glass: measured.
+    var row: CGRect { cells.map { var r = $0.frame; r.size.width -= 8; return r } ?? .zero }
     /// Whether the row is wished over what it is for, or under it, where there is room.
     var over: Bool?
     var lift: ((DisplayList, CGFloat) -> Void)? { didSet { setNeedsDisplay(); setNeedsLayout() } }

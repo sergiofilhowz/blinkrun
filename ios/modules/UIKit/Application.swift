@@ -145,6 +145,18 @@ private final class ScreenSpace: NSObject, UICoordinateSpace {
     func application(_ a: UIApplication, didDecodeRestorableStateWith: NSCoder)
     func application(_ a: UIApplication, handleWatchKitExtensionRequest: [AnyHashable: Any]?, reply: @escaping ([AnyHashable: Any]?) -> Void)
     func applicationShouldRequestHealthAuthorization(_ a: UIApplication)
+    // Told of by nobody any more, or to whom has scenes: for apps that still have them.
+    @objc optional func application(_ a: UIApplication, didRegister s: UIUserNotificationSettings)
+    @objc optional func application(_ a: UIApplication, didReceive n: UILocalNotification)
+    @objc optional func application(_ a: UIApplication, didReceiveRemoteNotification i: [AnyHashable: Any])
+    @objc optional func application(_ a: UIApplication, handleActionWithIdentifier i: String?, for n: UILocalNotification, completionHandler: @escaping () -> Void)
+    @objc optional func application(_ a: UIApplication, handleActionWithIdentifier i: String?, for n: UILocalNotification, withResponseInfo r: [AnyHashable: Any], completionHandler: @escaping () -> Void)
+    @objc optional func application(_ a: UIApplication, handleActionWithIdentifier i: String?, forRemoteNotification n: [AnyHashable: Any], completionHandler: @escaping () -> Void)
+    @objc optional func application(_ a: UIApplication, handleActionWithIdentifier i: String?, forRemoteNotification n: [AnyHashable: Any], withResponseInfo r: [AnyHashable: Any], completionHandler: @escaping () -> Void)
+    @objc optional func application(_ a: UIApplication, willChangeStatusBarOrientation o: UIInterfaceOrientation, duration: TimeInterval)
+    @objc optional func application(_ a: UIApplication, didChangeStatusBarOrientation o: UIInterfaceOrientation)
+    @objc optional func application(_ a: UIApplication, willChangeStatusBarFrame r: CGRect)
+    @objc optional func application(_ a: UIApplication, didChangeStatusBarFrame r: CGRect)
     func application(_ a: UIApplication, shouldAllowExtensionPointIdentifier: UIApplication.ExtensionPointIdentifier) -> Bool
     func applicationShouldAutomaticallyLocalizeKeyCommands(_ a: UIApplication) -> Bool
     func applicationProtectedDataDidBecomeAvailable(_ a: UIApplication)
@@ -371,7 +383,7 @@ extension UIApplication {
     public init(session: UISceneSession, connectionOptions: ConnectionOptions) { self.session = session; super.init(); session.scene = self }
     public nonisolated static let willConnectNotification = Notification.Name("UISceneWillConnectNotification"), didDisconnectNotification = Notification.Name("UISceneDidDisconnectNotification"), didActivateNotification = Notification.Name("UISceneDidActivateNotification"), willDeactivateNotification = Notification.Name("UISceneWillDeactivateNotification"), willEnterForegroundNotification = Notification.Name("UISceneWillEnterForegroundNotification"), didEnterBackgroundNotification = Notification.Name("UISceneDidEnterBackgroundNotification")
 }
-@MainActor @preconcurrency public final class UIStatusBarManager: NSObject { public var statusBarFrame: CGRect { CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: isStatusBarHidden ? 0 : Phone.current.statusBar) }; public var isStatusBarHidden: Bool { Phone.current.isLying || UIApplication.shared.keyWindow?.front?.prefersStatusBarHidden == true }; public var statusBarStyle = UIStatusBarStyle.default }
+@MainActor @preconcurrency public final class UIStatusBarManager: NSObject { public var statusBarFrame: CGRect { CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: isStatusBarHidden ? 0 : Phone.current.statusBar) }; public var isStatusBarHidden: Bool { Phone.current.isLying || UIApplication.shared.keyWindow?.hidesHour == true }; public var statusBarStyle: UIStatusBarStyle { UIApplication.shared.keyWindow?.hourStyle ?? .default } }
 @MainActor @preconcurrency open class UIWindowScene: UIScene, UITraitEnvironment {
     public class GeometryPreferences: NSObject { public final class iOS: GeometryPreferences { public var interfaceOrientations: UIInterfaceOrientationMask?; public override init() { super.init() }; public init(interfaceOrientations: UIInterfaceOrientationMask) { self.interfaceOrientations = interfaceOrientations; super.init() } } }
     public final class Geometry: NSObject { private let was: UIInterfaceOrientation?; init(_ w: UIInterfaceOrientation? = nil) { was = w }; public var interfaceOrientation: UIInterfaceOrientation { was ?? Phone.way }; public var coordinateSpace: any UICoordinateSpace { UIScreen.main.coordinateSpace }; public var isInteractivelyResizing: Bool { false } }
@@ -515,7 +527,7 @@ extension UIResponder {
 
 public nonisolated final class UIPasteboard: NSObject, @unchecked Sendable {
     @_foreign public struct Name: NamedText, Hashable, Sendable { public let rawValue: String; public init(_ r: String) { rawValue = r }; public init(rawValue: String) { self.rawValue = rawValue }; public static let general = Self("com.apple.UIKit.pboard.general") }
-    @_foreign("UIPasteboardOption") public struct OptionsKey: NamedText, Hashable, Sendable { public let rawValue: String; public static let expirationDate = Self(rawValue: "expirationDate"), localOnly = Self(rawValue: "localOnly") }
+    @_foreign("UIPasteboardOption") public struct OptionsKey: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue r: String) { rawValue = r }; public static let expirationDate = Self(rawValue: "expirationDate"), localOnly = Self(rawValue: "localOnly") }
     nonisolated(unsafe) private static var named: [Name: UIPasteboard] = [:]
     public static let general = UIPasteboard(.general)
     public let name: Name

@@ -50,8 +50,8 @@ final class DocumentHead: UIView {
     static let high: CGFloat = 72
     private let name: String, line: String, picture: UIImage?
     init(_ d: UIDocumentProperties) {
-        if let u = d.url, d.metadata == nil { (name, line) = FileWords.of(u); picture = FileWords.picture(u) }
-        else { let said = (d.metadata as? any Introduces)?.introduced; (name, line, picture) = (said?.title ?? "", said?.from.map { $0.isFileURL ? FileWords.kind($0.pathExtension) : $0.host ?? "" } ?? "", nil) }
+        if let u = d.url, d.said == nil { (name, line) = FileWords.of(u); picture = FileWords.picture(u) }
+        else { let said = (d.said as? any Introduces)?.introduced; (name, line, picture) = (said?.title ?? "", said?.from.map { $0.isFileURL ? FileWords.kind($0.pathExtension) : $0.host ?? "" } ?? "", nil) }
         super.init(frame: .zero)
         isUserInteractionEnabled = false
     }

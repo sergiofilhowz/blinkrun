@@ -58,7 +58,7 @@ extension UIPencilInteractionDelegate {
     private let term: String
     public class func dictionaryHasDefinition(forTerm: String) -> Bool { false }
     public init(term t: String) { term = t; super.init(nibName: nil, bundle: nil) }
-    public required init?(coder: NSCoder) { term = ""; super.init(coder: coder) }
+    public required init(coder: NSCoder) { term = ""; super.init(coder: coder)! }
     open override func viewDidLoad() {
         super.viewDidLoad()
         let c = UIViewController(), n = UINavigationController(rootViewController: c)
