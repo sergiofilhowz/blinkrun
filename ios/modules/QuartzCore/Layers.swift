@@ -179,8 +179,6 @@ extension CALayerDelegate {
     open var sublayerTransform = CATransform3DIdentity { didSet { if sublayerTransform != oldValue { turned("sublayerTransform", oldValue) } } }
     open func affineTransform() -> CGAffineTransform { transform.flat }
     open func setAffineTransform(_ t: CGAffineTransform) { transform = CATransform3D(t) }
-    /// Whether an odd number of the layers from this one up have their y go up.
-    open func contentsAreFlipped() -> Bool { sequence(first: self) { $0.superlayer }.reduce(false) { $0 != $1.isGeometryFlipped } }
     /// From this layer's own space to its superlayer's.
     public var toSuper: CGAffineTransform {
         CGAffineTransform(translationX: -bounds.minX - anchorPoint.x * bounds.width, y: -bounds.minY - anchorPoint.y * bounds.height).concatenating(transform.flat).concatenating(CGAffineTransform(translationX: position.x, y: position.y))
@@ -241,6 +239,7 @@ extension CALayerDelegate {
     nonisolated(unsafe) private static var flips = false
     /// From where what is in it lies to where it is seen.
     final var flip: CGAffineTransform? { isGeometryFlipped ? CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: bounds.minY + bounds.maxY) : nil }
+    /// Whether an odd number of the layers from this one up have their y go up.
     open func contentsAreFlipped() -> Bool { Self.flips && sequence(first: self) { $0.superlayer }.filter(\.isGeometryFlipped).count % 2 == 1 }
     /// What is a picture of its own stands upright.
     private func upright(_ list: DisplayList, _ f: () -> Void) {
