@@ -50,6 +50,15 @@ final class KeysTests: XCTestCase {
         type(["ש", "ל"], app)
         XCTAssertEqual(written(app), "של")
     }
+    /// The row of words over what is chosen begins at the right, too, and is as high as the language's letters need.
+    func testTheWordsOverAChoice() {
+        let app = launched("ar")
+        type(["س", "ل"], app)
+        app.searchFields.firstMatch.press(forDuration: 1)
+        let one = app.menuItems["تحديد"].frame, all = app.menuItems["تحديد الكل"].frame
+        XCTAssertGreaterThan(one.minX, all.minX)
+        XCTAssertEqual(one.height, 46)
+    }
     func testWhereLatinLettersStand() {
         var app = launched("fr")
         XCTAssertLessThan(app.keyboards.keys["A"].frame.minX, app.keyboards.keys["Z"].frame.minX)
