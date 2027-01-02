@@ -10,11 +10,13 @@ them goes into the repository.
 
 Functions are compared with the labels of their arguments; ours may have more, if those have a value of their own. A name that
 stands on any type of ours counts, unless it is an `init`: so without --strict this is a lower bound, and with it there is now and
-then one that is there after all. What is deprecated on iOS, or isn't for it, is left out. What is marked with a beta sign isn't out yet.
+then one that is there after all. What is deprecated on iOS, or isn't for it, or came after the system that is imitated here, is left out.
 """
 import collections, concurrent.futures, glob, hashlib, json, os, re, sys, time, urllib.parse, urllib.request
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 KEPT = os.environ.get("BLINKRUN_DOCS") or os.path.expanduser("~/.cache/blinkrun/docs")
+# What is newer than the system that is imitated here isn't missing.
+SDK = [27, 2]
 DATA = "https://developer.apple.com/tutorials/data"
 
 def fetch(url, to):
@@ -130,7 +132,7 @@ def scan(s):
             if i>=len(s) or s[i]!='(': continue
             j=match(s,i,'(',')'); ps=[]
             for p in split(s[i+1:j]):
-                q=re.sub(r'^\s*(@\w+(\([^)]*\))?\s*)*','',p)
+                q=re.sub(r'^\s*(@[\w.]+(<[^>]*>)?(\([^)]*\))?\s*)*','',p)
                 k=re.match(r'`?(\w+)`?(\s+`?\w+`?)?\s*:',q)
                 if not k: continue
                 d=0;has=False
@@ -188,7 +190,7 @@ def main():
                 ok = not m or there(owner, props.get(m.group(1), set()) | {w for w, _ in funcs.get(m.group(1), [])})
             else:
                 m = re.match(r"(?:(?:func|macro) )?(init|subscript|[^\s(<]+)", name)
-                labels = re.search(r"\(([^()]*)\)(-\w+)?$", path)
+                labels = re.search(r"\(([^()]*)\)(-[\w.]+)?$", path)
                 labels = [a for a in (labels.group(1) if labels else "").split(":") if a]
                 mine = {w for w, ps in funcs.get(m.group(1).rstrip("?!"), []) if fits(labels, [(l.lower(), has) for l, has in ps])} if m else {None}
                 ok = any((w or "").lower() == owner.lower() for w in mine) if m and m.group(1) == "init" else there(owner, mine)
@@ -203,8 +205,9 @@ def main():
         systems = d["metadata"].get("platforms")
         phone = next((s for s in systems or [] if s["name"] == "iOS"), None)
         if systems and (phone is None or phone.get("deprecatedAt") or phone.get("deprecated") or phone.get("unavailable")): continue
+        if phone and [int(n) for n in re.findall(r"\d+", phone.get("introducedAt", "0"))] > SDK: continue
         said = next(("".join(t["text"] for t in q["tokens"]) for s in d.get("primaryContentSections", []) if s.get("kind") == "declarations" for q in s["declarations"] if "iOS" in (q.get("platforms") or ["iOS"])), d["metadata"].get("title", ""))
-        since = (phone or {}).get("introducedAt", "?") + ("\u03b2" if (phone or {}).get("beta") else "")
+        since = (phone or {}).get("introducedAt", "?")
         by["/".join(p.split("/")[3:-1]) or "(types)"].append(f"{since:>6}  {' '.join(said.split())}")
         count += 1
     for o in sorted(by): print("##", o); print("\n".join(by[o]))
