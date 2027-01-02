@@ -8,6 +8,8 @@ open class NSPointerArray: NSObject, NSCopying, @unchecked Sendable {
     private struct Place { weak var weakly: AnyObject?; var held: AnyObject?; var bare: UnsafeMutableRawPointer? }
     private enum Way { case weak, strong, bare }
     private var places: [Place] = []
+    /// Somebody put nothing into it.
+    private var isHollow = false
     private let way: Way, options: NSPointerFunctions.Options
     /// Memory that is none of an object's is kept as it is given.
     public init(options: NSPointerFunctions.Options = []) { self.options = options; way = options.rawValue & 255 == 5 ? .weak : options.rawValue & 255 == 0 ? .strong : .bare; super.init() }
@@ -16,7 +18,7 @@ open class NSPointerArray: NSObject, NSCopying, @unchecked Sendable {
     open class func weakObjects() -> NSPointerArray { NSPointerArray(options: .weakMemory) }
     open class func strongObjects() -> NSPointerArray { NSPointerArray(options: .strongMemory) }
     private func place(_ p: UnsafeMutableRawPointer?) -> Place {
-        guard let p else { return Place() }
+        guard let p else { isHollow = true; return Place() }
         if way == .bare { return Place(bare: p) }
         let o = Unmanaged<AnyObject>.fromOpaque(p).takeUnretainedValue()
         return way == .weak ? Place(weakly: o) : Place(held: o)
@@ -29,10 +31,10 @@ open class NSPointerArray: NSObject, NSCopying, @unchecked Sendable {
     open func removePointer(at i: Int) { at(i, places.count); places.remove(at: i) }
     open var count: Int {
         get { places.count }
-        set { if newValue < places.count { places.removeLast(places.count - max(0, newValue)) } else { places += Array(repeating: Place(), count: newValue - places.count) } }
+        set { if newValue < places.count { places.removeLast(places.count - max(0, newValue)) } else if newValue > places.count { isHollow = true; places += Array(repeating: Place(), count: newValue - places.count) } }
     }
-    /// Takes the empty places out.
-    open func compact() { places.removeAll { $0.bare == nil && $0.held == nil && $0.weakly == nil } }
+    /// Takes the empty places out, as an iPhone does it: if the objects of some are gone but nobody put a nothing in, it leaves all as they are.
+    open func compact() { if !isHollow { return }; isHollow = false; places.removeAll { $0.bare == nil && $0.held == nil && $0.weakly == nil } }
     open var allObjects: [Any] { places.compactMap { $0.held ?? $0.weakly } }
     open func copy(with zone: NSZone? = nil) -> Any { let other = NSPointerArray(options: options); other.places = places; return other }
     open override func isEqual(_ o: Any?) -> Bool {
@@ -77,8 +79,8 @@ open class NotificationQueue: NSObject, @unchecked Sendable {
             if modes.contains(loop.currentMode ?? .default) || modes.contains(.common) { center.post(n) }
             return
         }
-        // The first of those that are alike is the one that stays.
-        if waiting.contains(where: { $0.idle == (style == .whenIdle) && alike($0.note, n, by) }) { return }
+        // The first of those that are alike is the one that stays, however each was to be posted.
+        if waiting.contains(where: { alike($0.note, n, by) }) { return }
         waiting.append(Waiting(note: n, modes: modes, idle: style == .whenIdle))
         listen(loop, modes)
         loop.wake()
@@ -139,7 +141,7 @@ open class NSMetadataQuery: NSObject, @unchecked Sendable {
     private func again() { if isStarted { stop(); _ = start() } }
     private func tell(_ n: Notification.Name) { let post = { @Sendable in NotificationCenter.default.post(name: n, object: self) }; if let operationQueue { operationQueue.addOperation(post) } else { post() } }
     @discardableResult open func start() -> Bool {
-        guard !isStarted, predicate != nil else { return false }
+        guard !isStarted else { return false }
         (isStarted, isGathering, isStopped) = (true, true, false)
         turn += 1
         let now = turn

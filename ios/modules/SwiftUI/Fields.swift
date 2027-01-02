@@ -24,7 +24,7 @@ extension TextFieldStyle where Self == PlainTextFieldStyle { public nonisolated 
 extension TextFieldStyle where Self == RoundedBorderTextFieldStyle { public nonisolated static var roundedBorder: Self { Self() } }
 extension TextFieldStyle where Self == BorderedTextFieldStyle { public nonisolated static var bordered: Self { Self() } }
 
-public struct TextInputBorderShape: InsettableShape {
+public struct TextInputBorderShape: InsettableShape, Equatable {
     enum Own: Sendable { case automatic, capsule, rounded }
     let own: Own
     var inset: CGFloat = 0

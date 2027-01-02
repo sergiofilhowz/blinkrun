@@ -73,7 +73,8 @@ import os
         (s.fromValue, s.toValue, s.isAdditive, s.beginTime, s.fillMode) = (a, b, adds, from, rests ? .backwards : .both)
         l.add(s, forKey: "swing " + key)
     }
-    func after(_ f: @escaping () -> Void) { Frame.after(lasts) { f() } }
+    /// What no screen shows is there a few pictures later: measured.
+    func after(in v: UIView? = nil, _ f: @escaping () -> Void) { Frame.after(v?.layer.isShown == false ? 0.034 : lasts) { f() } }
     /// The same for what an app changes
     public func moves(_ f: @escaping () -> Void, _ done: @escaping () -> Void) { motion.run(f) { _ in done() } }
     var motion: Motion { speed == 1 ? Motion(lasts, 0, []) : Motion(lasts, 0, [], (speed * speed, 2 * speed * damping, push)) }
@@ -102,7 +103,7 @@ import os
     public var isMoving: Bool { pull?.isMoving ?? (Frame.time - swing.from < time) }
     private var time: Double { isZoom ? back ? Flight.back : Flight.there : swing.lasts }
     /// Calls it once all is where it belongs; one with a finger says so itself.
-    func after(_ f: @escaping () -> Void) { if pull == nil { Frame.after(time) { f() } } }
+    func after(in v: UIView? = nil, _ f: @escaping () -> Void) { if pull == nil { Frame.after(v?.layer.isShown == false ? 0.034 : time) { f() } } }
     /// How much of what changes with the screens has changed: with a finger that begins as it lets go, and if it comes back nothing does.
     private func changed(after d: Double) -> CGFloat { pull?.part(after: d) ?? swing.part(after: d, PagePull.buttons) }
     /// For a test that measures how long it takes
@@ -290,11 +291,10 @@ extension UIView {
         let t = CATransition()
         // 1 and 2 go around an axis from above to below, 6 and 7 around one that lies.
         if let way = [1: CATransitionSubtype.fromLeft, 2: .fromRight, 6: .fromTop, 7: .fromBottom][kind] { (t.type, t.subtype) = (.flip, way) } else if kind != 5 { t.type = kind == 3 ? .curl : .uncurl }
-        (t.duration, t.timingFunction) = (d, Motion.curve(options))
+        (t.duration, t.timingFunction, t.tally) = (d, Motion.curve(options), completion.map { Tally($0) })
         view.layer.add(t, forKey: kCATransition)
         // What is changed in it is there at once, under the picture of what was.
         if options.contains(.allowAnimatedContent) { Motion(d, 0, options).run(animations ?? {}, nil) } else { performWithoutAnimation(animations ?? {}) }
-        if let completion { Frame.after(d) { completion(true) } }
     }
     public class func transition(from: UIView, to: UIView, duration d: TimeInterval, options: AnimationOptions = [], completion: ((Bool) -> Void)? = nil) {
         guard let room = from.superview else { completion?(true); return }
@@ -351,7 +351,13 @@ extension UIView {
     public class func setAnimationCurve(_ c: AnimationCurve) { if !older.isEmpty { say { said.options = AnimationOptions(rawValue: UInt(c.rawValue) << 16) } } }
     public class func setAnimationRepeatCount(_ n: Float) { if !older.isEmpty { say { said.count = n } } }
     @_foreign public nonisolated enum AnimationTransition: Int, Sendable { case none, flipFromLeft, flipFromRight, curlUp, curlDown }
-    public class func setAnimationTransition(_ t: AnimationTransition, for v: UIView, cache: Bool) { if t != .none { unready("a view that flips between beginAnimations and commitAnimations") as Void } }
+    public class func setAnimationTransition(_ k: AnimationTransition, for v: UIView, cache: Bool) {
+        guard k != .none, !older.isEmpty, areAnimationsEnabled else { return }
+        let t = CATransition()
+        (t.type, t.subtype) = [(.flip, .fromLeft), (.flip, .fromRight), (.curl, nil), (.uncurl, nil)][k.rawValue - 1]
+        (t.duration, t.timingFunction) = (said.duration, Motion.curve(said.options))
+        v.layer.add(t, forKey: kCATransition)
+    }
     public class func setAnimationRepeatAutoreverses(_ b: Bool) { if !older.isEmpty { say { said.back = b } } }
 }
 /// The same for a movement that somebody else says: how far it is after so many seconds.

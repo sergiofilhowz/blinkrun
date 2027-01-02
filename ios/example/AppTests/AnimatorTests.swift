@@ -6,7 +6,7 @@ import XCTest
 @MainActor final class AnimatorTests: XCTestCase {
     private var window: UIWindow!, v: UIView!
     override func setUp() async throws {
-        window = UIWindow(frame: UIScreen.main.bounds)
+        window = UIWindow.ofThePhone(UIScreen.main.bounds)
         window.rootViewController = UIViewController()
         window.isHidden = false
         v = UIView(frame: CGRect(x: 0, y: 200, width: 50, height: 50))
@@ -94,6 +94,8 @@ import XCTest
         }
         defer { heard.forEach(NotificationCenter.default.removeObserver); w.isHidden = true }
         f.becomeFirstResponder()
+        XCTAssertEqual(said, [], "one is told in the next turn")
+        try? await Task.sleep(for: .milliseconds(20))
         XCTAssertEqual(said, ["will 0.3833"])
         XCTAssertEqual(frames.first, .zero)
         XCTAssertEqual(frames.last?.maxY, 874)

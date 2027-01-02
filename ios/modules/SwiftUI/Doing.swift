@@ -201,6 +201,7 @@ extension EnvironmentValues {
     @_spi(Modules) public func finds(with i: UIFindInteraction?, while isHere: @escaping () -> Bool) {
         guard let shown: Binding<Bool> = told("findNavigator") else { return }
         let wants = shown.wrappedValue
+        i?.arrows = 28
         i?.turned = { now in if shown.wrappedValue != now { shown.wrappedValue = now } }
         guard let i, wants != i.isFindNavigatorVisible else { return }
         DispatchQueue.main.async {

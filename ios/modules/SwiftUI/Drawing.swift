@@ -194,7 +194,7 @@ extension EnvironmentValues {
             return Dye(own: .room { r in stretched(r) { s, t in .angular(stops, s.at(g.center, self), g.from.radians, t) } }, apart: { r, isCut in .angular(isCut ? stops : around(g.gradient, g.from, g.to, apart: true), r.at(g.center, self), g.from.radians) },
                 written: { r in stretched(r) { s, t in .angular(around(g.gradient, g.from, g.to, apart: true), s.at(g.center, self), g.from.radians, t) } })
         case let g as MeshGradient: return Dye(own: .room { r in g.ink(r, self) }, ends: true)
-        case let p as ImagePaint: return Dye(own: .room { r in tiles(p.image, at: r.origin, p.rect, p.scale) })
+        case let p as ImagePaint: return Dye(own: .room { r in tiles(p.image, at: r.origin, p.sourceRect, p.scale) })
         default:
             let own = s.resolve(in: self) as any ShapeStyle
             return dye(own)
@@ -801,7 +801,7 @@ extension PictureBox {
     func paint(_ pen: Pen) {
         var pen = pen
         pen.node = node
-        let r = pen.snap(frame)
+        let r = pen.snap(nudge == 0 ? frame : frame.offsetBy(dx: 0, dy: nudge))
         pen.moving = (node as? LeafNode<Image>)?.moving
         func put(_ i: Image, _ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) { let (l, t) = i.sides(e); i.paint(CGRect(x: r.minX - l, y: r.minY, width: r.width + l + t, height: r.height), e, pen) }
         guard let w = node?.ways?[3] as? MovesPicture else { return put(image, r, env, pen) }
@@ -877,15 +877,17 @@ extension Image {
     /// With an ink only where the picture is opaque counts.
     @MainActor private func picture(_ u: UIImage, _ r: CGRect, _ ink: Dye?, _ way: ListSampling, _ e: EnvironmentValues, _ pen: Pen) {
         var u = u
+        // Of one that is askew, that is: its edges show their steps.
+        let smooth = look("antialiased") ?? true
         if let (caps, way): (EdgeInsets, ResizingMode) = look("resizable"), caps != EdgeInsets() || way == .tile || u.isStretched { u = u.resizableImage(withCapInsets: UIEdgeInsets(top: caps.top, left: caps.leading, bottom: caps.bottom, right: caps.trailing), resizingMode: way == .tile ? .tile : .stretch) }
-        guard let ink else { return u.write(into: pen.list, in: r, by: way) }
+        guard let ink else { return u.write(into: pen.list, in: r, by: way, smooth: smooth) }
         if !ink.shadows.isEmpty { pen.list.layer(filters: ink.shadows.filters(e)) }
         defer { if !ink.shadows.isEmpty { pen.list.restore() } }
-        if let c = ink.color { return u.withRenderingMode(.alwaysTemplate).write(into: pen.list, in: r, tint: c, blend: ink.blend.core, by: way) }
+        if let c = ink.color { return u.withRenderingMode(.alwaysTemplate).write(into: pen.list, in: r, tint: c, blend: ink.blend.core, by: way, smooth: smooth) }
         pen.list.layer(opacity: ink.share, blend: ink.blend.core)
         pen.list.fill(.rect(r), ink.ink(r))
         pen.list.layer(blend: .destinationIn)
-        u.write(into: pen.list, in: r, by: way)
+        u.write(into: pen.list, in: r, by: way, smooth: smooth)
         pen.list.restore()
         pen.list.restore()
     }
@@ -1097,13 +1099,15 @@ extension ListFilter {
 // MARK: A picture of a view
 
 /// A picture of a view.
-@MainActor public final class ImageRenderer<Content: View>: ObservableObject {
+@MainActor public final class ImageRenderer<Content: View>: ObservableObject, Observable {
     public let objectWillChange = PassthroughSubject<Void, Never>()
     public var content: Content { willSet { objectWillChange.send() } }
     public var proposedSize = ProposedViewSize.unspecified { willSet { objectWillChange.send() } }
     public var scale: CGFloat = 1 { willSet { objectWillChange.send() } }
     public var isOpaque = false { willSet { objectWillChange.send() } }
     public var colorMode = ColorRenderingMode.nonLinear { willSet { objectWillChange.send() } }
+    /// Nothing that is drawn here is brighter than white.
+    public var allowedDynamicRange: Image.DynamicRange? = .standard { willSet { objectWillChange.send() } }
     /// Whether who listens hears too that something which the last picture read is another.
     public var isObservationEnabled = false
     public init(content: Content) { self.content = content }

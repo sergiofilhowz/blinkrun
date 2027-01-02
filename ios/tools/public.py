@@ -3,6 +3,7 @@
 
     ios/tools/public.py SwiftUI            what an iPhone has and we haven't, by the type it belongs to
     ios/tools/public.py SwiftUI --strict   also what we have only on another type that isn't above its own
+    ios/tools/public.py SwiftUI --old      instead of these what is deprecated, which older apps still use and an iPhone still does
     ios/tools/public.py SwiftUI --exact    the same, and our compiler is asked whether each member is on the very type that it stands on
     ios/tools/public.py SwiftUI --paths    the paths of their pages, one in a line (for ios/tools/stubs.py)
     ios/tools/public.py Foundation --only='/(nsurl|http)'   only what has such a path, for a module that is shared out
@@ -15,7 +16,7 @@ Functions are compared with the labels of their arguments; ours may have more, i
 stands on any type of ours counts, unless it is an `init`: so without --strict this is a lower bound, and with it there is now and
 then one that is there after all. It knows a type by the last part of its name alone (`Reason`, `Status`), and takes a variable of the same
 name anywhere for a member, so it misses some too: --exact finds those. It needs packages/swift built for release (or CHECK=<binary>), and
-says nothing of labels, of subscripts, of what an extension of another module's type has and of what is a protocol's own, as `.automatic`. What is deprecated on iOS, or isn't for it, or came after the system that is imitated here, is left out.
+says nothing of labels, of subscripts, of what an extension of another module's type has and of what is a protocol's own, as `.automatic`. What is deprecated on iOS (without --old), or isn't for it, or came after the system that is imitated here, is left out.
 """
 import collections, concurrent.futures, glob, hashlib, json, os, re, subprocess, sys, tempfile, time, urllib.parse, urllib.request
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -173,6 +174,11 @@ def above(name, known={}):
 # What gives a type its `init(rawValue:)`: a number or words that its cases stand for, or a protocol that has one.
 RAW = {"Int", "UInt", "Int8", "UInt8", "Int16", "UInt16", "Int32", "UInt32", "Int64", "UInt64", "String", "Character", "Double", "Float", "CGFloat", "OptionSet", "RawRepresentable"}
 
+def users(module):
+    """The modules that add to what this one has: those that import it"""
+    def does(d): return any(re.search(rf"^[^/\n]*\bimport {module}\b", open(f).read(), re.M) for f in glob.glob(f"{ROOT}/modules/{d}/**/*.swift", recursive=True))
+    return [d for d in sorted(os.listdir(ROOT + "/modules")) if not d.startswith("_") and d != module and os.path.isdir(f"{ROOT}/modules/{d}") and does(d)]
+
 def lacking(module, asked):
     """Those of `asked`, by path, that our compiler finds on no such type: (the type's whole name, whether it is the type's own, the member)"""
     check = os.environ.get("CHECK") or os.path.join(ROOT, "../packages/swift/kova-out/release/check")
@@ -182,14 +188,16 @@ def lacking(module, asked):
             with open(file, "w") as f:
                 # Each import in the first line, so that the number of a line is that of a name.
                 # (`_CoreData_SwiftUI` is there for who imports both.)
-                both = [m for d in sorted(os.listdir(ROOT + "/modules")) if d.startswith("_") and module in d.split("_") for m in d.split("_")[1:]]
+                # And its index names what others add to its types.
+                both = [m for d in sorted(os.listdir(ROOT + "/modules")) if d.startswith("_") and module in d.split("_") for m in d.split("_")[1:]] + users(module)
                 print("; ".join(f"import {m}" for m in dict.fromkeys(["Foundation", "SwiftUI", "UIKit", module, *both])), file=f)
                 for n, (_, (owner, isOwn, member)) in enumerate(all_):
                     isOpen = owner in protocols
                     print(f"@MainActor func t{n}{f'<T: {of}{owner}>(_: T.Type)' if isOpen else '()'} {{ let _: Any = {'' if isOwn else chr(92)}{'T' if isOpen else of + owner}.{member} }}", file=f)
             r = subprocess.run([check, f"--lib={ROOT}/lib", f"--lib={ROOT}/modules", file], capture_output=True, text=True)
-            if "problems" not in r.stdout + r.stderr: sys.exit(f"{check}: {r.stdout + r.stderr}")
-            lines = [int(n) for n in re.findall(r"asked\.swift:(\d+):\d+: (?:.*no member|cannot find)", r.stdout + r.stderr)]
+            # One that doesn't know the modules finds nothing that isn't there, and says so of nothing.
+            if "problems" not in r.stdout + r.stderr or "no such module" in r.stdout + r.stderr: sys.exit(f"{check} (is it built as the compiler is now?): {(r.stdout + r.stderr)[:2000]}")
+            lines = [int(n) for n in re.findall(r"asked\.swift:(\d+):\d+: (?:.*no member|cannot find|instance member .* cannot be used on type)", r.stdout + r.stderr)]
             return {all_[n - 2][0]: all_[n - 2][1] for n in lines if 2 <= n < len(all_) + 2}
         # Two modules may have a type of this name.
         once = fail(asked, "")
@@ -227,7 +235,7 @@ def main():
     def look(n, own, whole=None):
         kind, path, title = n.get("type"), n.get("path") or "", n.get("title", "")
         if kind in ("struct", "class", "enum", "protocol"): own, whole = title.split(".")[-1].split("<")[0], (title.split("<")[0], path + "/")
-        if kind in ("struct", "class", "enum", "protocol", "typealias", "associatedtype", "method", "init", "func", "op", "subscript", "property", "case", "var", "macro") and path not in seen and not n.get("deprecated") and "/bundleresources/" not in path:
+        if kind in ("struct", "class", "enum", "protocol", "typealias", "associatedtype", "method", "init", "func", "op", "subscript", "property", "case", "var", "macro") and path not in seen and bool(n.get("deprecated")) == ("--old" in sys.argv) and "/bundleresources/" not in path:
             seen.add(path)
             # An article names members of other types too: whose one is stands in its path.
             up = path.split("/")[3:-1]
@@ -241,7 +249,7 @@ def main():
             elif any(path.startswith(g) for g in gone): ok = False
             elif kind in ("typealias", "associatedtype"): ok = re.sub(r"^\w+\s+", "", name.split("=")[0]).strip().split("<")[0].split(":")[0].strip().split(".")[-1] in types
             elif kind in ("property", "case", "var"):
-                m = re.match(r"(?:(?:var|let|case) )?`?(\w+)", name)
+                m = re.match(r"(?:(?:var|let|case) )?`?\$?(\w+)", name)
                 ok = not m or there(owner, props.get(m.group(1), set()) | {w for w, _ in funcs.get(m.group(1), [])})
             else:
                 m = re.match(r"(?:(?:func|macro) )?(init\b|subscript\b|[^\s(<]+)", name)
@@ -254,10 +262,10 @@ def main():
             asks = exact and whole and path.startswith(whole[1]) and not any(path.startswith(g) for g in gone) and kind in ("property", "case", "var", "method", "func")
             if not ok and not (asks and kind in ("property", "case", "var")): out.append(path)
             elif asks:
-                m = re.match(r"(?:(?:var|let|case|func) )?`?(\w+)", name)
+                m = re.match(r"(?:(?:var|let|case|func) )?`?(\$?\w+)", name)
                 static = re.match(r"(\w+ )*(static|class) ", title) is not None
                 # (`.automatic` of a protocol is there for one type alone, which nobody can ask the protocol for.)
-                if m and not (static and own in protocols): asked[path] = (whole[0], static or kind not in ("property", "var"), f"`{m.group(1)}`")
+                if m and not (static and own in protocols): asked[path] = (whole[0], static or kind not in ("property", "var"), m.group(1) if m.group(1)[0] == "$" else f"`{m.group(1)}`")
         for k in n.get("children", []): look(k, own, whole)
     for n in json.load(open(index))["interfaceLanguages"]["swift"]: look(n, None)
     if exact: out += sorted(lacking(args[0], asked))
@@ -269,7 +277,8 @@ def main():
         d = json.load(open(page(p)))
         systems = d["metadata"].get("platforms")
         phone = next((s for s in systems or [] if s["name"] == "iOS"), None)
-        if systems and (phone is None or phone.get("deprecatedAt") or phone.get("deprecated") or phone.get("unavailable")): continue
+        if systems and (phone is None or phone.get("unavailable")): continue
+        if bool(phone and (phone.get("deprecatedAt") or phone.get("deprecated"))) != ("--old" in sys.argv): continue
         if phone and [int(n) for n in re.findall(r"\d+", phone.get("introducedAt", "0"))] > SDK: continue
         said = next(("".join(t["text"] for t in q["tokens"]) for s in d.get("primaryContentSections", []) if s.get("kind") == "declarations" for q in s["declarations"] if "iOS" in (q.get("platforms") or ["iOS"])), None)
         # Without a declaration it isn't in Swift, or is a word of a property list.

@@ -45,8 +45,7 @@ extension UIViewController {
     /// Its own word counts for more than the older one.
     var change: UIModalTransitionStyle {
         if case .plain(let s) = preferredTransition?.way { return s }
-        // Who it stays within may say it for all that it shows.
-        if let from = presentingViewController, from.definesPresentationContext, from.providesPresentationContextTransitionStyle, modalPresentationStyle == .currentContext || modalPresentationStyle == .overCurrentContext { return from.modalTransitionStyle }
+        // Measured: `providesPresentationContextTransitionStyle` of who it stays within changes nothing.
         return modalTransitionStyle
     }
     /// Who makes it grow, if it is to

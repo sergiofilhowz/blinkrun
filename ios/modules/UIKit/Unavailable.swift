@@ -4,7 +4,7 @@ import CoreGraphics
 // What a screen shows where there is nothing to show: a picture, a title, words under it and up to two buttons, in the middle of it all.
 
 @MainActor @preconcurrency public struct UIContentUnavailableConfiguration: UIContentConfiguration, @preconcurrency Hashable {
-    @_foreign("UIContentUnavailableAlignment") public nonisolated enum Alignment: Int, Sendable { case center, natural }
+    public nonisolated enum Alignment: Sendable { case center, natural }
     @MainActor @preconcurrency public struct ImageProperties: @preconcurrency Hashable {
         public var preferredSymbolConfiguration: UIImage.SymbolConfiguration?, tintColor: UIColor?, cornerRadius: CGFloat = 0, maximumSize = CGSize.zero, accessibilityIgnoresInvertColors = false
         public static func == (a: Self, b: Self) -> Bool { a.preferredSymbolConfiguration === b.preferredSymbolConfiguration && a.tintColor == b.tintColor && a.cornerRadius == b.cornerRadius && a.maximumSize == b.maximumSize && a.accessibilityIgnoresInvertColors == b.accessibilityIgnoresInvertColors }

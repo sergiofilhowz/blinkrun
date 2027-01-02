@@ -538,6 +538,8 @@ extension Image {
 }
 final class PictureBox: Box {
     let image: Image
+    /// How far from its place it is drawn: in a bar what it is lined up by is in the middle, and not all of it.
+    var nudge: CGFloat = 0
     init(_ i: Image, _ n: Node) { image = i; super.init(n) }
     override func measure(_ p: ProposedViewSize) -> CGSize { let s = image.natural(env), (l, t) = image.sides(env); guard image.stretches else { return CGSize(width: s.width - l - t, height: s.height) }; let r = p.replacingUnspecifiedDimensions(by: s), e = image.edges; return CGSize(width: max(r.width, e.width), height: max(r.height, e.height)) }
     /// 3 under one of the body's size and 2 over it; a title's is a third of a point more for each.

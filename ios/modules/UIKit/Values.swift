@@ -21,7 +21,7 @@
 @_foreign public nonisolated enum UITraitEnvironmentLayoutDirection: Int, Sendable { case unspecified = -1, leftToRight, rightToLeft; init(_ d: UIUserInterfaceLayoutDirection) { self = d == .rightToLeft ? .rightToLeft : .leftToRight } }
 @_foreign public nonisolated enum UIAccessibilityContrast: Int, Sendable { case unspecified = -1, normal, high }
 /// What kind of list something is in
-@_foreign public nonisolated enum UIListEnvironment: Int, Sendable { case unspecified = -1, none, plain, grouped, insetGrouped, sidebar, sidebarPlain }
+@_foreign public nonisolated enum UIListEnvironment: Int, Sendable { case unspecified, none, plain, grouped, insetGrouped, sidebar, sidebarPlain }
 @_foreign public nonisolated enum UIUserInterfaceLevel: Int, Sendable { case unspecified = -1, base, elevated }
 @_foreign public nonisolated enum UILegibilityWeight: Int, Sendable { case unspecified = -1, regular, bold }
 @_foreign public nonisolated enum UIDisplayGamut: Int, Sendable { case unspecified = -1, SRGB, P3 }
@@ -247,6 +247,15 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
     public static let systemFill = system("systemFill", 0x78788033, 0x7878805C, 0x78788047, 0x78788070), secondarySystemFill = system("secondarySystemFill", 0x78788029, 0x78788052, 0x7878803D, 0x78788066), tertiarySystemFill = system("tertiarySystemFill", 0x7676801F, 0x7676803D, 0x76768033, 0x76768052), quaternarySystemFill = system("quaternarySystemFill", 0x74748014, 0x7676802E, 0x74748029, 0x76768042)
     public static let systemRed = system("systemRed", 0xFF383CFF, 0xFF4245FF, 0xE9152DFF, 0xFF6165FF), systemOrange = system("systemOrange", 0xFF8D28FF, 0xFF9230FF, 0xC55300FF, 0xFFA056FF), systemYellow = system("systemYellow", 0xFFCC00FF, 0xFFD600FF, 0xA16A00FF, 0xFEDF43FF), systemGreen = system("systemGreen", 0x34C759FF, 0x30D158FF, 0x008932FF, 0x4AD968FF)
     public static let systemMint = system("systemMint", 0x00C8B3FF, 0x00DAC3FF, 0x008575FF, 0x54DFCBFF), systemTeal = system("systemTeal", 0x00C3D0FF, 0x00D2E0FF, 0x008198FF, 0x3BDDECFF), systemCyan = system("systemCyan", 0x00C0E8FF, 0x3CD3FEFF, 0x007EAEFF, 0x6DD9FFFF), systemBlue = system("systemBlue", 0x0088FFFF, 0x0091FFFF, 0x1E6EF4FF, 0x5CB8FFFF)
+    /// As bright as it is, without its colour, and a fifth of it let through: what a tint is behind an alert. By the light that it gives, as its profile has it.
+    final var greyed: UIColor {
+        UIColor { t in
+            let c = self.resolvedColor(with: t).cgColor.rgba
+            func light(_ v: CGFloat) -> CGFloat { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+            let y = 0.2225 * light(c.0) + 0.7169 * light(c.1) + 0.0606 * light(c.2)
+            return UIColor(white: y <= 0.0031308 ? 12.92 * y : 1.055 * pow(y, 1 / 2.4) - 0.055, alpha: 0.8 * c.3)
+        }
+    }
     public static let systemIndigo = system("systemIndigo", 0x6155F5FF, 0x6D7CFFFF, 0x564ADEFF, 0xA7AAFFFF), systemPurple = system("systemPurple", 0xCB30E0FF, 0xDB34F2FF, 0xB02FC2FF, 0xEA8DFFFF), systemPink = system("systemPink", 0xFF2D55FF, 0xFF375FFF, 0xE7124DFF, 0xFF8AC4FF), systemBrown = system("systemBrown", 0xAC7F5EFF, 0xB78A66FF, 0x956D51FF, 0xDBA679FF), tintColor = Catalogue.accent ?? system("tint", 0x0088FFFF, 0x0091FFFF, 0x1E6EF4FF, 0x5CB8FFFF)
     public static let systemGray = system("systemGray", 0x8E8E93FF, 0x8E8E93FF, 0x6C6C70FF, 0xAEAEB2FF), systemGray2 = system("systemGray2", 0xAEAEB2FF, 0x636366FF, 0x8E8E93FF, 0x7C7C80FF), systemGray3 = system("systemGray3", 0xC7C7CCFF, 0x48484AFF, 0xAEAEB2FF, 0x545456FF)
     public static let systemGray4 = system("systemGray4", 0xD1D1D6FF, 0x3A3A3CFF, 0xBCBCC0FF, 0x444446FF), systemGray5 = system("systemGray5", 0xE5E5EAFF, 0x2C2C2EFF, 0xD8D8DCFF, 0x363638FF), systemGray6 = system("systemGray6", 0xF2F2F7FF, 0x1C1C1EFF, 0xEBEBF0FF, 0x242426FF)

@@ -418,6 +418,13 @@ fn (f: Filler).faded(x: f64, y: f64) f64 {
         return math::max(share[0] + share[1] - 1.0, 0.0)
     }
     for s in f.near {
+        // One that is further away to the side alone than another is, by more than numbers are
+        // rounded, needs no second look.
+        let k: usize = s.part & 1
+        let aside: f64 = math::max(math::min(s.x0, s.x1) - x, x - math::max(s.x0, s.x1))
+        if aside > 0.0 && aside * aside * 0.999999 >= near[k] {
+            continue
+        }
         let dx: f64 = s.x1 - s.x0
         let dy: f64 = s.y1 - s.y0
         let all: f64 = dx * dx + dy * dy
@@ -425,7 +432,6 @@ fn (f: Filler).faded(x: f64, y: f64) f64 {
         let away_x: f64 = x - s.x0 - dx * t
         let away_y: f64 = y - s.y0 - dy * t
         let far: f64 = away_x * away_x + away_y * away_y
-        let k: usize = s.part & 1
         if far >= near[k] {
             continue
         }

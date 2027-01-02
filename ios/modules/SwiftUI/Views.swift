@@ -45,7 +45,7 @@ nonisolated public protocol DynamicViewContent: View { associatedtype Data: Coll
 public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content> {
     public var data: Data
     @_spi(Modules) public let id: (Data.Element) -> ID
-    @_spi(Modules) public let content: (Data.Element) -> Content
+    public var content: (Data.Element) -> Content
     let unnamed: Bool
     /// Of whatever a module makes of each: views here, marks in a chart.
     @_spi(Modules) public nonisolated init(data: Data, id: @escaping (Data.Element) -> ID, content: @escaping (Data.Element) -> Content, unnamed: Bool = false) { (self.data, self.id, self.content, self.unnamed) = (data, id, content, unnamed) }
@@ -71,6 +71,14 @@ extension ViewModifier where Body == Never { public func body(content: Self.Cont
 public struct ModifiedContent<Content, Modifier> { public var content: Content, modifier: Modifier; public nonisolated init(content: Content, modifier: Modifier) { (self.content, self.modifier) = (content, modifier) } }
 extension ModifiedContent: View where Content: View, Modifier: ViewModifier { public typealias Body = Never; public var body: Never { unready("the body of a modified view") } }
 extension ModifiedContent: ViewModifier where Content: ViewModifier, Modifier: ViewModifier { public func body(content: _ViewModifier_Content<Self>) -> Never { unready("the body of two modifiers") } }
+extension ModifiedContent: Equatable where Content: Equatable, Modifier: Equatable { public static func == (a: Self, b: Self) -> Bool { a.content == b.content && a.modifier == b.modifier } }
+extension ModifiedContent: Animatable where Content: Animatable, Modifier: Animatable {
+    public var animatableData: AnimatablePair<Content.AnimatableData, Modifier.AnimatableData> {
+        get { AnimatablePair(content.animatableData, modifier.animatableData) }
+        set { (content.animatableData, modifier.animatableData) = (newValue.first, newValue.second) }
+    }
+}
+extension ModifiedContent: DynamicViewContent where Content: DynamicViewContent, Modifier: ViewModifier { public var data: Content.Data { content.data } }
 extension ViewModifier { public nonisolated func concat<T>(_ m: T) -> ModifiedContent<Self, T> { ModifiedContent(content: self, modifier: m) } }
 /// A modifier that is another one, which depends on what is around the view.
 @MainActor @preconcurrency public protocol EnvironmentalModifier: ViewModifier where Body == Never { associatedtype ResolvedModifier: ViewModifier; func resolve(in environment: EnvironmentValues) -> ResolvedModifier }

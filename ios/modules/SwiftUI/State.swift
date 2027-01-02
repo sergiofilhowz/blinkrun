@@ -87,6 +87,7 @@ extension Binding: BidirectionalCollection where Value: BidirectionalCollection,
 }
 extension Binding: RandomAccessCollection where Value: MutableCollection, Value: RandomAccessCollection {}
 
+extension Bindable: Identifiable where Value: Identifiable { public var id: Value.ID { wrappedValue.id } }
 @propertyWrapper @dynamicMemberLookup public struct Bindable<Value> {
     public var wrappedValue: Value
     public init(wrappedValue: Value) where Value: AnyObject & Observable { self.wrappedValue = wrappedValue }
@@ -109,7 +110,7 @@ extension Binding: RandomAccessCollection where Value: MutableCollection, Value:
     public init(initialValue: ObjectType) { wrappedValue = initialValue }
     public var projectedValue: Wrapper { Wrapper(on: wrappedValue) }
 }
-@propertyWrapper public struct EnvironmentObject<ObjectType: ObservableObject>: DynamicProperty { var given: ObjectType?; public init() {}; public var wrappedValue: ObjectType { given ?? { fatalError("No ObservableObject of type \(ObjectType.self) found. A View.environmentObject(_:) for \(ObjectType.self) may be missing as an ancestor of this view.") }() } }
+@propertyWrapper public struct EnvironmentObject<ObjectType: ObservableObject>: DynamicProperty { public typealias Wrapper = ObservedObject<ObjectType>.Wrapper; var given: ObjectType?; public init() {}; public var wrappedValue: ObjectType { given ?? { fatalError("No ObservableObject of type \(ObjectType.self) found. A View.environmentObject(_:) for \(ObjectType.self) may be missing as an ancestor of this view.") }() }; public var projectedValue: Wrapper { Wrapper(on: wrappedValue) } }
 
 // MARK: The environment
 
@@ -217,8 +218,8 @@ public struct RefreshAction { let run: () async -> Void; public func callAsFunct
     public func callAsFunction(_ url: URL, completion: @escaping (Bool) -> Void) { switch handler(url).own { case .handled: completion(true); case .discarded: completion(false); case .system(let other): UIApplication.shared.open(other ?? url, completionHandler: completion); case .page(let other): if (other ?? url).scheme?.hasPrefix("http") == true { unready("a page of the web that an app opens in itself") as Void }; UIApplication.shared.open(other ?? url, completionHandler: completion) } }
 }
 /// A phone has one window, and asking for another does nothing there.
-@MainActor @preconcurrency public struct OpenWindowAction { public func callAsFunction(id: String) {}; public func callAsFunction<D>(value: D) {}; public func callAsFunction<D>(id: String, value: D) {} }
-@MainActor @preconcurrency public struct DismissWindowAction { public func callAsFunction() {}; public func callAsFunction(id: String) {} }
+@MainActor @preconcurrency public struct OpenWindowAction { public func callAsFunction(id: String) {}; public func callAsFunction<D: Codable & Hashable>(value: D) {}; public func callAsFunction<D: Codable & Hashable>(id: String, value: D) {} }
+@MainActor @preconcurrency public struct DismissWindowAction { public func callAsFunction() {}; public func callAsFunction(id: String) {}; public func callAsFunction<D: Codable & Hashable>(value: D) {}; public func callAsFunction<D: Codable & Hashable>(id: String, value: D) {} }
 public struct ResetFocusAction { public func callAsFunction(in: Namespace.ID) {} }
 public enum EditMode: Hashable, Sendable { case inactive, transient, active; public var isEditing: Bool { self != .inactive } }
 public struct PresentationMode { public internal(set) var isPresented = false; var gone: DismissAction?; @MainActor public mutating func dismiss() { gone?() } }
@@ -437,6 +438,7 @@ extension View {
 }
 public struct Anchor<Value>: @unchecked Sendable { public struct Source: @unchecked Sendable { let name: String, values: [Any] }; let source: Source, spot: GeometryProxy.Spot, at: CGRect }
 extension Anchor: Equatable where Value: Equatable { public static func == (a: Self, b: Self) -> Bool { a.at == b.at && a.spot.same(b.spot) } }
+extension Anchor: Hashable where Value: Hashable { public func hash(into h: inout Hasher) { h.combine(at) } }
 extension Anchor.Source where Value == CGRect { public static var bounds: Self { Self(name: "bounds", values: []) }; public static func rect(_ r: CGRect) -> Self { Self(name: "rect", values: [r]) } }
 extension Anchor.Source where Value == CGPoint { public static func point(_ p: CGPoint) -> Self { Self(name: "point", values: [p]) }; public static func unitPoint(_ p: UnitPoint) -> Self { Self(name: "unitPoint", values: [p]) }; public static var center: Self { unitPoint(.center) }; public static var topLeading: Self { unitPoint(.topLeading) }
     public static var top: Self { unitPoint(.top) }; public static var topTrailing: Self { unitPoint(.topTrailing) }; public static var leading: Self { unitPoint(.leading) }; public static var trailing: Self { unitPoint(.trailing) }

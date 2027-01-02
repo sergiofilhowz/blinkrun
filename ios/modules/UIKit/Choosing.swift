@@ -120,6 +120,7 @@ extension Choosable {
                 defer { long?.stays = false }
                 if !own.keeper.becomeFirstResponder() { return }
             }
+            if (own as? UITextView)?.clearsOnInsertion == true { own.chosen = NSRange(location: 0, length: own.whole.length); return }
             if had, own.chosen.length > 0, inside(p) { return turn() }
             let to = stop(p)
             if had, own.chosen.length == 0, own.chosen.location == to { return turn() }
@@ -130,7 +131,7 @@ extension Choosable {
         }
     }
     private func inside(_ p: CGPoint) -> Bool { own.parts(own.chosen).contains { $0.contains(p) } }
-    private func clear() { close(); own.chosen = NSRange(location: own.chosen.location, length: 0) }
+    private func clear() { close(); own.chosen = NSRange(location: 0, length: 0) }
     /// Chooses a word without the menu.
     func takes(wordAt p: CGPoint) {
         let w = word(index(p))

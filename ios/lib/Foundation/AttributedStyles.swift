@@ -109,7 +109,7 @@ extension AttributedString {
         let all = l.symbols, own = l.digits.map { $0.map { Unicode.Scalar(String(decoding: $0, as: UTF8.self))! } } ?? []
         // The letters that only say which way to read are no part of a sign.
         let marks: [(String, Sign)] = ([(all[4], .sign), ("-", .sign), (all[3], .sign), ("+", .sign)] + (percent ? [(all[2], .percent), ("%", .percent)] : []) + money.map { ($0, .currency) }).map { ($0.0.trimmingCharacters(in: LocaleData.around), $0.1) }
-        let points = [all[0]] + (all.count > 13 && !money.isEmpty ? [all[13]] : []), groups = [all[1]] + (all.count > 14 && !money.isEmpty ? [all[14]] : [])
+        let signs = l.moneySigns(money.contains("EUR") ? "EUR" : money.first), points = [all[0]] + (money.isEmpty ? [] : [signs.point]), groups = [all[1]] + (money.isEmpty ? [] : [signs.group])
         var rest = s[...], text = "", kind: (Part?, Sign?) = (nil, nil), step = 0
         func close() { guard !text.isEmpty else { return }; var a = with; a[Scope.NumberFormatAttributes.NumberPartAttribute.self] = kind.0; a[Scope.NumberFormatAttributes.SymbolAttribute.self] = kind.1; append(AttributedString(text, attributes: a)); text = "" }
         func put(_ p: String, _ k: (Part?, Sign?)) { if k != kind { close(); kind = k }; text += p; rest = rest.dropFirst(p.count) }

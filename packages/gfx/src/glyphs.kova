@@ -286,8 +286,14 @@ fn lcd_mask(f: mut raster::Filler, path: raster::Path, contrast: []u8, tone: u32
 }
 
 fn fill_bytes(line: mut []u8, value: u8) {
-    for b in mut line {
-        b.* = value
+    let lanes: u8x32 = u8x32.filled(value)
+    var i: usize = 0
+    for i + 32 <= line.len() {
+        lanes.store(mut line[i..<(i + 32)])
+        i += 32
+    }
+    for k in i..<line.len() {
+        line[k] = value
     }
 }
 

@@ -18,10 +18,10 @@ public nonisolated struct UIBarButtonItemVisibilityPriority: RawRepresentable, H
     public init(_ rawValue: Int) { self.rawValue = rawValue }
     public init(higherThan p: Self) { rawValue = p.rawValue + 1 }
     public init(lowerThan p: Self) { rawValue = p.rawValue - 1 }
-    public static let low = Self(250), standard = Self(500), high = Self(750)
+    public static let low = Self(-250), standard = Self(0), high = Self(250)
 }
 extension UINavigationItem {
-    @_foreign("UINavigationItemTitleAlignment") public nonisolated enum TitleAlignment: Int, Sendable { case automatic, center, leading }
+    @_foreign("UINavigationItemTitleAlignment") public nonisolated enum TitleAlignment: Int, Sendable { case automatic, leading, center }
     public var navigationBarMinimization: UIBarMinimization { get { more?.shrinks ?? UIBarMinimization() } set { if [.onScrollDown, .onScrollUp].contains(newValue.minimizationBehavior) { unready("a bar at the top that grows small while one scrolls") as Void }; says(\.shrinks, newValue) } }
     /// Only a phone that folds has such a bar.
     public var verticalBarCompressionBehavior: UIVerticalBarCompressionBehavior { get { more?.squeezes ?? .automatic } set { says(\.squeezes, newValue) } }

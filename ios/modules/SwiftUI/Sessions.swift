@@ -14,8 +14,11 @@ public struct DragConfiguration: CustomDebugStringConvertible {
 public struct DropConfiguration { public let operation: DropOperation; public init(operation: DropOperation) { self.operation = operation } }
 
 public struct DragSession: Identifiable {
-    public struct ID: Hashable, Sendable { let own: ObjectIdentifier }
-    public enum Phase: Hashable, Sendable { case initial, active, ended(DropOperation), dataTransferCompleted }
+    public struct ID: Hashable, Sendable, CustomDebugStringConvertible { let own: ObjectIdentifier; public var debugDescription: String { "\(own)" } }
+    public enum Phase: Hashable, Sendable, CustomStringConvertible {
+        case initial, active, ending(DropOperation), ended(DropOperation), dataTransferCompleted
+        public var description: String { switch self { case .initial: "initial"; case .active: "active"; case .ending(let o): "ending(\(o))"; case .ended(let o): "ended(\(o))"; case .dataTransferCompleted: "dataTransferCompleted" } }
+    }
     public let id: ID, phase: Phase
     public var location: CGPoint
     public var draggedItemIndex: Int { 0 }
@@ -24,18 +27,27 @@ public struct DragSession: Identifiable {
     public func draggedItemIDs<ItemID: Hashable>(for: ItemID.Type) -> [ItemID] { ids.compactMap { $0.base as? ItemID } }
 }
 public struct DropSession: Identifiable, CustomDebugStringConvertible {
-    public struct ID: Hashable, Sendable { let own: ObjectIdentifier }
-    public enum Phase: Hashable, Sendable { case entering, active, exiting, ended(DropOperation), dataTransferCompleted }
+    public struct ID: Hashable, Sendable, CustomStringConvertible { let own: ObjectIdentifier; public var description: String { "\(own)" } }
+    public enum Phase: Hashable, Sendable, CustomStringConvertible {
+        case entering, active, exiting, ended(DropOperation), dataTransferCompleted
+        public var description: String { switch self { case .entering: "entering"; case .active: "active"; case .exiting: "exiting"; case .ended(let o): "ended(\(o))"; case .dataTransferCompleted: "dataTransferCompleted" } }
+    }
     public struct LocalSession { let ids: [AnyHashable]; public func draggedItemIDs<ItemID: Hashable>(for: ItemID.Type) -> [ItemID] { ids.compactMap { $0.base as? ItemID } } }
     public let id: ID, phase: Phase
-    public var location: CGPoint, itemsCount: Int, suggestedOperations: DropOperation.Set, localSession: LocalSession?
+    /// `size`: of the view that hears of it.
+    public var location: CGPoint, size: CGSize, itemsCount: Int, suggestedOperations: DropOperation.Set, localSession: LocalSession?
     var place: Reorder.Place?
     public var debugDescription: String { "DropSession(phase: \(phase), location: \(location), itemsCount: \(itemsCount), suggestedOperations: \(suggestedOperations))" }
 }
 extension DropOperation {
-    public struct Set: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let copy = Self(rawValue: 1), move = Self(rawValue: 2), forbidden = Self(rawValue: 4), cancel = Self(rawValue: 8) }
+    public struct Set: OptionSet, Hashable, Sendable, CustomStringConvertible {
+        public let rawValue: Int
+        public init(rawValue: Int) { self.rawValue = rawValue }
+        public static let copy = Self(rawValue: 1), move = Self(rawValue: 2), forbidden = Self(rawValue: 4), cancel = Self(rawValue: 8)
+        public var description: String { told([("copy", .copy), ("move", .move), ("forbidden", .forbidden), ("cancel", .cancel)], of: self) }
+    }
     init(_ o: UIDropOperation) { self = switch o { case .copy: .copy; case .move: .move; case .forbidden: .forbidden; default: .cancel } }
-    var kit: UIDropOperation { switch self { case .copy: .copy; case .move, .delete: .move; case .forbidden: .forbidden; case .cancel: .cancel } }
+    var kit: UIDropOperation { switch self { case .copy: .copy; case .move: .move; case .forbidden: .forbidden; case .cancel: .cancel } }
 }
 
 // MARK: What goes along
@@ -125,16 +137,16 @@ extension Offer {
             switch what {
             case .begins: say(.initial)
             case .moved: say(.active)
-            case .ends(let o): say(.ended(DropOperation(o)))
-            case .ended(let o): if o == .copy || o == .move { say(.dataTransferCompleted) }
+            case .ends(let o): say(.ending(DropOperation(o)))
+            case .ended(let o): say(.ended(DropOperation(o))); if o == .copy || o == .move { say(.dataTransferCompleted) }
             case .given: break
             }
         }
     }
 }
 extension Dragging {
-    func session(_ p: DropSession.Phase, at: CGPoint) -> DropSession {
+    func session(_ p: DropSession.Phase, at: CGPoint, _ size: CGSize) -> DropSession {
         let own = localContext as? Luggage
-        return DropSession(id: .init(own: ObjectIdentifier(self)), phase: p, location: at, itemsCount: items.count, suggestedOperations: own?.may ?? (allowsMoveOperation ? [.copy, .move] : .copy), localSession: .init(ids: own?.ids ?? []), place: Reorder.place(of: self))
+        return DropSession(id: .init(own: ObjectIdentifier(self)), phase: p, location: at, size: size, itemsCount: items.count, suggestedOperations: own?.may ?? (allowsMoveOperation ? [.copy, .move] : .copy), localSession: .init(ids: own?.ids ?? []), place: Reorder.place(of: self))
     }
 }

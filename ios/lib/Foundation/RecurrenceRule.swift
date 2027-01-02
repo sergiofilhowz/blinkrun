@@ -5,7 +5,7 @@ extension Calendar {
     public struct RecurrenceRule: Sendable, Hashable, Codable {
         public enum Frequency: Int, Sendable, Codable { case minutely = 1, hourly, daily, weekly, monthly, yearly }
         public struct End: Sendable, Hashable, Codable, CustomStringConvertible {
-            private enum Way: Hashable, Codable { case never, times(Int), date(Date) }
+            private enum Way: Hashable { case never, times(Int), date(Date) }
             private let way: Way
             public static let never = End(way: .never)
             public static func afterOccurrences(_ n: Int) -> End { End(way: .times(n)) }
@@ -13,6 +13,17 @@ extension Calendar {
             public static func afterDate(_ d: Date) -> End { End(way: .date(d)) }
             public var occurrences: Int? { if case .times(let n) = way { n } else { nil } }
             public var date: Date? { if case .date(let d) = way { d } else { nil } }
+            private enum Key: String, CodingKey { case count, until }
+            public init(from d: any Decoder) throws {
+                let c = try d.container(keyedBy: Key.self)
+                way = if let n = try c.decodeIfPresent(Int.self, forKey: .count) { .times(n) } else if let d = try c.decodeIfPresent(Date.self, forKey: .until) { .date(d) } else { .never }
+            }
+            private init(way: Way) { self.way = way }
+            public func encode(to e: any Encoder) throws {
+                var c = e.container(keyedBy: Key.self)
+                try c.encodeIfPresent(occurrences, forKey: .count)
+                try c.encodeIfPresent(date, forKey: .until)
+            }
             public var description: String {
                 switch way {
                 case .never: "Never"
@@ -22,11 +33,38 @@ extension Calendar {
             }
         }
         /// Every such day, or the nth of its month or year; from the end when it is less than nothing.
-        public enum Weekday: Sendable, Hashable, Codable { case every(Locale.Weekday), nth(Int, Locale.Weekday) }
+        public enum Weekday: Sendable, Hashable, Codable {
+            case every(Locale.Weekday), nth(Int, Locale.Weekday)
+            private enum Key: String, CodingKey { case n, weekday }
+            public init(from d: any Decoder) throws {
+                let c = try d.container(keyedBy: Key.self), day = try c.decode(Locale.Weekday.self, forKey: .weekday)
+                self = try c.decodeIfPresent(Int.self, forKey: .n).map { .nth($0, day) } ?? .every(day)
+            }
+            public func encode(to e: any Encoder) throws {
+                var c = e.container(keyedBy: Key.self)
+                switch self {
+                case .every(let d): try c.encode(d, forKey: .weekday)
+                case .nth(let n, let d): try c.encode(n, forKey: .n); try c.encode(d, forKey: .weekday)
+                }
+            }
+        }
         public struct Month: Sendable, Hashable, Codable, ExpressibleByIntegerLiteral {
             public var index: Int, isLeap: Bool
             public init(_ index: Int, isLeap: Bool = false) { (self.index, self.isLeap) = (index, isLeap) }
             public init(integerLiteral n: Int) { self.init(n) }
+            private enum Key: String, CodingKey { case month, leap }
+            public init(from d: any Decoder) throws {
+                if let n = try? d.singleValueContainer().decode(Int.self) { self.init(n); return }
+                let c = try d.container(keyedBy: Key.self)
+                self.init(try c.decode(Int.self, forKey: .month), isLeap: try c.decodeIfPresent(Bool.self, forKey: .leap) ?? false)
+            }
+            /// A number alone, unless it is a leap month.
+            public func encode(to e: any Encoder) throws {
+                if !isLeap { var c = e.singleValueContainer(); try c.encode(index); return }
+                var c = e.container(keyedBy: Key.self)
+                try c.encode(index, forKey: .month)
+                try c.encode(true, forKey: .leap)
+            }
         }
         public var calendar: Calendar, matchingPolicy: MatchingPolicy, repeatedTimePolicy: RepeatedTimePolicy
         public var frequency: Frequency, interval: Int, end: End
@@ -55,6 +93,28 @@ extension Calendar {
         public static func yearly(calendar: Calendar, interval: Int = 1, end: End = .never, matchingPolicy: MatchingPolicy = .nextTimePreservingSmallerComponents, repeatedTimePolicy: RepeatedTimePolicy = .first, months: [Month] = [], daysOfTheYear: [Int] = [], daysOfTheMonth: [Int] = [], weeks: [Int] = [], weekdays: [Weekday] = [], hours: [Int] = [], minutes: [Int] = [], seconds: [Int] = [], setPositions: [Int] = []) -> Self {
             Self(calendar: calendar, frequency: .yearly, interval: interval, end: end, matchingPolicy: matchingPolicy, repeatedTimePolicy: repeatedTimePolicy, months: months, daysOfTheYear: daysOfTheYear, daysOfTheMonth: daysOfTheMonth, weeks: weeks, weekdays: weekdays, hours: hours, minutes: minutes, seconds: seconds, setPositions: setPositions)
         }
+        private enum Key: String, CodingKey { case calendar, matchingPolicy, repeatedTimePolicy, frequency, interval, end, seconds, minutes, hours, weekdays, daysOfTheMonth, daysOfTheYear, months, weeks, setPositions }
+        private static let policies: [MatchingPolicy] = [.nextTime, .nextTimePreservingSmallerComponents, .previousTimePreservingSmallerComponents, .strict]
+        public init(from d: any Decoder) throws {
+            let c = try d.container(keyedBy: Key.self), policy = try c.decode(Int.self, forKey: .matchingPolicy)
+            guard Self.policies.indices.contains(policy) else { throw DecodingError.dataCorruptedError(forKey: .matchingPolicy, in: c, debugDescription: "Unknown matching policy") }
+            self.init(calendar: try c.decode(Calendar.self, forKey: .calendar), frequency: try c.decode(Frequency.self, forKey: .frequency), interval: try c.decode(Int.self, forKey: .interval), end: try c.decode(End.self, forKey: .end),
+                matchingPolicy: Self.policies[policy], repeatedTimePolicy: try c.decode(Int.self, forKey: .repeatedTimePolicy) == 1 ? .last : .first,
+                months: try c.decode([Month].self, forKey: .months), daysOfTheYear: try c.decode([Int].self, forKey: .daysOfTheYear), daysOfTheMonth: try c.decode([Int].self, forKey: .daysOfTheMonth), weeks: try c.decode([Int].self, forKey: .weeks),
+                weekdays: try c.decode([Weekday].self, forKey: .weekdays), hours: try c.decode([Int].self, forKey: .hours), minutes: try c.decode([Int].self, forKey: .minutes), seconds: try c.decode([Int].self, forKey: .seconds), setPositions: try c.decode([Int].self, forKey: .setPositions))
+        }
+        public func encode(to e: any Encoder) throws {
+            var c = e.container(keyedBy: Key.self)
+            try c.encode(calendar, forKey: .calendar)
+            try c.encode(Self.policies.firstIndex(of: matchingPolicy)!, forKey: .matchingPolicy)
+            try c.encode(repeatedTimePolicy == .last ? 1 : 0, forKey: .repeatedTimePolicy)
+            try c.encode(frequency, forKey: .frequency)
+            try c.encode(interval, forKey: .interval)
+            try c.encode(end, forKey: .end)
+            for (k, v) in [(Key.seconds, seconds), (.minutes, minutes), (.hours, hours), (.daysOfTheMonth, daysOfTheMonth), (.daysOfTheYear, daysOfTheYear), (.weeks, weeks), (.setPositions, setPositions)] { try c.encode(v, forKey: k) }
+            try c.encode(weekdays, forKey: .weekdays)
+            try c.encode(months, forKey: .months)
+        }
         /// The moments of something that happens first at `start`, those of `range` alone when it is given.
         public func recurrences(of start: Date, in range: Range<Date>? = nil) -> some (Sequence<Date> & Sendable) { DateSequence { var walk = Recurrences(self, start, range); return { walk.next() } } }
     }
@@ -79,12 +139,11 @@ private struct Recurrences {
             while !ready.isEmpty {
                 let d = ready.removeFirst()
                 if let end = r.end.date, d > end { over = true; return nil }
+                if let range { if d >= range.upperBound { over = true; return nil }; if d < range.lowerBound { continue } }
+                // Of a range only what is in it counts, as an iPhone counts.
                 given += 1
                 if let most = r.end.occurrences, given >= most { over = true }
-                guard let range else { return d }
-                if d >= range.upperBound { over = true; return nil }
-                if d >= range.lowerBound { return d }
-                if over { return nil }
+                return d
             }
             guard let from = period(turn) else { over = true; return nil }
             if let end = r.end.date, from > end { over = true; return nil }

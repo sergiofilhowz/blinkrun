@@ -38,7 +38,7 @@ import XCTest
         }
     }
     private func show<V: View>(_ v: V) {
-        window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        window = UIWindow.ofThePhone(CGRect(x: 0, y: 0, width: 393, height: 852))
         window.rootViewController = UIHostingController(rootView: v)
         window.makeKeyAndVisible()
         wait(0.3)
@@ -90,7 +90,7 @@ import XCTest
         XCTAssertEqual(heard, ["appears", "task", "first value"])
     }
     func testAMaskMovesWithItsView() {
-        window = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        window = UIWindow.ofThePhone(CGRect(x: 0, y: 0, width: 100, height: 100))
         window.rootViewController = UIViewController()
         window.makeKeyAndVisible()
         let v = UIView(frame: window.bounds), m = UIView(frame: CGRect(x: 0, y: 0, width: 100, height: 10))
