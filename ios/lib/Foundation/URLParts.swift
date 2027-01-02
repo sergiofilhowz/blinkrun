@@ -2,6 +2,8 @@
 struct URLParts {
     var scheme, user, password, host, port, query, fragment: Range<Int>?
     var path = 0..<0
+    /// Whether its path and its question were taken from it
+    var isBare = false
 
     /// What a byte may be in: 1 user, 2 host, 4 path, 8 query and fragment, 16 the scheme, 32 the user's password.
     static let kinds: [UInt8] = {
@@ -131,13 +133,18 @@ struct URLParts {
 /// Names of hosts that aren't ASCII, by RFC 3492.
 enum Punycode {
     static func host(_ name: String) -> String? {
-        let name = _native_normalize(name.removingPercentEncoding ?? name, 3).lowercased().replacingOccurrences(of: "。", with: ".")
+        var name = _native_normalize(name.removingPercentEncoding ?? name, 3).lowercased().replacingOccurrences(of: "。", with: ".")
+        // What only says how a letter looks or where a line may break isn't part of a name.
+        name.unicodeScalars.removeAll { switch $0.value { case 0xAD, 0x34F, 0x180B...0x180D, 0x200B, 0x2060, 0xFE00...0xFE0F, 0xFEFF: true; default: false } }
         var out: [String] = []
         for label in name.split(separator: ".", omittingEmptySubsequences: false) {
             if withBytes(label, isASCII) {
                 guard label.utf8.allSatisfy({ URLParts.allowed($0, 2) }) else { return nil }
                 out.append(String(label))
-            } else { out.append("xn--" + encode(Array(label.unicodeScalars))) }
+            } else {
+                // No name begins with what belongs to the letter before it.
+                switch label.unicodeScalars.first!.properties.generalCategory { case .nonspacingMark, .spacingMark, .enclosingMark: return nil; default: out.append("xn--" + encode(Array(label.unicodeScalars))) }
+            }
         }
         return out.joined(separator: ".")
     }

@@ -15,12 +15,13 @@ extension Calendar {
             (self.c, self.want, self.forward) = (c, want, forward)
             once = forward && want.month != nil && want.day == nil && want.weekday != nil && want.weekdayOrdinal == nil && want.dayOfYear == nil && want.weekOfMonth == nil && want.weekOfYear == nil
             let p = c.parts(start), timed = want.hour != nil || want.minute != nil || want.second != nil || want.nanosecond != nil
-            if once, p.month == want.month { day = start - p.day + 1 + c.length(p.year, p.month) } else if forward { day = start - 1 } else {
+            if once, c.month(p).number == want.month { day = start - p.day + 1 + c.length(p.year, p.month) } else if forward { day = start - 1 } else {
                 // Backwards, the day that it is already doesn't count.
                 day = want.day == p.day && want.month == nil || !timed && want.day == nil && want.weekday == p.weekday ? start - 1 : start + 1
             }
         }
 
+        private func start(_ y: Int, _ m: Int, _ d: Int = 1) -> Int { c.almanac == nil ? Civil.day(y, m, d, julian: c.julian) : c.first(y, m) + d - 1 }
         private func fits(_ d: Int, _ p: Calendar.Parts) -> Bool {
             if let w = want.weekday, w != p.weekday { return false }
             if let n = want.day, n != p.day { return false }
@@ -38,26 +39,28 @@ extension Calendar {
         mutating func next() -> Int? {
             while left > 0 {
                 let p = c.parts(day), said = c.dateComponents([.era, .year], from: c.noon(day))
-                func skip(_ y: Int, _ m: Int) { day = Civil.day(y, m, 1, julian: c.julian); if !forward { day -= 1 }; left -= 1 }
+                func skip(_ y: Int, _ m: Int) { day = start(y, m); if !forward { day -= 1 }; left -= 1 }
                 if let y = want.year {
                     let have = said.year!
                     if have != y || want.era.map({ $0 != said.era! }) ?? false {
                         if (have < y) != forward || abs(have - y) > 100_000 { return nil }
                         let to = p.year + (y - have)
-                        day = forward ? Civil.day(to, 1, 1, julian: c.julian) : Civil.day(to + 1, 1, 1, julian: c.julian) - 1; left -= 1
+                        day = forward ? start(to, 1) : start(to + 1, 1) - 1; left -= 1
                         continue
                     }
                 }
-                let quarter = want.quarter.map { (p.month - 1) / 3 + 1 != $0 } ?? false
-                if want.month.map({ $0 != p.month }) ?? false || quarter {
-                    guard want.month.map({ (1...12).contains($0) }) ?? true, want.quarter.map({ (1...4).contains($0) }) ?? true else { return nil }
-                    if forward { if p.month == 12 { skip(p.year + 1, 1) } else { skip(p.year, p.month + 1) } } else { skip(p.year, p.month) }
+                let quarter = want.quarter.map { (p.month - 1) / 3 + 1 != $0 } ?? false, final = c.months(p.year)
+                if want.month.map({ $0 != c.month(p).number }) ?? false || quarter {
+                    guard c.ours || want.quarter == nil, want.month.map({ c.maximumRange(of: .month)!.contains($0) }) ?? true, want.quarter.map({ (1...4).contains($0) }) ?? true else { return nil }
+                    if forward { if p.month == final { skip(p.year + 1, 1) } else { skip(p.year, p.month + 1) } } else { skip(p.year, p.month) }
                     continue
                 }
                 let last = c.length(p.year, p.month)
                 if let n = want.day, n > last, n <= 31, want.weekday == nil {
                     // Not there this month: it would come after its last day.
-                    let end = Civil.day(p.year, p.month, last, julian: c.julian) + 1
+                    let end = start(p.year, p.month, last) + 1
+                    // The other calendars go on to a year that has it.
+                    if !c.ours, want.month != nil { day = forward ? end : end - 1 - last; left -= 1; continue }
                     day = forward ? end : end - 1 - last
                     left -= 1; missing = true
                     return end
@@ -68,9 +71,9 @@ extension Calendar {
                     // Only the first day will do when no day is asked for but a month or a year is.
                     let n = want.day ?? 1
                     if want.day == nil, want.month == nil, want.year == nil, want.quarter == nil, want.era == nil { defer { day += forward ? 1 : -1 }; return day }
-                    let first = want.day == nil && want.month == nil ? want.quarter.map { ($0 - 1) * 3 + 1 } ?? 1 : p.month, that = Civil.day(p.year, first, n, julian: c.julian)
+                    let first = want.day == nil && want.month == nil ? want.quarter.map { ($0 - 1) * 3 + 1 } ?? 1 : p.month, that = start(p.year, first, n)
                     let there = forward ? day <= that : day >= that
-                    if forward { if p.month == 12 || want.month == nil && want.day == nil { skip(p.year + 1, 1) } else { skip(p.year, p.month + 1) } } else { skip(p.year, want.month == nil && want.day == nil ? 1 : p.month) }
+                    if forward { if p.month == final || want.month == nil && want.day == nil { skip(p.year + 1, 1) } else { skip(p.year, p.month + 1) } } else { skip(p.year, want.month == nil && want.day == nil ? 1 : p.month) }
                     if there, want.weekday.map({ $0 == Civil.weekday(that) }) ?? true, fits(that, c.parts(that)) { return that }
                     continue
                 }
@@ -90,7 +93,7 @@ extension Calendar {
     private func noon(_ day: Int) -> Date { Date(timeIntervalSinceReferenceDate: Double(day * 86400 + 43200 - timeZone.zone.at(day * 86400).offset)) }
 
     /// The moments of a day that have the wanted time.
-    private func times(_ day: Int, _ want: DateComponents, _ policy: MatchingPolicy, _ last: Bool, missing: Bool) -> [(Date, Bool)] {
+    func times(_ day: Int, _ want: DateComponents, _ policy: MatchingPolicy, _ last: Bool, missing: Bool) -> [(Date, Bool)] {
         let zone = timeZone.zone
         if missing {
             switch policy {

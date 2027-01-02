@@ -19,8 +19,8 @@ extension UIApplication {
     public func setMinimumBackgroundFetchInterval(_ t: TimeInterval) {}
     public class var backgroundFetchIntervalMinimum: TimeInterval { 0 }
     public class var backgroundFetchIntervalNever: TimeInterval { .greatestFiniteMagnitude }
-    public var statusBarFrame: CGRect { CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: Phone.current.statusBar) }
-    public var isStatusBarHidden: Bool { Phone.current.statusBar == 0 }
+    public var statusBarFrame: CGRect { UIStatusBarManager().statusBarFrame }
+    public var isStatusBarHidden: Bool { UIStatusBarManager().isStatusBarHidden }
     /// It was a little wheel beside the clock once, and is nothing now.
     public var isNetworkActivityIndicatorVisible: Bool { get { AppMore.turns } set { AppMore.turns = newValue } }
     // Nothing of an app is kept for the next time that it opens.
@@ -30,7 +30,7 @@ extension UIApplication {
     public class func registerObject(forStateRestoration o: any UIStateRestoring, restorationIdentifier: String) { AppMore.remembered[restorationIdentifier] = o }
     public nonisolated static let protectedDataDidBecomeAvailableNotification = Notification.Name("UIApplicationProtectedDataDidBecomeAvailable"), protectedDataWillBecomeUnavailableNotification = Notification.Name("UIApplicationProtectedDataWillBecomeUnavailable")
     public nonisolated static let backgroundRefreshStatusDidChangeNotification = Notification.Name("UIApplicationBackgroundRefreshStatusDidChangeNotification")
-    public nonisolated static let willChangeStatusBarOrientationNotification = Notification.Name("UIApplicationWillChangeStatusBarOrientationNotification"), didChangeStatusBarOrientationNotification = Notification.Name("UIApplicationDidChangeStatusBarOrientationNotification")
+    public nonisolated static let willChangeStatusBarOrientationNotification = Notification.Name("UIApplicationWillChangeStatusBarOrientationNotification"), didChangeStatusBarOrientationNotification = Notification.Name("UIApplicationDidChangeStatusBarOrientationNotification"), statusBarOrientationUserInfoKey = "UIApplicationStatusBarOrientationUserInfoKey"
     public nonisolated static let willChangeStatusBarFrameNotification = Notification.Name("UIApplicationWillChangeStatusBarFrameNotification"), didChangeStatusBarFrameNotification = Notification.Name("UIApplicationDidChangeStatusBarFrameNotification")
     public class var openDefaultApplicationsSettingsURLString: String { "app-settings:default-applications" }
 }
@@ -90,22 +90,31 @@ extension UIDevice {
     public private(set) weak var windowScene: UIWindowScene?
     init(_ s: UIWindowScene) { windowScene = s }
 }
-@MainActor @preconcurrency public final class UIPointerLockState: NSObject { public var isLocked: Bool { false }; public nonisolated static let didChangeNotification = Notification.Name("UIPointerLockStateDidChangeNotification") }
+@MainActor @preconcurrency public final class UIPointerLockState: NSObject { public var isLocked: Bool { false }; public nonisolated static let didChangeNotification = Notification.Name("UIPointerLockStateDidChangeNotification"), sceneUserInfoKey = "scene" }
 @MainActor @preconcurrency public final class UISceneWindowingBehaviors: NSObject { public var isClosable = true, isMiniaturizable = true }
-private final class SceneMore {
+/// What few apps ask of a scene
+@MainActor final class SceneMore {
     var service: UIScreenshotService?, pointer = UIPointerLockState(), behaviors = UISceneWindowingBehaviors(), subtitle = ""
+    var conditions = UISceneActivationConditions(), ends: Set<UIScene.DestructionCondition> = [], guards = UIScene.SystemProtectionManager(), asks: UISceneClosureConfirmation?
+    weak var shares: (any UIActivityItemsConfigurationProviding)?
     @MainActor static var all: [ObjectIdentifier: SceneMore] = [:]
-    @MainActor static func of(_ s: UIWindowScene) -> SceneMore { if let m = all[ObjectIdentifier(s)] { return m }; let m = SceneMore(); m.service = UIScreenshotService(s); all[ObjectIdentifier(s)] = m; return m }
+    @MainActor static func of(_ s: UIScene) -> SceneMore { if let m = all[ObjectIdentifier(s)] { return m }; let m = SceneMore(); m.service = (s as? UIWindowScene).map(UIScreenshotService.init); all[ObjectIdentifier(s)] = m; return m }
+}
+extension UIScene {
+    public var pointerLockState: UIPointerLockState? { self is UIWindowScene ? SceneMore.of(self).pointer : nil }
+    /// In the head of a window of a Mac alone
+    public var subtitle: String { get { SceneMore.of(self).subtitle } set { SceneMore.of(self).subtitle = newValue } }
+    // The picture of it from before stays until the last one: here it has gone by then, as nothing of it takes time.
+    public func extendStateRestoration() {}
+    public func completeStateRestoration() {}
 }
 extension UIWindowScene {
     public var screenshotService: UIScreenshotService? { SceneMore.of(self).service }
-    public var pointerLockState: UIPointerLockState? { SceneMore.of(self).pointer }
-    public var windowingBehaviors: UISceneWindowingBehaviors? { SceneMore.of(self).behaviors }
-    public var subtitle: String { get { SceneMore.of(self).subtitle } set { SceneMore.of(self).subtitle = newValue } }
-    public var isFullScreen: Bool { true }
+    public var windowingBehaviors: UISceneWindowingBehaviors? { UIApplication.shared.supportsMultipleScenes ? SceneMore.of(self).behaviors : nil }
+    /// Not even the one window of a phone says so.
+    public var isFullScreen: Bool { false }
     public var focusSystem: UIFocusSystem? { nil }
 }
-extension UIWindow { public var safeAreaAspectFitLayoutGuide: UILayoutGuide { guide("UIWindowSafeAreaAspectFitLayoutGuide") { $0.safeAreaInsets } } }
 
 // MARK: Controllers
 
@@ -133,13 +142,6 @@ extension UIViewController {
         if o.rawValue >> 20 & 7 != 0 { UIView.transition(with: room, duration: d, options: o, animations: { swap(); animations?() }, completion: over) } else { swap(); UIView.animate(withDuration: d, delay: 0, options: o, animations: animations ?? {}, completion: over) }
     }
     public var preferredUserInterfaceStyle: UIUserInterfaceStyle { .unspecified }
-    public var extensionContext: NSExtensionContext? { nil }
+    @objc open var extensionContext: NSExtensionContext? { nil }
 }
 extension UIViewController: UIStateRestoring {}
-/// What an extension of another app speaks to. An app that is opened by itself has none.
-open class NSExtensionContext: NSObject {
-    open var inputItems: [Any] { [] }
-    open func completeRequest(returningItems: [Any]?, completionHandler: ((Bool) -> Void)? = nil) { completionHandler?(false) }
-    open func cancelRequest(withError e: any Error) {}
-    open func open(_ u: URL, completionHandler: ((Bool) -> Void)? = nil) { completionHandler?(false) }
-}

@@ -16,4 +16,7 @@ true false
 201 304.0 true true
 P<B>(n: 3) P<A>(n: 3)
 Q<Int>
+1 2
+1 [1, 2] [2, "s"]
+1.0
 exit 0

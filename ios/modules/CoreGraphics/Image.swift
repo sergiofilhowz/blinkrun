@@ -12,7 +12,7 @@ import Foundation
     public let rawValue: UInt32
     public init(rawValue: UInt32) { self.rawValue = rawValue }
     public static let alphaInfoMask = Self(rawValue: 0x1F), floatComponents = Self(rawValue: 0x100), byteOrderMask = Self(rawValue: 0x7000)
-    public static let byteOrder16Little = Self(rawValue: 0x1000), byteOrder32Little = Self(rawValue: 0x2000), byteOrder16Big = Self(rawValue: 0x3000), byteOrder32Big = Self(rawValue: 0x4000)
+    public static let byteOrderDefault = Self(rawValue: 0), byteOrder16Little = Self(rawValue: 0x1000), byteOrder32Little = Self(rawValue: 0x2000), byteOrder16Big = Self(rawValue: 0x3000), byteOrder32Big = Self(rawValue: 0x4000)
     public var description: String {
         func name(_ mask: UInt32, _ all: [UInt32: String]) -> String { let v = rawValue & mask; return all[v].map { "." + $0 } ?? ".init(rawValue: \(v))" }
         let alpha = rawValue & 0x1F < 8 ? ".\(CGImageAlphaInfo(rawValue: rawValue & 0x1F)!)" : ".init(rawValue: \(rawValue & 0x1F))"

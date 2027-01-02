@@ -64,39 +64,18 @@ fn (e: mut Easel)->letters(h: mut Hand, r: mut Reader, io: std::Io) !ListError {
         return
     }
     // A line that was painted before, elsewhere maybe
+    let bed: Bed = h.bed(size, stroke.width > 0.0, paint.smooth)
     var words = List<u32>.new()
     var hash: u64 = 0
-    var spot: ?Spot = null
-    if paint.smooth && !h.sees {
-        spot = spot_of(h.painter.matrix())
-    }
-    if spot != null {
-        let m: raster::Matrix = spot.matrix
-        words->reserve(8 + r.end - start)
-        words->append([
-            id,
-            f32.to_bits(size),
-            flags,
-            f32.to_bits(stroke.width),
-            f32.to_bits(m.a),
-            f32.to_bits(m.d),
-            f32.to_bits(m.e),
-            f32.to_bits(m.f),
-        ])
-        words->append(r.words[start..<r.end])
+    if bed.spot != null {
+        words = bed.words(r, start, [id, f32.to_bits(size), flags, f32.to_bits(stroke.width)])
         hash = hash_of(words)
-        if e.lines->press(mut h.painter, words, hash, spot, paint) {
+        if e.lines->press(mut h.painter, words, hash, bed, paint) {
             return
         }
     }
     var set: gfx::FontSet = e.fonts->set_for(look, size, false)
-    var grow: f32 = size / KEPT_SIZE
-    let kind: FontKind = look.kind
-    match kind {
-        FontKind.File => {}
-        FontKind.Stand => grow *= kind.shrink
-        FontKind.Named => grow *= kind.shrink
-    }
+    let fitting: Fitting = look.fitting(size)
     // All letters of a run are one shape, so that where two of them meet nothing shines through.
     var whole = raster::Path.new()
     var at: usize = 0
@@ -106,7 +85,7 @@ fn (e: mut Easel)->letters(h: mut Hand, r: mut Reader, io: std::Io) !ListError {
         at += c.bytes
         let word: String = utf8::replace_invalid(bytes)
         let here: gfx::FontSet = try e.fonts->set_of(word, mut set, id, size, io)
-        let letter: Letter = e.fonts->letter(here, look.lifted(), word)
+        let letter: Letter = e.fonts->letter(here, fitting, word)
         if letter.pictures {
             // One that the app takes for a letter
             pictures = true
@@ -118,33 +97,22 @@ fn (e: mut Easel)->letters(h: mut Hand, r: mut Reader, io: std::Io) !ListError {
             e.fonts->lay_picture(mut h, here, word, place, paint)
             continue
         }
+        let pen: raster::Point = bed.pen(raster::Point{ x: c.x, y: c.y })
         var advance: f32 = 0.0
         if (flags & 1) != 0 {
             advance = look.drawn(c.advance, size)
         }
-        whole->add_path(letter.path, fit(letter.advance, grow, look.slant, advance, c.x, c.y))
+        whole->add_path(letter.path, letter.fit(word, look, size, advance, pen.x, pen.y))
     }
-    if whole.is_empty() {
-        return
+    if pictures {
+        // It isn't kept without them.
+        words = List<u32>.new()
     }
-    if spot != null && !pictures {
-        var shape: raster::Path = own whole
-        if stroke.width > 0.0 {
-            shape = shape.stroked(stroke, gfx::mean_scale(spot.matrix))
-        }
-        let stamp: ?gfx::Stamp = gfx::Stamp.of(shape, spot.matrix, mut e.lines.filler)
-        if stamp != null {
-            h.painter->press(stamp, spot.x, spot.y, paint)
-            e.lines->keep(hash, Line{ words: own words, stamp: own stamp })
-            return
-        }
-        h.painter->fill_path(shape, raster::FillRule.NonZero, paint)
-    } else if stroke.width > 0.0 {
-        h.painter->stroke_path(whole, stroke, paint)
-    } else {
-        h.painter->fill_path(whole, raster::FillRule.NonZero, paint)
-    }
+    e->lay(mut h, own whole, stroke, bed, own words, hash, paint)
 }
+
+// What glyphs are kept under, where letters have their flags
+const GLYPHS: u32 = 1 << 31
 
 // The fonts that a letter is looked for in: `set`, or others for an emoji. Where ours lack a
 // letter, the machine's are opened first, and `set` has them from then on.
@@ -156,12 +124,12 @@ fn (f: mut Fonts)->set_of(
     io: std::Io,
 ) gfx::FontSet!ListError {
     let picture: bool = gfx::starts_with_emoji(word)
-    var lifted: usize = 0
+    var fitting: Fitting = Fitting.None
     let look: ?ListFont = f.known.get(id)
     if look != null {
-        lifted = look.lifted()
+        fitting = look.fitting(size)
     }
-    let opens: bool = f.folders.len() > 0 && (picture || f->letter(set, lifted, word).missing)
+    let opens: bool = f.folders.len() > 0 && (picture || f->letter(set, fitting, word).missing)
     if opens {
         try f->open_folders(io)
         let font: ?ListFont = f.known.get(id)
@@ -177,7 +145,7 @@ fn (f: mut Fonts)->set_of(
         }
     }
     // Said once: without such a font the letter is an empty box.
-    if opens && f->letter(found, lifted, word).missing {
+    if opens && f->letter(found, fitting, word).missing {
         stderr::print(
             "blinkrun: no font of this machine has \"${word}\": it is drawn as an empty box. Ours have Latin, Greek and Cyrillic; emoji and other scripts need a font in /usr/share/fonts, such as Noto's\n",
             io,
@@ -186,19 +154,47 @@ fn (f: mut Fonts)->set_of(
     return found
 }
 
+// A digit that has the room of any other one is no wider for it, and stands in the middle: the 1
+// most of all, and 2 and 7 a little.
+const EVEN_ONE: f32 = 1.2
+const EVEN_DIGIT: f32 = 1.04
+const BEFORE_DIGIT: f32 = 0.49
+
 // Where a letter goes at a place, and how wide: as wide as `advance`, unless that is 0.
-fn fit(natural: f32, grow: f32, slant: f32, advance: f32, x: f32, y: f32) raster::Matrix {
-    let now: f32 = natural * grow
+fn (l: Letter).fit(
+    word: String,
+    look: ListFont,
+    size: f32,
+    advance: f32,
+    x: f32,
+    y: f32,
+) raster::Matrix {
+    var grow: f32 = size / KEPT_SIZE
+    if l.placed {
+        return raster::Matrix{ a: grow, b: 0.0, c: -look.slant * grow, d: grow, e: x, f: y }
+    }
+    grow *= look.kind.shrink()
+    let now: f32 = l.advance * grow
     var wide: f32 = 1.0
     var shift: f32 = 0.0
     if now > 0.0 && advance > 0.0 {
         wide = advance / now
-        if wide < NARROWEST || wide > WIDEST {
+        if (wide > EVEN_ONE && word == "1") || (wide > EVEN_DIGIT && (word == "2" || word == "7")) {
+            wide = 1.0
+            shift = (advance - now) * BEFORE_DIGIT
+        } else if wide < NARROWEST || wide > WIDEST {
             wide = math::clamp(wide, NARROWEST, WIDEST)
             shift = (advance - now * wide) / 2.0
         }
     }
-    return raster::Matrix{ a: grow * wide, b: 0.0, c: -slant * grow, d: grow, e: x + shift, f: y }
+    return raster::Matrix{
+        a: grow * wide,
+        b: 0.0,
+        c: -look.slant * grow,
+        d: grow,
+        e: x + shift,
+        f: y,
+    }
 }
 
 // How much of its size the picture of a square is high in the font that we have for emoji, and how
@@ -250,20 +246,31 @@ fn (e: mut Easel)->glyphs(h: mut Hand, r: mut Reader) !ListError {
     if look.kind != FontKind.File {
         return ListError.Unreadable{ what: "glyphs of a font of the system", id: id }
     }
+    let bed: Bed = h.bed(size, false, paint.smooth)
+    var words = List<u32>.new()
+    var hash: u64 = 0
+    if bed.spot != null {
+        words = bed.words(r, r.at, [id, f32.to_bits(size), GLYPHS])
+        hash = hash_of(words)
+        if e.lines->press(mut h.painter, words, hash, bed, paint) {
+            r.at = r.end
+            return
+        }
+    }
     var whole = raster::Path.new()
     let grow: f32 = size / KEPT_SIZE
     for _ in 0..<r->count(3) {
         let glyph: u32 = r->word()
         let x: f32 = r->number()
-        let y: f32 = r->number()
+        let pen: raster::Point = bed.pen(raster::Point{ x: x, y: r->number() })
         let shape: raster::Path = e.fonts->glyph(look.set, glyph)
         whole->add_path(
             shape,
-            raster::Matrix{ a: grow, b: 0.0, c: -look.slant * grow, d: grow, e: x, f: y },
+            raster::Matrix{ a: grow, b: 0.0, c: -look.slant * grow, d: grow, e: pen.x, f: pen.y },
         )
     }
-    if !r.bad && !whole.is_empty() {
-        h.painter->fill_path(whole, raster::FillRule.NonZero, paint)
+    if !r.bad {
+        e->lay(mut h, own whole, raster::Stroke{ width: 0.0, .. }, bed, own words, hash, paint)
     }
 }
 
@@ -300,18 +307,12 @@ pub fn (e: mut Easel)->outlines(
     }
     let look: ListFont = known
     let kind: FontKind = look.kind
-    var grow: f32 = size / KEPT_SIZE
+    let grow: f32 = size / KEPT_SIZE
     var words: usize = 1
     var set: gfx::FontSet = look.set
     match kind {
         FontKind.File => {}
-        FontKind.Stand => {
-            grow *= kind.shrink
-            words = 2
-            set = e.fonts->set_for(look, size, false)
-        }
-        FontKind.Named => {
-            grow *= kind.shrink
+        _ => {
             words = 2
             set = e.fonts->set_for(look, size, false)
         }
@@ -319,19 +320,19 @@ pub fn (e: mut Easel)->outlines(
     var out = List<u32>.new()
     for i in 0..<(asked.len() / words) {
         var shape = raster::Path.new()
-        var m: raster::Matrix = fit(0.0, grow, look.slant, 0.0, 0.0, 0.0)
+        var m = raster::Matrix{ a: grow, b: 0.0, c: -look.slant * grow, d: grow, e: 0.0, f: 0.0 }
         if words == 1 {
             shape = e.fonts->glyph(set, asked[i])
         } else {
             var text: String = ""
             utf8::push(mut text, asked[i * 2])
             let here: gfx::FontSet = try e.fonts->set_of(text, mut set, font, size, io)
-            let letter: Letter = e.fonts->letter(here, look.lifted(), text)
+            let letter: Letter = e.fonts->letter(here, look.fitting(size), text)
             shape->add_path(letter.path, raster::Matrix.translation(0.0, 0.0))
-            m = fit(
-                letter.advance,
-                grow,
-                look.slant,
+            m = letter.fit(
+                text,
+                look,
+                size,
                 look.drawn(f32.from_bits(asked[i * 2 + 1]), size),
                 0.0,
                 0.0,
@@ -375,13 +376,6 @@ pub fn (e: mut Easel)->cluster_shapes(
         return null
     }
     let look: ListFont = known
-    let kind: FontKind = look.kind
-    var grow: f32 = size / KEPT_SIZE
-    match kind {
-        FontKind.File => {}
-        FontKind.Stand => grow *= kind.shrink
-        FontKind.Named => grow *= kind.shrink
-    }
     var set: gfx::FontSet = e.fonts->set_for(look, size, false)
     var out = List<u32>.new()
     var at: usize = 0
@@ -393,18 +387,14 @@ pub fn (e: mut Easel)->cluster_shapes(
         let word: String = utf8::replace_invalid(text[from..<at])
         at = math::min(at + 1, text.len())
         let here: gfx::FontSet = try e.fonts->set_of(word, mut set, font, size, io)
-        let letter: Letter = e.fonts->letter(here, look.lifted(), word)
+        let letter: Letter = e.fonts->letter(here, look.fitting(size), word)
         if letter.pictures {
             out->push(0xFFFF_FFFF)
             continue
         }
         var shape = raster::Path.new()
         shape->add_path(letter.path, raster::Matrix.translation(0.0, 0.0))
-        say_shape(
-            shape,
-            fit(letter.advance, grow, look.slant, look.drawn(advance, size), 0.0, 0.0),
-            mut out,
-        )
+        say_shape(shape, letter.fit(word, look, size, look.drawn(advance, size), 0.0, 0.0), mut out)
     }
     return out
 }

@@ -10,7 +10,10 @@ extension Frame {
     nonisolated(unsafe) public static var moves = false
     /// Whether what goes round for ever stands still: a test that waits until nothing moves doesn't wait for that, as Apple's doesn't.
     nonisolated(unsafe) public static var spinsNot = false
-    public static var time: CFTimeInterval { stands ?? CACurrentMediaTime() }
+    public static var time: CFTimeInterval { stands ?? held ?? CACurrentMediaTime() }
+    /// All that is laid out together is laid out for one moment.
+    nonisolated(unsafe) private static var held: CFTimeInterval?
+    public static func atOnce(_ body: () -> Void) { let was = held; held = time; body(); held = was }
     /// Who has something that says at every picture how it is on its way, and the moment that they said it of.
     nonisolated(unsafe) private static var beating: [() -> Bool] = [], beaten = 0.0
     /// `beat` says whether there is still something.
@@ -102,10 +105,32 @@ struct Parts {
     }
     /// What an NSValue holds, and all else as it is
     static func open(_ v: Any) -> Any { v is NSNumber ? v : (v as? NSValue)?.held ?? v }
+    /// Two paths of as many steps, where a line in one is a curve in the other: each such line becomes a curve whose control points lie on its ends.
+    private static func alike(_ a: CGPath, _ b: CGPath) -> (CGPath, CGPath)? {
+        func kind(_ s: PathStep) -> Int { switch s { case .move: return 0; case .line: return 1; case .quad: return 2; case .curve: return 3; case .close: return 4 } }
+        guard a.steps.count == b.steps.count, a.steps.map(kind) != b.steps.map(kind) else { return nil }
+        func curved(_ p: CGPath, _ other: [PathStep]) -> CGPath? {
+            var at = CGPoint.zero, start = CGPoint.zero, out: [PathStep] = []
+            for (s, o) in zip(p.steps, other) {
+                let from = at, same = kind(s) == kind(o)
+                switch s {
+                case .move(let p): (at, start) = (p, p); guard same else { return nil }; out.append(s)
+                case .close: at = start; guard same else { return nil }; out.append(s)
+                case .line(let p): at = p; out.append(same ? s : .curve(from, p, p))
+                case .quad(let p, let c): at = p; out.append(same ? s : .curve(CGPoint(x: (from.x + 2 * c.x) / 3, y: (from.y + 2 * c.y) / 3), CGPoint(x: (p.x + 2 * c.x) / 3, y: (p.y + 2 * c.y) / 3), p))
+                case .curve(_, _, let p): at = p; out.append(s)
+                }
+            }
+            return CGPath(steps: out)
+        }
+        guard let p = curved(a, b.steps), let q = curved(b, a.steps), p.steps.map(kind) == q.steps.map(kind) else { return nil }
+        return (p, q)
+    }
     static func mix(_ a: Any, _ b: Any, _ t: Double) -> Any {
         let a = open(a), b = open(b)
         if let a = a as? CGImage, let b = b as? CGImage { return Fade(from: a, to: b, at: t) }
         if let a = a as? Mixable { return a.mixed(b, t) }
+        if let p = a as? CGPath, let q = b as? CGPath, let (p, q) = alike(p, q) { return Parts(q)!.back(Parts(p)!.turned(to: Parts(q)!, t, isTurn: false)) }
         // Two that aren't made alike have nothing between them.
         guard let p = Parts(a), let q = Parts(b), p.all.count == q.all.count else { return t < 1 && t <= 0 ? a : b }
         return q.back(p.turned(to: q, t, isTurn: a is CATransform3D))
@@ -156,11 +181,15 @@ extension CATransform3D {
         if dot(r[0], cross) < 0 { for i in 0..<3 { s[i] = -s[i]; r[i] = r[i].map { -$0 } } }
         func part(_ x: Double, _ y: Double, _ z: Double) -> Double { let all = 1 + x * r[0][0] + y * r[1][1] + z * r[2][2]; return 0.5 * max(all, 0).squareRoot() }
         let q: [Double] = [part(1, -1, -1), part(-1, 1, -1), part(-1, -1, 1), part(1, 1, 1)]
-        let qx = r[2][1] > r[1][2] ? -q[0] : q[0], qy = r[0][2] > r[2][0] ? -q[1] : q[1], qz = r[1][0] > r[0][1] ? -q[2] : q[2]
+        // Half a turn has no w, and only the largest of them says which way the others go.
+        let most = (0..<4).max { q[$0] < q[$1] }!, xy = r[0][1] + r[1][0], xz = r[0][2] + r[2][0], yz = r[1][2] + r[2][1], wx = r[1][2] - r[2][1], wy = r[2][0] - r[0][2], wz = r[0][1] - r[1][0]
+        let pairs = [[0, xy, xz, wx], [xy, 0, yz, wy], [xz, yz, 0, wz], [wx, wy, wz, 0]][most]
+        var turn = (0..<4).map { $0 == most || pairs[$0] >= 0 ? q[$0] : -q[$0] }
+        if turn[3] < 0 { turn = turn.map { -$0 } }
         var all: [Double] = [Double(m41), Double(m42), Double(m43)]
         all += s
         all += slant
-        all += [qx, qy, qz, q[3]]
+        all += turn
         all += [Double(m14), Double(m24), Double(m34), Double(m44)]
         return all
     }
@@ -289,13 +318,13 @@ extension CALayer {
         due = at
         Frame.after(t) { if due == at { due = .infinity }; Frame.ask() }
     }
-    /// A layer has a time too: before it begins and after its `duration` there is nothing of it, unless it is to be filled.
+    /// A layer has a time too: before it begins and after its `duration` there is nothing of it, unless it is to be filled. A mask is always there.
     var hasTime: Bool {
-        guard beginTime != 0 || duration < .infinity, speed != 0 else { return true }
-        let t = Frame.time, gone = ((superlayer?.below(t) ?? t) - beginTime) * Double(speed), all = repeatDuration > 0 ? repeatDuration : duration * (autoreverses ? 2 : 1) * Double(repeatCount > 0 ? repeatCount : 1)
+        guard beginTime != 0 || duration < .infinity, superlayer?.mask !== self else { return true }
+        let t = Frame.time, since = (superlayer?.below(t) ?? t) - beginTime, gone = since < 0 ? since * max(1e-9, Double(speed)) : since * Double(speed), all = repeatDuration > 0 ? repeatDuration : duration * (autoreverses ? 2 : 1) * Double(repeatCount > 0 ? repeatCount : 1)
         let next = gone < 0 ? -gone : all - gone
-        if next > 0, next < .infinity { Self.wakes(in: next / Double(abs(speed))) }
-        return gone < 0 ? fillMode == .backwards || fillMode == .both : gone < all || fillMode == .forwards || fillMode == .both
+        if next > 0, next < .infinity, speed != 0 { Self.wakes(in: next / Double(abs(speed))) }
+        return gone < 0 ? fillMode == .backwards || fillMode == .both : gone <= all || fillMode == .forwards || fillMode == .both
     }
     /// Puts what its animations say in the place of its values. Gives back what brings those back, or nothing if none is on its way.
     func enact(_ time: CFTimeInterval) -> (() -> Void)? {
@@ -310,7 +339,7 @@ extension CALayer {
             }
         }
         for (_, a) in animations {
-            if a is CATransition { continue }
+            if a is CATransition || Self.isPast && a.isNew && a.isAsked { continue }
             if let m = a.meter { any = any || m.isMoving; put(a, t); continue }
             any = any || a.speed != 0 && a.goes(after: t)
             put(a, t)
@@ -350,7 +379,7 @@ extension CAPropertyAnimation {
     }
 }
 
-@_foreign public struct CAAnimationRotationMode: Hashable, Sendable { public let rawValue: String; public static let rotateAuto = Self(rawValue: "auto"), rotateAutoReverse = Self(rawValue: "autoReverse") }
+@_foreign public struct CAAnimationRotationMode: NamedText, Hashable, Sendable { public let rawValue: String; public static let rotateAuto = Self(rawValue: "auto"), rotateAutoReverse = Self(rawValue: "autoReverse") }
 extension CAKeyframeAnimation {
     private var isPaced: Bool { calculationMode == .paced || calculationMode == .cubicPaced }
     private var isCubic: Bool { calculationMode == .cubic || calculationMode == .cubicPaced }
@@ -409,7 +438,9 @@ extension CAKeyframeAnimation {
         guard !all.isEmpty else { return nil }
         func point(_ c: [CGPoint], _ t: CGFloat) -> CGPoint { let u = 1 - t, k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]; return CGPoint(x: k[0] * c[0].x + k[1] * c[1].x + k[2] * c[2].x + k[3] * c[3].x, y: k[0] * c[0].y + k[1] * c[1].y + k[2] * c[2].y + k[3] * c[3].y) }
         func lengths(_ c: [CGPoint]) -> [CGFloat] { var sum: CGFloat = 0, was = c[0], out: [CGFloat] = [0]; for k in 1...32 { let p = point(c, CGFloat(k) / 32); sum += hypot(p.x - was.x, p.y - was.y); was = p; out.append(sum) }; return out }
-        var (i, u) = piece(t, all.count) { Double(lengths(all[$0])[32]) }
+        // By jumps it is only ever where one of the pieces begins, and at last at the end of them.
+        var (i, u) = calculationMode == .discrete ? piece(t, all.count + 1) { _ in 1 } : piece(t, all.count) { Double(lengths(all[$0])[32]) }
+        if calculationMode == .discrete { (i, u) = i == all.count ? (i - 1, 1) : (i, 0) }
         if isPaced {
             // An even speed within the piece as well.
             let l = lengths(all[i]), to = CGFloat(u) * l[32]

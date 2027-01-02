@@ -88,24 +88,92 @@ public struct PredicateError: Error, Hashable, CustomDebugStringConvertible, Sen
 public struct Predicate<each Input>: @unchecked Sendable {
     public let _says: _Asked
     let fits: ([Any]) throws -> Bool
+    /// What it was made of, where that was given in parts
+    var made: (whole: any StandardPredicateExpression<Bool>, variable: Any)?
+    public var expression: any StandardPredicateExpression<Bool> { made?.whole ?? unready("the parts of a #Predicate (expression)") }
+    public var variable: (repeat PredicateExpressions.Variable<each Input>) { made?.variable as? (repeat PredicateExpressions.Variable<each Input>) ?? unready("the variables of a #Predicate") }
     public init(_says: _Asked, _ f: @escaping ([Any]) throws -> Bool) { (self._says, fits) = (_says, f) }
     public func evaluate(_ input: repeat each Input) throws -> Bool { var all: [Any] = []; repeat all.append(each input); return try fits(all) }
     public static var `true`: Self { Self(_says: .value(true)) { _ in true } }
     public static var `false`: Self { Self(_says: .value(false)) { _ in false } }
 }
+extension Predicate {
+    /// That all of them are so, and that one of them is
+    public init(all: some BidirectionalCollection<Predicate<repeat each Input>>) { let all = Array(all); self.init(_says: Self.joined("&&", all, true)) { given in try all.allSatisfy { try $0.fits(given) } } }
+    public init(any: some BidirectionalCollection<Predicate<repeat each Input>>) { let all = Array(any); self.init(_says: Self.joined("||", all, false)) { given in try all.contains { try $0.fits(given) } } }
+    private static func joined(_ sign: String, _ all: [Self], _ none: Bool) -> _Asked { all.isEmpty ? .value(none) : all.dropFirst().reduce(all[0]._says) { .call(sign, [$0, $1._says]) } }
+}
 extension Sequence { public func filter(_ predicate: Predicate<Element>) throws -> [Element] { try filter { try predicate.evaluate($0) } } }
 public struct Expression<each Input, Output>: @unchecked Sendable {
     public let _says: _Asked
     let give: ([Any]) throws -> Output
+    /// What it was made of, where that was given in parts
+    var made: (whole: any StandardPredicateExpression<Output>, variable: Any)?
+    public var expression: any StandardPredicateExpression<Output> { made?.whole ?? unready("the parts of a #Expression (expression)") }
+    public var variable: (repeat PredicateExpressions.Variable<each Input>) { made?.variable as? (repeat PredicateExpressions.Variable<each Input>) ?? unready("the variables of a #Expression") }
     public init(_says: _Asked, _ f: @escaping ([Any]) throws -> Output) { (self._says, give) = (_says, f) }
     public func evaluate(_ input: repeat each Input) throws -> Output { var all: [Any] = []; repeat all.append(each input); return try give(all) }
 }
+/// A predicate as text, in the form of Swift's own Foundation: first what was given to it, each under a name, then what it says.
+struct _Telling {
+    private var names: [Int: String], given: [String] = [], count = 0
+    private init(_ inputs: Int) { names = Dictionary(uniqueKeysWithValues: (0..<inputs).map { ($0, "input\($0 + 1)") }) }
+    static func whole(_ kind: String, _ inputs: [Any.Type], _ output: Any.Type?, _ says: _Asked) -> String {
+        var t = Self(inputs.count)
+        let body = inner(t.tell(says))
+        return (t.given + ["\(kind)<\((inputs + (output.map { [$0] } ?? [])).map { _typeName($0, true) }.joined(separator: ", "))> { \(inputs.indices.map { "input\($0 + 1)" }.joined(separator: ", ")) in\n    \(body)\n}"]).joined(separator: "\n")
+    }
+    /// Within braces a pair of brackets around it all goes, and so does a bracket at one end.
+    private static func inner(_ s: String) -> String { String(s.dropFirst(s.hasPrefix("(") ? 1 : 0).dropLast(s.hasSuffix(")") ? 1 : 0)).replacingOccurrences(of: "\n", with: "\n    ") }
+    private mutating func give(_ v: Any) -> String {
+        let text = switch v {
+        case let b as Bool: "\(b)"
+        case let s as String: "\"\(s.replacingOccurrences(of: "\"", with: "\\\""))\""
+        case let n as any Numeric: "\(n)"
+        case let d as Date: "<Date \(d.timeIntervalSince1970)>"
+        case let d as Data: "<Data \(d.base64EncodedString())>"
+        case let u as UUID: "<UUID \(u.uuidString)>"
+        default: "<\(_typeName(type(of: v), true)): \("\(v)".replacingOccurrences(of: "\n", with: ", "))>"
+        }
+        given.append("capture\(given.count + 1) (\(_typeName(type(of: v), true))): \(text)")
+        return "capture\(given.count)"
+    }
+    private mutating func name(_ i: Int) -> String { count += 1; names[i] = "variable\(count)"; return "variable\(count)" }
+    private mutating func closure(_ of: _Asked, _ f: String, _ i: Int, _ body: _Asked) -> String { let n = name(i); return "\(tell(of)).\(f)({ \(n) in\n    \(Self.inner(tell(body)))\n})" }
+    /// The first `?` of a row of members, with what comes after it said of what there is
+    static func chained(_ a: _Asked, _ i: Int) -> (_Asked, _Asked)? {
+        switch a {
+        case .chain(let of): chained(of, i).map { ($0.0, .chain($0.1)) } ?? (of, .input(i))
+        case .path(let of, let n): chained(of, i).map { ($0.0, .path($0.1, n)) }
+        case .call(let f, let all) where f == "[]" || f.first?.isLetter ?? false: all.first.flatMap { chained($0, i) }.map { ($0.0, .call(f, [$0.1] + all.dropFirst())) }
+        default: nil
+        }
+    }
+    private mutating func tell(_ a: _Asked) -> String {
+        if let (of, rest) = Self.chained(a, -1 - count) { return closure(of, "flatMap", -1 - count, rest) }
+        switch a {
+        case .input(let i): return names[i] ?? "unknownVariable\(i)"
+        case .path(let of, let n): return "\(tell(of)).\(n)"
+        case .value(let v): return v.flatMap(_bareValue).map { give($0) } ?? "nil"
+        case .call("?:", let all): let c = tell(all[0]), y = Self.inner(tell(all[1])), n = Self.inner(tell(all[2])); return "if \(c) {\n    \(y)\n} else {\n    \(n)\n}"
+        case .call("[]", let all): let of = tell(all[0]); return "\(of)[\(tell(all[1]))\(all.count > 2 ? ", default: \(tell(all[2]))" : "")]"
+        case .call("unwrap", let all): return "\(tell(all[0]))!"
+        case .call(let f, let all) where !(f.first?.isLetter ?? false): let l = tell(all[0]); return all.count == 1 ? "\(f)\(l)" : "(\(l) \(f) \(tell(all[1])))"
+        case .call(let f, let all): let of = tell(all[0]); var with: [String] = []; for x in all.dropFirst() { with.append(tell(x)) }; return "\(of).\(f)(\(f == "starts" ? "with: " : "")\(with.joined(separator: ", ")))"
+        case .chain(let of): return tell(of)
+        case .each(let f, let of, let i, let body): return closure(of, f, i, body).replacingOccurrences(of: ".contains({ \(names[i] ?? "")", with: ".contains(where: { \(names[i] ?? "")")
+        case .bind(let of, let i, let yes, let no): let y = closure(of, "flatMap", i, yes); return "(\(y) ?? \(tell(no)))"
+        case .cast(let of, let t, let how): return "(\(tell(of)) \(["as", "as?", "as!", "is"][how]) \(_typeName(t, true)))"
+        case .unsaid(let s): return s
+        }
+    }
+}
 extension Predicate: CustomStringConvertible, CustomDebugStringConvertible {
-    public var description: String { "\(Self.self) {\n    \(_says)\n}".replacingOccurrences(of: "Foundation.", with: "") }
+    public var description: String { var all: [Any.Type] = []; repeat all.append((each Input).self); return _Telling.whole("Predicate", all, nil, _says) }
     public var debugDescription: String { "\(_says)" }
 }
 extension Expression: CustomStringConvertible, CustomDebugStringConvertible {
-    public var description: String { "\(Self.self) {\n    \(_says)\n}".replacingOccurrences(of: "Foundation.", with: "") }
+    public var description: String { var all: [Any.Type] = []; repeat all.append((each Input).self); return _Telling.whole("Expression", all, Output.self, _says) }
     public var debugDescription: String { "\(_says)" }
 }
 

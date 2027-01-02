@@ -4,40 +4,107 @@
 
 # Pointers, a keyboard that is plugged in, a pencil: a phone in a simulator without them.
 SwiftUI View.defersSystemGestures: the edges belong to the system's own gestures, which only the home indicator has here; its second swipe isn't shown
-SwiftUI View.focusEffectDisabled: the ring around what has the focus is there with a keyboard that is plugged in
+SwiftUI SpatialEventCollection.inputDevicePose: how a pencil is held
+SwiftUI SpatialEventCollection.modifierKeys: keys held on a keyboard that is plugged in, while a finger is down
+SwiftUI View.defaultHoverEffect: for a pointer
 SwiftUI View.focusScope: a remote control's or a keyboard's focus stays in it
 SwiftUI View.focusSection: a remote control's focus goes by it
+SwiftUI View.handGestureShortcut: the hand that wears a watch
 SwiftUI View.hoverEffect: for a pointer
-SwiftUI View.hoverEffectDisabled: for a pointer
 SwiftUI View.onContinuousHover: for a pointer
 SwiftUI View.onHover: for a pointer
+SwiftUI View.onPencilDoubleTap: a pencil's side
+SwiftUI View.onPencilSqueeze: a pencil's sides
+SwiftUI View.overlayArrangementEdge(): on which side of a fold it goes
+SwiftUI View.scrollInputBehavior: a watch's hand or a look; on an iPhone no kind of input has a name
+SwiftUI View.webViewScrollInputBehavior: as scrollInputBehavior
+UIKit UIButton.isPointerInteractionEnabled: for a pointer
+UIKit UIButton.pointerStyleProvider: for a pointer
+UIKit UIFocusGuide.*: a remote control's or a keyboard's focus goes by it
+UIKit UIGestureRecognizer.allowedPressTypes: presses of buttons and keys; fingers are touches
+UIKit UIGestureRecognizer.requiresExclusiveTouchType: a finger and a pencil in one gesture; there are fingers only
+UIKit UILabel.enablesMarqueeWhenAncestorFocused: for a TV's focus
+UIKit UIPanGestureRecognizer.allowedScrollTypesMask: for a trackpad or a wheel
+UIKit UIScrollView.allowsKeyboardScrolling: for a keyboard that is plugged in
+UIKit UITableViewCell.focusStyle: a keyboard's focus
+UIKit UITapGestureRecognizer.buttonMaskRequired: the buttons of a mouse
+UIKit UIViewController.restoresFocusAfterTransition: a keyboard's focus
+UIKit UIFocusSystem.requestFocusUpdate(): a keyboard's focus
+UIKit UIViewController.setNeedsUpdateOfPrefersPointerLocked(): for a pointer
+UIKit UIDragInteraction.allowsPointerDragBeforeLiftDelay: for a pointer
+UIKit UIBandSelectionInteraction.shouldBeginHandler: what a pointer draws around
+UIKit UIContextMenuConfiguration.allowsTypeSelect: keys pressed while a menu is there, on a keyboard that is plugged in
 
 # What only VoiceOver and other helpers hear: a test finds nothing of it.
-SwiftUI View.accessibilityCustomContent: read aloud only
+SwiftUI View.accessibilityDefaultFocus: where VoiceOver begins
 SwiftUI View.accessibilityDirectTouch: for VoiceOver's gestures
-SwiftUI View.accessibilityDragPoint(): where VoiceOver lifts it
-SwiftUI View.accessibilityDropPoint(): where VoiceOver drops on it
+SwiftUI View.accessibilityDragPoint: where VoiceOver lifts it
+SwiftUI View.accessibilityDropPoint: where VoiceOver drops on it
 SwiftUI View.accessibilityFocused: what VoiceOver stands on; without it, it is never on any
 SwiftUI View.accessibilityIgnoresInvertColors: with Smart Invert on, which nobody can turn on here
+SwiftUI View.accessibilityLabeledPair: read aloud only
 SwiftUI View.accessibilityLinkedGroup: for VoiceOver's way from one to the other
 SwiftUI View.accessibilityRotor(): VoiceOver's rotor
 SwiftUI View.accessibilityRotorEntry(): VoiceOver's rotor
 SwiftUI View.accessibilityScrollAction: a swipe of three fingers in VoiceOver
-SwiftUI View.accessibilityScrollStatus(): read aloud only
+SwiftUI View.accessibilityScrollStatus: read aloud only
 SwiftUI View.accessibilityTextContentType: how VoiceOver reads
 SwiftUI View.accessibilityZoomAction: VoiceOver's zoom
 SwiftUI View.speechAdjustedPitch: read aloud only
 SwiftUI View.speechAlwaysIncludesPunctuation: read aloud only
 SwiftUI View.speechAnnouncementsQueued: read aloud only
 SwiftUI View.speechSpellsOutCharacters: read aloud only
+UIKit UIAccessibilityCustomRotorSearchPredicate.searchDirection: asked by VoiceOver only
+UIKit UIResponder.accessibilityElementDidLoseFocus(): called by VoiceOver
+UIKit UIAccessibility.zoomFocusChanged(): where the system's own magnifier goes, which nobody can turn on here
+UIKit UIAccessibility.registerGestureConflictWithZoom(): beside the system's own magnifier, which nobody can turn on here
 
 # For an iPad, a Mac, a fold.
 SwiftUI View.inspectorColumnWidth: an inspector is a sheet on a phone
 SwiftUI View.navigationSplitViewColumnWidth: one column shows at a time on a phone
-SwiftUI View.navigationSplitViewStyle: one column shows at a time on a phone
-SwiftUI View.onHingeChange: the phone has none
 SwiftUI View.presentationSizing: measured (ios-stage-1-edges): a sheet of a phone is the same with every one
 SwiftUI View.handlesExternalEvents: which of several windows gets them; a phone has one
+UIKit UIKeyboardLayoutGuide.followsUndockedKeyboard: a phone's keyboard can't be taken from its place
+UIKit UIScene.requestingScene: which of several windows asked for another; a phone has one
+UIKit UIScene.extendStateRestoration(): the picture from before stays while a window is filled: the first one here is taken when it is full
+UIKit UIScene.completeStateRestoration(): see extendStateRestoration
+UIKit UISceneWindowingBehaviors.*: the buttons of a window
+UIKit UISplitViewController.displayModeButtonVisibility: one column shows at a time on a phone
+UIKit UISplitViewController.maximumInspectorColumnWidth: an inspector is a sheet on a phone
+UIKit UISplitViewController.maximumPrimaryColumnWidth: one column shows at a time on a phone
+UIKit UISplitViewController.maximumSupplementaryColumnWidth: one column shows at a time on a phone
+UIKit UISplitViewController.minimumInspectorColumnWidth: an inspector is a sheet on a phone
+UIKit UISplitViewController.minimumPrimaryColumnWidth: one column shows at a time on a phone
+UIKit UISplitViewController.minimumSecondaryColumnWidth: one column shows at a time on a phone
+UIKit UISplitViewController.minimumSupplementaryColumnWidth: one column shows at a time on a phone
+UIKit UISplitViewController.preferredInspectorColumnWidth: an inspector is a sheet on a phone
+UIKit UISplitViewController.preferredPrimaryColumnWidth: one column shows at a time on a phone
+UIKit UISplitViewController.preferredPrimaryColumnWidthFraction: one column shows at a time on a phone
+UIKit UISplitViewController.preferredSecondaryColumnWidth: one column shows at a time on a phone
+UIKit UISplitViewController.preferredSupplementaryColumnWidth: one column shows at a time on a phone
+UIKit UISplitViewController.preferredSupplementaryColumnWidthFraction: one column shows at a time on a phone
+UIKit UISplitViewController.presentsWithGesture: one column shows at a time on a phone, and a stack's own swipe leads back
+UIKit UISplitViewController.primaryBackgroundStyle: a sidebar beside another column
+UIKit UISplitViewController.primaryEdge: one column shows at a time on a phone
+UIKit UISplitViewController.showsSecondaryOnlyButton: one column shows at a time on a phone
+UIKit UITabGroup.allowsReordering: by its user in a sidebar
+UIKit UITabGroup.sidebarActions: in a sidebar
+UIKit UITabGroup.sidebarAppearance: in a sidebar
+UIKit UITextInputAssistantItem.*: the row of buttons over an iPad's keyboard
+UIKit UISplitViewController.preferredSecondaryColumnWidthFraction: one column shows at a time on a phone
+UIKit UISplitViewController.preferredInspectorColumnWidthFraction: an inspector is a sheet on a phone
+UIKit UITabGroup.isCollapsedByDefault: in a sidebar
+UIKit UITabGroup.isSidebarDestination: in a sidebar
+UIKit UITabBarController.reconfigureItem(): of a sidebar
+UIKit UIMainMenuSystem.*: the menu bar over an iPad's or a Mac's windows
+UIKit UIMenuSystem.setNeedsRebuild(): measured: a phone without a keyboard asks nobody again and shows nothing of it
+UIKit UIMenuSystem.setNeedsRevalidate(): measured: a phone without a keyboard asks nobody again and shows nothing of it
+UIKit UISceneSizeRestrictions.allowsFullScreen: for a window on a Mac
+UIKit UISceneActivationConditions.*: which of several windows is asked; a phone has one
+UIKit UIWindowSceneDestructionRequestOptions.windowDismissalAnimation: how one of several windows goes; a phone has one
+UIKit UITextFormattingCoordinator.toggleFontPanel(): a Mac's panel
+UIKit UITextFormattingCoordinator.setSelectedAttributes(): told to a Mac's panel
+UIKit UIViewController.setNeedsUpdateOfVerticalBarConfiguration(): only a phone that folds has such a bar
 SwiftUI View.dialogIcon(): a Mac's dialogs have one
 SwiftUI View.dialogSuppressionToggle(): of a Mac's dialogs; Apple says that it is unused elsewhere
 SwiftUI View.fileDialogConfirmationLabel(): a Mac's panel has such a button
@@ -45,17 +112,13 @@ SwiftUI View.fileDialogCustomizationID(): of a Mac's panel
 SwiftUI View.fileDialogImportsUnresolvedAliases(): of a Mac's panel
 SwiftUI View.fileDialogMessage(): a Mac's panel shows it
 SwiftUI View.fileExporterFilenameLabel(): a Mac's panel shows it
-SwiftUI View.materialActiveAppearance(): for windows that others lie in front of; a phone's is always active
 SwiftUI View.tabViewCustomization(): what somebody moved in an iPad's sidebar
 SwiftUI View.tabViewSidebarBottomBar(): an iPad's sidebar
 SwiftUI View.tabViewSidebarFooter(): an iPad's sidebar
 SwiftUI View.tabViewSidebarHeader(): an iPad's sidebar
 SwiftUI TabContent.customizationBehavior(): in an iPad's sidebar
-SwiftUI TabContent.customizationID(): in an iPad's sidebar
-SwiftUI TabContent.sectionActions(): beside a section's title in an iPad's sidebar
 SwiftUI TabViewCustomization.resetTabOrder(): what somebody moved in an iPad's sidebar
 SwiftUI CustomizableToolbarContent.customizationBehavior(): only an iPad lets people choose the buttons of a bar
-SwiftUI TableColumnContent.customizationID(): a phone shows the first column only
 SwiftUI TableColumnContent.disabledCustomizationBehavior(): a phone shows the first column only
 SwiftUI TableColumnCustomization.resetOrder(): a phone shows the first column only
 
@@ -68,8 +131,25 @@ SwiftUI View.previewLayout(): for Xcode's canvas
 SwiftUI View.previewDisplayName: for Xcode's canvas
 SwiftUI View.sensoryFeedback: felt, not seen; a simulator does nothing
 SwiftUI View.userActivity: for Handoff and Spotlight on other devices
-SwiftUI View.writingToolsBehavior: a simulator has no Apple Intelligence
 SwiftUI View.writingToolsAffordanceVisibility(): a simulator has no Apple Intelligence
+SwiftUI View.defaultFocus: measured (ios-stage-1-quiet): nobody has the focus first on a phone, in a sheet neither
+SwiftUI View.dismissalConfirmationDialog(): measured (ios-stage-1-picks): a phone's sheet goes at once
+SwiftUI View.searchDictationBehavior(): measured (ios-stage-1-leftovers): the field is the same
+SwiftUI View.textInputBorderShape: measured (ios-stage-1-newer): a phone's fields look the same
+SwiftUI View.isDetailLink: in which of several columns a screen opens; a phone shows one
+SwiftUI View.windowToolbarFullScreenVisibility(): a Mac's window that fills the screen
+SwiftUI View.allowsWindowActivationEvents(): a click that brings a Mac's window to the front
+SwiftUI View.defaultAdaptableTabBarPlacement(): an iPad's sidebar
+SwiftUI View.defaultTabBarPlacement(): an iPad's sidebar
+SwiftUI View.contentToolbar(): an iPad's sidebar
+SwiftUI TabContent.defaultSectionExpansion(): in an iPad's sidebar
+SwiftUI TabViewCustomization.resetSectionOrder(): what somebody moved in an iPad's sidebar
+SwiftUI View.onInteractiveResizeChange(): somebody pulls at the edge of a window; a phone's fills the screen
+SwiftUI View.typeSelectEquivalent(): typed on a keyboard that is plugged in, to get to a row
+SwiftUI View.interactionActivityTrackingTag(): a name for what Apple's tools measure
+SwiftUI View.toolbarVerticalBehavior(): a bar at the side of a screen that unfolds
+SwiftUI View.toolbarVerticalCompressionBehavior(): a bar at the side of a screen that unfolds
+SwiftUI TimelineViewDefaultContext.invalidateTimelineContent(): what a screen that is always on was given ahead
 
 # An activity is for other devices, the system's search and Siri: one phone by itself has nobody who takes it up.
 Foundation NSUserActivity.isEligibleForHandoff: another device goes on with it
@@ -79,9 +159,26 @@ Foundation NSUserActivity.isEligibleForSearch: the system's search, which nobody
 Foundation NSUserActivity.referrerURL: told to who goes on with it elsewhere
 Foundation NSUserActivity.requiredUserInfoKeys: what goes along to another device
 Foundation NSUserActivity.supportsContinuationStreams: streams between two devices
-Foundation NSUserActivity.webpageURL: what a device without the app opens instead
 
-Foundation NSFileCoordinator.purposeIdentifier: between an app and its extensions, so that none is told of what it did itself
+
+# Foundation's own for other systems, for iCloud without an account, and for what is never kept here.
+Foundation NumberFormatter.setDefaultFormatterBehavior(): there is only the one of Mac OS X 10.4 on a phone
+Foundation MassFormatter.isForPersonMassUse: a phone writes the same with it, stones in Great Britain too (asked of one, 72 ways)
+Foundation Progress.isCancellable: for who draws a button; cancel() works without it
+Foundation Progress.isPausable: for who draws a button; pause() works without it
+Foundation NSMetadataQuery.*: a search of iCloud's files, which finds none without an account
+Foundation NSFileVersion.removeOtherVersionsOfItem(): other versions come from iCloud, and there are none
+Foundation NSXPCConnection.*: nothing of it is used before resume(), which says unready
+Foundation NSExtensionContext.cancelRequest(): who asked an extension hears of it; nobody asks here
+Foundation ProcessInfo.endActivity(): the system may stop the app again, which it never does in a test
+Foundation ProcessInfo.disableSuddenTermination(): a Mac's way to end apps at once
+Foundation ProcessInfo.enableSuddenTermination(): a Mac's way to end apps at once
+Foundation ProcessInfo.disableAutomaticTermination(): a Mac's way to end apps without windows
+Foundation ProcessInfo.enableAutomaticTermination(): a Mac's way to end apps without windows
+Foundation NSURL.removeCachedResourceValue(): values are read from the file each time
+Foundation NSURL.removeAllCachedResourceValues(): values are read from the file each time
+Foundation URL.removeCachedResourceValue(): values are read from the file each time
+Foundation URL.removeAllCachedResourceValues(): values are read from the file each time
 
 # For an account that nobody has here: `performRequests` says so and fails as on a phone without one.
 AuthenticationServices ASAuthorizationOpenIDRequest.requestedScopes: what the account would tell
@@ -95,8 +192,283 @@ SpriteKit SKView.disableDepthStencilBuffer: saves memory, and shows nothing
 SpriteKit SKTileSet.defaultTileGroup: what Xcode's editor fills a new map with
 SpriteKit SKTileSet.defaultTileSize: what Xcode's editor makes a new map of
 
+# For who reads it again, and guesses for a scheduler in the background: measured (ios-net-quiet), no description, error, progress or piece of data is another with them.
+Foundation URLSession.sessionDescription: a word of the app's for itself
+Foundation URLSessionTask.taskDescription: a word of the app's for itself
+Foundation URLSessionTask.countOfBytesClientExpectsToSend: a guess for when to begin in the background; its progress doesn't take it
+Foundation URLSessionTask.countOfBytesClientExpectsToReceive: a guess for when to begin in the background; its progress doesn't take it
+Foundation URLSessionTask.prefersIncrementalDelivery: a server's pieces come as they do without it
+
+QuartzCore CALayer.drawsAsynchronously: on which thread it is drawn
+QuartzCore CALayer.wantsExtendedDynamicRangeContent: brighter than white, which a picture of the screen doesn't have
+QuartzCore CAMetalLayer.allowsNextDrawableTimeout: how long a frame is waited for
+QuartzCore CAMetalLayer.maximumDrawableCount: how many frames are on their way at once
+QuartzCore CALayer.contentsFormat: measured: what is drawn is the same
+UIKit UIApplication.isIdleTimerDisabled: a simulator doesn't fall asleep
+UIKit UIDocumentProperties.*: what has one says `unready` itself
+UIKit UIBarMinimization.*: a bar that is to get small says `unready` itself
+UIKit UIDocumentViewController.*: the screen without a document, which is about these, says `unready` itself
+UIKit UIDocumentBrowserViewController.*: the screen says `unready` itself
+UIKit UIDocumentBrowserTransitionController.*: of a screen that says `unready` itself
+UIKit UIDocumentBrowserAction.*: of a screen that says `unready` itself
+UIKit UITextFormattingViewController.*: the screen says `unready` itself
+UIKit UIVideoEditorController.videoPath: the screen says `unready` itself
+UIKit UIInputViewController.hasDictationKey: of keyboards that are apps, for the system's row beneath them
+UIKit UITextInputContext.*: what an app expects next, so that the system gets ready
+UIKit UIUpdateLink.wantsImmediatePresentation: how soon a frame is on the glass
+UIKit UIUpdateLink.wantsLowLatencyEventDispatch: how soon a finger is heard
+UIKit UIViewController.interactionActivityTrackingBaseName: a name in Instruments
+UIKit UIApplication.requestSceneSessionRefresh(): the picture of a window where one changes between apps
+UIKit UIApplication.ignoreSnapshotOnNextApplicationLaunch(): the picture that stands for the app until it is there
+UIKit UIApplication.endBackgroundTask(): an app that is in front is never stopped, and here it is in front as long as it runs
+UIKit UIApplication.beginReceivingRemoteControlEvents(): buttons of headphones and of the locked screen
+UIKit UIApplication.endReceivingRemoteControlEvents(): buttons of headphones and of the locked screen
+UIKit UIApplication.setMinimumBackgroundFetchInterval(): how often the system wakes an app that nobody looks at
+UIKit UIApplication.extendStateRestoration(): until when a launch that ends badly throws away what was kept
+UIKit UIApplication.completeStateRestoration(): until when a launch that ends badly throws away what was kept
+UIKit UIApplication.unregisterForRemoteNotifications(): no messages come from a server
+UIKit UIDevice.playInputClick(): a click that is heard
+UIKit UIImpactFeedbackGenerator.impactOccurred(): felt, not seen; a simulator does nothing
+UIKit UICanvasFeedbackGenerator.alignmentOccurred(): felt, not seen; a simulator does nothing
+UIKit NSObject.prepareForInterfaceBuilder(): called by Xcode's canvas
+UIKit UIInputViewController.advanceToNextInputMode(): of keyboards that are apps
+UIKit UIInputViewController.handleInputModeList(): of keyboards that are apps
+UIKit UIResponder.clearTextInputContextIdentifier(): which of several keyboards was used there last; it has one
+UIKit NSTextSelectionNavigation.flushLayoutCache(): nothing of a layout is kept there
+UIKit UIColor.applyingContentHeadroom(): brighter than white, which a picture of the screen doesn't have
+UIKit UIImage.imageRestrictedToStandardDynamicRange(): brighter than white, which a picture of the screen doesn't have
+UIKit UIImage.byPreparingForDisplay(): it is unpacked sooner, and is the same picture
+UIKit UIDocument.userInteractionNoLongerPermitted(): for an app to write anew, when it is not to be touched any more
+UIKit UIActivityViewController.excludedActivitySectionTypes: the one there is has the people that one writes to, whom a simulator doesn't know
+UIKit UIPrintInteractionController.showsPaperSelectionForLoadedPapers: with a printer that tells what is in it
+UIKit UIViewController.unregisterForPreviewing(): for a screen that feels how hard it is pressed, which none has any more
+UIKit UIViewController.unregisterSceneAccessory(): a phone by itself has none to register
+UIKit UIViewController.setNeedsUpdateOfScreenEdgesDeferringSystemGestures(): as SwiftUI's defersSystemGestures
+
+# What Apple's own words say is without effect.
+UIKit UIPickerView.showsSelectionIndicator: always shown since iOS 7
+UIKit UISwitch.offImage: without effect since iOS 7
+UIKit UISwitch.onImage: without effect since iOS 7
+
+# It takes a second finger elsewhere on the screen, and whoever drives a simulator has one.
+UIKit UIDropInteraction.allowsSimultaneousDropSessions: two drags at once
+UIKit UITableViewCell.userInteractionEnabledWhileDragging: to touch a cell while another finger carries it
+UIKit UIViewController.providesPresentationContextTransitionStyle: measured: who is presented says how it comes, whatever the context has
+UIKit UISheetPresentationController.widthFollowsPreferredContentSizeWhenEdgeAttached: measured on a phone on its side: a large sheet is as wide with it as without
+UIKit UITableView.cellLayoutMarginsFollowReadableWidth: measured upright and on its side: a phone is as narrow as what reads well
+UIKit UIBarItem.landscapeImagePhoneInsets: measured: a bar on glass has the same picture on its side
+UIKit UITabBar.itemWidth: measured: a bar on glass places its tabs by itself
+UIKit UITabBar.itemSpacing: measured: a bar on glass places its tabs by itself
+UIKit UITab.allowsHiding: for its user in a sidebar
+UIKit UITab.isHiddenByDefault: measured: a phone has it in its bar all the same; it is for its user in a sidebar
+UIKit UILabel.preferredVibrancy: measured: its words on a blur are the same with it
+UIKit UITextView.usesStandardTextScaling: measured: what is seen is the same, for a phone's text has that scale anyway
+
+# What only changes how fast a store answers, or is the store's own.
+CoreData NSPersistentStoreCoordinator.finishDeferredLightweightMigration(): nothing is put off here, a store is migrated whole when it is added
+CoreData NSPersistentStoreCoordinator.finishDeferredLightweightMigrationTask(): nothing is put off here, a store is migrated whole when it is added
+CoreData NSManagedObject.didAccessValue(): the end of what `willAccessValue` began, which has made the object whole
+
 # What is kept to be quicker the next time: a picture is the same with it and without.
 CoreImage CIContext.clearCaches(): it gives memory back
 CoreImage CIContext.reclaimResources(): it gives memory back
 CoreImage CIImage.insertingIntermediate(): where a step is kept for the next time
 ImageIO CGImageSource.CGImageSourceRemoveCacheAtIndex(): it gives memory back
+# What belongs to a palette that isn't drawn: showing it says so on the console.
+PencilKit PKToolPicker.*: how the palette looks and where it is remembered
+PencilKit PKToolPickerCustomItem.*: how a tool looks in the palette
+
+# RealityKit and Model I/O
+RealityKit AnimationLibraryComponent.defaultKey: a name that the app itself asks for; nothing plays by itself
+RealityKit PhysicallyBasedMaterial.anisotropyAngle: which way the sheen runs of a material with an anisotropyLevel, which says `unready`
+RealityKit ModelComponent.boundsMargin: when something beside the glass need not be drawn; here all is asked for
+RealityKit AccessibilityComponent.customActions: VoiceOver offers them; a test can't
+RealityKit AccessibilityComponent.systemActions: VoiceOver does them; a test can't
+RealityKit CharacterControllerComponent.slopeLimitBehavior: moveCharacter says `unready`
+RealityKit RealityRenderer.isToneMappingEnabled: no tones are mapped here, neither in this nor on the glass, which GUESSES.md says
+RealityKit ARView.renderOptions: they turn off what only a camera's picture has, and blur that isn't drawn here
+ModelIO MDLTextureFilter.rWrapMode: for a texture with a depth, which a file can't have
+ModelIO MDLSubmeshTopology.*: creases and holes are for a mesh made finer, which says `unready`
+ModelIO MDLCamera.*: the numbers of a lens, for who draws; Model I/O only keeps them
+ModelIO MDLAreaLight.*: the form of a light, for who draws; Model I/O only keeps it
+_AVFoundation_RealityKit VideoPlaybackController.preferredViewingMode: a phone has one eye's picture
+_AVFoundation_RealityKit VideoPlayerComponent.*: it can't be made, which it says
+MapKit MKAnnotationView.accessoryOffset: only CarPlay's callouts are moved by it
+MapKit MKMapView.showsPointsOfInterest: no map data here, and the console says so
+MapKit MKMapView.selectableMapFeatures: no map data here, and the console says so
+MapKit View.mapFeatureSelectionDisabled(): no map data here, and the console says so
+MapKit View.mapFeatureSelectionAccessory(): no map data here, and the console says so
+MapKit View.mapFeatureSelectionContent(): no map data here, and the console says so
+MapKit MKLookAroundViewController.isNavigationEnabled: there is no scene to walk in, as asking for one is unready
+MapKit View.mapScope(): a control finds its map by the name alone, wherever they stand
+MapKit MKDirections.requestsAlternateRoutes: asking the way is unready
+MapKit MKDirections.tollPreference: asking the way is unready
+MapKit MKDirections.highwayPreference: asking the way is unready
+AppIntents View.onAppIntentExecution(): Siri and the Shortcuts app call it, and a button of the app doesn't (measured)
+
+# What belongs to something that says `unready` itself once it is there, or drawn.
+SceneKit SCNPhysicsBody.*: a scene with a body that falls does
+SceneKit SCNPhysicsField.*: a scene with one does
+SceneKit SCNPhysicsWorld.timeStep: a scene with a body that falls does
+SceneKit SCNPhysicsWorld.updateCollisionPairs(): asking what touches does
+SceneKit SCNParticleSystem.*: a scene with one does
+SceneKit SCNProgram.*: a surface with one does
+SceneKit SCNAudioSource.*: a node that is to play one does
+SceneKit SCNAudioPlayer.*: a node that is to play one does
+SceneKit SCNSliderConstraint.*: a node that is held by one does
+SceneKit SCNAccelerationConstraint.*: a node that is held by one does
+SceneKit SCNIKConstraint.*: a node that is held by one does
+SceneKit SCNGeometry.edgeCreasesElement: a surface made finer does
+SceneKit SCNGeometry.edgeCreasesSource: a surface made finer does
+SceneKit SCNGeometry.wantsAdaptiveSubdivision: a surface made finer does
+SceneKit SCNGeometry.tessellator: one that makes a surface rounder does, and a flat one looks the same with more triangles
+SceneKit SCNGeometryTessellator.*: one that makes a surface rounder does, and a flat one looks the same with more triangles
+SceneKit SCNScene.screenSpaceReflectionSampleCount: a scene that reflects itself does
+SceneKit SCNScene.screenSpaceReflectionMaximumDistance: a scene that reflects itself does
+SceneKit SCNScene.screenSpaceReflectionStride: a scene that reflects itself does
+SceneKit SCNLight.iesProfileURL: a light of that kind does
+SceneKit SCNLight.probeType: a light of that kind does
+SceneKit SCNLight.probeExtents: a light of that kind does
+SceneKit SCNLight.probeOffset: a light of that kind does
+SceneKit SCNLight.parallaxCorrectionEnabled: a light of that kind does
+SceneKit SCNLight.areaType: a light of that kind does
+SceneKit SCNLight.areaExtents: a light of that kind does
+SceneKit SCNLight.areaPolygonVertices: a light of that kind does
+SceneKit SCNLight.drawsArea: a light of that kind does
+SceneKit SCNCamera.bloomIterationCount: a camera with a bloom does
+SceneKit SCNCamera.bloomIterationSpread: a camera with a bloom does
+SceneKit SCNCamera.focalBlurSampleCount: a camera with a depth of field does
+SceneKit SCNCamera.screenSpaceAmbientOcclusionRadius: a camera with ambient occlusion does
+SceneKit SCNCamera.screenSpaceAmbientOcclusionBias: a camera with ambient occlusion does
+SceneKit SCNCamera.screenSpaceAmbientOcclusionDepthThreshold: a camera with ambient occlusion does
+SceneKit SCNCamera.screenSpaceAmbientOcclusionNormalThreshold: a camera with ambient occlusion does
+SceneKit SCNCamera.colorFringeIntensity: a camera with a fringe does
+SceneKit SCNCamera.grainScale: a camera with grain does
+SceneKit SCNCamera.grainIsColored: a camera with grain does
+Metal MTLSamplerDescriptor.*: a program for Metal does, and nothing else reads through a sampler
+Metal MTLCompileOptions.*: a program for Metal does
+Metal MTLRenderPipelineColorAttachmentDescriptor.*: a program for Metal does
+Metal MTLRenderPipelineDescriptor.*: a program for Metal does
+Metal MTLRenderPassAttachmentDescriptor.*: nothing is drawn in a pass but its ground, and a picture with several samples or planes does
+Metal MTLRenderPassDepthAttachmentDescriptor.*: nothing is drawn in a pass but its ground
+Metal MTLRenderPassStencilAttachmentDescriptor.*: nothing is drawn in a pass but its ground
+Metal MTLRenderPassDescriptor.*: nothing is drawn in a pass but its ground
+Metal MTLTextureDescriptor.cpuCacheMode: how the memory is reached, not what is in it
+MetalKit MTKView.depthStencilPixelFormat: nothing is drawn in a pass but its ground
+
+# What the system calls in an extension, which isn't run here: it does nothing until the extension's own class says more, on a phone too.
+AuthenticationServices ASAccountAuthenticationModificationViewController.*: of an extension that changes an account
+AuthenticationServices ASCredentialProviderViewController.*: of an extension that has passwords
+NetworkExtension NEFilterDataProvider.handleRulesChanged(): of an extension that filters
+NetworkExtension NEAppPushProvider.handleTimerEvent(): of an extension that listens for calls
+NetworkExtension NEFilterControlProvider.remediationMap: pages that a filter shows in place of others
+NetworkExtension NEFilterControlProvider.urlAppendStringMap: what a filter puts behind an address
+
+# What is set up for the system and comes back as it was set: without the entitlement it is never put to use, which saving it says.
+NetworkExtension NERelayManager.*: which pages go by a relay
+NetworkExtension NEAppPushManager.*: in which networks an app's calls are listened for
+NetworkExtension NEURLFilterManager.*: how addresses are looked up in a list that is far away
+NetworkExtension NEHotspotManager.*: which networks an app signs in to
+NetworkExtension NEHotspotNetwork.*: what a helper says of a network, which only the system hands out
+NetworkExtension NEHotspotHelperResponse.*: what a helper says of networks, which only the system hands out
+NetworkExtension NEAppProxyFlow.*: what goes by an app's proxy, which only the system hands out
+NetworkExtension NEHotspotConfigurationManager.removeConfiguration(): there is none to forget
+NetworkExtension NEVPNConnection.stopVPNTunnel(): none was started, as starting one fails
+NetworkExtension NEAppPushProvider.unmatchEthernet(): the phone isn't on a cable
+
+AccessorySetupKit ASPickerDisplayItem.*: how the system's sheet shows an accessory; to open it says `unready`
+AccessorySetupKit ASMigrationDisplayItem.*: accessories from before; to open the sheet says `unready`
+AccessorySetupKit ASAccessorySession.pickerDisplaySettings: of the system's sheet; to open it says `unready`
+
+# What only changes how fast a connection is there, or is of an encryption that isn't used any more.
+Network OS_sec_identity.sec_protocol_options_set_tls_resumption_enabled(): no session is taken up again here
+Network OS_sec_identity.sec_protocol_options_set_tls_false_start_enabled(): when the first bytes go
+Network SSLCiphersuiteGroup.sec_protocol_options_set_tls_diffie_hellman_parameters(): for the old suites with numbers of one's own, which aren't there
+Foundation CFNetDiagnostic.CFNetDiagnosticSetName(): a name for the system's window on a Mac
+LocalAuthentication LAContext.touchIDAuthenticationAllowableReuseDuration: how long ago the phone may have been unlocked; it is never locked here
+LocalAuthentication LAContext.localizedCancelTitle: of the sheet with the code; to ask for that says `unready`
+LocalAuthentication LAContext.localizedFallbackTitle: of the sheet after a face that wasn't known; nobody has set up a face here
+
+# A chart with depth says `unready` itself, whatever is said of it.
+Charts View.chart3DPose(): Chart3D can't be drawn
+Charts View.chart3DCameraProjection(): Chart3D can't be drawn
+Charts View.chart3DRenderingStyle(): Chart3D can't be drawn
+Charts View.chartZAxis(): Chart3D can't be drawn
+Charts View.chartZAxisLabel(): Chart3D can't be drawn
+Charts View.chartZScale(): Chart3D can't be drawn
+Charts View.chartZSelection(): Chart3D can't be drawn
+_Charts_Spatial Chart3DContent.symbolRotation(): Chart3D can't be drawn
+Photos PHImageRequestOptions.allowSecondaryDegradedImage: a second picture that is worse comes only where the best one takes long, and here it lies on the phone
+Photos PHImageRequestOptions.targetHDRHeadroom: a simulator's screen shows nothing that is brighter than white
+Photos PHCachingImageManager.*: a hint, as the pictures lie on the phone
+Photos PHFetchOptions.prefetchAssetExtendedMetadata: a hint, as it's read from the same file
+Photos PHFetchOptions.includeAllBurstAssets: no file says that it's one of a burst
+Photos PHFetchOptions.includeAssetSourceTypes: all are the user's own; none is shared or synced from a computer
+Photos PHLivePhotoEditingContext.frameProcessor: it can't be made, as no file is a Live Photo
+Photos PHAsset.cancelContentEditingInputRequest(): the answer is on its way already when this can be called
+Photos PHAssetResourceManager.cancelDataRequest(): all of the data comes in one piece at once
+Photos PHLivePhoto.cancelRequest(): the answer, an error, is on its way already
+Photos PHPhotoLibrary.unregisterAvailabilityObserver(): the library never goes away
+Photos PHPhotoLibrary.disableUploadJobExtension(): it can't be enabled, which says `unready`
+PhotosUI PHLivePhotoView.startPlayback(): no file is a Live Photo, so it has none to play
+PhotosUI PHLivePhotoView.stopPlayback(): no file is a Live Photo, so it has none to play
+EventKit EKEventStore.refreshSourcesIfNecessary(): no account is there to be asked for news
+EventKit EKEventStore.cancelFetchRequest(): the answer is on its way already when this can be called
+Contacts CNSaveRequest.shouldRefetchContacts: a saved contact is as the app gave it, so there's nothing to fetch again
+UserNotifications UNNotificationServiceExtension.serviceExtensionTimeWillExpire(): a hook for an extension, which the phone calls and not the app
+CoreLocation CLLocationManager.desiredAccuracy: a simulator has the place that it was given, as exact as that is
+CoreLocation CLLocationManager.pausesLocationUpdatesAutomatically: a simulator's phone stays where it is put, and nothing pauses
+CoreLocation CLLocationManager.allowsBackgroundLocationUpdates: an app that isn't in front isn't put to sleep here
+CoreLocation CLLocationManager.showsBackgroundLocationIndicator: nothing of the system is drawn while the app isn't in front
+CoreLocation CLLocationManager.headingFilter: a simulator has no compass, which `headingAvailable` says
+CoreLocation CLLocationManager.headingOrientation: a simulator has no compass, which `headingAvailable` says
+CoreLocation CLLocationManager.headingBody: a simulator has no compass, which `headingAvailable` says
+CoreLocation CLLocationManager.startUpdatingHeading(): a simulator has no compass, which `headingAvailable` says
+CoreLocation CLLocationManager.stopUpdatingHeading(): a simulator has no compass, which `headingAvailable` says
+CoreLocation CLLocationManager.dismissHeadingCalibrationDisplay(): a simulator has no compass, which `headingAvailable` says
+CoreLocation CLLocationManager.stopRangingBeacons(): a simulator has no Bluetooth, and looking for beacons fails at once
+CoreLocation CLLocationManager.startMonitoringVisits(): a simulator never tells of a visit
+CoreLocation CLLocationManager.stopMonitoringVisits(): a simulator never tells of a visit
+CoreLocation CLLocationManager.stopMonitoringLocationPushes(): a simulator gets no push for a place
+CoreLocation CLGeocoder.cancelGeocode(): the answer is an error, which comes at once
+
+# The App Store itself, which a simulator doesn't reach either.
+StoreKit SKAdImpression.adType: only the network that is told of an ad reads it
+StoreKit SKAdImpression.adDescription: only the network that is told of an ad reads it
+StoreKit SKAdImpression.adPurchaserName: only the network that is told of an ad reads it
+StoreKit SKOverlay.userDismissible: the card comes from the App Store, and an app is told that it didn't
+StoreKit SKOverlay.adAttributionReengagementURL: the card comes from the App Store, and an app is told that it didn't
+StoreKit SKOverlay.appImpression: the card comes from the App Store, and an app is told that it didn't
+StoreKit SKAdNetwork.registerAppForAdNetworkAttribution(): an app that no ad has brought has nobody to tell
+StoreKit SKPaymentQueue.showPriceConsentIfNeeded(): no price goes up by itself here, so nobody has to agree
+BackgroundTasks BGHealthResearchTaskRequest.protectionTypeOfRequiredData: a simulator gives no time in the background and says so to who asks for some
+BackgroundTasks BGTaskScheduler.cancelAllTaskRequests(): none was ever taken, and who asked was told
+BackgroundTasks BGTask.setTaskCompleted(): no task is ever begun, and who asked for one was told
+
+# iCloud, where nobody is signed in.
+CloudKit CKOperation.longLivedOperationWasPersistedBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKModifyRecordsOperation.isAtomic: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKModifyRecordsOperation.perRecordSaveBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKQueryOperation.recordMatchedBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKFetchRecordZonesOperation.perRecordZoneResultBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKModifyRecordZonesOperation.perRecordZoneSaveBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKFetchDatabaseChangesOperation.recordZoneWithIDChangedBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKFetchRecordZoneChangesOperation.recordWasChangedBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKFetchRecordZoneChangesOperation.recordZoneChangeTokensUpdatedBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKFetchRecordZoneChangesOperation.recordZoneFetchCompletionBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKModifySubscriptionsOperation.perSubscriptionSaveBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKFetchSubscriptionsOperation.perSubscriptionResultBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKAcceptSharesOperation.perShareResultBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKFetchShareMetadataOperation.shouldFetchRootRecord: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKFetchShareMetadataOperation.rootRecordDesiredKeys: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKFetchShareMetadataOperation.perShareMetadataResultBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKFetchShareParticipantsOperation.perShareParticipantResultBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKShareRequestAccessOperation.perShareAccessRequestResultBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKSystemSharingUIObserver.systemSharingUIDidSaveShareBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKSyncEngine.automaticallySync: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKSyncEngine.prioritizedZoneIDs: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
+CloudKit CKSyncEngine.cancelOperations(): none goes on for longer than it takes to say that nobody is signed in
+
+# The search of the whole phone.
+CoreSpotlight CSUserQuery.prepareProtectionClasses(): the index is in memory and always ready
+CoreSpotlight CSUserQuery.userEngaged(): the phone learns from it what to show first another time; here the order is that of the words

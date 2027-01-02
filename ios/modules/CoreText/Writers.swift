@@ -46,6 +46,7 @@ import Foundation
         case 0xFB50..<0xFE00, 0xFE70..<0xFF00: return ".SFArabic"
         case 0x1F000..<0x20000 where !Scripts.has(c): return pictures
         case 0x2000..<0x2C00: return ""
+        case 0x1000..<0x10A0, 0x1200..<0x13A0, 0x1400..<0x1680, 0x1800..<0x18B0: return "?\(c < 0x1100 ? 0x20 : c < 0x13A0 ? 0x24 : c < 0x1680 ? 0x28 : 0x30)"
         default: return "?\(c >> 7)"
         }
     }
@@ -55,8 +56,16 @@ extension CTFont {
     @_spi(Modules) public func writer(of c: UInt32, then next: UInt32?) -> String? {
         let has = having(c)
         guard has.isSystem else { return has === self || has === rest.first ? "" : has.names.postScript }
-        if has.file == nil, has.isPicture(c) || next == 0xFE0F && Self.mayBePicture(c) { return Writers.pictures }
+        if has.file == nil, has.isPicture(c, then: next ?? 0) { return Writers.pictures }
         return Writers.name(of: c).map { $0.isEmpty && has !== self ? ".SFUI" : $0 }
+    }
+    /// SwiftUI calls some of its fonts otherwise than UIKit does: those of a style whose letters are all as wide, and narrow ones that lean.
+    @_spi(Modules) public func renamed() -> CTFont {
+        let own = ownNames.postScript, name = system == .mono ? own.replacingOccurrences(of: ".AppleSystemUIFontMonospaced", with: ".SFUIMono") + (descriptor.signs & 1 != 0 ? "Italic" : "") : width != 0 && own.hasSuffix("Italic") ? String(own.dropLast(6)) : own
+        if name == own { return self }
+        let one = CTFont(descriptor, size: size, matrix: matrix)
+        one.lentName = name
+        return one
     }
     /// This font under the name of the one that writes some letters for it.
     func lent(as name: String) -> CTFont {

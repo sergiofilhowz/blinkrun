@@ -354,12 +354,37 @@ extension Unicode.UTF16 {
         if source._count == 1 { return Unicode.Scalar(_value: UInt32(source[0])) }
         return Unicode.Scalar(_value: 0x1_0000 + ((UInt32(source[0]) - 0xD800) << 10) + (UInt32(source[1]) - 0xDC00))
     }
+    @frozen struct ForwardParser: Unicode._UnicodeParser, Sendable {
+        typealias Encoding = Unicode.UTF16
+        var _ahead: UInt16?
+        init() {}
+        mutating func parseScalar<I: IteratorProtocol>(from input: inout I) -> Unicode.ParseResult<_UIntBuffer<UInt16>> where I.Element == UInt16 {
+            let kept = _ahead
+            _ahead = nil
+            guard let first = kept ?? input.next() else { return .emptyInput }
+            if !UTF16.isSurrogate(first) { return .valid(EncodedScalar(_storage: UInt32(first), _count: 1)) }
+            if !UTF16.isLeadSurrogate(first) { return .error(length: 1) }
+            guard let next = input.next() else { return .error(length: 1) }
+            if !UTF16.isTrailSurrogate(next) { _ahead = next; return .error(length: 1) }
+            return .valid(EncodedScalar(_storage: UInt32(first) | UInt32(next) << 16, _count: 2))
+        }
+    }
 }
 extension Unicode.UTF32 {
     typealias EncodedScalar = CollectionOfOne<UInt32>
     static var encodedReplacementCharacter: EncodedScalar { return EncodedScalar(0xFFFD) }
     static func encode(_ x: Unicode.Scalar) -> EncodedScalar? { return EncodedScalar(x.value) }
     static func decode(_ source: EncodedScalar) -> Unicode.Scalar { return Unicode.Scalar(_value: source[0]) }
+    typealias ForwardParser = Parser
+    typealias ReverseParser = Parser
+    struct Parser: Unicode._UnicodeParser, Sendable {
+        typealias Encoding = Unicode.UTF32
+        init() {}
+        mutating func parseScalar<I: IteratorProtocol>(from input: inout I) -> Unicode.ParseResult<CollectionOfOne<UInt32>> where I.Element == UInt32 {
+            guard let x = input.next() else { return .emptyInput }
+            return Unicode.Scalar(x) != nil ? .valid(EncodedScalar(x)) : .error(length: 1)
+        }
+    }
 }
 extension Unicode.ASCII {
     typealias EncodedScalar = CollectionOfOne<UInt8>

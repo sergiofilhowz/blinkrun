@@ -39,7 +39,7 @@ import Foundation
 }
 
 @MainActor @preconcurrency open class UINib: NSObject {
-    @_foreign("UINibOptionsKey") public nonisolated struct OptionsKey: Hashable, RawRepresentable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let externalObjects = Self(rawValue: "UINibExternalObjects") }
+    @_foreign("UINibOptionsKey") public nonisolated struct OptionsKey: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let externalObjects = Self(rawValue: "UINibExternalObjects") }
     private let name: String, bundle: Bundle
     public init(nibName n: String, bundle b: Bundle?) { (name, bundle) = (n, b ?? .main) }
     /// A nib is looked for when something is to be made of it.
@@ -278,7 +278,7 @@ extension NSCoder { var nib: BoardCoder? { self as? BoardCoder } }
     // MARK: What nobody read
 
     /// Of no use while an app runs
-    private static let idle: Set<String> = ["id", "userLabel", "key", "misplaced", "ambiguous", "sceneMemberID", "customModuleProvider", "customModule", "storyboardIdentifier", "useStoryboardIdentifierAsRestorationIdentifier", "verifyAmbiguity", "fixedFrame", "placeholderIntrinsicWidth", "placeholderIntrinsicHeight", "colorLabel", "dataMode", "customClass", "reuseIdentifier", "adjustsLetterSpacingToFitWidth", "segmentControlStyle", "showsTouchWhenHighlighted", "hidesAccessoryWhenEditing", "reversesTitleShadowWhenHighlighted", "adjustsImageWhenHighlighted", "adjustsImageWhenDisabled", "automaticallyAdjustsScrollViewInsets", "wantsFullScreenLayout", "minimumFontSize", "tableViewCell", "springLoaded", "spineLocation", "autoresizesArchivedViewToFullSize", "frameInset", "connections", "constraints", "subviews", "userDefinedRuntimeAttributes", "variation", "canvasLocation", "point", "default", "trigger", "animations", "gestureRecognizers", "titleInset", "automaticEstimatedItemSize", "textInputTraits", "sceneLocation", "destination", "objects", "nil"]
+    private static let idle: Set<String> = ["id", "userLabel", "key", "misplaced", "ambiguous", "sceneMemberID", "customModuleProvider", "customModule", "storyboardIdentifier", "useStoryboardIdentifierAsRestorationIdentifier", "verifyAmbiguity", "fixedFrame", "placeholderIntrinsicWidth", "placeholderIntrinsicHeight", "colorLabel", "dataMode", "customClass", "reuseIdentifier", "adjustsLetterSpacingToFitWidth", "segmentControlStyle", "showsTouchWhenHighlighted", "hidesAccessoryWhenEditing", "reversesTitleShadowWhenHighlighted", "adjustsImageWhenHighlighted", "adjustsImageWhenDisabled", "wantsFullScreenLayout", "minimumFontSize", "tableViewCell", "springLoaded", "spineLocation", "autoresizesArchivedViewToFullSize", "frameInset", "connections", "constraints", "subviews", "userDefinedRuntimeAttributes", "variation", "canvasLocation", "point", "default", "trigger", "animations", "gestureRecognizers", "titleInset", "automaticEstimatedItemSize", "textInputTraits", "sceneLocation", "destination", "objects", "nil"]
     private static var told = Set<String>()
     /// The look of a thing may be another than the file says: that is told, and no reason to stop.
     func tell(_ n: BoardNode) {

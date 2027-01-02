@@ -11,6 +11,8 @@ enum LineEnds {
 @_spi(Modules) public struct ParagraphLook {
     public var alignment = CTTextAlignment.natural, wrap = CTLineBreakMode.byWordWrapping, isLeftward = false
     public var first: CGFloat = 0, head: CGFloat = 0, tail: CGFloat = 0, multiple: CGFloat = 0, least: CGFloat = 0, most: CGFloat = 0, spacing: CGFloat = 0, after: CGFloat = 0, before: CGFloat = 0
+    /// Between which sizes the room is that a font wants under a line
+    public var leastLead: CGFloat = 0, mostLead = CGFloat.infinity
     /// Where tabs lead to, with how much of the words after one stands before it: nothing, half of them or all. After the last they are so far apart.
     public var tabs: [(at: CGFloat, part: CGFloat)] = (1...12).map { (CGFloat($0) * 28, 0) }, every: CGFloat = 0
     public init() {}
@@ -44,15 +46,20 @@ extension CTParagraphStyle: ParagraphSaying {
         l.wrap = settings[.lineBreakMode]?.first.flatMap { CTLineBreakMode(rawValue: $0) } ?? .byWordWrapping
         l.isLeftward = settings[.baseWritingDirection]?.first == 1
         (l.first, l.head, l.tail, l.multiple) = (number(.firstLineHeadIndent), number(.headIndent), number(.tailIndent), number(.lineHeightMultiple))
-        (l.least, l.most, l.spacing, l.after, l.before) = (number(.minimumLineHeight), number(.maximumLineHeight), number(.lineSpacing), number(.paragraphSpacing), number(.paragraphSpacingBefore))
+        (l.least, l.most, l.spacing, l.after, l.before) = (number(.minimumLineHeight), number(.maximumLineHeight), number(.lineSpacing) + number(.lineSpacingAdjustment), number(.paragraphSpacing), number(.paragraphSpacingBefore))
+        l.leastLead = number(.minimumLineSpacing)
+        if settings[.maximumLineSpacing] != nil { l.mostLead = number(.maximumLineSpacing) }
+        if let d = settings[.lineBoundsOptions], d.contains(where: { $0 != 0 }) { unready("how a paragraph of Core Text has its lines measured (lineBoundsOptions)") as Void }
         if let stops { l.tabs = stops.map { (CGFloat($0.location), ParagraphLook.part($0.alignment)) } }
         l.every = number(.defaultTabInterval)
         return l
     }
     @_spi(Modules) public var way: UInt32 { switch settings[.baseWritingDirection]?.first { case 0: 1; case 1: 2; default: 0 } }
 }
-public final class CTTextTab: @unchecked Sendable {
+public final class CTTextTab: _CTKind, @unchecked Sendable {
+    public var _cfType: CFTypeID { 269 }
     let alignment: CTTextAlignment, location: Double, options: CFDictionary?
+    public var _values: AnyHashable? { [alignment, location, options as NSDictionary?] as [AnyHashable?] }
     init(_ a: CTTextAlignment, _ l: Double, _ o: CFDictionary?) { (alignment, location, options) = (a, l, o) }
 }
 public func CTTextTabCreate(_ a: CTTextAlignment, _ location: Double, _ options: CFDictionary?) -> CTTextTab { CTTextTab(a, location, options) }
@@ -77,14 +84,14 @@ extension CTLine {
         return n < u.count ? p[u.count] - p[n] : 0
     }
     /// How high it stands in a frame.
-    var high: CGFloat { runs.map(\.high).max() ?? 0 }
+    var high: CGFloat { runs.map { $0.high + max(0, $0.raised) }.max() ?? 0 }
     /// How high it stands over its foot, how far it goes below, and what is left free under that.
-    var heights: (up: CGFloat, down: CGFloat, lead: CGFloat) { let all = runs.map(\.heights); return (all.map(\.up).max() ?? 0, all.map(\.down).max() ?? 0, all.map(\.lead).max() ?? 0) }
+    var heights: (up: CGFloat, down: CGFloat, lead: CGFloat) { let all = runs.map { r in let h = r.heights, off = r.raised; return (up: h.up + max(0, off), down: h.down + max(0, -off), lead: h.lead) }; return (all.map(\.up).max() ?? 0, all.map(\.down).max() ?? 0, all.map(\.lead).max() ?? 0) }
     /// Where the letter of a unit begins and where it ends, in the way that it is read. Nil for a unit that only goes on with a letter.
     fileprivate func edges(_ i: Int) -> (begins: CGFloat, ends: CGFloat)? {
         for r in runs where i >= r.start {
             guard let k = r.indices.firstIndex(of: i) else { continue }
-            var (low, high) = (r.places[k] - (r.pairs[k - 1] ?? 0) / 2, r.places[k] + r.advances[k] - (r.pairs[k] ?? 0) / 2), m = k + 1
+            var (low, high) = (r.places[k] - (r.pairs[k - 1] ?? 0) / 2, r.places[k] + r.advances[k] - (k == 0 ? r.opens : 0) - (r.pairs[k] ?? 0) / 2), m = k + 1
             while m < r.indices.count, r.indices[m] == i { (low, high) = (min(low, r.places[m]), max(high, r.places[m] + r.advances[m] - (r.pairs[m] ?? 0) / 2)); m += 1 }
             return r.isLeftward ? (high, low) : (low, high)
         }
@@ -143,17 +150,35 @@ public func CTLineGetBoundsWithOptions(_ l: CTLine, _ options: CTLineBoundsOptio
     return CGRect(x: 0, y: -down - free, width: l.width, height: up + down + free)
 }
 /// Where there is ink.
-public func CTLineGetImageBounds(_ l: CTLine, _ ctx: CGContext?) -> CGRect {
-    var all = CGRect.null
-    for r in l.runs {
-        for (k, g) in r.glyphs.enumerated() {
-            guard let p = CTFontCreatePathForGlyph(r.font, g, nil), !p.isEmpty else { continue }
-            all = all.union(p.boundingBoxOfPath.offsetBy(dx: r.places[k], dy: r.ups[k]))
-        }
+public func CTLineGetImageBounds(_ l: CTLine, _ ctx: CGContext?) -> CGRect { l.runs.reduce(CGRect.null) { $0.union($1.ink(0..<$1.glyphs.count)) }.seen(ctx) }
+public func CTRunGetImageBounds(_ r: CTRun, _ ctx: CGContext?, _ range: CFRange) -> CGRect { r.ink(r.part(range)).seen(ctx) }
+extension CGRect { fileprivate func seen(_ ctx: CGContext?) -> CGRect { let at = ctx?.textPosition ?? .zero; return isNull ? .zero : offsetBy(dx: at.x, dy: at.y) } }
+extension CTRun {
+    /// The room that the shapes of these glyphs take, from where the line begins
+    fileprivate func ink(_ r: Range<Int>) -> CGRect {
+        var all = CGRect.null
+        for k in r { if let p = CTFontCreatePathForGlyph(font, glyphs[k], nil), !p.isEmpty { all = all.union(p.boundingBoxOfPath.offsetBy(dx: places[k], dy: ups[k] + raised)) } }
+        if r.contains(0) { for n in notes { for one in n.runs { all = all.union(one.ink(one.glyphs.indices).offsetBy(dx: places[0], dy: n.up)) } } }
+        return all
     }
-    let at = ctx?.textPosition ?? .zero
-    return all.isNull ? .zero : all.offsetBy(dx: at.x, dy: at.y)
 }
+/// How far each glyph takes the pen by itself, and how far from there it is put.
+public func CTRunGetBaseAdvancesAndOrigins(_ r: CTRun, _ range: CFRange, _ advances: UnsafeMutablePointer<CGSize>?, _ origins: UnsafeMutablePointer<CGPoint>?) {
+    let all = r.part(range)
+    var pen = r.places.first ?? 0
+    for k in 0..<all.upperBound {
+        if k >= all.lowerBound { advances?[k - all.lowerBound] = CGSize(width: r.told(k), height: 0); origins?[k - all.lowerBound] = CGPoint(x: r.places[k] - pen, y: r.ups[k]) }
+        pen += r.advances[k]
+    }
+}
+public func CTFrameGetTypeID() -> CFTypeID { 264 }
+public func CTFramesetterGetTypeID() -> CFTypeID { 265 }
+public func CTFontCollectionGetTypeID() -> CFTypeID { 263 }
+public func CTLineGetTypeID() -> CFTypeID { 266 }
+public func CTRunGetTypeID() -> CFTypeID { 267 }
+public func CTRunDelegateGetTypeID() -> CFTypeID { 268 }
+public func CTTextTabGetTypeID() -> CFTypeID { 269 }
+public func CTTypesetterGetTypeID() -> CFTypeID { 302 }
 /// A line no wider than that: it is the same one if it was, and nothing if not even the token fits. Without a token nothing stands for what is missing.
 public func CTLineCreateTruncatedLine(_ l: CTLine, _ width: Double, _ kind: CTLineTruncationType, _ token: CTLine?) -> CTLine? {
     if Double(l.width - l.tail) <= width { return l }
@@ -285,9 +310,10 @@ public func CTRunGetTextMatrix(_ r: CTRun) -> CGAffineTransform { r.font.matrix 
 
 // MARK: Frames
 
-public final class CTFramesetter: @unchecked Sendable { let setter: CTTypesetter; init(_ t: NSAttributedString) { setter = CTTypesetter(t) } }
+public final class CTFramesetter: _CTKind, @unchecked Sendable { public var _cfType: CFTypeID { 265 }; let setter: CTTypesetter; init(_ t: NSAttributedString) { setter = CTTypesetter(t) } }
 /// Lines in a shape. Where each begins counts from the corner at the left and the bottom of the shape's box, y up.
-public final class CTFrame: @unchecked Sendable {
+public final class CTFrame: _CTKind, @unchecked Sendable {
+    public var _cfType: CFTypeID { 264 }
     let path: CGPath, asked: CFRange, lines: [CTLine], origins: [CGPoint], seen: Int, used: CGSize, attributes: CFDictionary?
     fileprivate let isUpright: Bool
     init(_ t: CTTypesetter, _ from: Int, _ length: Int, _ path: CGPath, _ attributes: CFDictionary? = nil) {
@@ -378,12 +404,12 @@ public final class CTFrame: @unchecked Sendable {
     private static func height(_ l: CTLine, _ look: ParagraphLook) -> (up: CGFloat, down: CGFloat) { let h = heights(l, look); return (h.up, h.down) }
     /// A line's parts over and under its foot in whole points, the room after it, and how far its letters hang down.
     private static func heights(_ l: CTLine, _ look: ParagraphLook) -> (up: CGFloat, down: CGFloat, lead: CGFloat, hang: CGFloat) {
-        let low = l.heights.down, lead = l.heights.lead.rounded()
+        let low = l.heights.down, lead = min(max(l.heights.lead.rounded(), look.leastLead), look.mostLead)
         var up = l.high.rounded(), down = low.rounded(), hang = low
-        if look.multiple > 0 { up += (up + down + lead) * (look.multiple - 1) }
+        if look.multiple > 0 { up += (up + down) * (look.multiple - 1) }
         // What is missing or too much goes to both sides alike.
-        let high = up + down + lead, set = look.least > high ? look.least : look.most > 0 && look.most < high ? look.most : high
-        if set != high { up = (up + (set - high) / 2).rounded(.down); down = set - lead - up; hang = down }
+        let high = up + down, set = look.least > high ? look.least : look.most > 0 && look.most < high ? look.most : high
+        if set != high { up = (up + (set - high) / 2).rounded(.down); down = set - up; hang = down }
         return (up, down, lead, hang)
     }
     /// A shape of straight lines, and what of it is inside.

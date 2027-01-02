@@ -1,0 +1,391 @@
+part "HTT" true complete false status 200 line "" fields [] whole "\r\n\r\n"
+part "P/1.1 200 OK\r" true complete true status 200 line "" fields [] whole "\r\n\r\n"
+part "\nA: 1\r\nB" true complete true status 200 line "" fields [] whole "\r\n\r\n"
+part ": 2\r\n" true complete true status 200 line "" fields [] whole "\r\n\r\n"
+part "\r" true complete true status 200 line "" fields [] whole "\r\n\r\n"
+part "\nbody" true complete true status 200 line "" fields [] whole "\r\n\r\n"
+part " more" true complete true status 200 line "" fields [] whole "\r\n\r\n"
+parts | request false complete true status 200 line "" method nil url nil
+parts | fields []
+parts | version nil
+parts | whole "\r\n\r\n"
+parts | body "HTTP/1.1 200 OK\r\nA: 1\r\nB: 2\r\n\r\nbody more" complete true
+asked early "" true
+after asking early | request false complete true status 404 line "HTTP/1.1 404 No" method nil url nil
+after asking early | fields [A: 1]
+after asking early | version "HTTP/1.1"
+after asking early | whole "HTTP/1.1 404 No\r\nA: 1\r\n\r\nB: 2\r\n\r\nbody"
+after asking early | body "B: 2\r\n\r\nbody" complete true
+set early | request false complete false status 404 line "HTTP/1.1 404 No" method nil url nil
+set early | fields [A: 1, C: 3]
+set early | whole "HTTP/1.1 404 No\r\nA: 1\r\nC: 3\r\n\r\n"
+set early | body "" complete true
+after setting early | request false complete true status 404 line "HTTP/1.1 404 No" method nil url nil
+after setting early | fields [A: 1, C: 3]
+after setting early | version "HTTP/1.1"
+after setting early | whole "HTTP/1.1 404 No\r\nA: 1\r\nC: 3\r\n\r\nB: 2\r\n\r\nbody"
+after setting early | body "B: 2\r\n\r\nbody" complete true
+empty | request false complete false status 200 line "" method nil url nil
+empty | fields []
+empty | whole "\r\n\r\n"
+empty | body nil complete true
+lf true
+lf | request false complete true status 200 line "HTTP/1.1 200 OK" method nil url nil
+lf | fields [A: 1]
+lf | version "HTTP/1.1"
+lf | whole "HTTP/1.1 200 OK\r\nA: 1\r\n\r\nbody"
+lf | body "body" complete true
+twice true
+twice | request false complete true status 200 line "HTTP/1.1 200 OK" method nil url nil
+twice | fields [Set-Cookie: a=1, b=2, Www-Authenticate: x, y, a: 1, 2]
+twice | version "HTTP/1.1"
+twice | whole "HTTP/1.1 200 OK\r\na: 1, 2\r\nSet-Cookie: a=1, b=2\r\nWww-Authenticate: x, y\r\n\r\n"
+twice | body nil complete true
+folded true
+folded | request false complete true status 200 line "HTTP/1.1 200 OK" method nil url nil
+folded | fields [A: 1  more	and, B: 2, C: 3, D: ]
+folded | version "HTTP/1.1"
+folded | whole "HTTP/1.1 200 OK\r\nA: 1  more<9>and\r\nB: 2\r\nC: 3\r\nD: \r\n\r\n"
+folded | body nil complete true
+no words true
+no words | request false complete true status 204 line "HTTP/1.1 204" method nil url nil
+no words | fields []
+no words | version "HTTP/1.1"
+no words | whole "HTTP/1.1 204\r\n\r\n"
+no words | body nil complete true
+no words, a space true
+no words, a space | request false complete true status 204 line "HTTP/1.1 204" method nil url nil
+no words, a space | fields []
+no words, a space | version "HTTP/1.1"
+no words, a space | whole "HTTP/1.1 204\r\n\r\n"
+no words, a space | body nil complete true
+1.0 true
+1.0 | request false complete true status 302 line "HTTP/1.0 302 Found it" method nil url nil
+1.0 | fields [Location: /x]
+1.0 | version "HTTP/1.0"
+1.0 | whole "HTTP/1.0 302 Found it\r\nLocation: /x\r\n\r\n"
+1.0 | body nil complete true
+2 true
+2 | request false complete true status 200 line "" method nil url nil
+2 | fields []
+2 | version nil
+2 | whole "\r\n\r\n"
+2 | body "HTTP/2 200\r\n\r\n" complete true
+2.0 true
+2.0 | request false complete true status 200 line "HTTP/2.0 200" method nil url nil
+2.0 | fields []
+2.0 | version "HTTP/2.0"
+2.0 | whole "HTTP/2.0 200\r\n\r\n"
+2.0 | body nil complete true
+length true
+length | request false complete true status 200 line "HTTP/1.1 200 OK" method nil url nil
+length | fields [Content-Length: 2]
+length | version "HTTP/1.1"
+length | whole "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nbody"
+length | body "body" complete true
+length, more to come true
+length, more to come | request false complete true status 200 line "HTTP/1.1 200 OK" method nil url nil
+length, more to come | fields [Content-Length: 9]
+length, more to come | version "HTTP/1.1"
+length, more to come | whole "HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nbody"
+length, more to come | body "body" complete true
+chunks true
+chunks | request false complete true status 200 line "HTTP/1.1 200 OK" method nil url nil
+chunks | fields [Transfer-Encoding: chunked]
+chunks | version "HTTP/1.1"
+chunks | whole "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nhi\r\n0\r\n\r\n"
+chunks | body "2\r\nhi\r\n0\r\n\r\n" complete true
+switch true
+switch | request false complete true status 101 line "HTTP/1.1 101 Switching Protocols" method nil url nil
+switch | fields [Connection: Upgrade, Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=, Upgrade: websocket]
+switch | version "HTTP/1.1"
+switch | whole "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n<1><2>"
+switch | body "<1><2>" complete true
+lower true
+lower | request false complete true status 200 line "http/1.1 200 ok" method nil url nil
+lower | fields [Content-Type: a, x-own: b]
+lower | version "HTTP/1.1"
+lower | whole "http/1.1 200 ok\r\nContent-Type: a\r\nx-own: b\r\n\r\n"
+lower | body nil complete true
+no fields true
+no fields | request false complete true status 200 line "HTTP/1.1 200 OK" method nil url nil
+no fields | fields []
+no fields | version "HTTP/1.1"
+no fields | whole "HTTP/1.1 200 OK\r\n\r\n"
+no fields | body nil complete true
+latin true
+latin | request false complete true status 200 line "HTTP/1.1 200 é" method nil url nil
+latin | fields [A: é]
+latin | version "HTTP/1.1"
+latin | whole "HTTP/1.1 200 <e9>\r\nA: <e9><80>\r\n\r\n"
+latin | body nil complete true
+no colon true
+no colon | request false complete true status 200 line "HTTP/1.1 200 OK" method nil url nil
+no colon | fields [B: 2]
+no colon | version "HTTP/1.1"
+no colon | whole "HTTP/1.1 200 OK\r\nB: 2\r\n\r\n"
+no colon | body nil complete true
+no colon then true
+space before true
+space before | request false complete true status 200 line "HTTP/1.1 200 OK" method nil url nil
+space before | fields [A: 1]
+space before | version "HTTP/1.1"
+space before | whole "HTTP/1.1 200 OK\r\nA: 1\r\n\r\n"
+space before | body nil complete true
+space before then true
+no name true
+no name | request false complete true status 200 line "HTTP/1.1 200 OK" method nil url nil
+no name | fields [B: 2]
+no name | version "HTTP/1.1"
+no name | whole "HTTP/1.1 200 OK\r\nB: 2\r\n\r\n"
+no name | body nil complete true
+no name then true
+two at once true
+two at once | request false complete true status 100 line "HTTP/1.1 100 Continue" method nil url nil
+two at once | fields []
+two at once | version "HTTP/1.1"
+two at once | whole "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\n\r\n"
+two at once | body "HTTP/1.1 200 OK\r\n\r\n" complete true
+two at once then true
+blank first true
+blank first | request false complete true status 200 line "" method nil url nil
+blank first | fields []
+blank first | version nil
+blank first | whole "\r\n\r\n"
+blank first | body "\r\n\r\nHTTP/1.1 200 OK\r\n\r\n" complete true
+blank first then true
+utf8 true
+utf8 | request false complete true status 200 line "HTTP/1.1 200 Ã©" method nil url nil
+utf8 | fields [A: Ã©]
+utf8 | version "HTTP/1.1"
+utf8 | whole "HTTP/1.1 200 <c3><a9>\r\nA: <c3><a9>\r\n\r\n"
+utf8 | body nil complete true
+utf8 then true
+garbage true
+garbage | request false complete true status 200 line "" method nil url nil
+garbage | fields []
+garbage | version nil
+garbage | whole "\r\n\r\n"
+garbage | body "hello there\r\n\r\n" complete true
+garbage then true
+bad code true
+bad code | request false complete true status 200 line "" method nil url nil
+bad code | fields []
+bad code | version nil
+bad code | whole "\r\n\r\n"
+bad code | body "HTTP/1.1 abc OK\r\n\r\n" complete true
+bad code then true
+long code true
+long code | request false complete true status 200 line "" method nil url nil
+long code | fields []
+long code | version nil
+long code | whole "\r\n\r\n"
+long code | body "HTTP/1.1 2000 OK\r\n\r\n" complete true
+long code then true
+html true
+html | request false complete false status 200 line "" method nil url nil
+html | fields []
+html | whole "\r\n\r\n"
+html | body "<html></html>" complete true
+html then true
+html lines true
+html lines | request false complete true status 200 line "" method nil url nil
+html lines | fields []
+html lines | version nil
+html lines | whole "\r\n\r\n"
+html lines | body "<html>\r\n\r\n</html>" complete true
+html lines then true
+request true
+request | request false complete true status 200 line "" method nil url nil
+request | fields []
+request | version nil
+request | whole "\r\n\r\n"
+request | body "GET / HTTP/1.1\r\n\r\n" complete true
+request then true
+icy true
+icy | request false complete true status 200 line "" method nil url nil
+icy | fields []
+icy | version nil
+icy | whole "\r\n\r\n"
+icy | body "ICY 200 OK\r\nA: 1\r\n\r\n" complete true
+icy then true
+old true
+old | request false complete true status 200 line "" method nil url nil
+old | fields []
+old | version nil
+old | whole "\r\n\r\n"
+old | body "HTTP 200 OK\r\n\r\n" complete true
+old then true
+spaces true
+spaces | request false complete true status 200 line "HTTP/1.1  200  OK" method nil url nil
+spaces | fields []
+spaces | version "HTTP/1.1"
+spaces | whole "HTTP/1.1  200  OK\r\n\r\n"
+spaces | body nil complete true
+spaces then true
+get true
+get | request true complete true status 200 line nil method "GET" url http://a.test:81/a/b?c=d
+get | fields [Host: a.test:81]
+get | version "HTTP/1.1"
+get | whole "GET /a/b?c=d HTTP/1.1\r\nHost: a.test:81\r\n\r\n"
+get | body nil complete true
+absolute true
+absolute | request true complete true status 200 line nil method "GET" url http://a.test/x
+absolute | fields [Host: b.test]
+absolute | version "HTTP/1.1"
+absolute | whole "GET /x HTTP/1.1\r\nHost: b.test\r\n\r\n"
+absolute | body nil complete true
+no host true
+no host | request true complete true status 200 line nil method "PUT" url fake://host/a
+no host | fields [Content-Length: 3]
+no host | version "HTTP/1.0"
+no host | whole "PUT /a HTTP/1.0\r\nContent-Length: 3\r\n\r\nabc"
+no host | body "abc" complete true
+star true
+star | request true complete true status 200 line nil method "OPTIONS" url http://a/*
+star | fields [Host: a]
+star | version "HTTP/1.1"
+star | whole "OPTIONS /* HTTP/1.1\r\nHost: a\r\n\r\n"
+star | body nil complete true
+connect true
+connect | request true complete true status 200 line nil method "CONNECT" url a.test:443
+connect | fields []
+connect | version "HTTP/1.1"
+connect | whole "CONNECT a.test:443 HTTP/1.1\r\n\r\n"
+connect | body nil complete true
+old true
+old | request true complete true status 200 line nil method nil url nil
+old | fields []
+old | version nil
+old | whole nil
+old | body nil complete true
+nothing true
+nothing | request true complete true status 200 line nil method nil url nil
+nothing | fields []
+nothing | version nil
+nothing | whole nil
+nothing | body "\r\n" complete true
+answer true
+answer | request true complete true status 200 line nil method "HTTP/1.1" url fake://host/200
+answer | fields []
+answer | version "OK"
+answer | whole "HTTP/1.1 /200 OK\r\n\r\n"
+answer | body nil complete true
+lower true
+lower | request true complete true status 200 line nil method "get" url fake://host/
+lower | fields []
+lower | version "http/1.1"
+lower | whole "get / http/1.1\r\n\r\n"
+lower | body nil complete true
+strange true
+strange | request true complete true status 200 line nil method "GET" url fake://host/a%20b
+strange | fields []
+strange | version "HTTP/1.1"
+strange | whole "GET /a b HTTP/1.1\r\n\r\n"
+strange | body nil complete true
+quoted true
+quoted | request true complete true status 200 line nil method "GET" url fake://host/%20a%7Cb
+quoted | fields []
+quoted | version "HTTP/1.1"
+quoted | whole "GET /%20a|b HTTP/1.1\r\n\r\n"
+quoted | body nil complete true
+part | request true complete false status 200 line nil method nil url nil
+part | fields []
+part | whole "GET /a HT\r\n\r\n"
+part | body "" complete true
+rest | request true complete true status 200 line nil method "GET" url fake://host/a
+rest | fields []
+rest | version "HT"
+rest | whole "GET /a HT\r\n\r\nTP/1.1\r\nhost: b.test\r\n\r\n"
+rest | body "TP/1.1\r\nhost: b.test\r\n\r\n" complete true
+empty | request true complete false status 200 line nil method nil url nil
+empty | fields []
+empty | whole nil
+empty | body nil complete true
+Accept accept-charset Accept-Encoding Accept-Language Accept-Ranges Access-Control-Allow-Origin access-control-allow-headers Age allow Authorization Cache-Control Connection content-base Content-Disposition Content-Encoding Content-Language Content-Length Content-Location content-md5 content-range content-security-policy Content-Type Cookie cookie2 Date depth destination dnt Etag Expect Expires forwarded from Host if-match If-Modified-Since If-None-Match If-Range if-unmodified-since Keep-Alive Last-Modified Link Location max-forwards mime-version Origin Pragma Priority Proxy-Authenticate Proxy-Authorization Proxy-Connection public Range Referer refresh retry-after Sec-WebSocket-Accept Sec-WebSocket-Extensions Sec-WebSocket-Key Sec-WebSocket-Protocol Sec-WebSocket-Version Server Set-Cookie Set-Cookie2 soapaction Strict-Transport-Security te trailer Transfer-Encoding Upgrade User-Agent Vary Via warning Www-Authenticate x-content-type-options x-forwarded-for x-frame-options x-own x-powered-by x-requested-with x-xss-protection apns-id Alt-Svc content-id last-event-id Status title uri version
+Accept ACCEPT-CHARSET Accept-Encoding Accept-Language Accept-Ranges Access-Control-Allow-Origin ACCESS-CONTROL-ALLOW-HEADERS Age ALLOW Authorization Cache-Control Connection CONTENT-BASE Content-Disposition Content-Encoding Content-Language Content-Length Content-Location CONTENT-MD5 CONTENT-RANGE CONTENT-SECURITY-POLICY Content-Type Cookie COOKIE2 Date DEPTH DESTINATION DNT Etag Expect Expires FORWARDED FROM Host IF-MATCH If-Modified-Since If-None-Match If-Range IF-UNMODIFIED-SINCE Keep-Alive Last-Modified Link Location MAX-FORWARDS MIME-VERSION Origin Pragma Priority Proxy-Authenticate Proxy-Authorization Proxy-Connection PUBLIC Range Referer REFRESH RETRY-AFTER Sec-WebSocket-Accept Sec-WebSocket-Extensions Sec-WebSocket-Key Sec-WebSocket-Protocol Sec-WebSocket-Version Server Set-Cookie Set-Cookie2 SOAPACTION Strict-Transport-Security TE TRAILER Transfer-Encoding Upgrade User-Agent Vary Via WARNING Www-Authenticate X-CONTENT-TYPE-OPTIONS X-FORWARDED-FOR X-FRAME-OPTIONS X-OWN X-POWERED-BY X-REQUESTED-WITH X-XSS-PROTECTION APNS-ID Alt-Svc CONTENT-ID LAST-EVENT-ID Status TITLE URI VERSION
+Accept accept-charset Accept-Encoding Accept-Language Accept-Ranges Access-Control-Allow-Origin access-control-allow-headers Age allow Authorization Cache-Control Connection content-base Content-Disposition Content-Encoding Content-Language Content-Length Content-Location content-md5 content-range content-security-policy Content-Type Cookie cookie2 Date depth destination dnt Etag Expect Expires forwarded from Host if-match If-Modified-Since If-None-Match If-Range if-unmodified-since Keep-Alive Last-Modified Link Location max-forwards mime-version Origin Pragma Priority Proxy-Authenticate Proxy-Authorization Proxy-Connection public Range Referer refresh retry-after Sec-WebSocket-Accept Sec-WebSocket-Extensions Sec-WebSocket-Key Sec-WebSocket-Protocol Sec-WebSocket-Version Server Set-Cookie Set-Cookie2 soapaction Strict-Transport-Security te trailer Transfer-Encoding Upgrade User-Agent Vary Via warning Www-Authenticate x-content-type-options x-forwarded-for x-frame-options x-own x-powered-by x-requested-with x-xss-protection apns-id Alt-Svc content-id last-event-id Status title uri version
+gone []
+again [x-own: 3]
+value "" [A: ] "" "GET / HTTP/1.1\r\nA: \r\n\r\n"
+value " a " [A:  a ] " a " "GET / HTTP/1.1\r\nA:  a \r\n\r\n"
+value "a\nb" [] nil "GET / HTTP/1.1\r\n\r\n"
+value "a\rb" [] nil "GET / HTTP/1.1\r\n\r\n"
+value "a\r\n b" [A: a
+ b] "a
+ b" "GET / HTTP/1.1\r\nA: a\r\n b\r\n\r\n"
+value "é" [A: é] "é" "GET / HTTP/1.1\r\nA: <e9>\r\n\r\n"
+value "€" [A: €] "€" "GET / HTTP/1.1\r\nA: \r\n\r\n"
+value "a\u{01}b" [A: ab] "ab" "GET / HTTP/1.1\r\nA: a<1>b\r\n\r\n"
+value "a\0b" [A: a b] "a b" "GET / HTTP/1.1\r\nA: a<0>b\r\n\r\n"
+value "日本" [A: 日本] "日本" "GET / HTTP/1.1\r\nA: \r\n\r\n"
+name "" [: 1] "GET / HTTP/1.1\r\n: 1\r\n\r\n"
+name "a b" [a b: 1] "GET / HTTP/1.1\r\na b: 1\r\n\r\n"
+name "a:b" [a:b: 1] "GET / HTTP/1.1\r\na:b: 1\r\n\r\n"
+name "é" [é: 1] "GET / HTTP/1.1\r\n<e9>: 1\r\n\r\n"
+name "a\r\nb" [a
+b: 1] "GET / HTTP/1.1\r\na\r\nb: 1\r\n\r\n"
+name "a\nb" [a
+b: 1] "GET / HTTP/1.1\r\na\nb: 1\r\n\r\n"
+a b c d e f g h i j -> a b c d e f g h i j
+   read -> a b c d e f g h i j
+j i h g f e d c b a -> j i h g f e d c b a
+   read -> j i h g f e d c b a
+Host User-Agent Accept Content-Type Content-Length Authorization Cookie -> Host User-Agent Accept Content-Type Content-Length Authorization Cookie
+   read -> Host User-Agent Accept Content-Type Content-Length Authorization Cookie
+Cookie Authorization Content-Length Content-Type Accept User-Agent Host -> Host Cookie Authorization Content-Length Content-Type Accept User-Agent
+   read -> Host Cookie Authorization Content-Length Content-Type Accept User-Agent
+X-A X-B X-C Host -> Host X-A X-B X-C
+   read -> Host X-A X-B X-C
+b a -> b a
+   read -> b a
+a b -> a b
+   read -> a b
+a b c -> a b c
+   read -> a b c
+c b a -> c b a
+   read -> c b a
+Upgrade Connection Host Origin Sec-WebSocket-Key Sec-WebSocket-Version Sec-WebSocket-Protocol -> Host Upgrade Connection Origin Sec-WebSocket-Key Sec-WebSocket-Version Sec-WebSocket-Protocol
+   read -> Host Upgrade Connection Origin Sec-WebSocket-Key Sec-WebSocket-Version Sec-WebSocket-Protocol
+added true
+added | request true complete false status 200 line nil method "POST" url http://a.test/p
+added | fields []
+added | whole "POST /p HTTP/1.1\r\n\r\n"
+added | body "" complete true
+added true
+added to an answer | request false complete true status 200 line "HTTP/1.1 200 OK" method nil url nil
+added to an answer | fields [A: 1]
+added to an answer | version "HTTP/1.1"
+added to an answer | whole "HTTP/1.1 200 OK\r\nA: 1\r\n\r\nmore"
+added to an answer | body "more" complete true
+nothing as body | request true complete true status 200 line nil method "POST" url http://a.test/p
+nothing as body | fields []
+nothing as body | version "HTTP/1.1"
+nothing as body | whole "POST /p HTTP/1.1\r\n\r\n"
+nothing as body | body "" complete true
+body of an empty one | request false complete true status 200 line "" method nil url nil
+body of an empty one | fields []
+body of an empty one | version nil
+body of an empty one | whole "\r\n\r\n"
+body of an empty one | body "x" complete true
+changed | request false complete true status 200 line "HTTP/1.1 200 OK" method nil url nil
+changed | fields [B: 3, a: 2]
+changed | version "HTTP/1.1"
+changed | whole "HTTP/1.1 200 OK\r\na: 2\r\nB: 3\r\n\r\nbody"
+changed | body "body" complete true
+copy | request false complete true status 200 line "HTTP/1.1 200 OK" method nil url nil
+copy | fields [B: 3, a: 2]
+copy | version "HTTP/1.1"
+copy | whole "HTTP/1.1 200 OK\r\na: 2\r\nB: 3\r\n\r\nbody"
+copy | body "body" complete true
+equal false
+http://a.test/é HTTP/1.1 "GET /%C3%A9 HTTP/1.1\r\n\r\n" "GET"
+http://a.test HTTP/9 "GET / HTTP/9\r\n\r\n" "GET"
+http://a.test/a b  "GET /a%20b \r\n\r\n" "GET"
+mailto:x@a.test HTTP/1.0 "GET mailto:x@a.test HTTP/1.0\r\n\r\n" "GET"
+file:///a/b HTTP/1.1 "GET /a/b HTTP/1.1\r\n\r\n" "GET"
+-1 1023 "HTTP/1.1 023 Internal Server Error"
+7 7 "HTTP/1.1 007 Continue"
+42 42 "HTTP/1.1 042 Continue"
+1000 1000 "HTTP/1.1 000 Internal Server Error"
+exit 0

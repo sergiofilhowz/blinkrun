@@ -120,7 +120,8 @@ func _rawOf<T: RawRepresentable>(_ x: T) -> Any { return x.rawValue }
 func _ofRaw<T: RawRepresentable>(_ type: T.Type, _ v: Any) -> Any? { return _keyedOrNil(v, T.RawValue.self).flatMap { type.init(rawValue: $0) } }
 func _whole<T: FixedWidthInteger>(_ type: T.Type, _ v: Any) -> Any? {
     if let n = v as? Int { return T(truncatingIfNeeded: n) }
-    return ((v as? Double).map { $0.isFinite ? Int($0) : 0 } ?? (v as? Bool).map { $0 ? 1 : 0 }).map { T(truncatingIfNeeded: $0) }
+    if let n = v as? UInt64 { return T(truncatingIfNeeded: n) }
+    return ((v as? Double).map { Int(exactly: $0.rounded(.towardZero)) ?? 0 } ?? (v as? Bool).map { $0 ? 1 : 0 }).map { T(truncatingIfNeeded: $0) }
 }
 func _real<T: BinaryFloatingPoint>(_ type: T.Type, _ v: Any) -> Any? { return ((v as? Double) ?? (v as? Int).map { Double($0) } ?? (v as? Bool).map { $0 ? 1 : 0 }).map { T($0) } }
 protocol _MayBe { static var _inner: Any.Type { get } }
@@ -138,6 +139,8 @@ func _keyedOrNil<T>(_ v: Any, _ type: T.Type) -> T? {
 // A value for a variable that is set by its key
 func _keyed<T>(_ v: Any?) -> T {
     if let v { if let one = _keyedOrNil(v, T.self) { return one } } else if let none = v as? T { return none }
+    // Objective-C has nothing where Swift has an empty text.
+    if v == nil, let none = "" as? T { return none }
     fatalError("Could not cast value to that type")
 }
 

@@ -2,21 +2,26 @@
 
 import CoreData
 
-public protocol HistoryToken: Comparable, Hashable, Codable, Sendable { associatedtype TokenType: Codable, Hashable; var tokenValue: TokenType? { get } }
+public protocol HistoryToken: Comparable, Hashable, Codable, Identifiable, Sendable { associatedtype TokenType: Codable, Hashable; var tokenValue: TokenType? { get }; var storeIdentifier: String { get } }
+extension HistoryToken { public var id: Int { hashValue } }
 public struct DefaultHistoryToken: HistoryToken {
     public let tokenValue: [String: Int64]?
+    public var storeIdentifier: String { tokenValue?.keys.sorted().first ?? "" }
     public static func < (a: Self, b: Self) -> Bool { let y = b.tokenValue ?? [:]; return (a.tokenValue ?? [:]).contains { $1 < y[$0] ?? 0 } }
 }
 
-public protocol HistoryTransaction<TokenType>: Hashable, Sendable {
+public protocol HistoryTransaction<TokenType>: Hashable, Identifiable, Sendable {
     associatedtype TokenType: HistoryToken
+    associatedtype TransactionIdentifier: Comparable, Hashable, Sendable
+    var transactionIdentifier: TransactionIdentifier { get }
     var author: String? { get }
     var changes: [HistoryChange] { get }
     var storeIdentifier: String { get }
     var timestamp: Date { get }
     var token: TokenType { get }
 }
-public struct DefaultHistoryTransaction: HistoryTransaction, Identifiable {
+extension HistoryTransaction { public var id: TransactionIdentifier { transactionIdentifier } }
+public struct DefaultHistoryTransaction: HistoryTransaction {
     public let author: String?, bundleIdentifier: String, processIdentifier: String, storeIdentifier: String, timestamp: Date, token: DefaultHistoryToken, transactionIdentifier: Int64, changes: [HistoryChange]
     public var id: Int64 { transactionIdentifier }
     init(_ t: NSPersistentHistoryTransaction) {
@@ -51,16 +56,17 @@ extension _Field {
     }
 }
 
-public protocol HistoryInsert<Model>: Sendable { associatedtype Model: PersistentModel; var changeIdentifier: Int64 { get }; var changedPersistentIdentifier: PersistentIdentifier { get }; var transactionIdentifier: Int64 { get } }
-public protocol HistoryUpdate<Model>: Sendable { associatedtype Model: PersistentModel; var changeIdentifier: Int64 { get }; var changedPersistentIdentifier: PersistentIdentifier { get }; var transactionIdentifier: Int64 { get }; var updatedAttributes: [PartialKeyPath<Model>] { get } }
-public protocol HistoryDelete<Model>: Sendable { associatedtype Model: PersistentModel; var changeIdentifier: Int64 { get }; var changedPersistentIdentifier: PersistentIdentifier { get }; var transactionIdentifier: Int64 { get }; var tombstone: HistoryTombstone<Model> { get } }
+public protocol HistoryInsert<Model>: Hashable, Sendable { associatedtype Model: PersistentModel; associatedtype ChangeIdentifier: Comparable, Hashable, Sendable; associatedtype TransactionIdentifier: Comparable, Hashable, Sendable; var changeIdentifier: ChangeIdentifier { get }; var changedPersistentIdentifier: PersistentIdentifier { get }; var transactionIdentifier: TransactionIdentifier { get } }
+public protocol HistoryUpdate<Model>: Hashable, Sendable { associatedtype Model: PersistentModel; associatedtype ChangeIdentifier: Comparable, Hashable, Sendable; associatedtype TransactionIdentifier: Comparable, Hashable, Sendable; var changeIdentifier: ChangeIdentifier { get }; var changedPersistentIdentifier: PersistentIdentifier { get }; var transactionIdentifier: TransactionIdentifier { get }; typealias PropertyUpdate = PartialKeyPath<Model>; var updatedAttributes: [PropertyUpdate] { get } }
+public protocol HistoryDelete<Model>: Hashable, Sendable { associatedtype Model: PersistentModel; associatedtype ChangeIdentifier: Comparable, Hashable, Sendable; associatedtype TransactionIdentifier: Comparable, Hashable, Sendable; var changeIdentifier: ChangeIdentifier { get }; var changedPersistentIdentifier: PersistentIdentifier { get }; var transactionIdentifier: TransactionIdentifier { get }; var tombstone: HistoryTombstone<Model> { get } }
 public struct DefaultHistoryInsert<Model: PersistentModel>: HistoryInsert { public let changeIdentifier: Int64, changedPersistentIdentifier: PersistentIdentifier, transactionIdentifier: Int64 }
 public struct DefaultHistoryUpdate<Model: PersistentModel>: HistoryUpdate, @unchecked Sendable { public let changeIdentifier: Int64, changedPersistentIdentifier: PersistentIdentifier, transactionIdentifier: Int64, updatedAttributes: [PartialKeyPath<Model>] }
-public struct DefaultHistoryDelete<Model: PersistentModel>: HistoryDelete, @unchecked Sendable { public let changeIdentifier: Int64, changedPersistentIdentifier: PersistentIdentifier, transactionIdentifier: Int64, tombstone: HistoryTombstone<Model> }
+public struct DefaultHistoryDelete<Model: PersistentModel>: HistoryDelete, @unchecked Sendable { public let changeIdentifier: Int64, changedPersistentIdentifier: PersistentIdentifier, transactionIdentifier: Int64, tombstone: HistoryTombstone<Model>; public static func == (a: Self, b: Self) -> Bool { a.changeIdentifier == b.changeIdentifier && a.changedPersistentIdentifier == b.changedPersistentIdentifier && a.transactionIdentifier == b.transactionIdentifier }; public func hash(into h: inout Hasher) { h.combine(changeIdentifier); h.combine(changedPersistentIdentifier) } }
 /// What is kept of a model that is gone: its attributes that say `.preserveValueOnDeletion`
 public struct HistoryTombstone<Model: PersistentModel>: Sequence, @unchecked Sendable {
     let all: [(PartialKeyPath<Model>, Any)]
     public subscript<V>(p: KeyPath<Model, V>) -> V? { all.first { $0.0 == p }?.1 as? V }
+    public subscript(p: PartialKeyPath<Model>) -> (any Sendable)? { all.first { $0.0 == p }.map { $0.1 as! any Sendable } }
     public func makeIterator() -> some IteratorProtocol<any Sendable> { all.map { $0.1 as! any Sendable }.makeIterator() }
 }
 public enum HistoryChange: Sendable {
@@ -74,7 +80,10 @@ public struct HistoryDescriptor<Transaction: HistoryTransaction> {
 
 extension ModelContext {
     public func fetchHistory<T: HistoryTransaction>(_ d: HistoryDescriptor<T>) throws -> [T] {
-        guard T.self == DefaultHistoryTransaction.self else { throw SwiftDataError.invalidTransactionFetchRequest }
+        guard T.self == DefaultHistoryTransaction.self else {
+            for b in container.bridges { if let s = b.store as? any HistoryProviding, let all = try s.history(of: T.self, d) { return all } }
+            throw SwiftDataError.invalidTransactionFetchRequest
+        }
         let found: [NSPersistentHistoryTransaction]
         do { found = (try core.execute(NSPersistentHistoryChangeRequest.fetchHistory(after: nil as NSPersistentHistoryToken?)) as? NSPersistentHistoryResult)?.result as? [NSPersistentHistoryTransaction] ?? [] } catch let e as NSError where e.code == NSPersistentHistoryTokenExpiredError { throw SwiftDataError.historyTokenExpired }
         var all = try found.map { DefaultHistoryTransaction($0) as! T }.filter { try d.predicate?.evaluate($0) ?? true }
@@ -82,7 +91,20 @@ extension ModelContext {
         return d.fetchLimit.map { Array(all.prefix(Int($0))) } ?? all
     }
     public func deleteHistory<T: HistoryTransaction>(_ d: HistoryDescriptor<T>) throws {
+        for b in container.bridges { if let s = b.store as? any HistoryProviding, try s.forget(d) { return } }
         let gone = Set(try fetchHistory(d).compactMap { ($0 as? DefaultHistoryTransaction)?.transactionIdentifier })
         if !gone.isEmpty { try core._forget(gone) }
     }
+}
+/// A store of an app's own that knows what was done to it
+public protocol HistoryProviding {
+    associatedtype HistoryType: HistoryTransaction
+    static var historyType: HistoryType.Type { get }
+    func fetchHistory(_ descriptor: HistoryDescriptor<HistoryType>) throws -> [HistoryType]
+    func deleteHistory(_ descriptor: HistoryDescriptor<HistoryType>) throws
+}
+extension HistoryProviding {
+    public static var historyType: HistoryType.Type { HistoryType.self }
+    func history<T: HistoryTransaction>(of t: T.Type, _ d: HistoryDescriptor<T>) throws -> [T]? { try (d as? HistoryDescriptor<HistoryType>).flatMap { try fetchHistory($0) as? [T] } }
+    func forget<T: HistoryTransaction>(_ d: HistoryDescriptor<T>) throws -> Bool { guard let d = d as? HistoryDescriptor<HistoryType> else { return false }; try deleteHistory(d); return true }
 }

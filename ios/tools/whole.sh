@@ -18,7 +18,8 @@
 #
 # What each part wrote is in kova-out/whole/<part>.log. With --note, when all is well, the last line says how the tests of the
 # example do beside those of the last time it was given, in processor time, memory and the program's size: both programs run
-# the same tests at the same moment, three times each, so that whatever else the machine does weighs on both. That
+# the same tests at the same moment, three times each, so that whatever else the machine does weighs on both; and once more in
+# one process after the other, for the memory. That
 # goes to ios/tools/SPEED.md under NAME.
 #
 # What it and all that it starts make for themselves is in a folder of its own under TMPDIR (default: ~/.cache/blinkrun/tmp), which
@@ -169,16 +170,32 @@ speed() {
     for i in 1 2 3; do for who in last now; do
         one=$ios
         [ $who = last ] && one=$last/ios
-        BLINKRUN_NETWORK=off "$one" test "$last/example" --offline -j 4 --output "$out/speed/$who-$i" >"$out/speed-$who-$i.log" 2>&1 &
+        # The program itself says minutes where there are some; what the shell counts is exact.
+        (TIMEFORMAT='%U %S'; time BLINKRUN_NETWORK=off "$one" test "$last/example" --offline -j 4 --output "$out/speed/$who-$i" >"$out/speed-$who-$i.log" 2>&1) 2>"$out/speed-$who-$i.time" &
         pids+=($!)
     done; done
+    # Of several processes the most that one has goes up and down by a third, by which tests met in it. Of one alone it stays within 1 %.
+    for who in last now; do
+        one=$ios
+        [ $who = last ] && one=$last/ios
+        BLINKRUN_NETWORK=off "$one" test "$last/example" --offline -j 1 --output "$out/speed/$who-alone" >"$out/alone-$who.log" 2>&1 &
+        pids+=($!)
+    done
     for one in "${pids[@]}"; do wait "$one"; done
     # The least of three is the one that others disturbed least.
-    least() { grep -h 'of processor' "$out/speed-$1"-*.log | sed 's/^ *//; s/s of processor,//' | sort -n | awk -v n="$2" '{if (NR == 1 || $n < least) least = $n} END{print least}'; }
-    awk -v p="$(least last 1)" -v q="$(least now 1)" -v m="$(least last 2)" -v n="$(least now 2)" -v s="$(stat -c %s "$last/ios")" -v t="$(stat -c %s "$ios")" '
+    processor() { awk 'NF == 2 {n = $1 + $2; if (!least || n < least) least = n} END{printf "%.1f", least}' "$out/speed-$1"-*.time; }
+    memory() { sed -n 's/.*of processor, \([0-9]*\) MB at most.*/\1/p' "$out/alone-$1.log"; }
+    # How long every line of two projects takes to check, and what an app has of memory that nobody touches: the one that speed.sh has.
+    # Checking takes a quarter of a second, so it takes many runs until the least of them is the same each time.
+    env -u BLINKRUN_NETWORK python3 ios/tools/speed.py check --runs 15 --ios "$ios" --against "$last/ios" --json "$out/check.json" >"$out/rest.log" 2>&1
+    env -u BLINKRUN_NETWORK python3 ios/tools/speed.py idle --runs 3 --ios "$ios" --against "$last/ios" --json "$out/idle.json" >>"$out/rest.log" 2>&1
+    rest() { python3 -c 'import json, sys; print("%.3f" % min(json.load(open(sys.argv[1]))[sys.argv[2]][int(sys.argv[3])][sys.argv[4]]))' "$out/$1.json" "$@"; }
+    awk -v p="$(processor last)" -v q="$(processor now)" -v m="$(memory last)" -v n="$(memory now)" -v s="$(stat -c %s "$last/ios")" -v t="$(stat -c %s "$ios")" \
+        -v c="$(rest check 1 'processor s')" -v d="$(rest check 0 'processor s')" -v r="$(rest idle 1 'memory MB')" -v i="$(rest idle 0 'memory MB')" '
+        function by(new, old) { return old > 0 ? (new/old-1)*100 : 0 }
         BEGIN {
-            printf "%+.1f %% processor (%s s), %+.1f %% memory (%s MB), %+.1f %% size (%.1f MB)", (q/p-1)*100, q, (n/m-1)*100, n, (t/s-1)*100, t/1e6
-            print (q > p*1.05 || n > m*1.05 || t > s*1.05) ? " GROWN" : ""
+            printf "%+.1f %% processor (%s s), %+.1f %% memory (%s MB), %+.1f %% size (%.1f MB), %+.1f %% check (%s s), %+.1f %% at rest (%.0f MB)", by(q, p), q, by(n, m), n, by(t, s), t/1e6, by(d, c), d, by(i, r), i
+            print (q > p*1.05 || n > m*1.05 || t > s*1.05 || d > c*1.05 || i > r*1.05) ? " GROWN" : ""
         }'
     rm -rf "$last/example" "$out/speed"
     cp "$ios" "$last/ios"
@@ -296,15 +313,18 @@ if [ -n "$note" ] && [ $bad -eq 0 ]; then
 
 Written by `ios/tools/whole.sh --note`. Tests, time and memory are those of `ios/example`; what comes after them is measured against
 the program of the line above, both over the same tests at the same moment. Seconds of two lines don't compare: the machine does other work too.
+The memory against the line above is that of one process that runs all tests: of several it goes up and down by a third by itself.
+Check is the processor's time for every line of two projects, and at rest what an app has of memory that nobody touches (`speed.sh check idle`).
 
-| Date | What came in | Tests | Time | Memory of a process | Program | Against the line above |
-|---|---|---:|---:|---:|---:|---|
+| Date | What came in | Tests | Time | Memory of a process | Program | Check | At rest | Against the line above |
+|---|---|---:|---:|---:|---:|---:|---:|---|
 END
     awk -v date="$(date +%F\ %H:%M)" -v note="$note" -v size="$(stat -c %s "$out/../last/ios" 2>/dev/null)" -v than="$(words speed)" '
         / passed \(/ {tests = $1; time = $3; gsub(/[()]/, "", time)}
         /of processor/ {memory = $4 " MB"}
-        END {match(than, /[0-9.]+ MB\)( GROWN)?$/); program = substr(than, RSTART, RLENGTH); sub(/\).*/, "", program)
-            gsub(/ \([^)]*\)/, "", than); print "| " date " | " note " | " tests " | " time " | " memory " | " program " | " than " |"}' "$out/example.log" >>$table
+        function of(name,   at) {at = match(than, name " \\([^)]*\\)") ? substr(than, RSTART + length(name) + 2, RLENGTH - length(name) - 3) : ""; return at}
+        END {size = of("size"); check = of("check"); rest = of("at rest")
+            gsub(/ \([^)]*\)/, "", than); print "| " date " | " note " | " tests " | " time " | " memory " | " size " | " check " | " rest " | " than " |"}' "$out/example.log" >>$table
     tail -1 $table
 fi
 if [ $bad -ne 0 ]; then

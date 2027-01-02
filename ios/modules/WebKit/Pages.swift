@@ -303,7 +303,7 @@ public struct WebView: View {
             guard s.contentSize.height > 0, s.window != nil else { return false }
             let i = s.adjustedContentInset, b = s.bounds.size, far = CGPoint(x: max(-i.left, s.contentSize.width + i.right - b.width), y: max(-i.top, s.contentSize.height + i.bottom - b.height))
             var to = s.contentOffset
-            if let p = spot.point { to = CGPoint(x: p.x - i.left, y: p.y - i.top) }
+            if let p = spot.goal(from: CGPoint(x: to.x + i.left, y: to.y + i.top)) { to = CGPoint(x: p.x - i.left, y: p.y - i.top) }
             switch spot.edge { case .top?: to.y = -i.top; case .bottom?: to.y = far.y; case .leading?: to.x = -i.left; case .trailing?: to.x = far.x; default: break }
             s.setContentOffset(to, animated: animated)
             return true

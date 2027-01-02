@@ -6,10 +6,12 @@
     public private(set) var rootItems: [Item] = []
     private var kids: [Item: [Item]] = [:], ups: [Item: Item] = [:], open: Set<Item> = [], all: Set<Item> = []
     public init() {}
+    public init(_ other: Self) { self = other }
     private func walk(_ i: [Item], _ seen: Bool, _ out: inout [Item]) { for one in i { out.append(one); if let k = kids[one], !seen || open.contains(one) { walk(k, seen, &out) } } }
     /// Each before those under it
     public var items: [Item] { var out: [Item] = []; walk(rootItems, false, &out); return out }
     public var visibleItems: [Item] { var out: [Item] = []; walk(rootItems, true, &out); return out }
+    public var expandedItems: [Item] { items.filter(open.contains) }
     public func contains(_ i: Item) -> Bool { all.contains(i) }
     public func isExpanded(_ i: Item) -> Bool { open.contains(i) }
     public func isVisible(_ i: Item) -> Bool { guard contains(i) else { return false }; var at = i; while let u = ups[at] { if !open.contains(u) { return false }; at = u }; return true }

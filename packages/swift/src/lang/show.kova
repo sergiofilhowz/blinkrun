@@ -1,3 +1,5 @@
+import std::mem
+
 // The tree as text, for tests and for who looks for a mistake: `(Kind part part…)`.
 
 // What `a`, `b` and `c` of each kind are, a letter each: `n` a node, `a` a name, `l` a list of
@@ -99,7 +101,7 @@ pub fn (kind: Nk).parts_of() String {
     }
 }
 
-// The same for the record of a kind that has one.
+// The same for the record of a kind that has one. `TY_TYPES` are among the members already.
 pub fn (kind: Nk).record_of() String {
     match kind {
         Nk.TypeFunction => return "xn"
@@ -108,9 +110,9 @@ pub fn (kind: Nk).record_of() String {
         Nk.Accessor => return "axnn"
         Nk.Function, Nk.Init, Nk.Deinit, Nk.Macro => return "llnlxnnx"
         Nk.Subscript => return "llnlxnlx"
-        Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor => return "lllln"
-        Nk.Protocol => return "lllls"
-        Nk.Extension => return "lllln"
+        Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor => return "lllln-"
+        Nk.Protocol => return "lllls-"
+        Nk.Extension => return "lllln-"
         Nk.TypeAlias, Nk.Associated => return "lnll"
         Nk.PrecedenceGroup => return "ssax"
         Nk.Parameter => return "nnnx"
@@ -215,31 +217,84 @@ fn (p: Parser).show_part(out: mut String, kind: Nk, what: u8, value: u32) {
     }
 }
 
+pub struct Outline {
+    pub text: String,
+    pub left: usize,
+    // The names of the members that weren't read with their type
+    pub waiting: String,
+}
+
 // What the text `src` reads as, its bodies too; or what was wanted, and where.
 pub fn outline(src: String) String {
+    return outline_of(src, false).text
+}
+
+// The same, read as a library is if `late`: what a type has after all else, and most of that one by
+// one after that. With how many types had been left unread.
+pub fn outline_of(src: String, late: bool) Outline {
     var p: Parser = Parser.new(src.clone(), Atoms.new(), Config{ .. })
+    p.leaves = late
     let root: u32 = p->file()
     var i: usize = 0
+    var left: usize = 0
+    var waiting = ""
+    let whole: List<u32> = p->all_of(p.tree.at(root).a, u32(src.len()), mut waiting)
     for i < p.tree.len() && p.failure == null && p.failures.len() == 0 {
-        if p.tree.at(u32(i)).kind == Nk.Body {
-            p->body(u32(i))
-        }
+        let n: Node = p.tree.at(u32(i))
         i += 1
+        match n.kind {
+            Nk.Body => p->body(u32(i - 1))
+            Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Protocol, Nk.Extension => {
+                let list: u32 = p.tree.item(n.c, TY_MEMBERS)
+                if list >= UNREAD {
+                    let from: u32 = list & ~(UNREAD | OPERATED)
+                    let types: u32 = p.tree.item(n.c, TY_TYPES)
+                    let few: bool = n.kind != Nk.Protocol
+                    let read: u32 = p->members_left(from, n.end - 1, types, few)
+                    let all: List<u32> = p->all_of(read, n.end - 1, mut waiting)
+                    p.tree.lists[usize(n.c) + 1 + TY_MEMBERS] = p.tree->list(all)
+                    left += 1
+                }
+            }
+            _ => {}
+        }
     }
     var bad: ?Failure = p.failure.clone()
     if p.failures.len() > 0 {
         bad = p.failures[0].clone()
     }
     if bad != null {
-        return "${bad.at}: ${bad.said()}"
+        return Outline{ text: "${bad.at}: ${bad.said()}", left: left, waiting: own waiting }
     }
-    let list: u32 = p.tree.at(root).a
     var out = ""
-    for k in 0..<p.tree.count(list) {
+    for k, one in whole {
         if k > 0 {
             out->append("\n")
         }
-        out->append(p.show(p.tree.item(list, k)))
+        out->append(p.show(one))
     }
-    return out
+    return Outline{ text: own out, left: left, waiting: own waiting }
+}
+
+// What a list has and what was left unread beside it, in their order; the names of these go to
+// `waiting`.
+fn (p: mut Parser)->all_of(list: u32, end: u32, waiting: mut String) List<u32> {
+    let places: List<u32> = mem::replace(mut p.left, List<u32>.new())
+    var all = List<u32>.new()
+    var k: usize = 0
+    for one in p.tree.items(list).clone() {
+        for k < places.len() && places[k + 1] < p.tree.at(one).at {
+            all->push(p->member_left(places[k + 1], end))
+            k += 2
+        }
+        all->push(one)
+    }
+    for k < places.len() {
+        all->push(p->member_left(places[k + 1], end))
+        k += 2
+    }
+    for place in 0..<(places.len() / 2) {
+        waiting->append("${p.atoms.name(places[place * 2])} ")
+    }
+    return all
 }

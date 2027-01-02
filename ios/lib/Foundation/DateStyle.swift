@@ -44,12 +44,12 @@ extension Date {
         private static func letters(_ f: [Int: String]) -> String { f.sorted { $0.key < $1.key }.map { $0.value }.joined() }
         /// Both ends of a time in one text.
         func between(_ a: Date, _ b: Date) -> String { locale.held.dated(calendar.identifier).between(FormatStyle.letters(all)).text(a, b, used, locale) }
-        private var pattern: DatePattern {
+        var pattern: DatePattern {
             // An hour alone that says no half of the day is only its number.
             if fields.count == 1, fields[9] == "J" { var p = DatePattern(locale.held.dated(calendar.identifier).pattern("J", exact: true)); p.pieces = p.pieces.filter { if case .field = $0 { return true }; return false }; return p }
             return DatePattern.held(locale.held.dated(calendar.identifier).pattern(FormatStyle.letters(all), exact: true))
         }
-        private var used: Calendar {
+        var used: Calendar {
             var c = calendar
             let (first, least) = (c.firstWeekday, c.minimumDaysInFirstWeek)
             (c.timeZone, c.locale) = (timeZone, locale)
@@ -276,14 +276,16 @@ extension Date {
         public enum TimeZoneSeparator: String, Codable, Sendable { case omitted = "", colon = ":" }
         public enum DateTimeSeparator: String, Codable, Sendable { case space = " ", standard = "'T'" }
         public var dateSeparator: DateSeparator, dateTimeSeparator: DateTimeSeparator, timeSeparator = TimeSeparator.colon, timeZoneSeparator = TimeZoneSeparator.omitted, includingFractionalSeconds = false, timeZone: TimeZone
-        private var said: UInt = 0
+        /// What of a date was asked for, in the order that an archive has: the year, the month, the week, the day, the time and the zone
+        private var fields: UInt = 0
+        private static let all: [ISO8601DateFormatter.Options] = [.withYear, .withMonth, .withWeekOfYear, .withDay, .withTime, .withTimeZone]
         public init(dateSeparator: DateSeparator = .dash, dateTimeSeparator: DateTimeSeparator = .standard, timeZone: TimeZone = .gmt) { (self.dateSeparator, self.dateTimeSeparator, self.timeZone) = (dateSeparator, dateTimeSeparator, timeZone) }
         public init(dateSeparator: DateSeparator = .dash, dateTimeSeparator: DateTimeSeparator = .standard, timeSeparator: TimeSeparator = .colon, timeZoneSeparator: TimeZoneSeparator = .omitted, includingFractionalSeconds: Bool = false, timeZone: TimeZone = .gmt) {
             self.init(dateSeparator: dateSeparator, dateTimeSeparator: dateTimeSeparator, timeZone: timeZone)
             (self.timeSeparator, self.timeZoneSeparator, self.includingFractionalSeconds) = (timeSeparator, timeZoneSeparator, includingFractionalSeconds)
         }
         private func with(_ f: (inout Self) -> Void) -> Self { var s = self; f(&s); return s }
-        private func adding(_ o: ISO8601DateFormatter.Options) -> Self { with { $0.said |= o.rawValue } }
+        private func adding(_ o: ISO8601DateFormatter.Options) -> Self { with { $0.fields |= 1 << UInt(Self.all.firstIndex(of: o)!) } }
         public func year() -> Self { adding(.withYear) }
         public func month() -> Self { adding(.withMonth) }
         public func day() -> Self { adding(.withDay) }
@@ -294,8 +296,8 @@ extension Date {
         public func dateTimeSeparator(_ s: DateTimeSeparator) -> Self { with { $0.dateTimeSeparator = s } }
         public func timeSeparator(_ s: TimeSeparator) -> Self { with { $0.timeSeparator = s } }
         public func timeZoneSeparator(_ s: TimeZoneSeparator) -> Self { with { $0.timeZoneSeparator = s } }
-        private var options: ISO8601DateFormatter.Options {
-            var o = said == 0 ? [.withYear, .withMonth, .withDay, .withTime, .withTimeZone] : ISO8601DateFormatter.Options(rawValue: said)
+        var options: ISO8601DateFormatter.Options {
+            var o = ISO8601DateFormatter.Options(fields == 0 ? [.withYear, .withMonth, .withDay, .withTime, .withTimeZone] : Self.all.enumerated().filter { fields >> UInt($0.offset) & 1 != 0 }.map(\.element))
             if dateSeparator == .dash { o.insert(.withDashSeparatorInDate) }
             if timeSeparator == .colon { o.insert(.withColonSeparatorInTime) }
             if timeZoneSeparator == .colon { o.insert(.withColonSeparatorInTimeZone) }
@@ -312,20 +314,26 @@ extension Date {
     public struct HTTPFormatStyle: ParseableFormatStyle, Foundation.ParseStrategy, Sendable {
         public init() {}
         private static let pattern = DatePattern("EEE, dd MMM yyyy HH:mm:ss 'GMT'")
-        private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+        static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
         private var calendar: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = .gmt; return c }
         public func format(_ d: Date) -> String { HTTPFormatStyle.pattern.text(d, calendar, Locale(identifier: "en_US_POSIX")) }
         public var parseStrategy: Self { self }
         public func parse(_ s: String) throws -> Date { guard let (_, d) = start(s) else { throw unformatted(s, format(.now)) }; return d }
         /// The name of the day may be missing or that of another, and nothing else. A 31 February is 3 March, and a leap second the one before.
         func start(_ s: String) -> (end: Int, value: Date)? {
+            guard var (end, c) = HTTPFormatStyle.parts(s) else { return nil }
+            c.weekday = nil
+            return calendar.date(from: c).map { (end, $0) }
+        }
+        /// As they stand there: that there is such a day nobody asks.
+        static func parts(_ s: String) -> (end: Int, value: DateComponents)? {
             let u = Array(s.utf8.prefix(29)), from = u.count > 3 && u[3] == 44 ? 5 : 0
             guard u.count >= from + 24, zip(from..., "00 MMM 0000 00:00:00 GMT".utf8).allSatisfy({ i, want in want == 48 ? u[i] >= 48 && u[i] <= 57 : want == 77 || u[i] == want }) else { return nil }
             func number(_ at: Int, _ count: Int = 2) -> Int { u[(from + at)...].prefix(count).reduce(0) { $0 * 10 + Int($1) - 48 } }
             func name(_ at: Int) -> String { String(decoding: u[at..<at + 3], as: UTF8.self) }
             let day = number(0), hour = number(12), minute = number(15), second = number(18)
-            guard let month = HTTPFormatStyle.months.firstIndex(of: name(from + 3)), from == 0 || u[4] == 32 && HTTPFormatStyle.days.contains(name(0)), 1...31 ~= day, hour < 24, minute < 60, second <= 60 else { return nil }
-            return calendar.date(from: DateComponents(year: number(7, 4), month: month + 1, day: day, hour: hour, minute: minute, second: min(second, 59))).map { (from + 24, $0) }
+            guard let month = HTTPFormatStyle.months.firstIndex(of: name(from + 3)), from == 0 || u[4] == 32 && HTTPFormatStyle.days.contains(name(0)), hour < 24, minute < 60, second <= 60 else { return nil }
+            return (from + 24, DateComponents(year: number(7, 4), month: month + 1, day: day, hour: hour, minute: minute, second: min(second, 59), weekday: from == 0 ? nil : HTTPFormatStyle.days.firstIndex(of: name(0))! + 1))
         }
     }
 }
@@ -403,26 +411,30 @@ extension Date {
         public init(allowedFields: Set<Field> = Set(Field.allCases), presentation: Presentation = .numeric, unitsStyle: UnitsStyle = .wide, locale: Locale = .autoupdatingCurrent, calendar: Calendar = .autoupdatingCurrent, capitalizationContext: FormatStyleCapitalizationContext = .unknown) { (self.allowedFields, self.presentation, self.unitsStyle, self.locale, self.calendar, self.capitalizationContext) = (allowedFields, presentation, unitsStyle, locale, calendar, capitalizationContext) }
         public func locale(_ l: Locale) -> Self { var s = self; s.locale = l; return s }
         public func format(_ d: Date) -> String { format(d, from: .now) }
-        func format(_ date: Date, from now: Date) -> String {
-            let d = now + (date.timeIntervalSinceReferenceDate - now.timeIntervalSinceReferenceDate).rounded()
-            let all: [(Field, Calendar.Component, Int)] = [(.year, .year, 0), (.month, .month, 12), (.week, .weekOfMonth, 5), (.day, .day, 7), (.hour, .hour, 24), (.minute, .minute, 60), (.second, .second, 60)], kept = all.filter { allowedFields.contains($0.0) }
-            if kept.isEmpty { return "" }
+        private var kept: [(Field, Calendar.Component, Int)] { let all: [(Field, Calendar.Component, Int)] = [(.year, .year, 0), (.month, .month, 12), (.week, .weekOfMonth, 5), (.day, .day, 7), (.hour, .hour, 24), (.minute, .minute, 60), (.second, .second, 60)]; return all.filter { allowedFields.contains($0.0) } }
+        /// How many of which unit it is from one to the other.
+        func far(_ date: Date, from now: Date) -> (n: Int, unit: Field)? {
+            let d = now + (date.timeIntervalSinceReferenceDate - now.timeIntervalSinceReferenceDate).rounded(), kept = kept
+            if kept.isEmpty { return nil }
             var (n, unit) = (0, kept.count - 1)
             func far(_ from: Date, _ to: Date) -> [Int] { let c = calendar.dateComponents(Set(kept.map { $0.1 }), from: from, to: to); return kept.map { c.value(for: $0.1) ?? 0 } }
             var parts = far(now, d)
-            if let i = parts.firstIndex(where: { $0 != 0 }) {
-                (n, unit) = (parts[i], i)
-                if kept[i].0.rawValue <= 3, let own = calendar.dateInterval(of: kept[i].1, for: now) {
-                    // Days and what is longer are counted from where the one of now starts, or ends: what is 14 hours ahead may be tomorrow.
-                    parts = far(d > now ? own.start : own.end - 1, date)
-                    if let k = parts.firstIndex(where: { $0 != 0 }) { (n, unit) = (parts[k], k) }
-                } else if i + 1 < kept.count, abs(parts[i + 1]) * 2 >= kept[i + 1].2 {
-                    // The rest is rounded to the nearest, and as many as the next one has are one of it.
-                    n += n < 0 ? -1 : 1
-                    if i > 0, abs(n) == kept[i].2 { (n, unit) = (n < 0 ? -1 : 1, i - 1) }
-                }
+            let i = parts.firstIndex { $0 != 0 } ?? unit, all = Int(abs(d.timeIntervalSinceReferenceDate - now.timeIntervalSinceReferenceDate)), size = [.hour: 3600, .minute: 60][kept[i].0] ?? 0
+            (n, unit) = (parts[i], i)
+            if size == 0, kept[i].0 != .second, let own = calendar.dateInterval(of: kept[i].1, for: now) {
+                // Days and what is longer are counted from where the one of now starts, or ends: what is 14 hours ahead may be tomorrow.
+                parts = far(d > now ? own.start : own.end - 1, date)
+                if let k = parts.firstIndex(where: { $0 != 0 }) { (n, unit) = (parts[k], k) }
+            } else if size > 0, all % size * 2 >= size {
+                // The rest is rounded to the nearest, also where what it is made of isn't allowed, and as many as the next one has are one of it.
+                n += d < now ? -1 : 1
+                if i > 0, kept[i - 1].0.rawValue == kept[i].0.rawValue - 1, abs(n) == kept[i].2 { (n, unit) = (n < 0 ? -1 : 1, i - 1) }
             }
-            let s = RelativeText.text(Double(n), ["year", "month", "week", "day", "hour", "minute", "second"][kept[unit].0.rawValue], named: presentation.named, ["w", "w", "s", "n"][unitsStyle.how], locale.held, back: n < 0, words: unitsStyle.how == 1)
+            return (n, kept[unit].0)
+        }
+        func format(_ date: Date, from now: Date) -> String {
+            guard let (n, unit) = far(date, from: now) else { return "" }
+            let s = RelativeText.text(Double(n), ["year", "month", "week", "day", "hour", "minute", "second"][unit.rawValue], named: presentation.named, ["w", "w", "s", "n"][unitsStyle.how], locale.held, back: n < 0, words: unitsStyle.how == 1)
             return capitalizationContext.apply(s)
         }
     }
@@ -434,7 +446,7 @@ extension Date {
         public typealias Presentation = RelativeFormatStyle.Presentation
         public typealias UnitsStyle = RelativeFormatStyle.UnitsStyle
         public var anchor: Date
-        private var style: RelativeFormatStyle
+        fileprivate(set) var style: RelativeFormatStyle
         public init(anchor: Date, allowedFields: Set<Field> = Set(Field.allCases), presentation: Presentation = .numeric, unitsStyle: UnitsStyle = .wide, locale: Locale = .autoupdatingCurrent, calendar: Calendar = .autoupdatingCurrent, capitalizationContext: FormatStyleCapitalizationContext = .unknown) {
             self.anchor = anchor
             style = RelativeFormatStyle(allowedFields: allowedFields, presentation: presentation, unitsStyle: unitsStyle, locale: locale, calendar: calendar, capitalizationContext: capitalizationContext)
@@ -446,7 +458,9 @@ extension Date {
         public var capitalizationContext: FormatStyleCapitalizationContext { get { style.capitalizationContext } set { style.capitalizationContext = newValue } }
         public var allowedFields: Set<Field> { get { style.allowedFields } set { style.allowedFields = newValue } }
         public func locale(_ l: Locale) -> Self { var s = self; s.locale = l; return s }
-        public func format(_ d: Date) -> String { style.format(anchor, from: d) }
+        /// So many whole seconds from the anchor
+        func whole(_ d: Date) -> Date { anchor + (d.timeIntervalSinceReferenceDate - anchor.timeIntervalSinceReferenceDate).rounded() }
+        public func format(_ d: Date) -> String { style.format(anchor, from: whole(d)) }
     }
 }
 extension FormatStyle where Self == Date.RelativeFormatStyle { public static func relative(presentation: Date.RelativeFormatStyle.Presentation, unitsStyle: Date.RelativeFormatStyle.UnitsStyle = .wide) -> Self { Self(presentation: presentation, unitsStyle: unitsStyle) } }

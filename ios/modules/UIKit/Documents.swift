@@ -5,23 +5,28 @@ import Foundation
 // Texts with looks out of files and back: HTML, RTF and plain words.
 
 extension NSAttributedString {
-    @_foreign("NSAttributedStringDocumentType") public nonisolated struct DocumentType: RawRepresentable, Hashable, Sendable {
+    @_foreign("NSAttributedStringDocumentType") public nonisolated struct DocumentType: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
+        public init(_ rawValue: String) { self.rawValue = rawValue }
         public static let plain = Self(rawValue: "NSPlainText"), rtf = Self(rawValue: "NSRTF"), rtfd = Self(rawValue: "NSRTFD"), html = Self(rawValue: "NSHTML")
     }
-    @_foreign("NSAttributedStringDocumentAttributeKey") public nonisolated struct DocumentAttributeKey: RawRepresentable, Hashable, Sendable {
+    @_foreign("NSAttributedStringDocumentAttributeKey") public nonisolated struct DocumentAttributeKey: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
+        public init(_ rawValue: String) { self.rawValue = rawValue }
+        public static let cocoaVersionDocumentAttribute = Self(rawValue: "CocoaRTFVersion"), defaultFontExcluded = Self(rawValue: "NoDefaultFonts")
         public static let documentType = Self(rawValue: "DocumentType"), characterEncoding = Self(rawValue: "CharacterEncoding"), defaultAttributes = Self(rawValue: "DefaultAttributes"), paperSize = Self(rawValue: "PaperSize"), paperMargin = Self(rawValue: "PaperMargin")
         public static let viewSize = Self(rawValue: "ViewSize"), viewZoom = Self(rawValue: "ViewZoom"), viewMode = Self(rawValue: "ViewMode"), readOnly = Self(rawValue: "ReadOnly"), backgroundColor = Self(rawValue: "BackgroundColor"), hyphenationFactor = Self(rawValue: "HyphenationFactor")
         public static let defaultTabInterval = Self(rawValue: "DefaultTabInterval"), textLayoutSections = Self(rawValue: "NSTextLayoutSectionsAttribute"), textScaling = Self(rawValue: "TextScaling"), sourceTextScaling = Self(rawValue: "SourceTextScaling"), defaultAttributesSource = Self(rawValue: "DefaultAttributesSource")
     }
-    @_foreign("NSAttributedStringDocumentReadingOptionKey") public nonisolated struct DocumentReadingOptionKey: RawRepresentable, Hashable, Sendable {
+    @_foreign("NSAttributedStringDocumentReadingOptionKey") public nonisolated struct DocumentReadingOptionKey: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let documentType = Self(rawValue: "DocumentType"), characterEncoding = Self(rawValue: "CharacterEncoding"), defaultAttributes = Self(rawValue: "DefaultAttributes"), targetTextScaling = Self(rawValue: "TargetTextScaling"), sourceTextScaling = Self(rawValue: "SourceTextScaling")
+        public init(_ rawValue: String) { self.rawValue = rawValue }
         static let baseURL = Self(rawValue: "BaseURL")
+        public static let textKit1ListMarkerFormatDocumentOption = Self(rawValue: "TextKit1ListMarkerFormat")
     }
     public nonisolated convenience init(data d: Data, options o: [DocumentReadingOptionKey: Any] = [:], documentAttributes known: AutoreleasingUnsafeMutablePointer<NSDictionary?>?) throws {
         let (t, a) = try Documents.read(d, o)
@@ -104,20 +109,25 @@ nonisolated enum Documents {
 
 /// A page with a class for each look that a paragraph or some words have.
 nonisolated struct HtmlWriter {
-    private var paragraphs: [String] = [], spans: [String] = [], lists: [String] = []
+    private var paragraphs: [String] = [], spans: [String] = [], lists: [String] = [], tables: [String] = [], cells: [String] = []
     private(set) var page = ""
 
     init(_ t: NSAttributedString) {
         let s = t.string as NSString
-        var body = "", at = 0, open: [NSTextList] = []
+        var body = "", at = 0, open: [NSTextList] = [], inside: [NSTextTableBlock] = []
         while at < s.length {
             let r = s.paragraphRange(for: NSRange(location: at, length: 0))
             at = NSMaxRange(r)
-            let inside = NSRange(location: r.location, length: r.length - (s.substring(with: r).hasSuffix("\n") ? 1 : 0))
+            let words = NSRange(location: r.location, length: r.length - (s.substring(with: r).hasSuffix("\n") ? 1 : 0))
             let style = t.attribute(.paragraphStyle, at: r.location, effectiveRange: nil) as? NSParagraphStyle ?? .default
             // A paragraph has the font of its largest letters.
             var font: UIFont?
             t.enumerateAttribute(.font, in: r, options: []) { f, _, _ in if let f = f as? UIFont, f.pointSize > font?.pointSize ?? 0 { font = f } }
+            // So do cells, rows and tables.
+            if inside != style.cells {
+                while let l = open.popLast() { body += l.isOrdered ? "</ol>\n" : "</ul>\n" }
+                body += turn(&inside, style.cells)
+            }
             // Lists that this paragraph isn't in end before it, and those that it is in begin.
             var same = 0
             while same < open.count, same < style.textLists.count, open[same] == style.textLists[same] { same += 1 }
@@ -127,11 +137,15 @@ nonisolated struct HtmlWriter {
             var inks: [UIColor?] = []
             t.enumerateAttribute(.foregroundColor, in: r, options: []) { c, _, _ in let c = c as? UIColor; if !inks.contains(c) { inks.append(c) } }
             let ink = inks.count == 1 ? inks[0] : nil, f = font ?? Self.plain
-            let tag = open.isEmpty ? "p" : "li", name = Self.place(&paragraphs, Self.rule(style, font, isItem: !open.isEmpty) + (ink.map { "; color: \(Self.color($0))" } ?? "") + (inside.length == 0 ? "; min-height: \(Self.n(f.lineHeight + f.leading, 1))px" : ""), tag)
+            // So is that of an edge which isn't drawn.
+            var edges: [UIColor?] = []
+            t.enumerateAttributes(in: r, options: []) { a, _, _ in let c = (a[.strokeWidth] as? NSNumber)?.doubleValue ?? 0 == 0 ? a[.strokeColor] as? UIColor : nil; if !edges.contains(c) { edges.append(c) } }
+            let edge = edges.count == 1 ? edges[0].map { "; -webkit-text-stroke: \(Self.color($0))" } ?? "" : ""
+            let tag = open.isEmpty ? "p" : "li", name = Self.place(&paragraphs, Self.rule(style, font, isItem: !open.isEmpty) + (ink.map { "; color: \(Self.color($0))" } ?? "") + edge + (words.length == 0 ? "; min-height: \(Self.n(f.lineHeight + f.leading, 1))px" : ""), tag)
             body += "<\(tag) class=\"\(name)\">"
-            if inside.length == 0 { body += "<span class=\"\(Self.place(&spans, Self.rule([.font: font ?? Self.plain]), "span"))\"></span><br>" }
-            t.enumerateAttributes(in: inside, options: []) { a, r, _ in
-                let words = s.substring(with: r), one = "<span class=\"\(Self.place(&spans, Self.rule(a, of: ink), "span"))\">\(Self.plain(words, isLast: NSMaxRange(r) == NSMaxRange(inside)))</span>"
+            if words.length == 0 { body += "<span class=\"\(Self.place(&spans, Self.rule([.font: font ?? Self.plain]), "span"))\"></span><br>" }
+            t.enumerateAttributes(in: words, options: []) { a, r, _ in
+                let one = "<span class=\"\(Self.place(&spans, Self.rule(a, of: ink), "span"))\">\(Self.plain(s.substring(with: r), isLast: NSMaxRange(r) == NSMaxRange(words)))</span>"
                 guard let to = (a[.link] as? URL)?.absoluteString ?? a[.link] as? String else { body += one; return }
                 // A link is in what comes before it.
                 let end = "</span>", isIn = body.hasSuffix(end)
@@ -141,6 +155,7 @@ nonisolated struct HtmlWriter {
             body += "</\(tag)>\n"
         }
         while let l = open.popLast() { body += l.isOrdered ? "</ol>\n" : "</ul>\n" }
+        body += turn(&inside, [])
         page = """
         <!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd">
         <html>
@@ -150,7 +165,7 @@ nonisolated struct HtmlWriter {
         <title></title>
         <meta name="Generator" content="Cocoa HTML Writer">
         <style type="text/css">
-        \((paragraphs.filter { $0.hasPrefix("p") } + paragraphs.filter { !$0.hasPrefix("p") } + spans + lists).map { $0 + "}\n" }.joined())</style>
+        \((paragraphs.filter { $0.hasPrefix("p") } + paragraphs.filter { !$0.hasPrefix("p") } + spans + lists + tables + cells).map { $0 + "}\n" }.joined())</style>
         </head>
         <body>
         \(body)</body>
@@ -158,11 +173,38 @@ nonisolated struct HtmlWriter {
 
         """
     }
+    /// What ends and begins between two paragraphs that are in other cells.
+    private mutating func turn(_ from: inout [NSTextTableBlock], _ to: [NSTextTableBlock]) -> String {
+        var same = 0, out = ""
+        while same < from.count, same < to.count, from[same] === to[same] { same += 1 }
+        while from.count > same {
+            let old = from.removeLast(), next = from.count == same && to.count > same && to[same].table === old.table ? to[same] : nil
+            out += "</td>\n" + (next == nil ? "</tr>\n</tbody>\n</table>\n" : next!.row == old.row ? "" : "</tr>\n<tr>\n")
+            if let next { out += begin(next); from.append(next); break }
+        }
+        for c in to[from.count...] {
+            let look = Self.edges(c.table.frame)
+            out += "<table cellspacing=\"0\" cellpadding=\"0\"" + (look.isEmpty ? "" : " class=\"\(Self.place(&tables, look, "table"))\"") + ">\n<tbody>\n<tr>\n" + begin(c)
+            from.append(c)
+        }
+        return out
+    }
+    private mutating func begin(_ c: NSTextTableBlock) -> String {
+        let f = c.frame, more = c.contentWidth > 0 ? "width: \(Self.n((c.contentWidth * 10).rounded(.down) / 10, 1))px; " : ""
+        let look = more + (f.ground.map { "background-color: \(Self.color($0, "background-color")); " } ?? "") + "margin: \(Self.sides(f.margin)); " + (Self.edges(f).isEmpty ? "" : Self.edges(f) + "; ") + "padding: \(Self.sides(f.padding))"
+        let spans = (c.columns > 1 ? "colspan=\"\(c.columns)\" " : "") + (c.rows > 1 ? "rowspan=\"\(c.rows)\" " : "")
+        return "<td \(spans)valign=\"\(c.verticalAlignment == .top ? "top" : c.verticalAlignment == .middle ? "middle" : "bottom")\" class=\"\(Self.place(&cells, look, "td"))\">\n"
+    }
+    private static func sides(_ all: [CGFloat]) -> String { all.map { "\(n($0, 1))px" }.joined(separator: " ") }
+    private static func edges(_ f: TableFrame) -> String {
+        guard f.border.contains(where: { $0 > 0 }) else { return "" }
+        return "border-style: solid; border-width: \(sides(f.border)); border-color: " + f.inks.map { color($0 ?? .black) }.joined(separator: " ")
+    }
     static let plain = UIFont(name: "Helvetica", size: 12)!
     private static func n(_ x: CGFloat, _ digits: Int) -> String { String(format: "%.\(digits)f", x) }
     /// The class of a look, which is a new one if nothing had it yet.
     private static func place(_ all: inout [String], _ rule: String, _ tag: String) -> String {
-        let letter = tag == "span" ? "s" : tag
+        let letter = tag == "span" ? "s" : tag == "table" ? "t" : tag
         if let i = all.firstIndex(where: { $0.hasPrefix(tag + ".") && $0.hasSuffix(" {" + rule) }) { return "\(letter)\(i + 1)" }
         all.append("\(tag).\(letter)\(all.count + 1) {\(rule)")
         return "\(letter)\(all.count)"
@@ -203,11 +245,12 @@ nonisolated struct HtmlWriter {
     }
     private static func rule(_ a: [NSAttributedString.Key: Any], of over: UIColor? = nil) -> String {
         let f = a[.font] as? UIFont ?? plain, signs = f.fontDescriptor.symbolicTraits
-        var s = "font-family: '\(f.fontName.hasPrefix(".") ? f.fontName : f.familyName)'; font-weight: \(signs.contains(.traitBold) ? "bold" : "normal"); font-style: \(signs.contains(.traitItalic) ? "italic" : "normal"); font-size: \(n(f.pointSize, 2))px"
+        // A family stands for its usual letters, and others have the name of their own.
+        var s = "font-family: '\(f.fontName.hasPrefix(".") || signs.contains(.traitBold) || signs.contains(.traitItalic) ? f.fontName : f.familyName)'; font-weight: \(signs.contains(.traitBold) ? "bold" : "normal"); font-style: \(signs.contains(.traitItalic) ? "italic" : "normal"); font-size: \(n(f.pointSize, 2))px"
         let under = (a[.underlineStyle] as? NSNumber)?.intValue ?? 0, struck = (a[.strikethroughStyle] as? NSNumber)?.intValue ?? 0
         if under != 0 || struck != 0 { s += "; text-decoration:" + (under != 0 ? " underline" : "") + (struck != 0 ? " line-through" : "") + " " }
         if let lift = (a[.baselineOffset] as? NSNumber)?.doubleValue, lift != 0 { s += "; vertical-align: \(n(lift, 1))px" }
-        if let k = (a[.kern] as? NSNumber)?.doubleValue, k != 0 { s += "; letter-spacing: \(n(k, 1))px" }
+        if let k = (a[.kern] as? NSNumber)?.doubleValue { s += k == 0 ? "; font-kerning: none" : "; letter-spacing: \(n(k, 1))px" }
         // Letters of which only the edge is drawn have nothing in them.
         let edge = (a[.strokeWidth] as? NSNumber)?.doubleValue ?? 0, c = a[.foregroundColor] as? UIColor
         if edge > 0 { s += "; color: rgba(0, 0, 0, 0)" } else if let c, c != over { s += "; color: \(color(c))" }

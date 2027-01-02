@@ -28,7 +28,7 @@ fn (r: mut Runner)->find_exports(type: u32) List<Export> {
     var all = List<Export>.new()
     let module: u32 = r.m.w->module_named("JavaScriptCore")
     let atom: u32 = r.m.w.p.atoms->intern("JSExport".bytes())
-    let root: u32 = r.m.w.global_named(module, atom)
+    let root: u32 = r.m.w->global_named(module, atom)
     if type == 0 || root == 0 || !r.m.is_class(type) {
         return all
     }

@@ -1,4 +1,5 @@
 import RoomPlan
+import Charts
 import Spatial
 import XCTest
 
@@ -33,4 +34,11 @@ import XCTest
         XCTAssertEqual(t.inverse.map { p.applying(t).applying($0).isApproximatelyEqual(to: p) }, true)
     }
     func testASimulatorMeasuresNoRoom() { XCTAssertFalse(RoomCaptureSession.isSupported) }
+    func testFromWhereAChartWithDepthIsSeen() {
+        var p = Chart3DPose(azimuth: .degrees(30), inclination: .degrees(10))
+        p.azimuth = Angle2D(degrees: 45)
+        XCTAssertEqual(p.azimuth.degrees, 45, accuracy: 1e-9)
+        XCTAssertEqual(p, Chart3DPose(azimuth: .degrees(45), inclination: .degrees(10)))
+        XCTAssertNotEqual(Chart3DPose.front, .back)
+    }
 }

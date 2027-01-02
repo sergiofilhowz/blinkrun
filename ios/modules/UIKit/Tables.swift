@@ -2,31 +2,7 @@ import CoreGraphics
 @_spi(Modules) import CoreText
 @_spi(Modules) import QuartzCore
 
-// Tables in a text: every cell has paragraphs of its own, whose style says which cell it is. No app makes them by hand, they come of pages and files.
-
-/// What a table or a cell keeps free around what is in it, and how that looks: at its top, right, bottom and left.
-nonisolated struct TableFrame {
-    var margin: [CGFloat] = [0, 0, 0, 0], border: [CGFloat] = [0, 0, 0, 0], padding: [CGFloat] = [0, 0, 0, 0]
-    var inks = [CGColor](repeating: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1), count: 4), ground: CGColor?
-    /// All three are a whole number of points together: the margin has what is added.
-    func side(_ i: Int) -> CGFloat { (margin[i] + border[i] + padding[i]).rounded(.up) }
-}
-nonisolated final class TextTable: @unchecked Sendable {
-    let frame: TableFrame, collapses: Bool
-    init(_ f: TableFrame, collapses c: Bool) { (frame, collapses) = (f, c) }
-}
-nonisolated final class TextCell: Hashable, @unchecked Sendable {
-    enum Lies { case top, middle, bottom }
-    let table: TextTable, row: Int, rows: Int, column: Int, columns: Int, width: CGFloat, frame: TableFrame, lies: Lies
-    init(_ t: TextTable, row: Int, rows: Int = 1, column: Int, columns: Int = 1, width w: CGFloat, frame f: TableFrame, lies l: Lies = .middle) {
-        (table, self.row, self.rows, self.column, self.columns, width, frame, lies) = (t, row, rows, column, columns, w, f, l)
-    }
-    static func == (a: TextCell, b: TextCell) -> Bool { a === b }
-    func hash(into h: inout Hasher) { h.combine(ObjectIdentifier(self)) }
-    /// Cells whose borders are one have the one at their right and the one under them from their neighbour.
-    func side(_ i: Int) -> CGFloat { table.collapses ? frame.padding[i] + (i == 0 || i == 3 ? frame.border[i] : 0) : frame.side(i) }
-    var sides: CGFloat { side(1) + side(3) }
-}
+// How tables in a text are laid out: every cell has paragraphs of its own, whose style says which cell it is.
 
 /// Lays out a text that has tables: what is between them as any other, and each cell as a text of its own.
 @MainActor struct Tabling {
@@ -34,7 +10,7 @@ nonisolated final class TextCell: Hashable, @unchecked Sendable {
     struct Part { var at: Int, lines: TextLines, x: CGFloat, top: CGFloat, room: CGFloat? }
     /// How low some paragraphs go: their last line, what comes after that, and all of it.
     struct Below { var words: CGFloat, next: CGFloat, all: CGFloat }
-    private struct Paragraph { let range: Range<Int>, cells: [TextCell] }
+    private struct Paragraph { let range: Range<Int>, cells: [NSTextTableBlock] }
 
     private let text: NSAttributedString, paragraphs: [Paragraph], lay: (NSRange, CGFloat, Int) -> TextLines, isOlder: Bool, pad: CGFloat
     private(set) var parts: [Part] = [], boxes: [TextLines.Box] = []
@@ -82,7 +58,7 @@ nonisolated final class TextCell: Hashable, @unchecked Sendable {
             let table = paragraphs[at].cells[deep].table
             while end < all.upperBound, paragraphs[end].cells.count > deep, paragraphs[end].cells[deep].table === table { end += 1 }
             y = self.table(at..<end, deep, x, width, y.all)
-            // The older layout goes on right under the last words, whatever the table has there.
+            // The older layout goes on right under the words of the last cell, whatever the table has there.
             if isOlder, end < all.upperBound, paragraphs[end].cells.count <= deep { y.next = y.words }
             at = end
         }
@@ -91,61 +67,86 @@ nonisolated final class TextCell: Hashable, @unchecked Sendable {
     /// A text without tables. What ends in a line break has no empty line there, if more comes.
     private mutating func add(_ r: Range<Int>, _ x: CGFloat, _ width: CGFloat, _ top: CGFloat, inCell: Bool, isLast: Bool) -> (words: CGFloat, next: CGFloat) {
         if isLimited, left <= 0 { isCut = true; return (top, top) }
-        var one = lay(NSRange(r), inCell ? max(1, width) : width, left)
+        var one = lay(NSRange(r), inCell ? max(0.001, width) : width, left)
         if !isLast, let last = one.lines.last, last.range.isEmpty, one.lines.count > 1 { one.keep(0..<one.lines.count - 1) }
         left -= one.lines.count
         if one.truncated { isCut = true }
-        parts.append(Part(at: r.lowerBound, lines: one, x: x, top: top, room: inCell ? max(1, width) : nil))
+        parts.append(Part(at: r.lowerBound, lines: one, x: x, top: top, room: inCell ? max(0.001, width) : nil))
         right = max(right, x + one.whole.width)
         guard let last = one.lines.last else { return (top, top) }
         return (top + last.top + last.height + last.gap - last.after, top + last.top + last.height + last.gap)
     }
     private mutating func table(_ r: Range<Int>, _ deep: Int, _ x: CGFloat, _ width: CGFloat, _ top: CGFloat) -> Below {
-        var cells: [(cell: TextCell, range: Range<Int>)] = []
+        var cells: [(cell: NSTextTableBlock, range: Range<Int>)] = []
         for i in r { let c = paragraphs[i].cells[deep]; if let last = cells.last, last.cell === c { cells[cells.count - 1].range = last.range.lowerBound..<i + 1 } else { cells.append((c, i..<i + 1)) } }
-        let table = cells[0].cell.table, f = table.frame
-        // A column is as wide as its widest cell with what that keeps free, in whole points. Where that is too much, all give as much of it, but not of what is kept free.
-        var columns = [CGFloat](repeating: 0, count: cells.reduce(0) { max($0, $1.cell.column + $1.cell.columns) }), free = columns
-        func outer(_ c: TextCell) -> CGFloat { (c.width - 0.001).rounded(.up) + c.sides }
-        for one in cells.map(\.cell) where one.columns == 1 { columns[one.column] = max(columns[one.column], outer(one)); free[one.column] = max(free[one.column], one.sides) }
-        for one in cells.map(\.cell) where one.columns > 1 {
-            let own = one.column..<one.column + one.columns, lacks = outer(one) - columns[own].reduce(0, +)
-            if lacks > 0 { columns[own.upperBound - 1] += lacks }
+        let table = cells[0].cell.table, f = table.frame.within(width), own = width - f.side(1) - f.side(3), whole = min(own, table.size(.width, of: own) ?? .infinity), isEven = !table.isAlone && cells.allSatisfy { $0.cell.sizes[.width] == nil }
+        for i in cells.indices { cells[i].cell = cells[i].cell.within(whole) }
+        func wide(_ one: (cell: NSTextTableBlock, range: Range<Int>)) -> CGFloat { one.range.reduce(0) { max($0, lay(NSRange(paragraphs[$1].range), .infinity, 0).whole.width) } }
+        // As wide as somebody said, with what it keeps free, in whole points. A block of which nobody said it has no width of its own, and then each letter stands in a line.
+        func outer(_ c: NSTextTableBlock) -> CGFloat? {
+            guard c.sizes[.width] != nil || table.isAlone else { return nil }
+            var w = c.size(.width, of: whole) ?? 0
+            if let most = c.size(.maximumWidth, of: whole) { w = min(w, most) }
+            if let least = c.size(.minimumWidth, of: whole) { w = max(w, least) }
+            return (w - 0.001).rounded(.up) + c.sides
         }
-        let whole = columns.reduce(0, +), room = width - f.side(1) - f.side(3)
-        if whole > room, whole > 0 { for i in columns.indices { columns[i] = max(1, (columns[i] * room / whole - free[i]).rounded(.down)) + free[i] } }
-        let wide = columns.reduce(0, +), from = x + (width.isFinite ? min(f.side(3), max(0, width - wide)) : f.side(3))
+        // Each row stands by itself, beside what comes down into it from those above. Cells without a width have what the others leave, each as much for every column that it goes over.
+        // Where all is too much, each gives as much of it, but not of what it keeps free.
+        var spans = [(x: CGFloat, width: CGFloat)](repeating: (0, 0), count: cells.count), all: CGFloat = 0
+        for k in Set(cells.map(\.cell.row)).sorted() {
+            let here = cells.indices.filter { cells[$0].cell.row == k }, high = cells.indices.filter { cells[$0].cell.row < k && cells[$0].cell.row + cells[$0].cell.rows > k }, taken = high.reduce(0) { $0 + spans[$1].width }
+            var said = here.map { outer(cells[$0].cell) }
+            let open = here.indices.filter { said[$0] == nil }, parts = CGFloat(open.reduce(0) { $0 + cells[here[$1]].cell.columns }), rest = max(0, whole - taken - said.reduce(0) { $0 + ($1 ?? 0) })
+            // Without an end to its room a column is as wide as what is in it.
+            let most = whole.isFinite ? 0 : open.reduce(0) { max($0, wide(cells[here[$1]]).rounded(.up) + cells[here[$1]].cell.sides) }
+            for i in open { let n = CGFloat(cells[here[i]].cell.columns); said[i] = whole.isFinite ? (rest * n / parts).rounded(.down) : most * n }
+            let sum = said.reduce(0) { $0 + $1! }, room = whole - taken
+            var x: CGFloat = 0
+            for i in (here + high).sorted(by: { cells[$0].cell.column < cells[$1].cell.column }) {
+                if let n = here.firstIndex(of: i) {
+                    let free = cells[i].cell.sides, w = said[n]!
+                    spans[i] = (x, sum > room && sum > 0 ? max(1, (w * room / sum - free).rounded(.down)) + free : max(w, free))
+                }
+                x = max(x, spans[i].x + spans[i].width)
+            }
+            all = max(all, x)
+        }
+        let from = x + (width.isFinite ? min(f.side(3), max(0, width - all)) : f.side(3))
         // Each cell is laid out at the top first: where its words are is known once all of its row are there.
-        var rows: [Int: (top: CGFloat, height: CGFloat, under: CGFloat)] = [:], laid: [(cell: TextCell, x: CGFloat, width: CGFloat, parts: Range<Int>, boxes: Range<Int>, height: CGFloat)] = []
-        for (c, own) in cells {
-            let left = from + columns[..<c.column].reduce(0, +) + c.side(3), room = max(1, columns[c.column..<c.column + c.columns].reduce(0, +) - c.sides), a = parts.count, b = boxes.count
+        var rows: [Int: (top: CGFloat, height: CGFloat)] = [:], laid: [(cell: NSTextTableBlock, x: CGFloat, width: CGFloat, parts: Range<Int>, boxes: Range<Int>, height: CGFloat)] = []
+        for ((c, own), span) in zip(cells, spans) {
+            let left = from + span.x + c.side(3), room = max(table.isAlone ? 0.001 : 1, span.width - c.sides), a = parts.count, b = boxes.count
             let low = flow(own, deep + 1, left, room, 0)
+            // No lower than it is to be, whatever is in it. Apple goes by a height, and not by the least or the most that somebody said.
+            let high = max(low.words, c.size(.height, of: .infinity) ?? 0)
             laid.append((c, left, room, a..<parts.count, b..<boxes.count, low.words))
-            for k in c.row..<c.row + c.rows where rows[k] == nil { rows[k] = (0, 0, 0) }
-            if c.rows == 1 { rows[c.row]!.height = max(rows[c.row]!.height, c.side(0) + low.words + c.side(2)) }
-            rows[c.row + c.rows - 1]!.under = max(rows[c.row + c.rows - 1]!.under, c.side(2))
+            for k in c.row..<c.row + c.rows where rows[k] == nil { rows[k] = (0, 0) }
+            if c.rows == 1 { rows[c.row]!.height = max(rows[c.row]!.height, c.side(0) + high + c.side(2)) }
         }
         for one in laid where one.cell.rows > 1 {
             let c = one.cell, lacks = c.side(0) + one.height + c.side(2) - (c.row..<c.row + c.rows).reduce(0) { $0 + rows[$1]!.height }
             if lacks > 0 { rows[c.row + c.rows - 1]!.height += lacks }
         }
-        var y = top + f.side(0), under: CGFloat = 0
-        for k in rows.keys.sorted() { rows[k]!.top = y; y += rows[k]!.height; under = rows[k]!.under }
+        var y = top + f.side(0), words = y
+        for k in rows.keys.sorted() { rows[k]!.top = y; y += rows[k]!.height }
         if isLimited, isCut, laid.allSatisfy(\.parts.isEmpty) { return Below(words: top, next: top, all: top) }
-        let edge = table.collapses ? laid.reduce(0) { max($0, $1.cell.frame.border[2]) } / 2 : 0, side = table.collapses ? laid.reduce(0) { max($0, $1.cell.frame.border[1]) } / 2 : 0
-        let box = CGRect(x: from - f.padding[3] - f.border[3], y: top + f.margin[0], width: wide + side + f.padding[1] + f.padding[3] + f.border[1] + f.border[3], height: y + edge + f.padding[2] + f.border[2] - top - f.margin[0])
+        let edge = table.collapsesBorders ? laid.reduce(0) { max($0, $1.cell.frame.border[2]) } / 2 : 0, side = table.collapsesBorders ? laid.reduce(0) { max($0, $1.cell.frame.border[1]) } / 2 : 0
+        let box = CGRect(x: from - f.padding[3] - f.border[3], y: top + f.margin[0], width: all + side + f.padding[1] + f.padding[3] + f.border[1] + f.border[3], height: y + edge + f.padding[2] + f.border[2] - top - f.margin[0])
+        // One whose cells have neither widths nor borders of their own isn't counted but for its words.
+        let isBare = isEven && table.collapsesBorders && f.border == [0, 0, 0, 0]
         // Of a border that cells have together half is outside, and at the top nobody counts that half.
-        boxes.append(TextLines.Box(rect: box, whole: CGRect(x: box.minX - f.margin[3], y: top + edge, width: box.width + f.margin[1] + f.margin[3], height: box.maxY + f.margin[2] - top - edge), border: f.border, inks: f.inks, ground: f.ground, deep: 2 * deep))
+        boxes.append(TextLines.Box(rect: box, whole: isBare ? nil : CGRect(x: box.minX - f.margin[3], y: top + edge, width: box.width + f.margin[1] + f.margin[3], height: box.maxY + f.margin[2] - top - edge), border: f.border, inks: f.inks, ground: f.ground, deep: 2 * deep))
         for one in laid {
             let c = one.cell, last = rows[c.row + c.rows - 1]!, first = rows[c.row]!.top + c.side(0), high = last.top + last.height - c.side(2) - first
-            let down = first + (c.lies == .top ? 0 : c.lies == .middle ? (high - one.height) / 2 : high - one.height)
+            let down = first + (c.verticalAlignment == .top || c.verticalAlignment == .baseline ? 0 : c.verticalAlignment == .middle ? (high - one.height) / 2 : high - one.height)
+            words = down + one.height + (c.column + c.columns < table.numberOfColumns ? c.side(2) : 0)
             for i in one.parts { parts[i].top += down }
             for i in one.boxes { boxes[i].rect.origin.y += down; boxes[i].whole?.origin.y += down }
             let p = c.frame.padding, b = c.frame.border
             boxes.append(TextLines.Box(rect: CGRect(x: one.x - p[3] - b[3], y: first - p[0] - b[0], width: one.width + p[1] + p[3] + b[1] + b[3], height: high + p[0] + p[2] + b[0] + b[2]), border: b, inks: c.frame.inks, ground: c.frame.ground, deep: 2 * deep + 1))
         }
-        right = max(right, from + wide + f.side(1) + side)
-        return Below(words: y - under, next: y + edge, all: y + edge + f.side(2))
+        if !isBare { right = max(right, from + all + f.side(1) + side) }
+        return Below(words: words, next: y + edge, all: y + edge + f.side(2))
     }
 }
 
@@ -159,12 +160,13 @@ extension TextLines.Box {
             ctx.setFillColor(c)
             ctx.fill(CGRect(x: a.x, y: a.y, width: (x2 * k - 0.01).rounded(.up) / k - a.x, height: (y2 * k - 0.01).rounded(.up) / k - a.y))
         }
+        func ink(_ i: Int) -> CGColor { (inks[i] ?? .black).cgColor }
         ctx.saveGState()
-        if let ground { fill(r.minX, r.minY, r.maxX, r.maxY, ground) }
-        fill(r.minX, r.minY, r.maxX, r.minY + border[0], inks[0])
-        fill(r.minX, r.maxY - border[2], r.maxX, r.maxY, inks[2])
-        fill(r.minX, r.minY, r.minX + border[3], r.maxY, inks[3])
-        fill(r.maxX - border[1], r.minY, r.maxX, r.maxY, inks[1])
+        if let ground { fill(r.minX, r.minY, r.maxX, r.maxY, ground.cgColor) }
+        fill(r.minX, r.minY, r.maxX, r.minY + border[0], ink(0))
+        fill(r.minX, r.maxY - border[2], r.maxX, r.maxY, ink(2))
+        fill(r.minX, r.minY, r.minX + border[3], r.maxY, ink(3))
+        fill(r.maxX - border[1], r.minY, r.maxX, r.maxY, ink(1))
         ctx.restoreGState()
     }
 }

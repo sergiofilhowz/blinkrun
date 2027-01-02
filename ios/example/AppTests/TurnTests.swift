@@ -53,6 +53,25 @@ private final class Rows: UITableViewController {
     }
     override func tearDown() async throws { if let scene { scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) }; window?.isHidden = true; window = nil; try await Task.sleep(for: .milliseconds(700)) }
 
+    /// A screen that wants to stay as it is: it is asked once, the phone doesn't turn it, the app's own word does.
+    func testAScreenThatStays() async {
+        final class Stays: UIViewController {
+            var locked = true, asked = 0, margins: [UIEdgeInsets] = []
+            override var prefersInterfaceOrientationLocked: Bool { asked += 1; return locked }
+            override func viewLayoutMarginsDidChange() { super.viewLayoutMarginsDidChange(); margins.append(view.layoutMargins) }
+        }
+        let c = Stays(), k = Stays()
+        open(c); c.addChild(k); c.view.addSubview(k.view); k.didMove(toParent: c); k.view.frame = c.view.bounds
+        XCTAssertTrue(scene.effectiveGeometry.isInterfaceOrientationLocked)
+        XCTAssertEqual(c.asked, 1)
+        (c.margins, k.margins) = ([], [])
+        let wrong = await stand(.landscapeRight)
+        XCTAssertNil(wrong); XCTAssertEqual(c.view.bounds.width, 874)
+        XCTAssertEqual(c.margins, [UIEdgeInsets(top: 0, left: 78, bottom: 20, right: 78)]); XCTAssertEqual(k.margins, c.margins)
+        XCTAssertEqual(c.asked, 1)
+        c.locked = false; c.setNeedsUpdateOfPrefersInterfaceOrientationLocked()
+        XCTAssertFalse(scene.effectiveGeometry.isInterfaceOrientationLocked); XCTAssertEqual(c.view.bounds.width, 874)
+    }
     func testAControllerHearsOfEachStep() async {
         let c = Told()
         open(c)
@@ -87,7 +106,8 @@ private final class Rows: UITableViewController {
         _ = await stand(.landscapeRight)
         close(try places(), [row(0, 874), row(62, 723.667), row(117, 660.667), row(62, 750)])
         c.tableView.insetsContentViewsToSafeArea = false
-        close(try places(), [row(0, 874), row(0, 843.667), row(55, 780.667), row(0, 874)])
+        // The content goes to the edge, and what is in it stays where it was: measured.
+        close(try places(), [row(0, 874), row(0, 785.667), row(117, 660.667), row(0, 874)])
         _ = await stand(.portrait)
         close(try places(), [row(0, 402), row(0, 371.667), row(55, 308.667), row(0, 402)])
     }

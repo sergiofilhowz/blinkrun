@@ -18,13 +18,21 @@ func plainKey(_ key: Any) -> AnyHashable {
     return key as? AnyHashable ?? AnyHashable(boxed(key) ?? SwiftValue(key))
 }
 
-/// What Objective-C's `for … in` goes through
-public protocol NSFastEnumeration {}
+private extension AnyHashable {
+    /// What was given: `plainKey` puts what has no `==` into something that has one.
+    var given: Any { (base as? SwiftValue)?.held ?? base }
+}
+
+/// What a loop of Objective-C goes over
+public protocol NSFastEnumeration { func countByEnumerating(with state: UnsafeMutablePointer<NSFastEnumerationState>, objects buffer: AutoreleasingUnsafeMutablePointer<AnyObject?>, count n: Int) -> Int }
+extension NSFastEnumeration { public func countByEnumerating(with state: UnsafeMutablePointer<NSFastEnumerationState>, objects buffer: AutoreleasingUnsafeMutablePointer<AnyObject?>, count n: Int) -> Int { unready("a loop of Objective-C's over a collection (countByEnumerating)") } }
 extension NSArray: NSFastEnumeration {}
 extension NSSet: NSFastEnumeration {}
 extension NSDictionary: NSFastEnumeration {}
 extension NSOrderedSet: NSFastEnumeration {}
 extension NSEnumerator: NSFastEnumeration {}
+/// One of a module's own that has things in an order
+@_spi(Modules) public protocol _Listed: NSFastEnumeration { var _all: [Any] { get } }
 /// One after the other of whatever can be gone through: the things of a list, the keys of a dictionary.
 public struct NSFastEnumerationIterator: IteratorProtocol {
     private let next_: () -> Any?
@@ -35,6 +43,7 @@ public struct NSFastEnumerationIterator: IteratorProtocol {
         case let s as NSSet: let e = s.objectEnumerator(); next_ = { e.nextObject() }
         case let o as NSOrderedSet: let e = o.objectEnumerator(); next_ = { e.nextObject() }
         case let d as NSDictionary: let e = d.keyEnumerator(); next_ = { e.nextObject() }
+        case let o as any _Listed: let e = Listing(o._all); next_ = { e.nextObject() }
         default: unready("NSFastEnumerationIterator of \(type(of: all))")
         }
     }
@@ -102,7 +111,7 @@ private func keyed(_ x: Any, _ key: String) -> Any? { (x as AnyObject as? NSObje
 
 open class NSArray: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Sequence, ExpressibleByArrayLiteral, @unchecked Sendable {
     private var own: [Any]
-    fileprivate final var isOurs: Bool { let t = type(of: self); return t == NSArray.self || t == NSMutableArray.self }
+    fileprivate final var isOurs: Bool { let t = type(of: self); return t == NSArray.self || t == NSMutableArray.self || t == _CFArray.self }
     /// What a class of somebody else's has is behind its `count` and its `object(at:)`, and changes by `insert` and the like.
     fileprivate(set) var held: [Any] {
         get { isOurs ? own : (0..<count).map { object(at: $0) } }
@@ -195,7 +204,7 @@ open class NSArray: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Seque
         let at = "0x" + String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16)
         return "<\(kind) \(at)>(\n" + held.map { (($0 as AnyObject) as? NSObject)?.debugDescription ?? "\($0)" }.joined(separator: ",\n") + "\n)\n"
     }
-    open func description(withLocale locale: Locale?, indent: Int = 0) -> String { String(repeating: "    ", count: indent) + OldStyle.text(held, indent) }
+    open func description(withLocale locale: Any?, indent: Int = 0) -> String { String(repeating: "    ", count: indent) + OldStyle.text(held, indent) }
 }
 
 open class NSMutableArray: NSArray, @unchecked Sendable {
@@ -238,7 +247,7 @@ open class NSMutableArray: NSArray, @unchecked Sendable {
 open class NSDictionary: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Sequence, ExpressibleByDictionaryLiteral, @unchecked Sendable {
     /// All of it, or nothing while it is in `plain`: that is what is wanted of most that comes from a text of JSON.
     private var table: [AnyHashable: Any]
-    fileprivate final var isOurs: Bool { let t = type(of: self); return t == NSDictionary.self || t == NSMutableDictionary.self }
+    fileprivate final var isOurs: Bool { let t = type(of: self); return t == NSDictionary.self || t == NSMutableDictionary.self || t == _CFDictionary.self }
     private(set) var plain: [String: Any]?
     fileprivate(set) var held: [AnyHashable: Any] {
         // What a class of somebody else's has is behind its `keyEnumerator` and its `object(forKey:)`.
@@ -311,7 +320,7 @@ open class NSDictionary: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, 
     }
     open override var hash: Int { count }
     open override var description: String { OldStyle.text(held, 0) }
-    open func description(withLocale locale: Locale?, indent: Int = 0) -> String { String(repeating: "    ", count: indent) + OldStyle.text(held, indent) }
+    open func description(withLocale locale: Any?, indent: Int = 0) -> String { String(repeating: "    ", count: indent) + OldStyle.text(held, indent) }
     open var descriptionInStringsFileFormat: String { held.sorted { "\($0.key)" < "\($1.key)" }.map { "\(OldStyle.quoted("\($0.key)")) = \(OldStyle.quoted("\($0.value)"));\n" }.joined() }
 }
 
@@ -354,6 +363,8 @@ open class NSSet: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Sequenc
         _modify { yield &own }
     }
     public override init() { own = [] }
+    /// For a set that gets its objects when somebody wants them: `_isOurs` is asked before.
+    public final func _fill(_ all: [Any]) { own = Set(all.map(plainKey)) }
     public init(set: Set<AnyHashable>) { own = set.contains { $0.base is NSObject } ? Set(set.map { plainKey($0.base) }) : set }
     public init(array: [Any]) { own = Set(array.map(plainKey)) }
     public convenience init(set: NSSet) { self.init(set: set.held) }
@@ -367,25 +378,25 @@ open class NSSet: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Sequenc
     public func mutableCopy(with zone: NSZone? = nil) -> Any { NSMutableSet(set: held) }
 
     open var count: Int { own.count }
-    open var allObjects: [Any] { _isOurs ? own.map { $0.base } : Array(objectEnumerator()) }
+    open var allObjects: [Any] { _isOurs ? own.map { $0.given } : Array(objectEnumerator()) }
     open override func value(forKey key: String) -> Any { key.hasPrefix("@") ? value(forKeyPath: key)! : NSSet(array: held.compactMap { keyed($0.base, key) }) }
     open override func value(forKeyPath path: String) -> Any? { many(allObjects, path) { super.value(forKeyPath: $0) } }
     open override func setValue(_ x: Any?, forKey key: String) { for one in held { (one.base as AnyObject as? NSObject)?.setValue(x, forKey: key) } }
-    open func anyObject() -> Any? { held.first?.base }
+    open func anyObject() -> Any? { held.first?.given }
     open func contains(_ x: Any) -> Bool { member(x) != nil }
-    open func member(_ x: Any) -> Any? { own.firstIndex(of: plainKey(x)).map { own[$0].base } }
+    open func member(_ x: Any) -> Any? { own.firstIndex(of: plainKey(x)).map { own[$0].given } }
     public func makeIterator() -> IndexingIterator<[Any]> { allObjects.makeIterator() }
-    open func objectEnumerator() -> NSEnumerator { Listing(own.map { $0.base }) }
+    open func objectEnumerator() -> NSEnumerator { Listing(own.map { $0.given }) }
     open func adding(_ x: Any) -> Set<AnyHashable> { held.union([plainKey(x)]) }
     open func addingObjects(from other: Set<AnyHashable>) -> Set<AnyHashable> { held.union(NSSet(set: other).held) }
     open func addingObjects(from other: [Any]) -> Set<AnyHashable> { held.union(other.map(plainKey)) }
     open func intersects(_ other: Set<AnyHashable>) -> Bool { !held.isDisjoint(with: NSSet(set: other).held) }
     open func isSubset(of other: Set<AnyHashable>) -> Bool { held.isSubset(of: NSSet(set: other).held) }
-    open func enumerateObjects(options: NSEnumerationOptions = [], using f: (Any, UnsafeMutablePointer<ObjCBool>) -> Void) { eachUntilStopped(held) { f($0.base, $1) } }
+    open func enumerateObjects(options: NSEnumerationOptions = [], using f: (Any, UnsafeMutablePointer<ObjCBool>) -> Void) { eachUntilStopped(held) { f($0.given, $1) } }
     open func enumerateObjects(_ f: (Any, UnsafeMutablePointer<ObjCBool>) -> Void) { enumerateObjects(options: [], using: f) }
     open func objects(options: NSEnumerationOptions = [], passingTest f: (Any, UnsafeMutablePointer<ObjCBool>) -> Bool) -> Set<AnyHashable> {
         var out = Set<AnyHashable>()
-        eachUntilStopped(held) { if f($0.base, $1) { out.insert($0) } }
+        eachUntilStopped(held) { if f($0.given, $1) { out.insert($0) } }
         return out
     }
     open func sortedArray(using all: [NSSortDescriptor]) -> [Any] { NSArray(array: allObjects).sortedArray(using: all) }
@@ -404,8 +415,8 @@ open class NSMutableSet: NSSet, @unchecked Sendable {
     private func become(_ all: Set<AnyHashable>) {
         if _isOurs { held = all; _changed(); return }
         let before = held
-        for x in before.subtracting(all) { remove(x.base) }
-        for x in all.subtracting(before) { add(x.base) }
+        for x in before.subtracting(all) { remove(x.given) }
+        for x in all.subtracting(before) { add(x.given) }
     }
     open func addObjects(from all: [Any]) { if _isOurs { for x in all { held.insert(plainKey(x)) }; _changed() } else { for x in all { add(x) } } }
     open func remove(_ x: Any) { held.remove(plainKey(x)); _changed() }
@@ -414,7 +425,7 @@ open class NSMutableSet: NSSet, @unchecked Sendable {
     open func intersect(_ o: Set<AnyHashable>) { become(held.intersection(NSSet(set: o).held)) }
     open func minus(_ o: Set<AnyHashable>) { become(held.subtracting(NSSet(set: o).held)) }
     open func setSet(_ o: Set<AnyHashable>) { become(NSSet(set: o).held) }
-    open func filter(using p: NSPredicate) { become(held.filter { p.evaluate(with: $0.base) }) }
+    open func filter(using p: NSPredicate) { become(held.filter { p.evaluate(with: $0.given) }) }
 }
 open class NSCountedSet: NSMutableSet, @unchecked Sendable {
     private var times: [AnyHashable: Int] = [:]
@@ -496,7 +507,7 @@ extension NSOrderedSet {
     public func enumerateObjects(options: NSEnumerationOptions, using f: (Any, Int, UnsafeMutablePointer<ObjCBool>) -> Void) { eachUntilStopped(options.contains(.reverse) ? Array(list.indices.reversed()) : Array(list.indices)) { f(list[$0], $0, $1) } }
 }
 
-open class NSSortDescriptor: NSObject, NSCopying, @unchecked Sendable {
+open class NSSortDescriptor: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     public let key: String?, ascending: Bool, keyPath: AnyKeyPath?
     public private(set) var selector: Selector?
     let how: Comparator, value: (Any) -> Any?
@@ -529,8 +540,22 @@ open class NSSortDescriptor: NSObject, NSCopying, @unchecked Sendable {
     }
     public convenience init(key: String?, ascending: Bool) { self.init(key: key, ascending: ascending, comparator: NSSortDescriptor.natural); _isOwn = false }
     public func copy(with zone: NSZone? = nil) -> Any { self }
+    public class var supportsSecureCoding: Bool { true }
+    /// One with a comparator of the app's can't be kept: nobody knows what it does.
+    public func encode(with c: NSCoder) {
+        if _isOwn, selector == nil { _raise(.invalidArgumentException, "NSSortDescriptors using comparator blocks cannot be encoded") }
+        c.encode(key, forKey: "NSKey"); c.encode(ascending, forKey: "NSAscending"); c.encode(selector?.name ?? "compare:", forKey: "NSSelector")
+    }
+    public required convenience init?(coder c: NSCoder) {
+        self.init(key: c.decodeObject(of: NSString.self, forKey: "NSKey").map { String($0) }, ascending: c.decodeBool(forKey: "NSAscending"), selector: c.decodeObject(of: NSString.self, forKey: "NSSelector").map { Selector(String($0)) })
+        isShut = c.requiresSecureCoding
+    }
+    /// What comes out of an archive calls nothing until the app says that it may.
+    private var isShut = false
+    open func allowEvaluation() { isShut = false }
     open var comparator: Comparator { how }
     open func compare(_ a: Any, to b: Any) -> ComparisonResult {
+        if isShut { _raise(.invalidArgumentException, "NSSortDescriptor evaluation forbidden: -allowEvaluation wasn't called") }
         let r: ComparisonResult
         switch (value(a), value(b)) {
         case (nil, nil): r = .orderedSame
@@ -551,7 +576,7 @@ open class NSSortDescriptor: NSObject, NSCopying, @unchecked Sendable {
     }
     open override func isEqual(_ o: Any?) -> Bool { (o as? NSSortDescriptor).map { $0.key == key && $0.ascending == ascending && $0.selector == selector && $0.keyPath == keyPath } ?? false }
     open override var hash: Int { (key ?? "").hashValue }
-    open override var description: String { "(\(key ?? keyPath.map { "\($0)" } ?? "(null)"), \(ascending ? "ascending" : "descending"), \(selector?.name ?? "compare:"))" }
+    open override var description: String { "(\(key ?? keyPath.map { "\($0)" } ?? "(null)"), \(ascending ? "ascending" : "descending"), NO, \(selector?.name ?? "compare:"))" }
 }
 /// What is in an optional that is known only as anything
 func _plainOptional(_ v: Any) -> Any? { if case Optional<Any>.some(let x) = v as Any? { return x is NSNull ? nil : x }; return nil }
@@ -588,7 +613,12 @@ enum OldStyle {
         let t = text(v, indent)
         return v is NSArray || v is NSDictionary || v is [Any] || v is [AnyHashable: Any] ? String(repeating: "    ", count: indent) + t : t
     }
-    static func set(_ all: [Any], _ indent: Int) -> String { list(all, String(repeating: "    ", count: indent), indent, "{(", ")}") }
+    /// A set has its objects as they say themselves, where a list puts them between quotes.
+    static func set(_ all: [Any], _ indent: Int) -> String {
+        let pad = String(repeating: "    ", count: indent)
+        func one(_ v: Any) -> String { v is NSObject && !(v is String || v is NSNumber || v is NSDate || v is NSData || v is NSArray || v is NSDictionary || v is NSSet) ? Formatted.shown(v, nil) : whole(v, indent + 1) }
+        return "{(\n" + all.map { "\(pad)    \(one($0))" }.joined(separator: ",\n") + (all.isEmpty ? "" : "\n") + pad + ")}"
+    }
     static func quoted(_ s: String) -> String {
         if !s.isEmpty, s.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 || $0 >= 65 && $0 <= 90 || $0 >= 97 && $0 <= 122 }) { return s }
         var out = "\""
@@ -612,11 +642,24 @@ enum OldStyle {
 
 // MARK: Tables that hold weakly, and the cache
 
-public struct NSPointerFunctions: Sendable {
+/// How a collection of pointers holds, compares and describes them. Here only what the options say comes of it.
+open class NSPointerFunctions: NSObject, NSCopying, @unchecked Sendable {
+    let options: Options
+    public init(options: Options = []) { self.options = options }
+    public func copy(with zone: NSZone? = nil) -> Any { NSPointerFunctions(options: options) }
+    private func own<T>(_ v: T?) { if v != nil { unready("functions of one's own for a collection of pointers (NSPointerFunctions)") as Void } }
+    open var hashFunction: ((UnsafeRawPointer, ((UnsafeRawPointer) -> Int)?) -> Int)? { didSet { own(hashFunction) } }
+    open var isEqualFunction: ((UnsafeRawPointer, UnsafeRawPointer, ((UnsafeRawPointer) -> Int)?) -> ObjCBool)? { didSet { own(isEqualFunction) } }
+    open var sizeFunction: ((UnsafeRawPointer) -> Int)? { didSet { own(sizeFunction) } }
+    open var descriptionFunction: ((UnsafeRawPointer) -> String?)? { didSet { own(descriptionFunction) } }
+    open var acquireFunction: ((UnsafeRawPointer, ((UnsafeRawPointer) -> Int)?, ObjCBool) -> UnsafeMutableRawPointer)? { didSet { own(acquireFunction) } }
+    open var relinquishFunction: ((UnsafeRawPointer, ((UnsafeRawPointer) -> Int)?) -> Void)? { didSet { own(relinquishFunction) } }
     public struct Options: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
-        public static let strongMemory: Options = [], weakMemory = Options(rawValue: 5), objectPersonality: Options = [], opaquePersonality = Options(rawValue: 256), objectPointerPersonality = Options(rawValue: 512), copyIn = Options(rawValue: 65536)
+        public static let strongMemory: Options = [], opaqueMemory = Options(rawValue: 2), mallocMemory = Options(rawValue: 3), machVirtualMemory = Options(rawValue: 4), weakMemory = Options(rawValue: 5)
+        public static let objectPersonality: Options = [], opaquePersonality = Options(rawValue: 256), objectPointerPersonality = Options(rawValue: 512), cStringPersonality = Options(rawValue: 768)
+        public static let structPersonality = Options(rawValue: 1024), integerPersonality = Options(rawValue: 1280), copyIn = Options(rawValue: 65536)
     }
 }
 /// An object as a key: by what it says of itself when it is an NSObject, by where it is otherwise or when asked to.
@@ -635,7 +678,7 @@ struct ObjectKey: Hashable {
     }
     func hash(into h: inout Hasher) { h.combine(hash) }
 }
-public final class NSMapTable<Key: AnyObject, Value: AnyObject>: NSObject, @unchecked Sendable {
+@objc public final class NSMapTable<Key: AnyObject, Value: AnyObject>: NSObject, @unchecked Sendable {
     public typealias Options = NSPointerFunctions.Options
     private struct Slot { weak var weakly: Value?; var held: Value? }
     private var slots: [ObjectKey: Slot] = [:]
@@ -666,11 +709,14 @@ public final class NSMapTable<Key: AnyObject, Value: AnyObject>: NSObject, @unch
     public func removeAllObjects() { slots = [:] }
     public func keyEnumerator() -> NSEnumerator { Listing(alive.map { $0.0 }) }
     public func objectEnumerator() -> NSEnumerator? { Listing(alive.map { $0.1 }) }
+    public var keyPointerFunctions: NSPointerFunctions { NSPointerFunctions(options: keys) }
+    public var valuePointerFunctions: NSPointerFunctions { NSPointerFunctions(options: values) }
     public func dictionaryRepresentation() -> [AnyHashable: Any] { Dictionary(alive.map { (plainKey($0.0), $0.1 as Any) }) { $1 } }
 }
-public final class NSHashTable<Object: AnyObject>: NSObject, @unchecked Sendable {
+@objc public final class NSHashTable<Object: AnyObject>: NSObject, @unchecked Sendable {
     private var slots: Set<ObjectKey> = [], sweepAt = 16
     private let options: NSPointerFunctions.Options
+    public var pointerFunctions: NSPointerFunctions { NSPointerFunctions(options: options) }
     public init(options: NSPointerFunctions.Options = [], capacity: Int = 0) { self.options = options }
     public static func weakObjects() -> NSHashTable { NSHashTable(options: .weakMemory) }
     private func key(_ o: Object, weakly: Bool) -> ObjectKey { ObjectKey(o, weakly: weakly, byPlace: options.contains(.objectPointerPersonality)) }
@@ -699,38 +745,47 @@ public protocol NSDiscardableContent: AnyObject {
     func isContentDiscarded() -> Bool
 }
 /// What was used longest ago goes first when there is too much.
-open class NSCache<KeyType: AnyObject, ObjectType: AnyObject>: NSObject, @unchecked Sendable {
-    private struct Entry { var object: ObjectType, cost: Int, used: Int }
+@objc open class NSCache<KeyType: AnyObject, ObjectType: AnyObject>: NSObject, @unchecked Sendable {
+    private struct Entry { var object: ObjectType, cost: Int, used: Int, content: (any NSDiscardableContent)? }
     private var entries: [ObjectKey: Entry] = [:], turn = 0, cost = 0
     open var name = ""
     open var totalCostLimit = 0 { didSet { trim() } }
     open var countLimit = 0 { didSet { trim() } }
+    /// What has thrown its content away is then no longer in here.
     open var evictsObjectsWithDiscardedContent = true
     open weak var delegate: (any NSCacheDelegate)?
     public override init() {}
     open func object(forKey k: KeyType) -> ObjectType? {
         let key = ObjectKey(k, weakly: true)
         guard let one = entries[key] else { return nil }
+        if let c = one.content, evictsObjectsWithDiscardedContent, c.isContentDiscarded() { out(entries.removeValue(forKey: key)!); return nil }
         // The order is only of use when there is a limit.
         if countLimit > 0 || totalCostLimit > 0 { turn += 1; entries[key]!.used = turn }
         return one.object
     }
     open func setObject(_ o: ObjectType, forKey k: KeyType) { setObject(o, forKey: k, cost: 0) }
     open func setObject(_ o: ObjectType, forKey k: KeyType, cost g: Int) {
-        removeObject(forKey: k)
+        let key = ObjectKey(k, weakly: false)
+        if let one = entries.removeValue(forKey: key) { if one.object === o { cost -= one.cost } else { out(one) } }
         turn += 1; cost += g
-        entries[ObjectKey(k, weakly: false)] = Entry(object: o, cost: g, used: turn)
+        entries[key] = Entry(object: o, cost: g, used: turn, content: o as? any NSDiscardableContent)
         trim()
     }
-    open func removeObject(forKey k: KeyType) { if let one = entries.removeValue(forKey: ObjectKey(k, weakly: true)) { cost -= one.cost } }
-    open func removeAllObjects() { entries = [:]; cost = 0 }
+    open func removeObject(forKey k: KeyType) { if let one = entries.removeValue(forKey: ObjectKey(k, weakly: true)) { out(one) } }
+    open func removeAllObjects() { let all = entries; entries = [:]; for one in all.values { out(one) } }
+    /// Whoever leaves, for whatever reason, throws its content away, and the delegate hears of it.
+    private func out(_ one: Entry) {
+        cost -= one.cost
+        one.content?.discardContentIfPossible()
+        (delegate as? any NSCacheDelegate)?.cache(unsafeBitCast(self, to: NSCache<AnyObject, AnyObject>.self), willEvictObject: one.object)
+    }
     /// Down to a little under the limit, so that the next ones don't look for the oldest again.
     private func trim() {
         guard countLimit > 0 && entries.count > countLimit || totalCostLimit > 0 && cost > totalCostLimit else { return }
         let roomy = countLimit > 64 ? countLimit - countLimit / 16 : countLimit
         for (k, one) in entries.sorted(by: { $0.value.used < $1.value.used }) {
             guard entries.count > 1, countLimit > 0 && entries.count > roomy || totalCostLimit > 0 && cost > totalCostLimit else { return }
-            entries[k] = nil; cost -= one.cost
+            entries[k] = nil; out(one)
         }
     }
 }

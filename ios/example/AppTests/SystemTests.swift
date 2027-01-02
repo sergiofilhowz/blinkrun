@@ -17,10 +17,11 @@ import XCTest
         let c = LAContext()
         XCTAssertFalse(c.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &e))
         XCTAssertEqual(e?.domain, LAErrorDomain)
+        XCTAssertEqual(e?.code, LAError.biometryNotEnrolled.rawValue)
         XCTAssertFalse(CMMotionManager().isAccelerometerAvailable)
         XCTAssertFalse(CHHapticEngine.capabilitiesForHardware().supportsHaptics)
         XCTAssertFalse(MFMessageComposeViewController.canSendText())
-        XCTAssertThrowsError(try BGTaskScheduler.shared.submit(BGAppRefreshTaskRequest(identifier: "nobody.knows"))) { XCTAssertEqual(($0 as NSError).domain, BGTaskScheduler.errorDomain) }
+        XCTAssertFalse(BGTaskScheduler.shared.register(forTaskWithIdentifier: "nobody.knows", using: nil) { _ in })
         let widgets = try await WidgetCenter.shared.currentConfigurations()
         XCTAssertEqual(widgets.count, 0)
         WidgetCenter.shared.reloadAllTimelines()
@@ -47,6 +48,8 @@ import XCTest
         XCTAssertEqual(e.recurrenceRules?.first?.interval, 2)
         XCTAssertEqual(e.recurrenceRules?.first?.daysOfTheWeek?.first?.dayOfTheWeek, .monday)
         XCTAssertNil(e.calendar)
+        XCTAssertEqual(e.availability, .notSupported)
+        XCTAssertThrowsError(try s.save(e, span: .thisEvent)) { XCTAssertEqual(($0 as? EKError)?.code, .noCalendar) }
     }
     struct Greet: AppIntent {
         static let title: LocalizedStringResource = "Greet"

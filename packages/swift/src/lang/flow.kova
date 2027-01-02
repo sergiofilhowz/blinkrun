@@ -758,7 +758,7 @@ fn (w: mut Program)->begin_init(block: u32, f: mut Walk) {
         w->open(subject)
         for one in w.nominals[usize(w.decl(subject).info)].fields.clone() {
             let field: Decl = w.decl(one)
-            if (field.flags & D_LAZY) != 0 {
+            if (field.flags & D_LAZY) != 0 || w.is_misplaced(one) {
                 continue
             }
             w->type_of(one)

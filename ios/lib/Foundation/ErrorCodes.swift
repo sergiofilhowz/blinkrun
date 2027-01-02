@@ -285,6 +285,7 @@ public let NSURLErrorClientCertificateRejected = -1206
 public let NSURLErrorClientCertificateRequired = -1207
 public let NSURLErrorDNSLookupFailed = -1006
 public let NSURLErrorDataLengthExceedsMaximum = -1103
+public let NSURLErrorFileOutsideSafeArea = -1104
 public let NSURLErrorDataNotAllowed = -1020
 public let NSURLErrorDomain = "NSURLErrorDomain"
 public let NSURLErrorDownloadDecodingFailedMidStream = -3006

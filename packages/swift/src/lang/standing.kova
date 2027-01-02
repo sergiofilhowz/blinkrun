@@ -68,7 +68,8 @@ fn (w: mut Program)->check_members(node: u32, kind: Nk, subject: u32, around: bo
     let generic: bool = (
         around || (kind != Nk.Extension && w.p.tree.count(w.field(whole.c, TY_GENERICS)) > 0)
     )
-    for item in w.p.tree.items(w.field(whole.c, TY_MEMBERS)).clone() {
+    let members: u32 = w->members_in(node)
+    for item in w.p.tree.items(members).clone() {
         let n: Node = w.node(item)
         match n.kind {
             Nk.Import, Nk.Extension, Nk.Operator, Nk.PrecedenceGroup => w->refuse_place(item)
@@ -357,6 +358,13 @@ fn (w: Program).is_constrained(node: u32, subject: u32) bool {
         || w.p.tree.count(named.b) > 0
         || w.p.tree.count(w.field(n.c, TY_WHERE)) > 0
     )
+}
+
+// Whether a stored property is in an extension, which can't have any. That was said where it
+// stands.
+fn (w: Program).is_misplaced(field: u32) bool {
+    let place: Decl = w.decl(w.decl(field).parent)
+    return place.kind == Dk.Extension && !w.is_for_header(w.node(place.node).b)
 }
 
 // `@implementation extension`: the body of what a header declares

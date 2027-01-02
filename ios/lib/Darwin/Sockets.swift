@@ -104,11 +104,16 @@ struct Manner {
     var problem: Int32 = 0
     /// What options were set to, by level and name
     var said: [UInt64: Int32] = [:]
+    /// Which of all that had its number it is, 0 of one that C has made
+    private(set) var born = 0
+    private static var made = 0
+    /// The same of a file that has just begun
+    var fresh: Manner { var m = self; Manner.made += 1; m.born = Manner.made; return m }
     var isDatagram: Bool { return type == SOCK_DGRAM }
 }
 /// The files that never block, though the program may think so. What it thinks is kept where C has it too, which may change it
 /// or close the file: 1 that it blocks, 2 that it doesn't, and 0 of a file that isn't one of these, or is no more; and 4 more
-/// that a `fork` closes it.
+/// that a `fork` closes it; and 8 more that the rest of what is known is of this file, and not of one that had its number before.
 struct Manners {
     private var all: [Int32: Manner] = [:]
     private var known: UnsafeMutablePointer<UInt8>?
@@ -124,20 +129,20 @@ struct Manners {
     mutating func closes(_ file: Int32, _ is: Bool) {
         guard file >= 0, file < Manners.most, `is` || ways != nil else { return }
         make()
-        known![Int(file)] = known![Int(file)] & 3 | (`is` ? 4 : 0)
+        known![Int(file)] = known![Int(file)] & 11 | (`is` ? 4 : 0)
     }
     subscript(file: Int32) -> Manner? {
         get {
             guard let ways, file >= 0, file < Manners.most, ways[Int(file)] & 3 != 0 else { return nil }
             // One that C has made of another
-            var one = all[file] ?? Manner()
+            var one = ways[Int(file)] & 8 != 0 ? all[file] ?? Manner() : Manner()
             one.blocks = ways[Int(file)] & 3 == 1
             return one
         }
         set {
             guard file >= 0, file < Manners.most, newValue != nil || ways != nil else { return }
             make()
-            known![Int(file)] = known![Int(file)] & 4 | (newValue.map { $0.blocks ? 1 : 2 } ?? 0)
+            known![Int(file)] = known![Int(file)] & 4 | (newValue.map { $0.blocks ? 9 : 10 } ?? 0)
             all[file] = newValue
         }
     }
@@ -148,14 +153,17 @@ private var tries = 0
 /// Goes on until the call has been done, or can't be: -35 is that it would have to wait.
 func done(_ file: Int32, _ events: UInt16, _ dont: Bool, _ call: () -> Int) -> Int {
     guard let manner = manners[file] else {
+        // What is heard on a queue is asked with `kevent` only.
+        if isQueue(file) { return done(-6) }
         // A file of somebody else's, that would hold up everybody, unless it is one that nobody is to wait for
-        if _look([(file, events)])[0] == 0, !dont, _native_call(72, Int(file), 3) & 0o4000 == 0 { _ = _waitFile(file, events) }
+        if _look([(file, events)])[0] == 0, !dont, _native_call(72, Int(file), 3) & 0o4000 == 0, _waitFile(file, events) & 32 != 0 { return done(-9) }
         return done(call())
     }
     if events == 4, manner.problem != 0 { return done(-Int(theProblem(file))) }
     let time = events == 4 ? manner.sends : manner.receives, until = time == 0 ? UInt64.max : _now(0) &+ time
     while true {
-        let r = call()
+        var r = call()
+        if r < 0 { r = named(r, manner, events) }
         if r <= 0, r == 0 || r == -35, let e = manners[file]?.problem, e != 0 { return done(-Int(theProblem(file))) }
         if r != -35 { return done(r) }
         if dont || !manner.blocks {
@@ -165,7 +173,20 @@ func done(_ file: Int32, _ events: UInt16, _ dont: Bool, _ call: () -> Int) -> I
             return done(r)
         }
         if _waitFile(file, events, until: until) == 0 { return done(-35) }
-        if manners[file] == nil { return done(-9) }
+        // It was closed meanwhile, and the number may be another's by now.
+        if manners[file]?.born != manner.born { return done(manner.isListening ? -53 : -9) }
+    }
+}
+/// Sockets say some of what goes wrong in other words than the kernel: to read from one in the file system that nobody is connected to makes no sense for
+/// it, and one whose other end went without reading all is torn for it, where that is the end and no more.
+private func named(_ r: Int, _ m: Manner, _ events: UInt16) -> Int {
+    switch (r, m.family == AF_UNIX, events == 1) {
+    case (-22, true, true): return -57
+    case (-54, true, true): return 0
+    case (-57, true, false) where m.isDatagram: return -39
+    case (-61, true, false) where m.isDatagram: return -54
+    case (-32, false, false) where m.isIdle: return -57
+    default: return r
     }
 }
 /// What went wrong, which is told once
@@ -192,6 +213,8 @@ func linux(_ a: UnsafeRawPointer, _ size: socklen_t) -> _Address {
 func give(_ a: _Address, _ to: UnsafeMutableRawPointer?, _ size: UnsafeMutablePointer<socklen_t>?) {
     guard let to, let size else { return }
     var all = a.raw
+    // A socket in the file system that has no name still says so at full length.
+    if all.count == 2 { all += [UInt8](repeating: 0, count: 14) }
     if all.count > 1 { (all[0], all[1]) = (UInt8(min(255, all.count)), a.isV6 ? 30 : UInt8(a.family)) }
     UnsafeMutableRawBufferPointer(start: to, count: Int(size.pointee)).copyBytes(from: all.prefix(Int(size.pointee)))
     size.pointee = socklen_t(all.count)
@@ -201,21 +224,25 @@ private func family(_ f: Int32) -> Int { return f == 30 ? 10 : Int(f) }
 public func socket(_ domain: Int32, _ type: Int32, _ protocol: Int32) -> Int32 {
     if domain == AF_VSOCK { return done(-ENODEV) }
     let s = done(_socket(family(domain), Int(type), Int(`protocol`)))
-    if s >= 0 { manners[s] = Manner(family: domain, type: type, isIdle: type == SOCK_STREAM) }
+    if s >= 0 { manners[s] = Manner(family: domain, type: type, isIdle: type == SOCK_STREAM).fresh }
     return s
 }
 public func socketpair(_ domain: Int32, _ type: Int32, _ protocol: Int32, _ two: UnsafeMutablePointer<Int32>!) -> Int32 {
     guard let (a, b) = _socketPair(family(domain), Int(type)) else { return done(Int32(-102)) }
-    (two[0], two[1], manners[a], manners[b]) = (a, b, Manner(family: domain, type: type), Manner(family: domain, type: type))
+    (two[0], two[1], manners[a], manners[b]) = (a, b, Manner(family: domain, type: type).fresh, Manner(family: domain, type: type).fresh)
     return 0
 }
 public func pipe(_ two: UnsafeMutablePointer<Int32>!) -> Int32 {
     guard let (a, b) = _pipe() else { return done(Int32(-24)) }
-    for one in [a, b] { _nonblocking(one); manners[one] = Manner() }
+    for one in [a, b] { _nonblocking(one); manners[one] = Manner().fresh }
     (two[0], two[1]) = (a, b)
     return 0
 }
-public func bind(_ s: Int32, _ address: UnsafePointer<sockaddr>!, _ size: socklen_t) -> Int32 { return done(_bind(s, linux(address, size))) }
+public func bind(_ s: Int32, _ address: UnsafePointer<sockaddr>!, _ size: socklen_t) -> Int32 {
+    let r = _bind(s, linux(address, size))
+    // One that has a name already isn't asked whether somebody else has the new one.
+    return done(r == -48 && manners[s]?.family == AF_UNIX && (_ownAddress(s)?.raw.count ?? 0) > 2 ? -22 : r)
+}
 public func listen(_ s: Int32, _ most: Int32) -> Int32 {
     let r = done(_listen(s, most))
     if r == 0 { manners[s]?.isListening = true; awake(s) }
@@ -227,20 +254,22 @@ public func accept(_ s: Int32, _ from: UnsafeMutablePointer<sockaddr>!, _ size: 
     guard r >= 0 else { return r }
     // It is as the one that took it in, but for waiting a time.
     var new = manners[s] ?? Manner()
-    (new.isListening, new.sends, new.receives) = (false, 0, 0)
-    manners[r] = new
+    (new.isListening, new.sends, new.receives, new.problem) = (false, 0, 0, 0)
+    manners[r] = new.fresh
     if let who { give(who, from, size) }
     return r
 }
 public func connect(_ s: Int32, _ address: UnsafePointer<sockaddr>!, _ size: socklen_t) -> Int32 {
-    let r = _beginConnect(s, linux(address, size))
+    var r = _beginConnect(s, linux(address, size))
+    // One in the file system whose line is full takes nobody, where the kernel says to try again.
+    if r == -35, manners[s]?.family == AF_UNIX { r = _peerAddress(s) == nil ? -61 : -56 }
     awake(s)
     guard r == -36 || r == -37, manners[s]?.blocks ?? true else { return done(r) }
     let most = manners[s]?.said[key(IPPROTO_TCP, TCP_CONNECTIONTIMEOUT)] ?? 0
     if _waitFile(s, 4, until: most > 0 ? _now(0) + UInt64(most) * 1_000_000_000 : .max) == 0 { return done(-60) }
     return done(-_problem(s))
 }
-public func shutdown(_ s: Int32, _ how: Int32) -> Int32 { return done(_shutdown(s, how)) }
+public func shutdown(_ s: Int32, _ how: Int32) -> Int32 { return done(manners[s]?.family == AF_UNIX && _peerAddress(s) == nil ? -57 : _shutdown(s, how)) }
 func flags(_ f: Int32) -> Int { return Int(f & 7) | (f & MSG_WAITALL != 0 ? 0x100 : 0) | (f & MSG_EOR != 0 ? 0x80 : 0) }
 @discardableResult public func send(_ s: Int32, _ from: UnsafeRawPointer!, _ count: Int, _ flags: Int32) -> Int { return sendto(s, from, count, flags, nil, 0) }
 @discardableResult public func sendto(_ s: Int32, _ from: UnsafeRawPointer!, _ count: Int, _ how: Int32, _ to: UnsafePointer<sockaddr>!, _ size: socklen_t) -> Int {
@@ -286,7 +315,11 @@ public func getpeername(_ s: Int32, _ to: UnsafeMutablePointer<sockaddr>!, _ siz
     manners[file] = nil
     manners.closes(file, false)
     forget(file)
-    return done(_native_close(file))
+    _Files.closed(file)
+    let r = _native_close(file)
+    // Who waited for it goes on first.
+    if r == 0, (UnsafeRawPointer(__error()!) + 72).load(as: Int.self) != 0 { _yieldStack() }
+    return done(r)
 }
 @discardableResult public func read(_ file: Int32, _ into: UnsafeMutableRawPointer!, _ count: Int) -> Int { return done(file, 1, false) { _native_read(file, into, count) } }
 @discardableResult public func write(_ file: Int32, _ from: UnsafeRawPointer!, _ count: Int) -> Int {
@@ -302,17 +335,17 @@ public func getpeername(_ s: Int32, _ to: UnsafeMutablePointer<sockaddr>!, _ siz
 public func dup(_ file: Int32) -> Int32 { return fcntl(file, F_DUPFD, 0) }
 @discardableResult public func dup2(_ from: Int32, _ to: Int32) -> Int32 {
     let r = Int32(done(_native_call(33, Int(from), Int(to))))
-    if r >= 0, from != to { forget(r); manners[r] = manners[from]; manners.closes(r, false) }
+    if r >= 0, from != to { forget(r); manners[r] = manners[from]?.fresh; manners.closes(r, false) }
     return r
 }
 public func poll(_ files: UnsafeMutablePointer<pollfd>!, _ count: nfds_t, _ timeout: Int32) -> Int32 {
-    let all = (0..<Int(count)).map { i -> (file: Int32, events: UInt16) in
+    var all = (0..<Int(count)).map { i -> (file: Int32, events: UInt16) in
         let events = Int32(files[i].events)
         let own = (events & toRead != 0 ? 1 : 0) | (events & toWrite != 0 ? 4 : 0) | events & 2 | (events & (toRead | POLLHUP) != 0 ? noMore : 0)
         return (events == 0 ? -1 : files[i].fd, UInt16(own))
     }
     // All is asked of each file; only what this one wants is waited for.
-    let asked = all.map { (file: $0.file, events: UInt16(noMore | 7)) }
+    var asked = all.map { (file: $0.file, events: UInt16(noMore | 7)) }
     let until = timeout < 0 ? UInt64.max : _now(0) + UInt64(timeout) * 1_000_000
     while true {
         var out: Int32 = 0, isFresh = false
@@ -323,7 +356,9 @@ public func poll(_ files: UnsafeMutablePointer<pollfd>!, _ count: nfds_t, _ time
         }
         if out != 0 || _now(0) >= until { return out }
         // The kernel would say all the time that a socket that has called nobody is over.
-        if isFresh { _rest(until: min(until, _now(0) + 10_000_000)) } else { _ = _waitFiles(all, until: until) }
+        if isFresh { _rest(until: min(until, _now(0) + 10_000_000)); continue }
+        // Nothing more is heard of a file that is closed meanwhile.
+        for (i, came) in _waitFiles(all, until: until).enumerated() where came & 32 != 0 && all[i].file >= 0 { (all[i].file, asked[i].file) = (-1, -1) }
     }
 }
 private let toRead: Int32 = 0xC3, toWrite: Int32 = 0x104, noMore: Int32 = 0x2000
@@ -389,16 +424,18 @@ public func gai_strerror(_ code: Int32) -> UnsafePointer<CChar>! {
     let all = ["Unknown error", "Address family for nodename not supported", "Temporary failure in name resolution", "Invalid value for ai_flags", "Non-recoverable failure in name resolution", "ai_family not supported", "Memory allocation failure", "No address associated with nodename", "nodename nor servname provided, or not known", "servname not supported for ai_socktype", "ai_socktype not supported", "System error", "Bad hints", "ai_protocol not supported", "argument buffer overflow"]
     return UnsafePointer(lasting(code > 0 && Int(code) < all.count ? all[Int(code)] : "Unknown error"))
 }
-/// The few services that go by a name everywhere, before /etc/services is asked.
-private func service(_ name: String) -> UInt16? {
-    if let n = UInt16(name) { return n }
-    if let n = ["http": 80, "https": 443, "ftp": 21, "ssh": 22, "domain": 53, "smtp": 25][name] { return UInt16(n) }
+/// The few services that go by a name everywhere, and then those of /etc/services: the names of each, its port and what it goes over
+private func services(_ fits: ([String], UInt16, String) -> Bool) -> ([String], UInt16, String)? {
+    for (name, n) in [("http", 80), ("https", 443), ("ftp", 21), ("ssh", 22), ("domain", 53), ("smtp", 25)] as [(String, UInt16)] { for way in ["tcp", "udp"] where fits([name], n, way) { return ([name], n, way) } }
     for line in (_wholeFile("/etc/services") ?? []).split(separator: 10) {
         let words = line.prefix { $0 != 35 }.split { $0 == 32 || $0 == 9 }.map { String(decoding: $0, as: UTF8.self) }
-        if words.count > 1, words[0] == name || words.dropFirst(2).contains(name) { return UInt16(words[1].prefix { $0 != "/" }) }
+        guard words.count > 1, let cut = words[1].firstIndex(of: "/"), let n = UInt16(words[1][..<cut]) else { continue }
+        let one = ([words[0]] + words.dropFirst(2), n, String(words[1][words[1].index(after: cut)...]))
+        if fits(one.0, one.1, one.2) { return one }
     }
     return nil
 }
+private func service(_ name: String) -> UInt16? { UInt16(name) ?? services { names, _, _ in names.contains(name) }?.1 }
 public func getaddrinfo(_ host: UnsafePointer<CChar>!, _ port: UnsafePointer<CChar>!, _ hints: UnsafePointer<addrinfo>!, _ out: UnsafeMutablePointer<UnsafeMutablePointer<addrinfo>?>!) -> Int32 {
     let h = hints?.pointee ?? addrinfo()
     if host == nil && port == nil { return EAI_NONAME }
@@ -477,6 +514,11 @@ public func getnameinfo(_ address: UnsafePointer<sockaddr>!, _ size: socklen_t, 
     public init() { self = _zeros() }
     public init(p_name: UnsafeMutablePointer<CChar>!, p_aliases: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>!, p_proto: Int32) { (self.p_name, self.p_aliases, self.p_proto) = (p_name, p_aliases, p_proto) }
 }
+@_foreign public struct servent {
+    public var s_name: UnsafeMutablePointer<CChar>!, s_aliases: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>!, s_port: Int32, s_proto: UnsafeMutablePointer<CChar>!
+    public init() { self = _zeros() }
+    public init(s_name: UnsafeMutablePointer<CChar>!, s_aliases: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>!, s_port: Int32, s_proto: UnsafeMutablePointer<CChar>!) { (self.s_name, self.s_aliases, self.s_port, self.s_proto) = (s_name, s_aliases, s_port, s_proto) }
+}
 public var h_errno: Int32 = 0
 private typealias Names = UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>
 private func list(_ all: [UnsafeMutablePointer<CChar>]) -> Names {
@@ -486,7 +528,8 @@ private func list(_ all: [UnsafeMutablePointer<CChar>]) -> Names {
     return out
 }
 private let host = UnsafeMutablePointer<hostent>.allocate(capacity: 1), proto = UnsafeMutablePointer<protoent>.allocate(capacity: 1)
-private var hostRoom: [UnsafeMutableRawPointer] = [], protoRoom: Names?
+private let served = UnsafeMutablePointer<servent>.allocate(capacity: 1)
+private var hostRoom: [UnsafeMutableRawPointer] = [], protoRoom: Names?, servedRoom: Names?
 public func gethostbyname(_ name: UnsafePointer<CChar>!) -> UnsafeMutablePointer<hostent>! { return gethostbyname2(name, AF_INET) }
 public func gethostbyname2(_ name: UnsafePointer<CChar>!, _ family: Int32) -> UnsafeMutablePointer<hostent>! {
     var hints = addrinfo(), found: UnsafeMutablePointer<addrinfo>?
@@ -524,3 +567,13 @@ private func protocolWhere(_ fits: ([String], Int32) -> Bool) -> UnsafeMutablePo
 }
 public func getprotobyname(_ name: UnsafePointer<CChar>!) -> UnsafeMutablePointer<protoent>! { let name = String(cString: name); return protocolWhere { names, _ in names.contains(name) } }
 public func getprotobynumber(_ number: Int32) -> UnsafeMutablePointer<protoent>! { return protocolWhere { $1 == number } }
+private func serviceWhere(_ way: UnsafePointer<CChar>?, _ fits: ([String], UInt16) -> Bool) -> UnsafeMutablePointer<servent>! {
+    let way = way.map { String(cString: $0) }
+    guard let (names, n, over) = services({ (way == nil || way == $2) && fits($0, $1) }) else { return nil }
+    servedRoom?.deallocate()
+    servedRoom = list(names.dropFirst().map(lasting))
+    served.initialize(to: servent(s_name: lasting(names[0]), s_aliases: servedRoom, s_port: Int32(n.bigEndian), s_proto: lasting(over)))
+    return served
+}
+public func getservbyname(_ name: UnsafePointer<CChar>!, _ way: UnsafePointer<CChar>!) -> UnsafeMutablePointer<servent>! { let name = String(cString: name); return serviceWhere(way) { names, _ in names.contains(name) } }
+public func getservbyport(_ port: Int32, _ way: UnsafePointer<CChar>!) -> UnsafeMutablePointer<servent>! { let n = UInt16(bigEndian: UInt16(truncatingIfNeeded: port)); return serviceWhere(way) { $1 == n } }

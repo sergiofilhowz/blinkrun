@@ -9,6 +9,8 @@ final class PagePiece: UIAccessibilityElement {
     override var part: AskedPart? {
         var p = AskedPart(kind, inside, frame: accessibilityFrame)
         (p.hasFocus, p.isCovered, p.placeholder) = (hasFocus, isCovered, placeholder.isEmpty ? nil : placeholder)
+        // Measured: all of a page has the focus, whoever has the keys.
+        p.isFocused = true
         if kind == .slider, let v = accessibilityValue.flatMap({ Double($0) }) { p.along = min(1, max(0, v / 100)) }
         return p
     }

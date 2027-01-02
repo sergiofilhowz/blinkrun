@@ -1107,6 +1107,9 @@ fn (c: mut Cascade)->make_style(
         Cascade.refill(mut t, mut s, parent)
     }
     t.hides = false
+    if t.saves_ink && !t.value_in(s, P_PRINT_COLOR_ADJUST).is_keyword(KW_EXACT) {
+        s->save_ink()
+    }
     t->decorate(mut s, making)
     c.used = m.used
     m.used |= c.used_above | c.used_by_line

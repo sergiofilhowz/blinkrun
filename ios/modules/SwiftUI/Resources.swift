@@ -1,11 +1,7 @@
 // All that is given a key for its words, given a resource: `Text(.greeting)`, `Button(LocalizedStringResource("Go")) {}`.
 
 extension View {
-    @_disfavoredOverload public nonisolated func accessibilityLabel(_ k: LocalizedStringResource) -> some View { accessibilityLabel(LocalizedStringKey(k)) }
-    @_disfavoredOverload public nonisolated func accessibilityHint(_ k: LocalizedStringResource) -> some View { accessibilityHint(LocalizedStringKey(k)) }
-    @_disfavoredOverload public nonisolated func accessibilityValue(_ k: LocalizedStringResource) -> some View { accessibilityValue(LocalizedStringKey(k)) }
-    @_disfavoredOverload public nonisolated func accessibilityAction(named k: LocalizedStringResource, _ f: @escaping () -> Void) -> some View { accessibilityAction(named: LocalizedStringKey(k), f) }
-    @_disfavoredOverload public nonisolated func badge(_ k: LocalizedStringResource) -> some View { badge(LocalizedStringKey(k)) }
+    @_disfavoredOverload public nonisolated func accessibilityAction(named k: LocalizedStringResource, _ f: @escaping () -> Void) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityAction(named: LocalizedStringKey(k), f) }
     @_disfavoredOverload public nonisolated func help(_ k: LocalizedStringResource) -> some View { help(LocalizedStringKey(k)) }
     @_disfavoredOverload public nonisolated func alert<A: View>(_ k: LocalizedStringResource, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A) -> some View { alert(LocalizedStringKey(k), isPresented: isPresented, actions: actions) }
     @_disfavoredOverload public nonisolated func alert<A: View, M: View>(_ k: LocalizedStringResource, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A, @ViewBuilder message: () -> M) -> some View { alert(LocalizedStringKey(k), isPresented: isPresented, actions: actions, message: message) }
@@ -129,14 +125,4 @@ extension Picker where Label == SwiftUI.Label<Text, Image> {
 }
 extension Section where Parent == Text, Content: View, Footer == EmptyView {
     @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, isExpanded: Binding<Bool>, @ViewBuilder content: () -> Content) { self.init(LocalizedStringKey(k), isExpanded: isExpanded, content: content) }
-}
-extension Tab where Label == SwiftUI.Label<Text, Image> {
-    @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, systemImage: String, value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(LocalizedStringKey(k), systemImage: systemImage, value: value, role: role, content: content) }
-    @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, image: String, value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(LocalizedStringKey(k), image: image, value: value, role: role, content: content) }
-    @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, image: ImageResource, value: Value, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(LocalizedStringKey(k), image: image, value: value, role: role, content: content) }
-}
-extension Tab where Value == Never, Label == SwiftUI.Label<Text, Image> {
-    @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, systemImage: String, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(LocalizedStringKey(k), systemImage: systemImage, role: role, content: content) }
-    @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, image: String, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(LocalizedStringKey(k), image: image, role: role, content: content) }
-    @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, image: ImageResource, role: TabRole? = nil, @ViewBuilder content: () -> Content) { self.init(LocalizedStringKey(k), image: image, role: role, content: content) }
 }

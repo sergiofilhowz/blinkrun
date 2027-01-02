@@ -12,7 +12,8 @@ open class MPNowPlayingInfoCenter: NSObject, @unchecked Sendable {
     private static let one = MPNowPlayingInfoCenter()
     fileprivate override init() { super.init() }
     open class func `default`() -> MPNowPlayingInfoCenter { one }
-    open var nowPlayingInfo: [String: Any]?
+    /// Measured: a cover is drawn as large as it is as soon as it is told.
+    open var nowPlayingInfo: [String: Any]? { didSet { if let a = nowPlayingInfo?[MPMediaItemPropertyArtwork] as? MPMediaItemArtwork { _ = a.image(at: a.bounds.size) } } }
     /// Only a Mac heeds it: a phone knows by the sound whether something plays.
     open var playbackState = MPNowPlayingPlaybackState.unknown
 }
@@ -54,7 +55,7 @@ open class MPMediaItemArtwork: NSObject, @unchecked Sendable {
     public init(boundsSize s: CGSize, requestHandler f: @escaping (CGSize) -> UIImage) { (bounds, make) = (CGRect(origin: .zero, size: s), f) }
     public convenience init(image: UIImage) { self.init(boundsSize: image.size) { _ in image } }
     open var imageCropRect: CGRect { bounds }
-    open func image(at s: CGSize) -> UIImage? { s.width > 0 && s.height > 0 ? make(s) : nil }
+    open func image(at s: CGSize) -> UIImage? { make(s) }
 }
 
 // MARK: Buttons
@@ -76,7 +77,7 @@ open class MPRemoteCommand: NSObject, @unchecked Sendable {
 }
 open class MPSkipIntervalCommand: MPRemoteCommand, @unchecked Sendable { open var preferredIntervals: [NSNumber] = [10] }
 open class MPFeedbackCommand: MPRemoteCommand, @unchecked Sendable { open var isActive = false, localizedTitle = "", localizedShortTitle = "" }
-open class MPRatingCommand: MPRemoteCommand, @unchecked Sendable { open var minimumRating: Float = 0, maximumRating: Float = 1 }
+open class MPRatingCommand: MPRemoteCommand, @unchecked Sendable { open var minimumRating: Float = 0, maximumRating: Float = 0 }
 open class MPChangePlaybackRateCommand: MPRemoteCommand, @unchecked Sendable { open var supportedPlaybackRates: [NSNumber] = [] }
 open class MPChangePlaybackPositionCommand: MPRemoteCommand, @unchecked Sendable {}
 open class MPChangeShuffleModeCommand: MPRemoteCommand, @unchecked Sendable { open var currentShuffleType = MPShuffleType.off }

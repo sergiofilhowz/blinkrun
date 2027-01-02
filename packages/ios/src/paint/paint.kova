@@ -31,6 +31,8 @@ struct Hand {
     painter: gfx::Painter,
     // What each `restore` to come ends: null for what the painter ends by itself.
     levels: List<?Turned>,
+    // How letters stand, one for each of those and one before them
+    stands: List<Stand>,
     // How many of the words that follow are left out.
     over: usize,
     // Whether the last paint shows what lies below it.
@@ -97,6 +99,7 @@ pub fn (e: mut Easel)->paint_on(
     var hand = Hand{
         painter: gfx::Painter.over(own under),
         levels: List<?Turned>.new(),
+        stands: List<Stand>.from([Stand{ way: LetterWay.Near, px: null }]),
         over: 0,
         sees: false,
     }
@@ -152,10 +155,11 @@ fn (e: mut Easel)->follow(h: mut Hand, r: mut Reader, code: u32, io: std::Io) !L
     match code {
         1 => {
             h.painter->save()
-            h.levels->push(null)
+            h->push(null)
         }
         2 => try h->restore()
         3 => h.painter->transform(r->matrix())
+        21 => h->stand(mut r)
         4 => {
             let smooth: bool = r->edges()
             let rule: raster::FillRule = r->rule()
@@ -195,6 +199,12 @@ fn (e: mut Easel)->follow(h: mut Hand, r: mut Reader, code: u32, io: std::Io) !L
             }
         }
         16 => h.over = usize(r->word())
+        17 => {
+            let v: Veil = r->veil()
+            if !r.bad {
+                h->veil(v)
+            }
+        }
         20 => try e.fonts->add(mut r, io)
         _ => return ListError.Unknown{ what: "operation", code: code }
     }
@@ -251,6 +261,7 @@ fn (h: mut Hand)->restore() !ListError {
         return ListError.Unbalanced
     }
     let last: usize = h.levels.len() - 1
+    h.stands->keep_first(last + 1)
     if h.levels[last] == null {
         h.levels->keep_first(last)
         h.painter->restore()
@@ -311,14 +322,30 @@ fn (h: mut Hand)->begin_layer(r: mut Reader) !ListError {
         return
     }
     var room: ?raster::Rect = null
-    if bounds == null && filters.len() == 0 && is_bounded(blend) {
+    if bounds == null && is_clear_around(filters) && is_bounded(blend) {
         room = r->room(h.painter.matrix())
+    }
+    var mirror: ?raster::Rect = null
+    if r.firm {
+        mirror = bounds
     }
     h.painter->begin_layer(
         bounds,
-        gfx::LayerOptions{ opacity: opacity, blend: blend, filters: own filters, room: room, .. },
+        gfx::LayerOptions{
+            opacity: opacity,
+            blend: blend,
+            filters: own filters,
+            room: room,
+            mirror: mirror,
+            ..
+        },
     )
-    h.levels->push(null)
+    h->push(null)
+}
+
+fn (h: mut Hand)->push(turned: own ?Turned) {
+    h.levels->push(own turned)
+    h.stands->push(h.stands[h.stands.len() - 1])
 }
 
 fn (h: mut Hand)->begin_turned(r: mut Reader) {
@@ -343,7 +370,7 @@ fn (h: mut Hand)->begin_turned(r: mut Reader) {
     painter->scale(scale, scale)
     painter->translate(-bounds.left, -bounds.top)
     let below: gfx::Painter = mem::replace(mut h.painter, own painter)
-    h.levels->push(
+    h->push(
         Turned{ below: own below, matrix: matrix, bounds: bounds, scale: scale, smooth: smooth },
     )
 }
@@ -676,14 +703,40 @@ fn (h: mut Hand)->shadow(r: mut Reader) !ListError {
     let dy: f32 = r->number()
     let sigma: f32 = math::max(r->number(), 0.0)
     let color: gfx::Color = r->color()
-    let hollow: bool = r->word() != 0
+    let way: u32 = r->word()
     let rule: raster::FillRule = r->rule()
     let shape: Shape = try r->shape()
     if r.bad {
         return
     }
     h.painter->save()
-    if hollow {
+    if way == 2 {
+        let room: raster::Rect = (
+            shape
+            .bounds()
+            .outset(math::abs(dx) + 4.0 * sigma, math::abs(dy) + 4.0 * sigma)
+        )
+        h.painter->clip_rect(room, false)
+        h.painter->translate(dx, dy)
+        match shape {
+            Shape.Round => h.painter->draw_shadow_around(shape.shape, sigma, color)
+            Shape.Outline => {
+                var around: raster::Path = shape.path.clone()
+                around->add_rect(
+                    room.outset(math::abs(dx) + 4.0 * sigma, math::abs(dy) + 4.0 * sigma),
+                )
+                h.painter->fill_blurred(
+                    around,
+                    raster::FillRule.EvenOdd,
+                    sigma,
+                    gfx::Paint.solid(color),
+                )
+            }
+        }
+        h.painter->restore()
+        return
+    }
+    if way == 1 {
         // All but the shape: an outline far around it turns the inside out.
         let box: raster::Rect = (
             shape

@@ -56,24 +56,55 @@ public enum ListFilter {
     case threshold(CGFloat, CGFloat)
     /// Into linear light and back.
     case toLinear, fromLinear
+    /// Of a layer with bounds: beyond them it sees a mirror image of what is inside.
+    case firmBlur(CGFloat)
     /// A shadow that lies over what casts it, or is there alone, or is where that isn't.
     case shade(CGSize, CGFloat, CGColor, CGBlendMode, above: Bool, only: Bool, inverted: Bool)
     public static func saturation(_ s: CGFloat) -> ListFilter {
         let (r, g, b): (CGFloat, CGFloat, CGFloat) = (0.2126, 0.7152, 0.0722), t = 1 - s
         return .colors([r * t + s, g * t, b * t, 0, 0, r * t, g * t + s, b * t, 0, 0, r * t, g * t, b * t + s, 0, 0, 0, 0, 0, 1, 0])
     }
+    /// Changes of colours that follow each other are one: nothing is cut off at black and white between them.
+    public static func joined(_ all: [ListFilter]) -> [ListFilter] {
+        all.reduce(into: []) { out, one in
+            guard case .colors(let b) = one, case .colors(let a)? = out.last else { return out.append(one) }
+            out[out.count - 1] = .colors((0..<20).map { n in
+                let (i, j) = (n / 5 * 5, n % 5)
+                return (0..<4).reduce(j == 4 ? b[i + 4] : 0) { $0 + b[i + $1] * a[$1 * 5 + j] }
+            })
+        }
+    }
+    /// Black that is as opaque as a colour is light, however opaque that was; `luminance` counts what is half gone for half.
+    public static var lightness: ListFilter { .colors([CGFloat](repeating: 0, count: 15) + [0.2126, 0.7152, 0.0722, 0, 0]) }
+    /// It makes other colours of colours, and leaves how opaque they are.
+    public var isTint: Bool { switch self { case .toLinear, .fromLinear: true; case .colors(let m): Array(m[15...]) == [0, 0, 0, 1, 0]; default: false } }
 }
 /// What a material makes of a colour: how light it is goes through a curve (four numbers, for 1 and its powers), what is colourful stays so by `chroma`, and `add` goes on top.
 public struct ListTone {
     public var chroma: CGFloat, curve: [CGFloat], add: [CGFloat]
     public init(_ chroma: CGFloat, _ curve: [CGFloat], add: [CGFloat] = [0, 0, 0]) { (self.chroma, self.curve, self.add) = (chroma, curve, add) }
 }
-/// Glass: two blurs and the part of the second one, the tone (with `soft`, a strong colour counts less than a pale one), how far
-/// from the edge it bends what is below and how much, the light on its edges (a line and a glow), how dark the hair around it is (at the sides, and above and below), and whether what lies next to it
-/// shows in it too.
+/// What a colour of the app's makes of glass, as a layer over what the glass is without it: how opaque it is, whether the hair around the glass has it too, what it is over a dark glass and over a light one (red, green, blue), how far from the one to the other over black, and how much farther over white, and how much is seen of the glass's own colour.
+public struct ListTint {
+    public var share: CGFloat, hair: Bool, low: [CGFloat], high: [CGFloat], from: CGFloat, way: CGFloat, chroma: CGFloat
+    public init(share: CGFloat, hair: Bool, low: [CGFloat], high: [CGFloat], from: CGFloat, way: CGFloat, chroma: CGFloat = 0) { (self.share, self.hair, self.low, self.high, self.from, self.way, self.chroma) = (share, hair, low, high, from, way, chroma) }
+}
+/// Glass: a wide blur of what is below and a narrow one, how far each colour goes towards the narrow one where that is brighter (`up`) and where it is darker (`down`), the tone (whose chroma is less by `soft` the brighter it is below), how far
+/// from the edge a lens bends the narrow blur and how much, the light on its edges (a line, and a glow at its top and bottom), and how dark the hair around it is at the sides and above and below: over black, and how much that changes up to white.
+/// `away`: a third blur, seen from `out` farther out at the edge, that some of the colour comes from, how much of it by the brightness of the two others (as a tone's curve), and how much of that holds for the brightness too. `tint`: a colour that the app gave it.
 public struct ListGlass {
-    public var wide: CGFloat, narrow: CGFloat, share: CGFloat, tone: ListTone, soft: CGFloat = 0, reach: CGFloat = 11, bend: CGFloat = 54, line: CGFloat, glow: CGFloat, side: CGFloat, cap: CGFloat, open = false
-    public init(wide: CGFloat, narrow: CGFloat, share: CGFloat, tone: ListTone, line: CGFloat, glow: CGFloat, side: CGFloat, cap: CGFloat) { (self.wide, self.narrow, self.share, self.tone, self.line, self.glow, self.side, self.cap) = (wide, narrow, share, tone, line, glow, side, cap) }
+    public var wide: CGFloat, narrow: CGFloat, up: CGFloat, down: CGFloat, tone: ListTone, soft: CGFloat = 0, reach: CGFloat = 11, bend: CGFloat = 54, line: CGFloat = 0.2, glow: CGFloat = 0.084, more: (CGFloat, CGFloat) = (-0.6, -0.28), side: (CGFloat, CGFloat) = (0.9, -0.585), cap: (CGFloat, CGFloat), away: (blur: CGFloat, out: CGFloat, share: [CGFloat], light: CGFloat)?, tint: ListTint?
+    public init(wide: CGFloat, narrow: CGFloat, up: CGFloat, down: CGFloat, tone: ListTone, dark: Bool) { (self.wide, self.narrow, self.up, self.down, self.tone, cap) = (wide, narrow, up, down, tone, dark ? (0, 0) : (0.262, -0.161)) }
+}
+/// What lies over a page where that goes on under a bar. At each height what is there is blurred (`plain`), and as much as `glass` says of it is a wide blur and a narrow one (`deep`) mixed as in glass; then as much as `tone` says goes through the
+/// tone. Between two stops it goes evenly from one to the other. `blurs`: the narrow ones that are made, what is between two of them is mixed of both. `share`: how much of all of it is there.
+public struct ListVeil {
+    public struct Stop {
+        public var at: CGFloat, plain: CGFloat, deep: CGFloat, glass: CGFloat, tone: CGFloat
+        public init(_ at: CGFloat, plain: CGFloat = 0, deep: CGFloat = 0, glass: CGFloat = 0, tone: CGFloat = 0) { (self.at, self.plain, self.deep, self.glass, self.tone) = (at, plain, deep, glass, tone) }
+    }
+    public var wide: CGFloat, up: CGFloat, down: CGFloat, tone: ListTone, share: CGFloat = 1, blurs: [CGFloat], stops: [Stop]
+    public init(wide: CGFloat, up: CGFloat, down: CGFloat, tone: ListTone, blurs: [CGFloat], stops: [Stop]) { (self.wide, self.up, self.down, self.tone, self.blurs, self.stops) = (wide, up, down, tone, blurs, stops) }
 }
 /// A line drawn along a shape.
 public struct ListLine {
@@ -127,6 +158,8 @@ public final class DisplayList: @unchecked Sendable {
     /// What comes now is drawn by itself first: it can't be mixed with what is below all of it.
     public var isApart: Bool { !groups.isEmpty }
     public init() {}
+    /// If it isn't nil nothing but letters is asked for, and of those where they have ink: all of that together, which may be `.null`.
+    public var inked: CGRect?
     /// Layers written here are drawn as a context does it, and not as on a screen: pictures in its steps, and with the mean of all that a px covers.
     @_spi(Modules) public var isOfContext = false
     /// A part of another. `blend` is the word there that says how all of it is mixed with what is below, which is then left out, and so is the opacity after it unless `keeps`.
@@ -209,6 +242,7 @@ public final class DisplayList: @unchecked Sendable {
             case .threshold(let a, let b): words.append(5); put(a, b)
             case .toLinear: words.append(6)
             case .fromLinear: words.append(7)
+            case .firmBlur(let s): words.append(9); put(s)
             case .shade(let by, let s, let c, let blend, let above, let only, let inverted): words.append(8); put(by.width, by.height, s); put(c); put(blend); words.append((above ? 1 : 0) | (only ? 2 : 0) | (inverted ? 4 : 0))
             }
         }
@@ -241,7 +275,28 @@ public final class DisplayList: @unchecked Sendable {
     /// What follows until `restore` is drawn on a picture with these bounds, and that is laid down through a matrix of three rows.
     public func turned(_ bounds: CGRect, _ m: [CGFloat], smooth: Bool = true) { groups.append(open); open += 1; stand(); op(6) { put(bounds); for x in m { put(x) }; words.append(smooth ? 1 : 0) } }
     public func backdrop(_ filters: [ListFilter], in s: Outline, _ rule: CGPathFillRule = .winding) { op(7) { put(filters); put(rule); put(s) } }
-    public func glass(_ g: ListGlass, in s: Outline) { op(14) { put(g.wide, g.narrow, g.share, g.tone.chroma, g.soft); for x in g.tone.curve + g.tone.add { put(x) }; put(g.reach, g.bend, g.line, g.glow, g.side, g.cap); words.append(g.open ? 1 : 0); put(s) } }
+    public func glass(_ g: ListGlass, in s: Outline) {
+        op(14) {
+            put(g.wide, g.narrow, g.up, g.down, g.tone.chroma, g.soft)
+            for x in g.tone.curve + g.tone.add { put(x) }
+            put(g.reach, g.bend, g.line, g.glow, g.more.0, g.more.1, g.side.0, g.side.1, g.cap.0, g.cap.1)
+            words.append((g.away == nil ? 0 : 1) | (g.tint == nil ? 0 : 2))
+            if let a = g.away { put(a.blur, a.out); for x in a.share { put(x) }; put(a.light) }
+            if let t = g.tint { put(t.share); words.append(t.hair ? 1 : 0); for x in t.low + t.high { put(x) }; put(t.from, t.way, t.chroma) }
+            put(s)
+        }
+    }
+    public func veil(_ v: ListVeil, in r: CGRect) {
+        op(17) {
+            put(r.minX, r.minY, r.width, r.height, v.wide, v.up, v.down, v.tone.chroma)
+            for x in v.tone.curve + v.tone.add { put(x) }
+            put(v.share)
+            words.append(UInt32(v.blurs.count))
+            for b in v.blurs { put(b) }
+            words.append(UInt32(v.stops.count))
+            for s in v.stops { put(s.at, s.plain, s.deep, s.glass, s.tone) }
+        }
+    }
     public func fill(_ s: Outline, _ ink: Ink, rule: CGPathFillRule = .winding, blend: CGBlendMode = .normal, opacity: CGFloat = 1, smooth: Bool = true) { op(8) { put(rule); put(blend); put(opacity); put(ink, smooth); put(s) } }
     public func stroke(_ s: Outline, _ ink: Ink, _ line: ListLine, blend: CGBlendMode = .normal, opacity: CGFloat = 1, smooth: Bool = true) {
         guard line.width > 0 else { return }
@@ -256,6 +311,8 @@ public final class DisplayList: @unchecked Sendable {
         }
     }
     /// `hollow` leaves out what lies under the shape.
+    /// What falls into a hole with this edge: dark all around it, as far as four sigmas from its box. Who wants it within something clips.
+    public func shade(around s: Outline, _ by: CGSize, sigma: CGFloat, _ c: CGColor) { op(10) { put(by.width, by.height, sigma); put(c); words.append(2); put(CGPathFillRule.winding); put(s) } }
     public func shadow(_ s: Outline, _ by: CGSize, sigma: CGFloat, _ c: CGColor, hollow: Bool = false, rule: CGPathFillRule = .winding) { op(10) { put(by.width, by.height, sigma); put(c); words.append(hollow ? 1 : 0); put(rule); put(s) } }
     /// What of a picture is shown where what lies between its edges is stretched to so many of its px: from the middle of the first one to that of the last, so that they get no wider at the ends.
     @_spi(Modules) public static func stretched(_ from: CGRect, of whole: CGRect, to s: CGSize) -> CGRect {
@@ -264,10 +321,13 @@ public final class DisplayList: @unchecked Sendable {
     }
     /// `from` counts in px of the image. With a `tint` only the image's opacity counts. `larger` is for a picture that doesn't get smaller, if that goes another way. With `beyond` it goes on past its edges with its last px, for a clip that lies on them and makes them smooth by itself.
     public func image(_ image: CGImage, from: CGRect? = nil, to: CGRect, by way: ListSampling = .linear, larger: ListSampling? = nil, blend: CGBlendMode = .normal, opacity: CGFloat = 1, tint: CGColor? = nil, smooth: Bool = true, beyond: Bool = false) {
-        let from = from ?? CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        let isWhole = from == nil, from = from ?? CGRect(x: 0, y: 0, width: image.width, height: image.height)
         guard !from.isEmpty, !to.isEmpty else { return }
-        var way = way, larger = larger
+        var way = way, larger = larger, smooth = smooth
         if isOfContext {
+            // There an edge between two px is smooth, and a whole picture of a layer is cut off by its own room as well.
+            if !smooth, isWhole { save(); clip(.rect(to)); defer { restore() }; return self.image(image, from: from, to: to, by: way, larger: larger, blend: blend, opacity: opacity, tint: tint, beyond: beyond) }
+            smooth = true
             if case .linear = way { way = .weighed } else if case .halves = way { way = .weighed }
             if case .linear? = larger { larger = .weighed }
         }
@@ -280,32 +340,47 @@ public final class DisplayList: @unchecked Sendable {
             if let tint { put(tint) }
         }
     }
-    public func letters(_ font: any ListFont, size: CGFloat, _ all: [ListLetter], _ ink: Ink, line: CGFloat? = nil, blend: CGBlendMode = .normal, opacity: CGFloat = 1) {
+    /// How letters stand, until `restore` or until it is said anew: at the nearest px as on an iPhone, where their pens are, or on whole px however small they are.
+    public enum Stand: UInt32, Sendable { case near, exact, whole }
+    /// `fine`: how many px a unit has here in the picture that a layer keeps of what comes now. Letters stand on those px, and are laid down with them.
+    public func stand(_ how: Stand, fine: CGFloat = 0) { op(21) { words.append(how.rawValue); put(fine) } }
+    /// What a layer draws, which stands on the px of its own picture.
+    @_spi(Modules) public func kept(fine: CGFloat, _ body: () -> Void) {
+        let from = words.count
+        save()
+        stand(.near, fine: fine)
+        let begun = words.count
+        body()
+        let isNothing = words.count == begun
+        restore()
+        if isNothing { words.removeLast(words.count - from) }
+    }
+    public func letters(_ font: any ListFont, size: CGFloat, _ all: [ListLetter], _ ink: Ink, line: CGFloat? = nil, blend: CGBlendMode = .normal, opacity: CGFloat = 1, smooth: Bool = true) {
         var letters: [ListLetter] = [], pictures: [ListLetter] = []
         for one in all where !one.text.isEmpty {
             guard let b = font.listPicture(one.text) else { letters.append(one); continue }
             // What is an emoji here may be no more than a sign to the font that has it.
             pictures.append(ListLetter(one.text.utf16.count == 1 ? one.text + "\u{FE0F}" : one.text, x: one.x + b.minX, y: one.y - b.minY, advance: b.width))
         }
-        if !letters.isEmpty { self.letters(font, size, letters, ink, line, false, blend, opacity) }
-        if !pictures.isEmpty { self.letters(font, size, pictures, ink, line, true, blend, opacity) }
+        if !letters.isEmpty { self.letters(font, size, letters, ink, line, false, blend, opacity, smooth) }
+        if !pictures.isEmpty { self.letters(font, size, pictures, ink, line, true, blend, opacity, true) }
     }
     /// `pictures`: each is in a square whose left end and foot are at its place, and which is as wide as it is.
-    private func letters(_ font: any ListFont, _ size: CGFloat, _ all: [ListLetter], _ ink: Ink, _ line: CGFloat?, _ pictures: Bool, _ blend: CGBlendMode, _ opacity: CGFloat) {
+    private func letters(_ font: any ListFont, _ size: CGFloat, _ all: [ListLetter], _ ink: Ink, _ line: CGFloat?, _ pictures: Bool, _ blend: CGBlendMode, _ opacity: CGFloat, _ smooth: Bool) {
         op(12) {
             words.append(number(font)); put(size)
             words.append((font.listKind == 0 ? 0 : 1) | (line == nil ? 0 : 2) | (pictures ? 4 : 0))
             if let line { put(line) }
-            put(blend); put(opacity); put(ink, true)
+            put(blend); put(opacity); put(ink, smooth)
             words.append(UInt32(all.count))
             var text: [UInt8] = []
             for one in all { let bytes = Array(one.text.utf8); words.append(UInt32(bytes.count)); put(one.x, one.y, one.advance); text += bytes }
             put(text)
         }
     }
-    public func glyphs(_ font: any ListFont, size: CGFloat, _ all: [(CGGlyph, CGPoint)], _ ink: Ink, blend: CGBlendMode = .normal, opacity: CGFloat = 1) {
+    public func glyphs(_ font: any ListFont, size: CGFloat, _ all: [(CGGlyph, CGPoint)], _ ink: Ink, blend: CGBlendMode = .normal, opacity: CGFloat = 1, smooth: Bool = true) {
         guard !all.isEmpty else { return }
-        op(13) { words.append(number(font)); put(size); put(blend); put(opacity); put(ink, true); words.append(UInt32(all.count)); for (g, p) in all { words.append(UInt32(g)); put(p.x, p.y) } }
+        op(13) { words.append(number(font)); put(size); put(blend); put(opacity); put(ink, smooth); words.append(UInt32(all.count)); for (g, p) in all { words.append(UInt32(g)); put(p.x, p.y) } }
     }
     private func number(_ font: any ListFont) -> UInt32 { let id = Painter.number(font.listName); fonts[id] = font; return id }
     /// Another list, painted here.
@@ -317,6 +392,78 @@ public final class DisplayList: @unchecked Sendable {
         images.merge(other.images) { a, _ in a }
         if other.isBeyond { isBeyond = true }
         restore()
+    }
+
+    /// Another whose parts are faint each by itself, where they lie over each other too. Something that sees through what is behind it can't be: then all of it is faint as one.
+    public func append(_ other: DisplayList, each share: CGFloat) {
+        guard share < 1 else { return append(other) }
+        let first = words.count, had = open
+        append(other)
+        // After the `save` that is around it
+        var i = first + 2, inside = [false]
+        func faint(_ at: Int) { words[i + 2 + at] = (Float(bitPattern: words[i + 2 + at]) * Float(share)).bitPattern }
+        while i < words.count {
+            let code = words[i], n = Int(words[i + 1]), isIn = inside.last!
+            switch code {
+            case 1: inside.append(isIn)
+            case 2: if inside.count > 1 { inside.removeLast() }
+            case 5: if !isIn { faint(1) }; inside.append(true)
+            case 6: inside.append(isIn)
+            case 7, 14:
+                guard !isIn else { break }
+                words.removeSubrange(first...)
+                open = had
+                layer(opacity: share)
+                append(other)
+                return restore()
+            case 8: if !isIn { faint(2) }
+            case 9: if !isIn { faint(7 + Int(words[i + 7])) }
+            case 10: if !isIn { faint(6) }
+            case 11: if !isIn { faint(11) }
+            case 12: if !isIn { faint(words[i + 4] & 2 == 0 ? 4 : 5) }
+            case 13: if !isIn { faint(3) }
+            default: break
+            }
+            i += 2 + n
+        }
+    }
+
+    /// Another whose parts go through filters, each by itself: a shadow of one falls on those below it.
+    public func append(_ other: DisplayList, each share: CGFloat, _ filters: [ListFilter]) {
+        guard !filters.isEmpty else { return append(other, each: share) }
+        if other.open != 0 { unready("a part of a drawing that doesn't end") }
+        fonts.merge(other.fonts) { a, _ in a }
+        images.merge(other.images) { a, _ in a }
+        if other.isBeyond { isBeyond = true }
+        // What is said of the place and the clip of what comes now, for each `save` that is open.
+        var said: [[UInt32]] = [[]], i = 0
+        while i < other.words.count {
+            let code = other.words[i], from = i
+            i += 2 + Int(other.words[i + 1])
+            switch code {
+            case 1: said.append([])
+            case 2: if said.count > 1 { said.removeLast() }
+            case 3, 4: said[said.count - 1] += other.words[from..<i]
+            default:
+                if code == 5 || code == 6 {
+                    var deep = 1
+                    while deep > 0 {
+                        let c = other.words[i]
+                        if c == 1 || c == 5 || c == 6 { deep += 1 } else if c == 2 { deep -= 1 }
+                        i += 2 + Int(other.words[i + 1])
+                    }
+                } else if code == 15 {
+                    // Two ways to go on, of which the painter takes one
+                    i += Int(other.words[i - 1])
+                    i += 2 + Int(other.words[i + 1])
+                    i += Int(other.words[i - 1])
+                }
+                layer(opacity: share, filters: filters)
+                for s in said { words += s }
+                words += other.words[from..<i]
+                restore()
+            }
+        }
     }
 
     /// A part of another, as it is there: who takes it in parts takes all of it in the end.
@@ -366,7 +513,7 @@ public final class DisplayList: @unchecked Sendable {
         return id
     }
     /// A picture that is a letter, in the middle of a square a fifth larger than `size`.
-    func pictures(_ font: any ListFont, _ text: String, _ size: CGFloat) { letters(font, size, [ListLetter(text, x: size / 10, y: size * 1.1, advance: size)], .color(.black), nil, true, .normal, 1) }
+    func pictures(_ font: any ListFont, _ text: String, _ size: CGFloat) { letters(font, size, [ListLetter(text, x: size / 10, y: size * 1.1, advance: size)], .color(.black), nil, true, .normal, 1, true) }
     /// The shapes of letters as they are drawn, y up, each as wide as it says unless that is 0; nothing for one that is a picture.
     static func clusters(_ font: any ListFont, size: CGFloat, _ all: [(text: String, wide: CGFloat)]) -> [CGPath?] {
         var problem = ""

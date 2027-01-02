@@ -76,7 +76,7 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
     public struct EnumerationOptions: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
-        public static let byLines: Self = [], byParagraphs = Self(rawValue: 1), byComposedCharacterSequences = Self(rawValue: 2), byWords = Self(rawValue: 3), bySentences = Self(rawValue: 4), byCaretPositions = Self(rawValue: 5)
+        public static let byLines: Self = [], byParagraphs = Self(rawValue: 1), byComposedCharacterSequences = Self(rawValue: 2), byWords = Self(rawValue: 3), bySentences = Self(rawValue: 4), byCaretPositions = Self(rawValue: 5), byDeletionClusters = Self(rawValue: 6)
         public static let reverse = Self(rawValue: 256), substringNotRequired = Self(rawValue: 512), localized = Self(rawValue: 1024)
     }
     @_foreign("NSStringEncodingConversionOptions") public struct EncodingConversionOptions: OptionSet, Sendable {
@@ -112,6 +112,8 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
     public convenience init?(cString: UnsafePointer<Int8>, encoding: UInt) { guard let s = String(cString: cString, encoding: .init(rawValue: encoding)) else { return nil }; self.init(string: s) }
     public convenience init?(utf8String: UnsafePointer<Int8>) { self.init(cString: utf8String, encoding: 4) }
     public convenience init(contentsOf url: URL, encoding: UInt) throws { self.init(string: try String(contentsOf: url, encoding: .init(rawValue: encoding))) }
+    public convenience init(contentsOf url: URL, usedEncoding e: UnsafeMutablePointer<UInt>?) throws { var used = String.Encoding.utf8; self.init(string: url.isFileURL ? try String(contentsOf: url, usedEncoding: &used) : try String.guessed(try Data(contentsOf: url), &used, [NSURLErrorKey: url])); e?.pointee = used.rawValue }
+    public convenience init(contentsOfFile path: String, usedEncoding e: UnsafeMutablePointer<UInt>?) throws { try self.init(contentsOf: URL(fileURLWithPath: path), usedEncoding: e) }
     public convenience init(contentsOfFile path: String, encoding: UInt) throws { self.init(string: try String(contentsOfFile: path, encoding: .init(rawValue: encoding))) }
     public required init?(coder: NSCoder) { guard let s = coder.decodeText("NS.string") else { return nil }; own = s }
     public func encode(with coder: NSCoder) { coder.encode(held, forKey: "NS.string") }
@@ -172,6 +174,7 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
         withoutActuallyEscaping(f) { f in held.enumerateLines { line, stop in var s = ObjCBool(stop); f(line, &s); stop = s.boolValue } }
     }
     open func enumerateSubstrings(in r: NSRange, options: EnumerationOptions = [], using f: @escaping (String?, NSRange, NSRange, UnsafeMutablePointer<ObjCBool>) -> Void) {
+        if options.rawValue & 255 == 6 { unready("what one stroke of the delete key takes: enumerateSubstrings(options: .byDeletionClusters)") }
         withoutActuallyEscaping(f) { f in held.enumerateSubstrings(in: range(r), options: options) { s, a, b, stop in var stopped = ObjCBool(stop); f(s, self.said(a), self.said(b), &stopped); stop = stopped.boolValue } }
     }
 
@@ -189,8 +192,8 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
     open func commonPrefix(with s: String, options: CompareOptions = []) -> String { held.commonPrefix(with: s, options: options) }
 
     @objc(uppercaseString) open var uppercased: String { held.uppercased() }
-    @objc(lowercaseString) open var lowercased: String { held.lowercased() }
-    @objc(capitalizedString) open var capitalized: String { held.capitalized }
+    @objc(lowercaseString) open var lowercased: String { held.lowercased(with: nil) }
+    @objc(capitalizedString) open var capitalized: String { held.finalSigmas(held.titled(.core)) }
     open var localizedUppercase: String { held.localizedUppercase }
     open var localizedLowercase: String { held.localizedLowercase }
     open var localizedCapitalized: String { held.localizedCapitalized }

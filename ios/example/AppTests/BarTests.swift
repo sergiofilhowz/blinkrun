@@ -47,6 +47,37 @@ import XCTest
         t.contentOffset.y = 300
         XCTAssertEqual(at(m, t)[0], 54)
     }
+    /// It goes on under the buttons, and once it is all there the small one takes its place in a time of its own, with the finger wherever it is.
+    func testALargeTitleGivesWayInItsOwnTime() {
+        let s = scroll(), n = screen { $0.view = s }
+        s.backgroundColor = .white
+        XCTAssertEqual(at(n, s), [106, 168, -168])
+        Frame.stands = CACurrentMediaTime()
+        defer { Frame.stands = nil }
+        let f = Finger(CGPoint(x: 200, y: 600), in: window)
+        f.down(); f.move(to: CGPoint(x: 200, y: 590))
+        /// How dark the letters of both titles are at their darkest, above the page
+        func inks(_ far: CGFloat, after t: Double) -> (large: Int, small: Int) {
+            Frame.stands! += t
+            f.move(to: CGPoint(x: 200, y: 590 - far))
+            window.layoutIfNeeded()
+            let p = Pixels(UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) })
+            func darkest(_ r: CGRect) -> Int { stride(from: r.minY, to: r.maxY, by: 1 / 3.0).flatMap { y in stride(from: r.minX, to: r.maxX, by: 1 / 3.0).map { Int(p.at($0, y)[1]) } }.min() ?? 255 }
+            return (darkest(CGRect(x: 16, y: 64, width: 70, height: 50)), darkest(CGRect(x: 180, y: 64, width: 42, height: 50)))
+        }
+        let under = inks(40, after: 0.1)
+        XCTAssertLessThan(under.large, 10); XCTAssertGreaterThan(under.small, 235)
+        XCTAssertGreaterThan(inks(53, after: 0.1).small, 235)
+        let soon = inks(53, after: 0.06), later = inks(53, after: 0.14), done = inks(53, after: 1)
+        XCTAssertTrue((60...180).contains(soon.large), "\(soon)"); XCTAssertGreaterThan(soon.small, 190)
+        XCTAssertGreaterThan(later.large, 235); XCTAssertTrue((40...180).contains(later.small), "\(later)")
+        XCTAssertLessThan(done.small, 10)
+        // Back again as soon as it is below the edge
+        _ = inks(50, after: 0.1)
+        let back = inks(50, after: 1)
+        XCTAssertLessThan(back.large, 10); XCTAssertGreaterThan(back.small, 235)
+        f.up()
+    }
     func testAFingerTakesTheSearchAwayAndThenTheTitle() {
         let s = scroll(), n = screen {
             $0.view = s

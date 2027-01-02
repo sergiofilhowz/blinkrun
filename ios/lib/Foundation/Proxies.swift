@@ -1,6 +1,7 @@
 import Native
 
-// The servers that stand between: what the phone's settings say of them, and which of them are for an address. UNMEASURED
+// The servers that stand between: what the phone's settings say of them, and which of them are for an address. What a
+// session does with them was compared with Apple's in `proxies` and `proxies-2`.
 
 public let kCFProxyTypeKey = "kCFProxyTypeKey" as CFString, kCFProxyHostNameKey = "kCFProxyHostNameKey" as CFString, kCFProxyPortNumberKey = "kCFProxyPortNumberKey" as CFString
 public let kCFProxyAutoConfigurationURLKey = "kCFProxyAutoConfigurationURLKey" as CFString, kCFProxyAutoConfigurationJavaScriptKey = "kCFProxyAutoConfigurationJavaScriptKey" as CFString, kCFProxyAutoConfigurationHTTPResponseKey = "kCFProxyAutoConfigurationHTTPResponseKey" as CFString
@@ -38,8 +39,9 @@ private func between(_ url: URL, _ d: [String: Any]) -> [[String: Any]] {
         return p.hasPrefix("*") ? host.hasSuffix(p.dropFirst()) : host == p
     }
     var all: [[String: Any]] = []
-    let isOwn = host == "localhost" || host == "::1" || host.hasPrefix("127.")
-    if !isOwn, !((d["ExceptionsList"] as? [String] ?? []).contains(where: covers)), !((d["ExcludeSimpleHostnames"] as? NSNumber)?.boolValue ?? false && !host.contains(".")) {
+    // A phone's own address is as any other, but where names without a dot are left out.
+    let isSimple = !host.contains(".") || host.hasPrefix("127.")
+    if !((d["ExceptionsList"] as? [String] ?? []).contains(where: covers)), !((d["ExcludeSimpleHostnames"] as? NSNumber)?.boolValue ?? false && isSimple) {
         if on("ProxyAutoConfig") {
             if let s = d["ProxyAutoConfigURLString"] as? String, let u = URL(string: s) { all.append([kCFProxyTypeKey as String: kCFProxyTypeAutoConfigurationURL, kCFProxyAutoConfigurationURLKey as String: u]) }
             else if let s = d["ProxyAutoConfigJavaScript"] as? String { all.append([kCFProxyTypeKey as String: kCFProxyTypeAutoConfigurationJavaScript, kCFProxyAutoConfigurationJavaScriptKey as String: s]) }
@@ -47,6 +49,8 @@ private func between(_ url: URL, _ d: [String: Any]) -> [[String: Any]] {
         if scheme == "http", let p = one("HTTP", kCFProxyTypeHTTP) { all.append(p) }
         if scheme == "https", let p = one("HTTPS", kCFProxyTypeHTTPS) { all.append(p) }
         if let p = one("SOCKS", kCFProxyTypeSOCKS) { all.append(p) }
+        // A script isn't the last one to be asked.
+        if all.count == 1, on("ProxyAutoConfig") { all.append(none) }
     }
     return all.isEmpty ? [none] : all
 }
@@ -58,6 +62,8 @@ public struct _Between: Sendable, Hashable {
     /// `web` is given requests of HTTP to pass on. `tunnel` is asked for a way through, by `CONNECT`; so are `socks`, in version 5 of SOCKS, and `socks4`.
     public enum Kind: Sendable { case web, tunnel, socks, socks4 }
     public var kind: Kind, host: String, port: Int, user: String?, password: String?
+    /// Whether the Network framework's words told of it, and not a dictionary: what goes wrong has other names then.
+    var isNew = false
     public init(_ k: Kind, _ h: String, _ p: Int, user: String? = nil, password: String? = nil) { (kind, host, port, self.user, self.password) = (k, h, p, user, password) }
 }
 /// What an app says of one in the words of the Network framework: whether it is for an address, and whether there may be done without it
@@ -68,18 +74,23 @@ public enum _BetweenError: Error {
 extension URLSessionConfiguration {
     /// Who may stand between for an address, in the order to try them in; nil is the way without anybody.
     func ways(_ url: URL, tunnels: Bool) -> [_Between?] {
+        let host = (url.host() ?? "").lowercased(), isOwn = ["127.0.0.1", "::1"].contains(host)
         if !_proxies.isEmpty {
-            let host = (url.host() ?? "").lowercased(), all = _proxies.filter { $0._way(to: host) != nil }
-            return all.isEmpty ? [nil] : all.map { $0._way(to: host) } + (all.contains { $0._isOptional } ? [nil] : [])
+            let all = isOwn ? [] : _proxies.filter { $0._way(to: host) != nil }
+            return all.isEmpty ? [nil] : all.map { var w = $0._way(to: host)!; w.isNew = true; return w } + (all.contains { $0._isOptional } ? [nil] : [])
         }
         guard let d = connectionProxyDictionary, !d.isEmpty else { return [nil] }
         var all: [String: Any] = [:]
         for (k, v) in d { all["\(k.base)"] = v }
+        // One that is named counts, where nothing is said of whether it does.
+        for k in ["HTTP", "HTTPS", "SOCKS"] where all[k + "Proxy"] != nil && all[k + "Enable"] == nil { all[k + "Enable"] = NSNumber(value: 1) }
         return between(url, all).map { one in
             let kind = one[kCFProxyTypeKey as String] as! String, user = one[kCFProxyUsernameKey as String] as? String, password = one[kCFProxyPasswordKey as String] as? String
             guard kind != kCFProxyTypeNone as String else { return nil }
             guard let host = one[kCFProxyHostNameKey as String] as? String, let port = one[kCFProxyPortNumberKey as String] as? NSNumber else { unready("the script that chooses among proxies") }
-            return _Between(kind == kCFProxyTypeSOCKS as String ? .socks : kind == kCFProxyTypeHTTP as String && !tunnels ? .web : .tunnel, host, port.intValue, user: user, password: password)
+            if kind == kCFProxyTypeSOCKS as String { return isOwn ? nil : _Between(.socks, host, port.intValue, user: user, password: password) }
+            // (Who asks is never taken from the dictionary for these.)
+            return _Between(kind == kCFProxyTypeHTTP as String && !tunnels ? .web : .tunnel, host, port.intValue)
         }
     }
 }
@@ -146,6 +157,11 @@ public func _askTunnel(_ f: Int32, _ host: String, _ port: Int, _ fields: [(Stri
     guard first.count > 1, first[0].hasPrefix("HTTP/"), let code = Int(first[1]) else { throw _BetweenError.nonsense }
     return (code, String(first[0]), lines.compactMap { l in l.firstIndex(of: ":").map { (String(l[..<$0]), l[l.index(after: $0)...].trimmingCharacters(in: .whitespaces)) } })
 }
+/// The fields of such a request, in Apple's order
+func _tunnelFields(_ host: String, _ login: String?) -> [(String, String)] {
+    let (keep, between) = (("Connection", "keep-alive"), ("Proxy-Connection", "keep-alive"))
+    return [("Host", host)] + (login.map { [keep, ("Proxy-Authorization", $0), between] } ?? [between, keep])
+}
 /// What comes with a no, of a length that it says. False: it doesn't, or the other end goes: this connection is of no more use.
 public func _skipAnswer(_ f: Int32, _ fields: [(String, String)], _ version: String, _ wait: (UInt16) throws -> Void) throws -> Bool {
     func one(_ k: String) -> String? { fields.first { $0.0.lowercased() == k }?.1.lowercased() }
@@ -168,9 +184,7 @@ public final class _Tunnel {
         if way.kind == .socks4 { try _askSOCKS4(f, way, host, port, wait); return true }
         let to = (host.contains(":") ? "[\(host)]" : host) + ":\(port)"
         while true {
-            var fields = [("Host", to), ("Proxy-Connection", "keep-alive")]
-            if login != nil { fields.append(("Proxy-Authorization", login!.field("CONNECT", to))) }
-            let said = try _askTunnel(f, host, port, fields, wait)
+            let said = try _askTunnel(f, host, port, _tunnelFields(to, login?.field("CONNECT", to)), wait)
             if said.status / 100 == 2 { return true }
             let offers = Offer.all(said.fields.filter { $0.0.lowercased() == "proxy-authenticate" }.map(\.1).joined(separator: ", "))
             guard said.status == 407, login == nil, let user = way.user, let o = offers.first(where: { $0.scheme == "digest" }) ?? offers.first(where: { $0.scheme == "basic" }) else { throw _BetweenError.refused(said.status) }
@@ -179,3 +193,5 @@ public final class _Tunnel {
         }
     }
 }
+public func CFNetworkExecuteProxyAutoConfigurationScript(_ script: CFString, _ url: CFURL, _ f: CFProxyAutoConfigurationResultCallback, _ c: UnsafeMutablePointer<CFStreamClientContext>) -> CFRunLoopSource { unready("CFNetworkExecuteProxyAutoConfigurationScript") }
+public func CFNetworkExecuteProxyAutoConfigurationURL(_ script: CFURL, _ url: CFURL, _ f: CFProxyAutoConfigurationResultCallback, _ c: UnsafeMutablePointer<CFStreamClientContext>) -> CFRunLoopSource { unready("CFNetworkExecuteProxyAutoConfigurationURL") }

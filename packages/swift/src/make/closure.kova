@@ -302,7 +302,10 @@ pub fn (m: mut Maker)->prepare(decl: u32) {
     m->check(root)
     let d: lang::Decl = m.w.decl(root)
     if d.node != 0 && (d.flags & lang::D_SYNTHETIC) == 0 && !d.kind.is_type() {
+        let was: u32 = m.looked
+        m.looked = root
         m->look(d.node)
+        m.looked = was
     }
 }
 

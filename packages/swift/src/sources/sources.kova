@@ -3,6 +3,7 @@ import std::fs
 import std::mem
 import swiftc::cc
 import swiftc::lang
+import swiftc::raw
 
 // The modules that a program is made of. A folder of modules has one in each folder that is in it,
 // by that name: all `.swift` files of it, however deep, but those under a folder `Tests`. Only the
@@ -11,6 +12,8 @@ import swiftc::lang
 pub struct Module {
     pub name: String,
     pub files: List<File>,
+    // Those that are read only if something in them is named, see rare.kova
+    rare: List<File>,
     pub ways: Ways,
     // What it imports
     needs: List<String>,
@@ -32,13 +35,38 @@ pub struct Ways {
     pub oldest: String = "",
     // One of those that come with blinkrun
     pub library: bool = false,
+    // The number of the package that it is of, or 0
+    pub package: u32 = 0,
 }
 
 pub struct File {
     pub path: String,
-    pub text: String,
-    // Where this program itself has the same text in its file, in memory from that address on, or 0
+    pub text: String = "",
+    // Where this program itself has the text in its file, in memory for good from that address on,
+    // and how long it is. Then it isn't in `text`: all of them are 13 MB.
     pub held: u64 = 0,
+    pub count: u64 = 0,
+    // Whether it may say what the other files of its module are read with: see `tells_others`
+    pub tells: bool = true,
+}
+
+// What is in a file, until `room` is used again
+fn (f: File).shown(room: mut List<u8>) String in room {
+    if f.held != 0 {
+        return raw::text_at(f.held, f.count, mut room)
+    }
+    return raw::text_at(raw::address_of(f.text.bytes()), u64(f.text.len()), mut room)
+}
+
+// Whether a file may have a macro, a result builder or a global actor, which its module's other
+// files are read with.
+fn tells_others(text: String) bool {
+    for word in ["@resultBuilder", "@globalActor", "@Generable", "#externalMacro"] {
+        if text.contains(word) {
+            return true
+        }
+    }
+    return false
 }
 
 pub struct Sources {
@@ -52,6 +80,9 @@ pub struct Sources {
     targets: List<Target>,
     // The files of a module of the library, for when somebody imports it
     files_of: ?fn(String) List<File>,
+    // The library is read as an app reads it even where it's what is asked for: each type only once
+    // somebody wants what it has.
+    pub late: bool,
 }
 
 // A target in C. It may have several modules, those in its module map.
@@ -89,6 +120,7 @@ pub fn Sources.new() Sources {
         expansions: Map<String, lang::Expansion>.new(),
         targets: List<Target>.new(),
         files_of: null,
+        late: false,
     }
 }
 
@@ -144,20 +176,22 @@ pub fn (s: mut Sources)->add_module_of(name: String, files: own List<File>, lang
 }
 
 pub fn (s: mut Sources)->add_module_with(name: String, files: own List<File>, ways: own Ways) {
-    var needs = List<String>.new()
-    for one in files {
-        imports_of(one.text, mut needs)
+    var m = Module{
+        name: name.clone(),
+        files: own files,
+        rare: List<File>.new(),
+        ways: own ways,
+        needs: List<String>.new(),
+        wanted: false,
+        only_named: false,
     }
-    s.modules->push(
-        Module{
-            name: name.clone(),
-            files: own files,
-            ways: own ways,
-            needs: own needs,
-            wanted: false,
-            only_named: false,
-        },
-    )
+    if m.ways.library {
+        m->set_rare_aside()
+    }
+    for one in m.files {
+        imports_of(one.text, mut m.needs)
+    }
+    s.modules->push(own m)
 }
 
 // The library of C that isn't in a folder: who has a file of it, `include/stdio.h`
@@ -250,8 +284,9 @@ pub fn (s: Sources).mentions(name: String, word: String) bool {
     if i == null {
         return false
     }
+    var room = List<u8>.new()
     for file in s.modules[i].files {
-        if file.text.contains(word) {
+        if file.shown(mut room).contains(word) {
             return true
         }
     }
@@ -291,38 +326,60 @@ pub fn File.read(at: String, io: std::Io) File!std::IoError {
 
 // The modules that a file's `import` lines name.
 fn imports_of(text: String, needs: mut List<String>) {
-    for line in text.split("\n") {
-        if !line.contains("import ") {
+    var at: usize = 0
+    for {
+        // Few lines have the word, and all of the library is looked through.
+        let next: ?usize = text[at..].index_of("import ")
+        if next == null {
+            return
+        }
+        var from: usize = at + next
+        for from > at && text[from - 1] != '\n' {
+            from -= 1
+        }
+        let end: usize = (
+            at + next + (text[(at + next)..].index_of("\n") ?? (text.len() - at - next))
+        )
+        for one in text[from..<end].split(";") {
+            import_of(one, mut needs)
+        }
+        at = end
+    }
+}
+
+fn import_of(statement: String, needs: mut List<String>) {
+    var next = false
+    var single = false
+    for word in statement.split(" ") {
+        if word.len() == 0 {
             continue
         }
-        var next = false
-        for word in line.split(" ") {
-            if word.len() == 0 {
+        if next {
+            if KINDS_OF.contains(word) {
+                single = true
                 continue
             }
-            if next {
-                if KINDS_OF.contains(word) {
-                    continue
-                }
-                let name: String = first_name(word)
-                if !needs.contains(name) {
-                    needs->push(own name)
-                }
-                break
+            let name: String = first_name(word)
+            if !needs.contains(name) {
+                needs->push(own name)
             }
-            if word == "import" {
-                next = true
-            } else if !word.starts_with("@") && !BEFORE.contains(word) {
-                break
+            if !single && word.contains(".") && !needs.contains(word) {
+                needs->push(word.clone())
             }
+            return
+        }
+        if word == "import" {
+            next = true
+        } else if !word.starts_with("@") && !BEFORE.contains(word) {
+            return
         }
     }
 }
 
-// `Foo` of `Foo.Bar` and `Foo;`
+// `Foo` of `Foo.Bar`
 fn first_name(word: String) String {
     for i, c in word.bytes() {
-        if c == '.' || c == ';' || c == '\r' {
+        if c == '.' || c == '\r' {
             return word[..<i].clone()
         }
     }
@@ -347,6 +404,13 @@ const KINDS_OF: [8]String = [
 const BEFORE: [5]String = ["public", "internal", "private", "fileprivate", "package"]
 
 fn (s: mut Sources)->want(name: String, order: mut List<usize>) {
+    let part: ?std::Cut = name.cut(".")
+    if part != null {
+        if s.are_bridged(part.before, part.after) {
+            s->want(part.after.clone(), mut order)
+        }
+        return
+    }
     var i: ?usize = s.index_of(name)
     if i == null {
         i = s->show_c(name)
@@ -359,8 +423,12 @@ fn (s: mut Sources)->want(name: String, order: mut List<usize>) {
     if s.modules[i].only_named && files_of != null {
         s.modules[i].only_named = false
         s.modules[i].files = files_of(name)
-        for one in s.modules[i].files {
-            imports_of(one.text, mut s.modules[i].needs)
+        s.modules[i]->set_rare_aside()
+        var room = List<u8>.new()
+        for k in 0..<s.modules[i].files.len() {
+            let text: String = s.modules[i].files[k].shown(mut room)
+            imports_of(text, mut s.modules[i].needs)
+            s.modules[i].files[k].tells = tells_others(text)
         }
     }
     for one in s.modules[i].needs.clone() {
@@ -377,6 +445,21 @@ fn (s: mut Sources)->want(name: String, order: mut List<usize>) {
             }
         }
     }
+}
+
+// `import SceneKit.ModelIO` is a part of SceneKit that hands on all of Model I/O: here it is the
+// module that is there for both.
+fn (s: Sources).are_bridged(a: String, b: String) bool {
+    for m in s.modules {
+        let two: ?std::Cut = m.of_two()
+        if (
+            two != null
+            && ((two.before == a && two.after == b) || (two.before == b && two.after == a))
+        ) {
+            return true
+        }
+    }
+    return false
 }
 
 // `_CoreData_SwiftUI` has what is there for who imports both. The second hands it on.
@@ -437,7 +520,8 @@ fn (s: mut Sources)->show_library(order: List<usize>) {
     }
 }
 
-// The program of these modules and all that they import.
+// The program of these modules and all that they import. Of what comes with blinkrun and isn't
+// among them, most types stay unread.
 pub fn (s: mut Sources)->program(names: []String) lang::Program {
     var atoms: lang::Atoms = lang::Atoms.new()
     var config = lang::Config{ .. }
@@ -468,8 +552,10 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
         s->want(name, mut order)
     }
     s->show_library(order)
+    let rare: List<Rare> = s.rare_in(order)
     var w: lang::Program = lang::Program.new(own config, own atoms)
     w.expansions = s.expansions.clone()
+    var room = List<u8>.new()
     for i in order {
         let module: u32 = w->module_named(s.modules[i].name)
         w->begin_module(s.modules[i].ways.words, s.modules[i].ways.language)
@@ -477,8 +563,18 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
         let c: ?u32 = s.c.module_named(s.modules[i].name)
         if c != null {
             w.modules[usize(module)].c = c + 1
+            // Its headers include the C library's, and who imports it sees those too.
+            for name in ["Darwin", IN_C] {
+                let under: ?usize = s.index_of(name)
+                if under != null && under != i && order.contains(under) {
+                    let id: u32 = w->module_named(name)
+                    w.modules[usize(module)].exports->push(id)
+                }
+            }
         }
         w.modules[usize(module)].library = s.modules[i].ways.library
+        w.p.leaves = s.modules[i].ways.library && (s.late || !names.contains(s.modules[i].name))
+        w.modules[usize(module)].package = s.modules[i].ways.package
         if s.modules[i].name == "XCTest" {
             w.notes_throws = true
         }
@@ -495,21 +591,38 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
             let second: u32 = w->module_named(two.after)
             w.modules[usize(second)].exports->push(module)
         }
-        for one in s.modules[i].files {
-            w->note_attributes(one.text)
-        }
-        // Macros are known before they are used.
-        for one in s.modules[i].files {
-            if one.text.contains("#externalMacro") {
-                w->add_file(one.path, one.text, module, one.held)
+        // Those with macros, which are known before they are used
+        var first = List<usize>.new()
+        for k, one in s.modules[i].files {
+            if one.tells {
+                let text: String = one.shown(mut room)
+                w->note_attributes(text)
+                if text.contains("#externalMacro") {
+                    first->push(k)
+                }
             }
         }
-        for one in s.modules[i].files {
-            if !one.text.contains("#externalMacro") {
-                w->add_file(one.path, one.text, module, one.held)
+        for one in rare {
+            if one.module == i {
+                w->note_attributes(s.text_of_rare(one))
+            }
+        }
+        for k in first {
+            let one: File = s.modules[i].files[k]
+            w->add_file(one.path, one.shown(mut room), module, one.held)
+        }
+        for k, one in s.modules[i].files {
+            if !first.contains(k) {
+                w->add_file(one.path, one.shown(mut room), module, one.held)
+            }
+        }
+        for one in rare {
+            if one.module == i {
+                w->add_file(s.modules[i].rare[one.file].path, s.text_of_rare(one), module, 0)
             }
         }
     }
+    w.p.leaves = false
     w.p->share_held()
     for one in s.c.problems {
         w.problems->push(

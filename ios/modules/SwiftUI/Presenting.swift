@@ -10,6 +10,9 @@ final class Presents: Doing {
     typealias Now = (id: AnyHashable, view: any View)
     private let way: Way, now: () -> Now?, off: () -> Void, gone: (() -> Void)?
     private var over: Over?, asked = false
+    /// Which part of the view a balloon comes from, and which of its own edges has the arrow
+    private nonisolated(unsafe) var anchor = PopoverAttachmentAnchor.rect(.bounds), edge: Edge?
+    nonisolated func from(_ a: PopoverAttachmentAnchor, _ e: Edge?) -> Presents { (anchor, edge) = (a, e); return self }
     nonisolated init(_ way: Way, _ now: @escaping () -> Now?, off: @escaping () -> Void, gone: (() -> Void)?) { (self.way, self.now, self.off, self.gone) = (way, now, off, gone) }
 
     nonisolated convenience init<V: View>(_ way: Way, _ on: Binding<Bool>, _ gone: (() -> Void)?, _ content: @escaping () -> V) { self.init(way, { on.wrappedValue ? (0, content()) : nil }, off: { on.wrappedValue = false }, gone: gone) }
@@ -32,9 +35,10 @@ final class Presents: Doing {
             isModalInPresentation = all["interactiveDismissDisabled"]?[0] as? Bool ?? false
             let heights = Array(all["presentationDetents"]?[0] as? Set<PresentationDetent> ?? [.large]), choice = all["presentationDetents"]?.dropFirst().first as? Binding<PresentationDetent>, chosen = choice?.wrappedValue
             let line = all["presentationDragIndicator"]?[0] as? Visibility ?? .automatic, r = (all["presentationCornerRadius"]?[0]).flatMap { number($0) }.map { CGFloat($0) }
-            if let s = all["presentationBackground"]?[0] as? any ShapeStyle {
+            if let given = all["presentationBackground"] {
                 let v = under ?? HostView(frame: view.bounds)
-                v.host.show(Rectangle().fill(AnyShapeStyle(s)).ignoresSafeArea())
+                if let s = given[0] as? any ShapeStyle { v.host.show(Rectangle().fill(AnyShapeStyle(s)).ignoresSafeArea()) }
+                else if let own = given[0] as? AnyView { let at = given[1] as? Alignment ?? .center; v.host.show(ZStack(alignment: at) { own }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: at).ignoresSafeArea()); isSheetGroundOver = true; (view as? HostView)?.under = v }
                 under = v
                 if sheetGround !== v { sheetGround = v }
             }
@@ -93,7 +97,12 @@ final class Presents: Doing {
         if way == .popover {
             // On a phone it is a sheet, unless it is to stay what it is.
             c.modalPresentationStyle = how?.own == 2 || how?.own == 1 ? .popover : how?.own == 4 ? .overFullScreen : .pageSheet
-            if let p = c.popoverPresentationController { (p.delegate, p.sourceView, p.sourceRect) = (Stays.own, h.view, node.reach(in: h.view)); p.follows = node.followed(in: h.view) }
+            if let p = c.popoverPresentationController {
+                let all = node.followed(in: h.view), part = { [anchor] in anchor.part(of: all()) }
+                (p.delegate, p.sourceView, p.sourceRect, p.follows) = (Stays.own, h.view, part(), part)
+                // Where the arrow is to be, it is, however little room is left there.
+                if let edge { let turned = env.layoutDirection == .rightToLeft; p.permittedArrowDirections = switch edge { case .top: .up; case .bottom: .down; case .leading: turned ? .right : .left; case .trailing: turned ? .left : .right } }
+            }
         }
         if way != .popover { c.zoom = ZoomMover(h.root); c.transitioningDelegate = c.zoom }
         from.present(c, animated: true)
@@ -113,7 +122,8 @@ extension PresentationDetent {
         case 0: .medium()
         case 1: .large()
         case 2: .custom(identifier: .init("part \(v)")) { ($0.maximumDetentValue * v * 3).rounded() / 3 }
-        default: .custom(identifier: .init("high \(v)")) { _ in v }
+        case 3: .custom(identifier: .init("high \(v)")) { _ in v }
+        default: .custom(identifier: .init("own \(kind!.type)")) { [kind] in kind!.type.height(in: PresentationDetent.Context(maxDetentValue: $0.maximumDetentValue, env: EnvironmentValues(traits: .current))) }
         }
     }
 }
@@ -124,8 +134,16 @@ extension Node {
         for b in boxes { if let c = b.canvas?.view { r = r.union(c === v ? b.frame : c.convert(b.frame, to: v)) } }
         return r
     }
+    /// The same with each edge at a pixel, which is what a balloon is told to come from.
+    func edged(in v: UIView) -> CGRect {
+        let r = reach(in: v), px = v.traitCollection.displayScale
+        guard !r.isNull, px > 0 else { return r }
+        func at(_ x: CGFloat) -> CGFloat { (x * px + 1e-4).rounded() / px }
+        let (x, y) = (at(r.minX), at(r.minY))
+        return CGRect(x: x, y: y, width: at(r.maxX) - x, height: at(r.maxY) - y)
+    }
     /// The same, wherever that is by then.
-    func followed(in v: UIView) -> () -> CGRect { { [weak self, weak v] in guard let self, let v else { return .null }; return self.reach(in: v) } }
+    func followed(in v: UIView) -> () -> CGRect { { [weak self, weak v] in guard let self, let v else { return .null }; return self.edged(in: v) } }
 }
 extension Host {
     /// What modifiers of these names say, the outermost of each; those in the rows of a list aren't asked.
@@ -135,6 +153,25 @@ extension Host {
             if let t = n as? any Told, names.contains(t.toldName), out[t.toldName] == nil { out[t.toldName] = t.toldValues }
             if out.count == names.count || n is any Lazy { return }
             n.kids.forEach(look)
+        }
+        look(root)
+        return out
+    }
+    /// Whether the hour and the battery are there, and how they are written, if somebody says it: for that bar, or for the bar by its older name
+    var statusBar: (hidden: Bool?, style: UIStatusBarStyle?) {
+        var out: (hidden: Bool?, style: UIStatusBarStyle?) = (nil, nil)
+        func look(_ n: Node) {
+            if let t = n as? any Told {
+                func isOfIt(_ v: [Any]) -> Bool { v.count > 1 && (v[1] as? [ToolbarPlacement])?.contains(.statusBar) == true }
+                switch t.toldName {
+                case "statusBarHidden": if out.hidden == nil { out.hidden = t.toldValues.first as? Bool }
+                case "toolbar": if out.hidden == nil, isOfIt(t.toldValues), let v = t.toldValues[0] as? Visibility, v != .automatic { out.hidden = v == .hidden }
+                case "toolbarColorScheme": if out.style == nil, isOfIt(t.toldValues), let s = t.toldValues[0] as? ColorScheme { out.style = s == .dark ? .lightContent : .darkContent }
+                default: break
+                }
+            }
+            if n is any Lazy { return }
+            for k in n.kids where (n as? any Covers)?.covers(k) != true { look(k) }
         }
         look(root)
         return out
@@ -172,7 +209,7 @@ final class Alerts: Doing {
         func look(_ n: Node) { if let p = n as? any Pressed { all.append(p) } else { n.kids.forEach(look) } }
         look(buttons!)
         fields(buttons!).forEach { c.add($0.field) }
-        if sheet, let p = c.popoverPresentationController { (p.sourceView, p.sourceRect) = (h.view, node.reach(in: h.view)); p.follows = node.followed(in: h.view) }
+        if sheet, let p = c.popoverPresentationController { (p.sourceView, p.sourceRect, p.canOverlapSourceViewRect) = (h.view, node.edged(in: h.view), true); p.follows = node.followed(in: h.view) }
         for p in all {
             let name = p.boxes.flatMap { $0.spoken() }.compactMap(\.accessibilityLabel).joined(separator: " ")
             let a = UIAlertAction(title: name, style: p.role == .cancel ? .cancel : p.role == .destructive ? .destructive : .default) { [weak self] _ in self?.alert = nil; p.fire(); on.wrappedValue = false }
@@ -190,3 +227,29 @@ final class Alerts: Doing {
 }
 @MainActor protocol Growing: Node { func growOther(_ old: Node?, _ v: any View, _ env: EnvironmentValues) -> Node }
 extension KeptNode: Growing { func growOther(_ old: Node?, _ v: any View, _ env: EnvironmentValues) -> Node { Self.growAny(old, v, env, self) } }
+extension PopoverAttachmentAnchor {
+    func part(of r: CGRect) -> CGRect {
+        switch self {
+        case .point(let p): return CGRect(x: r.minX + p.x * r.width, y: r.minY + p.y * r.height, width: 0, height: 0)
+        case .rect(let s): return (s.values.first as? CGRect)?.offsetBy(dx: r.minX, dy: r.minY) ?? r
+        }
+    }
+}
+
+// MARK: A height of the app's own
+
+public protocol CustomPresentationDetent { typealias Context = PresentationDetent.Context; static func height(in context: Context) -> CGFloat? }
+extension PresentationDetent {
+    public static func custom<D: CustomPresentationDetent>(_ type: D.Type) -> Self { Self(own: 4, value: 0, kind: Kind(type: type)) }
+    struct Kind: Hashable, Sendable {
+        let type: any CustomPresentationDetent.Type
+        static func == (a: Self, b: Self) -> Bool { ObjectIdentifier(a.type) == ObjectIdentifier(b.type) }
+        func hash(into h: inout Hasher) { h.combine(ObjectIdentifier(type)) }
+    }
+    /// How high it may be at most, and all that a view there can ask about.
+    @dynamicMemberLookup public struct Context {
+        public let maxDetentValue: CGFloat
+        let env: EnvironmentValues
+        public subscript<T>(dynamicMember path: KeyPath<EnvironmentValues, T>) -> T { env[keyPath: path] }
+    }
+}

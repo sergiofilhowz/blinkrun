@@ -1,0 +1,148 @@
+import std::mem
+
+// Some frameworks have thousands of names, of which an app uses a few dozen. Those that hardly any
+// app uses are in files of their own in the module, `Rare/Names.swift`, in parts that each begin
+// with a line of words: `// words: AVMovie AVMutableMovie`, what the part declares and what it adds
+// to types of other files. A part is read only if one of its words is in the program's own text, or
+// in another part that is read, and then as a file of its own, with what stands before the first
+// part: imports, and what is `private`. No other file of the library may need one.
+
+const FOLDER: String = "/Rare/"
+const WORDS: String = "\n// words: "
+
+// A part: in which module it is, in which of its files, and from where to where there
+pub struct Rare {
+    module: usize,
+    file: usize,
+    from: usize,
+    end: usize,
+}
+
+// Takes the files that are only for who names something in them out of a module's files.
+fn (m: mut Module)->set_rare_aside() {
+    var some = false
+    for one in m.files {
+        some = some || one.path.contains(FOLDER)
+    }
+    if !some {
+        return
+    }
+    var room = List<u8>.new()
+    var all: List<File> = mem::replace(mut m.files, List<File>.new())
+    all->reverse()
+    for all.len() > 0 {
+        let one: ?File = all->pop()
+        if one != null {
+            if one.path.contains(FOLDER) {
+                // Parts of it are asked for, one after the other.
+                let text: String = one.shown(mut room).clone()
+                m.rare->push(File{ path: one.path.clone(), text: own text, .. })
+            } else {
+                m.files->push(own one)
+            }
+        }
+    }
+}
+
+// Those of the modules of a program that it needs.
+fn (s: Sources).rare_in(order: []usize) List<Rare> {
+    var all = List<Rare>.new()
+    var needed = List<Rare>.new()
+    // By a word: the last part that has it, + 1, and for each word of a part the next one with it
+    var first: Map<String, usize> = Map<String, usize>.new()
+    var parts = List<usize>.new()
+    var next = List<usize>.new()
+    for i in order {
+        for k, one in s.modules[i].rare {
+            var from: ?usize = one.text.index_of(WORDS)
+            for from != null {
+                let at: usize = from + 1
+                let after: ?usize = one.text[at..].index_of(WORDS)
+                let end: usize = if_some(after, at, one.text.len())
+                all->push(Rare{ module: i, file: k, from: at, end: end })
+                let line: usize = one.text[at..].index_of("\n") ?? 0
+                for word in one.text[(at + WORDS.len() - 1)..<(at + line)].split(" ") {
+                    parts->push(all.len() - 1)
+                    next->push(first.get(word) ?? 0)
+                    first->put(word.clone(), parts.len())
+                }
+                from = null
+                if after != null {
+                    from = at + after
+                }
+            }
+        }
+    }
+    if all.len() == 0 {
+        return needed
+    }
+    var taken: List<bool> = List<bool>.filled(all.len(), false)
+    var found = List<usize>.new()
+    for i in order {
+        if !s.modules[i].ways.library {
+            for one in s.modules[i].files {
+                words_of(one.text, first, parts, next, mut taken, mut found)
+            }
+        }
+    }
+    var at: usize = 0
+    for at < found.len() {
+        let one: Rare = all[found[at]]
+        needed->push(one)
+        let text: String = s.modules[one.module].rare[one.file].text[one.from..<one.end]
+        let line: usize = text.index_of("\n") ?? 0
+        words_of(text[line..], first, parts, next, mut taken, mut found)
+        at += 1
+    }
+    return needed
+}
+
+fn if_some(part: ?usize, from: usize, or: usize) usize {
+    if part == null {
+        return or
+    }
+    return from + part
+}
+
+// The text of a part as a file
+fn (s: Sources).text_of_rare(r: Rare) String {
+    let all: String = s.modules[r.module].rare[r.file].text
+    let before: usize = all.index_of(WORDS) ?? 0
+    return "${all[..<before]}\n${all[r.from..<r.end]}\n"
+}
+
+// Notes the parts that have a word of this text.
+fn words_of(
+    text: String,
+    first: Map<String, usize>,
+    parts: []usize,
+    next: []usize,
+    taken: mut List<bool>,
+    found: mut List<usize>,
+) {
+    let all: []u8 = text.bytes()
+    var i: usize = 0
+    for i < all.len() {
+        if !is_letter(all[i]) {
+            i += 1
+            continue
+        }
+        let from: usize = i
+        for i < all.len() && is_letter(all[i]) {
+            i += 1
+        }
+        var k: usize = first.get(text[from..<i]) ?? 0
+        for k != 0 {
+            let part: usize = parts[k - 1]
+            if !taken[part] {
+                taken[part] = true
+                found->push(part)
+            }
+            k = next[k - 1]
+        }
+    }
+}
+
+fn is_letter(b: u8) bool {
+    return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}

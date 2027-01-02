@@ -58,7 +58,14 @@ fn (s: Sampler).is_sprite() bool {
 }
 
 fn is_full(coverage: []u8) bool {
-    for c in coverage {
+    var i: usize = 0
+    for i + 32 <= coverage.len() {
+        if u8x32.load(coverage[i..<(i + 32)]).min() < 255 {
+            return false
+        }
+        i += 32
+    }
+    for c in coverage[i..] {
         if c != 255 {
             return false
         }

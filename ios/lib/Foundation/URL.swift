@@ -28,6 +28,16 @@ public struct URL: Hashable, Codable, CustomStringConvertible, CustomDebugString
         guard let (text, parts) = URLParts.read(text, encoding: true, colons: true) else { return nil }
         held = Held(text, parts, base?.absoluteURL)
     }
+    /// Whether what comes after the scheme is a word for somebody else, as in `mailto:`, and no path
+    var isOpaque: Bool { guard parts.scheme != nil, parts.host == nil, parts.user == nil else { return false }; return parts.isBare || held.at(parts.path)!.utf8.first != 47 && !parts.path.isEmpty }
+    /// As `NSURL` knows it, whose path and question an opaque one hasn't: who has been one has lost them.
+    var old: URL {
+        guard isOpaque, !parts.isBare else { return self }
+        var p = parts
+        (p.path, p.query, p.isBare) = (p.path.upperBound..<p.path.upperBound, nil, true)
+        return URL(Held(held.text, p, held.base))
+    }
+    private init(_ h: Held) { held = h }
     public init?(string: String) { self.init(string: string, encodingInvalidCharacters: true) }
     public init?(string: String, encodingInvalidCharacters e: Bool) {
         guard !string.isEmpty, let (text, parts) = URLParts.read(string, encoding: e) else { return nil }
@@ -142,7 +152,7 @@ public struct URL: Hashable, Codable, CustomStringConvertible, CustomDebugString
     public var path: String { URL.shown(fullPath) }
     public func path(percentEncoded: Bool = true) -> String { let p = fullPath; return percentEncoded ? p : p.removingPercentEncoding ?? "" }
     public var relativePath: String { URL.shown(ownPath) }
-    public var hasDirectoryPath: Bool { let p = fullPath; return p.utf8.last == 47 || p.hasSuffix("/.") || p.hasSuffix("/..") || p == "." || p == ".." }
+    public var hasDirectoryPath: Bool { let p = parts.isBare ? held.at(0..<parts.path.lowerBound)! : fullPath; return p.utf8.last == 47 || p.hasSuffix("/.") || p.hasSuffix("/..") || p == "." || p == ".." }
     public var lastPathComponent: String { let p = Paths.last(fullPath); return p.removingPercentEncoding ?? "" }
     public var pathComponents: [String] {
         let p = fullPath
@@ -161,7 +171,7 @@ public struct URL: Hashable, Codable, CustomStringConvertible, CustomDebugString
     }
     private func adding(_ more: String, _ folder: Bool?) -> URL {
         var path = ownPath
-        if path.isEmpty { path = parts.host != nil ? "/" : "./" } else if path.utf8.last != 47 { path += "/" }
+        if path.isEmpty { path = parts.isBare && hasDirectoryPath ? "" : parts.host != nil || parts.isBare ? "/" : "./" } else if path.utf8.last != 47 { path += "/" }
         var new = more[...]
         while new.utf8.first == 47 { new = new.dropFirst() }
         if new.utf8.last == 47 || folder != nil { while new.utf8.last == 47 { new = new.dropLast() }; if folder != false { new += "/" } }
@@ -199,7 +209,7 @@ public struct URL: Hashable, Codable, CustomStringConvertible, CustomDebugString
 
     public func deletingLastPathComponent() -> URL {
         let path = held.base != nil && ownPath.isEmpty ? fullPath : ownPath
-        if path.isEmpty { return parts.host != nil ? self : with(path: "../") }
+        if path.isEmpty { return parts.host != nil || parts.isBare ? self : with(path: "../") }
         if path == "/" { return self }
         let last = Paths.last(path)
         if last == ".." || last == "." && path.utf8.count < 3 { return with(path: Paths.trimmed(path) + "/../") }
@@ -376,7 +386,9 @@ public struct URLComponents: Hashable, Codable, CustomStringConvertible, CustomD
 
 open class NSURL: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     let held: URL
-    init(_ u: URL) { held = u }
+    init(_ u: URL) { held = u.old }
+    /// Nothing for what an opaque one hasn't
+    private func own<T>(_ v: T?) -> T? { held.isOpaque ? nil : v }
     public convenience init?(string: String) { guard let u = URL(loose: string, nil) else { return nil }; self.init(u) }
     public convenience init?(string: String, relativeTo base: URL?) { guard let u = URL(loose: string, base) else { return nil }; self.init(u) }
     public convenience init(fileURLWithPath path: String) { self.init(URL(fileURLWithPath: path)) }
@@ -397,8 +409,8 @@ open class NSURL: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     open var port: NSNumber? { held.port.map { NSNumber(value: $0) } }
     open var user: String? { held.user }
     open var password: String? { held.password }
-    open var path: String? { held.path }
-    open var relativePath: String? { held.relativePath }
+    open var path: String? { own(held.path) }
+    open var relativePath: String? { own(held.relativePath) }
     open var query: String? { held.query }
     open var fragment: String? { held.fragment }
     open var resourceSpecifier: String? { held.scheme.map { String(held.absoluteString.dropFirst($0.count + 1)) } ?? held.absoluteString }
@@ -406,9 +418,9 @@ open class NSURL: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     open func isFileReferenceURL() -> Bool { held.isFileURL && held.path.hasPrefix("/.file/id=") }
     @objc open func fileReferenceURL() -> URL? { unready("a URL by the number of a file") }
     open var hasDirectoryPath: Bool { held.hasDirectoryPath }
-    open var lastPathComponent: String? { held.lastPathComponent }
-    open var pathExtension: String? { held.pathExtension }
-    open var pathComponents: [String]? { held.pathComponents }
+    open var lastPathComponent: String? { own(held.lastPathComponent) }
+    open var pathExtension: String? { own(held.pathExtension) }
+    open var pathComponents: [String]? { own(held.pathComponents) }
     open var standardized: URL? { held.standardized }
     open var standardizingPath: URL? { held.standardizedFileURL }
     open var resolvingSymlinksInPath: URL? { held.resolvingSymlinksInPath() }
@@ -427,6 +439,7 @@ open class NSURLComponents: NSObject, NSCopying, @unchecked Sendable {
     public override init() { held = URLComponents() }
     init(_ c: URLComponents) { held = c }
     public convenience init?(string: String) { guard let c = URLComponents(string: string) else { return nil }; self.init(c) }
+    public convenience init?(string: String, encodingInvalidCharacters e: Bool) { guard let c = URLComponents(string: string, encodingInvalidCharacters: e) else { return nil }; self.init(c) }
     public convenience init?(url: URL, resolvingAgainstBaseURL r: Bool) { guard let c = URLComponents(url: url, resolvingAgainstBaseURL: r) else { return nil }; self.init(c) }
     public func copy(with zone: NSZone? = nil) -> Any { NSURLComponents(held) }
     open var url: URL? { held.url }
@@ -440,12 +453,36 @@ open class NSURLComponents: NSObject, NSCopying, @unchecked Sendable {
     open var query: String? { get { held.query } set { held.query = newValue } }
     open var fragment: String? { get { held.fragment } set { held.fragment = newValue } }
     open var queryItems: [URLQueryItem]? { get { held.queryItems } set { held.queryItems = newValue } }
+    open func url(relativeTo base: URL?) -> URL? { held.url(relativeTo: base) }
+    open var percentEncodedUser: String? { get { held.percentEncodedUser } set { held.percentEncodedUser = newValue } }
+    open var percentEncodedPassword: String? { get { held.percentEncodedPassword } set { held.percentEncodedPassword = newValue } }
+    open var encodedHost: String? { get { held.encodedHost } set { held.encodedHost = newValue } }
+    open var percentEncodedHost: String? { get { held.encodedHost } set { held.encodedHost = newValue } }
+    open var percentEncodedPath: String? { get { held.percentEncodedPath } set { held.percentEncodedPath = newValue ?? "" } }
+    open var percentEncodedQuery: String? { get { held.percentEncodedQuery } set { held.percentEncodedQuery = newValue } }
+    open var percentEncodedFragment: String? { get { held.percentEncodedFragment } set { held.percentEncodedFragment = newValue } }
+    open var percentEncodedQueryItems: [URLQueryItem]? { get { held.percentEncodedQueryItems } set { held.percentEncodedQueryItems = newValue } }
+    /// (A URL has one byte for each of its letters.)
+    private func place(_ r: Range<String.Index>?) -> NSRange { guard let r, let s = string else { return NSRange(location: NSNotFound, length: 0) }; return NSRange(r, in: s) }
+    open var rangeOfScheme: NSRange { place(held.rangeOfScheme) }
+    open var rangeOfUser: NSRange { place(held.rangeOfUser) }
+    open var rangeOfPassword: NSRange { place(held.rangeOfPassword) }
+    open var rangeOfHost: NSRange { place(held.rangeOfHost) }
+    open var rangeOfPort: NSRange { place(held.rangeOfPort) }
+    open var rangeOfPath: NSRange { place(held.rangeOfPath) }
+    open var rangeOfQuery: NSRange { place(held.rangeOfQuery) }
+    open var rangeOfFragment: NSRange { place(held.rangeOfFragment) }
+    open override func isEqual(_ o: Any?) -> Bool { (o as? NSURLComponents)?.held == held }
+    open override var hash: Int { held.hashValue }
 }
 extension URLComponents: ObjectBridged { public func _bridgeToObjectiveC() -> NSURLComponents { NSURLComponents(self) }; public static func from(_ o: NSURLComponents) -> URLComponents? { o.held } }
 
-open class NSURLQueryItem: NSObject, NSCopying, @unchecked Sendable {
+open class NSURLQueryItem: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     let held: URLQueryItem
     init(_ i: URLQueryItem) { held = i }
+    public static var supportsSecureCoding: Bool { true }
+    public required init?(coder c: NSCoder) { held = URLQueryItem(name: c.decodeObject(forKey: "NS.name") as? String ?? "", value: c.decodeObject(forKey: "NS.value") as? String) }
+    public func encode(with c: NSCoder) { c.encode(name, forKey: "NS.name"); c.encode(value, forKey: "NS.value") }
     public convenience init(name: String, value: String?) { self.init(URLQueryItem(name: name, value: value)) }
     public func copy(with zone: NSZone? = nil) -> Any { self }
     open var name: String { held.name }

@@ -243,8 +243,13 @@ public struct CharacterSet: SetAlgebra, Hashable, Codable, CustomStringConvertib
     public static let urlFragmentAllowed = CharacterSet(ascii: unreserved + "!$&'()*+,;=:@/?")
 }
 
-open class NSCharacterSet: NSObject, NSCopying, NSMutableCopying, @unchecked Sendable {
+open class NSCharacterSet: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, @unchecked Sendable {
     var held: CharacterSet
+    public init(bitmapRepresentation d: Data) { held = CharacterSet(bitmapRepresentation: d) }
+    public init?(contentsOfFile f: String) { guard let d = FileManager.default.contents(atPath: f) else { return nil }; held = CharacterSet(bitmapRepresentation: d) }
+    public static var supportsSecureCoding: Bool { true }
+    public required init?(coder: NSCoder) { guard let d = coder.decodeObject(forKey: "NSBitmap") as? Data else { return nil }; held = CharacterSet(bitmapRepresentation: d) }
+    public func encode(with c: NSCoder) { c.encode(held.bitmapRepresentation as NSData, forKey: "NSBitmap") }
     public init(set: CharacterSet) { held = set }
     public init(charactersIn text: String) { held = CharacterSet(charactersIn: text) }
     public init(range r: NSRange) { held = CharacterSet((r.location..<r.upperBound).compactMap { Unicode.Scalar(UInt32($0)) }) }
@@ -269,7 +274,7 @@ extension NSCharacterSet {
     open class var alphanumerics: CharacterSet { .alphanumerics }
     open class var decomposables: CharacterSet { .decomposables }
     open class var illegalCharacters: CharacterSet { .illegalCharacters }
-    open class var punctuation: CharacterSet { .punctuationCharacters }
+    open class var punctuationCharacters: CharacterSet { .punctuationCharacters }
     open class var capitalizedLetters: CharacterSet { .capitalizedLetters }
     open class var symbols: CharacterSet { .symbols }
     open class var newlines: CharacterSet { .newlines }

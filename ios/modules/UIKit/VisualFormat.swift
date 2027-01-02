@@ -3,8 +3,8 @@ import CoreGraphics
 // Constraints that are written as one sees them: `H:|-[name(>=80)]-8-[field]-|`. Each view goes on from the one before it.
 
 @MainActor struct VisualFormat {
-    /// A rule as it is written: `>=80@750`, of a number or of another view that is as long times so much and so much more.
-    private struct Rule { var how = NSLayoutConstraint.Relation.equal, view: AnyObject?, times: CGFloat = 1, more: CGFloat = 0, weight = UILayoutPriority.required }
+    /// A rule as it is written: `>=80@750`, of a number or of another view that is as long. Sums with either are refused on a phone.
+    private struct Rule { var how = NSLayoutConstraint.Relation.equal, view: AnyObject?, more: CGFloat = 0, weight = UILayoutPriority.required }
     private enum Gap { case none, usual, rules([Rule]) }
 
     private let text: [Character], options: NSLayoutConstraint.FormatOptions, metrics: [String: Any], views: [String: Any]
@@ -39,10 +39,10 @@ import CoreGraphics
     /// A number, or the name of one
     private mutating func amount() -> CGFloat {
         if let n = number() { return n }
-        let from = at, less = take("-"), name = word()
-        guard !name.isEmpty else { fails("Expected a metric or constant here") }
+        let from = at, less = next == "-", name = word()
+        guard !less, !name.isEmpty else { at = from; fails("Expected a number or a key from the metrics dictionary, but encountered something else") }
         guard let n = metric(name) else { at = from; fails("\(name) is not a key in the metrics dictionary.") }
-        return less ? -n : n
+        return n
     }
     private func metric(_ s: String) -> CGFloat? {
         switch metrics[s] {
@@ -63,36 +63,33 @@ import CoreGraphics
         if take(">=") { r.how = .greaterThanOrEqual } else if take("<=") { r.how = .lessThanOrEqual } else { _ = take("==") }
         let from = at, name = word()
         if !gap, !name.isEmpty, Double(name) == nil, metrics[name] == nil, let v = views[name] { r.view = v as AnyObject } else { at = from; r.more = amount() }
-        if r.view != nil { while let c = next, "*/+-".contains(c) {
-            at += 1
-            let n = amount()
-            switch c { case "*": r.times *= n; case "/": r.times /= n; case "+": r.more += n; default: r.more -= n }
-        } }
         if take("@") { r.weight = UILayoutPriority(Float(amount())) }
         return r
     }
+    private static let long = "A predicate on a view's thickness must end with ')' and the view must end with ']'"
     private mutating func rules(gap: Bool) -> [Rule] {
         var all = [rule(gap: gap)]
         while take(",") { all.append(rule(gap: gap)) }
-        want(")", "Expected a ')' here")
+        want(")", gap ? "Expected a ')' at the end of a constraint modifier, or a ',' before another constraint modifier" : Self.long)
         return all
     }
     private mutating func space() -> Gap {
         guard take("-") else { return .none }
         if next == "[" || next == "|" { return .usual }
-        let all = take("(") ? rules(gap: true) : [rule(gap: true)]
+        // Without brackets it is one number or name and no more, by the grammar in Apple's documentation.
+        let all = take("(") ? rules(gap: true) : [Rule(more: amount())]
         want("-", "Expected a '-' here. That is how you give a value for the gap between two views.")
         return .rules(all)
     }
-    private mutating func named() -> AnyObject {
+    private mutating func named() -> (AnyObject, [Rule]) {
         want("[", "Expected a view")
         let from = at, name = word()
         guard !name.isEmpty else { fails("Expected a view name here") }
         guard let v = views[name] else { at = from; fails("\(name) is not a key in the views dictionary.") }
         let it = v as AnyObject
-        if take("(") { for r in rules(gap: false) { long(it, r) } }
-        want("]", "Expected a ']' here")
-        return it
+        let long = take("(") ? rules(gap: false) : []
+        want("]", long.isEmpty ? "Expected a ']' here" : Self.long)
+        return (it, long)
     }
 
     // MARK: What it comes to
@@ -104,7 +101,7 @@ import CoreGraphics
         return options.contains(.directionRightToLeft) ? (.right, .left) : (.leading, .trailing)
     }
     private mutating func tie(_ a: AnyObject, _ x: Side, _ b: AnyObject?, _ y: Side, _ r: Rule) {
-        let c = NSLayoutConstraint(item: a, attribute: x, relatedBy: r.how, toItem: b, attribute: y, multiplier: r.times, constant: r.more)
+        let c = NSLayoutConstraint(item: a, attribute: x, relatedBy: r.how, toItem: b, attribute: y, multiplier: 1, constant: r.more)
         c.priority = r.weight
         made.append(c)
     }
@@ -112,23 +109,20 @@ import CoreGraphics
         let side: Side = upright ? .height : .width
         tie(v, side, r.view, r.view == nil ? .notAnAttribute : side, r)
     }
-    private func margin(_ s: Side) -> Side {
-        switch s { case .top: .topMargin; case .bottom: .bottomMargin; case .left: .leftMargin; case .right: .rightMargin; case .leading: .leadingMargin; default: .trailingMargin }
-    }
     /// From one to the next. What leaves as much as usual to the view around both begins at its margins.
     private mutating func go(from a: AnyObject, _ outer: Bool, to b: AnyObject, _ last: Bool, _ g: Gap) {
         // From right to left the next one is before the one that was.
         let back = !upright && options.contains(.directionRightToLeft), (from, to) = sides
         let x = last ? to : from, y = outer ? from : to
-        var all = [Rule()], (p, q) = (x, y)
+        var all = [Rule()], a = a, b = b
         switch g {
         case .none: break
-        case .usual: if outer { q = margin(y) } else if last { p = margin(x) } else { all[0].more = 8 }
+        case .usual: if outer { a = (a as! UIView).layoutMarginsGuide } else if last { b = (b as! UIView).layoutMarginsGuide } else { all[0].more = 8 }
         case .rules(let some): all = some
         }
         for r in all {
-            if back { tie(a, q, b, p, r); continue }
-            tie(b, p, a, q, r)
+            if back { tie(a, y, b, x, r); continue }
+            tie(b, x, a, y, r)
         }
     }
     private func around(_ v: AnyObject) -> UIView {
@@ -141,8 +135,9 @@ import CoreGraphics
         var before: Gap?, chain: [AnyObject] = []
         if take("|") { before = space() }
         while true {
-            let v = named()
+            let (v, lengths) = named()
             if let g = before { if let last = chain.last { go(from: last, false, to: v, false, g) } else { go(from: around(v), true, to: v, false, g) } }
+            for r in lengths { long(v, r) }
             chain.append(v)
             if at == text.count { break }
             before = space()
@@ -153,12 +148,13 @@ import CoreGraphics
         aligns(chain)
         return made
     }
-    /// All are in line with the first, if that is said.
+    /// Each is in line with the one before it, in all that is said.
     private mutating func aligns(_ all: [AnyObject]) {
-        for a in [Side.left, .right, .top, .bottom, .leading, .trailing, .centerX, .centerY, .lastBaseline, .firstBaseline] where options.rawValue >> UInt(a.rawValue) & 1 == 1 {
+        let edges = [Side.left, .right, .top, .bottom, .leading, .trailing, .centerX, .centerY, .lastBaseline, .firstBaseline].filter { options.rawValue >> UInt($0.rawValue) & 1 == 1 }
+        for a in edges {
             let across = switch a { case .top, .bottom, .centerY, .lastBaseline, .firstBaseline: true; default: false }
             guard across != upright else { fails("Options mask required views to be aligned on \(upright ? "a horizontal" : "a vertical") edge, which is not allowed for layout that is also \(upright ? "vertical" : "horizontal").") }
-            for (one, next) in zip(all, all.dropFirst()) { tie(one, a, next, a, Rule()) }
         }
+        for (one, next) in zip(all, all.dropFirst()) { for a in edges { tie(one, a, next, a, Rule()) } }
     }
 }

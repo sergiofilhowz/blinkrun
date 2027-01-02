@@ -53,7 +53,7 @@ struct Side {
     }
     /// What scrolls: which of the items, and what it scrolls in itself.
     private struct Space { let item: Int, up: Int }
-    private struct Rule { let axis: Int, weight: Float, sum: Sum, equal: Bool, from: NSLayoutConstraint? }
+    private struct Rule { let axis: Int, weight: Float, sum: Sum, equal: Bool, most: Bool, from: NSLayoutConstraint? }
 
     /// A view was laid out after something around it had gone by edges that it now has others of.
     static var again = false
@@ -63,6 +63,9 @@ struct Side {
     private(set) var size = CGSize.zero
     private var items: [Item] = [], spaces: [Space] = [], rules: [Rule] = [], list: [NSLayoutConstraint] = []
     private var solvers: [Simplex] = []
+    /// How long each is that has a frame of its own. It is said last, and what was only bounded until then goes by that; where all
+    /// together can't be, it is said first, for that frame is not what gives way.
+    private var lengths: [(axis: Int, of: Sum, is: Double)] = [], isFirm = false
     private var others: [(tied: Tied, by: Ties, number: Int)] = []
     /// How wide each came out the first time, where that is asked for before it is known
     private var wides: [Double]?
@@ -100,19 +103,28 @@ struct Side {
             if !one.translatesAutoresizingMaskIntoConstraints {
                 let o = open(in: v is UIScrollView ? nil : i)
                 visit(one, count(one, Item(view: one, at: o.at, long: o.long, space: space)))
-            } else if one.tied?.crossed ?? 0 > 0 { visit(one, still(one, space)) }
+            } else if one.tied?.crossed ?? 0 > 0 || one.fillsWhatIsTied { visit(one, still(one, space)) }
         }
         if let t = v.tied {
             for g in t.guides { _ = gap(g, in: space, of: v is UIScrollView ? nil : i) }
             list += t.held
         }
     }
+    private func own(_ size: CGSize) -> [Sum] {
+        [size.width, size.height].enumerated().map { axis, n in
+            if isFirm { return Sum(n) }
+            let v = Sum(solvers[axis].unknown(free: false, length: true))
+            lengths.append((axis, v, n))
+            return v
+        }
+    }
     /// One that has a frame of its own, in the view that it is in.
     private func still(_ v: UIView, _ space: Int) -> Int {
+        if v.fillsWhatIsTied, let up = v.superview, let n = number(up) { return count(v, Item(view: v, at: items[n].at, long: items[n].long, space: space, stands: true)) }
         let b = v.layer.bounds.size, p = v.layer.position, k = v.layer.anchorPoint
         var at = [Sum(p.x - k.x * b.width), Sum(p.y - k.y * b.height)]
         if let up = v.superview, !(up is UIScrollView), let n = number(up) { for a in 0...1 { at[a].add(items[n].at[a]); at[a].n -= a == 0 ? up.bounds.minX : up.bounds.minY } }
-        return count(v, Item(view: v, at: at, long: [Sum(b.width), Sum(b.height)], space: space, stands: true))
+        return count(v, Item(view: v, at: at, long: own(b), space: space, stands: true))
     }
     private func item(of v: UIView) -> Int? {
         if let n = number(v) { return n }
@@ -181,7 +193,7 @@ struct Side {
         if places { lift(&sum, s.axis, 1, from: items[i].space, to: same) }
         if let j { add(j, to, gj, -m, into: &sum); if places { lift(&sum, s.axis, -m, from: items[j].space, to: same) } }
         if r == .lessThanOrEqual { sum.scale(-1) }
-        rules.append(Rule(axis: s.axis, weight: p, sum: sum, equal: r == .equal, from: from))
+        rules.append(Rule(axis: s.axis, weight: p, sum: sum, equal: r == .equal, most: r == .lessThanOrEqual, from: from))
     }
     private func tie(_ c: NSLayoutConstraint, _ axis: Int) {
         let turned = (root === c.firstItem ? root : NSLayoutConstraint.view(c.firstItem)?.superview ?? root).effectiveUserInterfaceLayoutDirection == .rightToLeft
@@ -213,7 +225,7 @@ struct Side {
             if p.side.kind != .length { lift(&sum, p.side.axis, p.times, from: items[p.i].space, to: same) }
         }
         if c.relation == .lessThanOrEqual { sum.scale(-1) }
-        rules.append(Rule(axis: Side(c.firstAttribute).axis, weight: c.priority.rawValue, sum: sum, equal: c.relation == .equal, from: c))
+        rules.append(Rule(axis: Side(c.firstAttribute).axis, weight: c.priority.rawValue, sum: sum, equal: c.relation == .equal, most: c.relation == .lessThanOrEqual, from: c))
     }
     private func wide(_ i: Int) -> Double { wides?[i] ?? 0 }
     /// What a view says of its own size
@@ -230,6 +242,7 @@ struct Side {
         tie(i, size, .greaterThanOrEqual, nil, Side(.notAnAttribute), 0, own, v.contentCompressionResistancePriority(for: way).rawValue)
     }
     private func build(_ axis: Int) {
+        list.sort { $0.turn < $1.turn }
         for c in list { tie(c, axis) }
         for i in items.indices { own(i, axis); (items[i].view as? UIStackView)?.tie(self, i, axis) }
         if let fit {
@@ -242,25 +255,34 @@ struct Side {
 
     // MARK: What it comes to
 
-    private func settle(_ with: Simplex) {
-        for r in rules where r.weight >= 1000 { if !with.require(r.sum, equal: r.equal), fit == nil, let c = r.from { Ties.broken(c, in: root) } }
+    private func settle(_ axis: Int) -> Bool {
+        let with = solvers[axis]
+        var gone: [NSLayoutConstraint] = []
+        for r in rules where r.weight >= 1000 { if !with.require(r.sum, equal: r.equal, most: r.most), fit == nil, let c = r.from { gone.append(c) } }
+        for one in lengths where solvers[one.axis] === with { var s = one.of; s.n -= one.is; if !with.require(s, equal: true) { return false } }
+        for c in gone { Ties.broken(c, in: root) }
         var rest = rules.filter { $0.weight < 1000 }
         rules = []
         while let most = rest.map(\.weight).max() {
-            with.wish(rest.filter { $0.weight == most }.map { ($0.sum, $0.equal) })
+            with.wish(rest.filter { $0.weight == most }.map { ($0.sum, $0.equal, $0.most) })
             rest.removeAll { $0.weight == most }
         }
         with.decide()
+        return true
     }
     private func solve() {
+        if !tried() { isFirm = true; _ = tried() }
+    }
+    private func tried() -> Bool {
+        wides = nil
         // Something that is as high as it is wide has both directions in one.
         let b = root.bounds
         func begin(_ one: Bool) {
-            (items, spaces, rules, list, scrolled, edges, margins) = ([], [], [], [], [], [], [])
+            (items, spaces, rules, list, scrolled, edges, lengths, margins) = ([], [], [], [], [], [], [], [])
             let s = Simplex()
             solvers = [s, one ? s : Simplex()]
             if fit != nil { let o = open(); visit(root, count(root, Item(view: root, at: [Sum(), Sum()], long: o.long, space: -1))) }
-            else { visit(root, count(root, Item(view: root, at: [Sum(b.minX), Sum(b.minY)], long: [Sum(b.width), Sum(b.height)], space: -1, stands: true))) }
+            else { visit(root, count(root, Item(view: root, at: [Sum(b.minX), Sum(b.minY)], long: own(b.size), space: -1, stands: true))) }
         }
         size = b.size
         begin(false)
@@ -271,15 +293,15 @@ struct Side {
         for turn in 0...1 {
             build(0)
             if both { build(1) }
-            settle(solvers[0])
+            guard settle(0) else { return false }
             guard turn == 0, items.contains(where: \.wraps) else { break }
             let all = items.map { solvers[0].value($0.long[0]) }
             begin(both)
             wides = all
         }
-        if both { return }
+        if both { return true }
         build(1)
-        settle(solvers[1])
+        return settle(1)
     }
     /// How large the view is that was asked.
     var fitting: CGSize { CGSize(width: solvers[0].value(items[0].long[0]), height: solvers[1].value(items[0].long[1])) }
@@ -287,7 +309,8 @@ struct Side {
     /// Tells each view where it is to go, and the one it is in to lay it out.
     func tell() {
         let k = max(1, root.traitCollection.displayScale)
-        func snap(_ v: CGFloat) -> CGFloat { (v * k).rounded() / k }
+        /// A half goes up, also one that a sum has left a hair too small: two edges 30 apart stay so.
+        func snap(_ v: CGFloat) -> CGFloat { (v * k + 1e-6).rounded() / k }
         /// Its edges are on pixels, and not where it is in another, or its size.
         func edges(_ i: Int, _ a: Int, _ before: CGFloat = 0, _ after: CGFloat = 0) -> (CGFloat, CGFloat) { let at = solvers[a].value(items[i].at[a]); return (snap(at - before), snap(at + solvers[a].value(items[i].long[a]) + after)) }
         func size(_ i: Int) -> CGSize { CGSize(width: snap(solvers[0].value(items[i].long[0])), height: snap(solvers[1].value(items[i].long[1]))) }
@@ -307,7 +330,8 @@ struct Side {
                     up.setNeedsLayout()
                 }
             } else if let g = one.guide, let v = g.owningView { g.place = rect(i, in: v, .zero) }
-            if one.content >= 0, let s = one.view as? UIScrollView { let n = size(one.content); if s.contentSize != n { s.contentSize = n; s.setNeedsLayout() } }
+            // How large a text is its view knows by itself.
+            if one.content >= 0, let s = one.view as? UIScrollView, !(s is UITextView) { let n = size(one.content); if s.contentSize != n { s.contentSize = n; s.setNeedsLayout() } }
         }
     }
     /// What was true when it was worked out isn't any more.

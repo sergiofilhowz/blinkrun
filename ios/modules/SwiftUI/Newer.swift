@@ -61,7 +61,7 @@ public struct TabPlacement: Hashable, Sendable { let own: Int; public static let
 /// What a person changed of the sidebar. On a phone there is none, and it stays as it was read.
 public struct TabViewCustomization: Codable, Equatable, Sendable {
     public struct TabCustomization: Equatable, Sendable { public var tabBarVisibility: Visibility = .automatic, sidebarVisibility: Visibility = .automatic }
-    public struct SectionCustomization: Equatable, Sendable { public var tabOrder: [String]? { nil } }
+    public struct SectionCustomization: Equatable, Sendable { public var tabOrder: [String]? { nil }; public mutating func resetTabOrder() {} }
     private var tabs: [String: [Int]] = [:]
     private static let order: [Visibility] = [.automatic, .visible, .hidden]
     public init() {}
@@ -69,7 +69,8 @@ public struct TabViewCustomization: Codable, Equatable, Sendable {
         get { let n = tabs[id] ?? [0, 0]; return TabCustomization(tabBarVisibility: Self.order[n[0]], sidebarVisibility: Self.order[n[1]]) }
         set { tabs[id] = [Self.order.firstIndex(of: newValue.tabBarVisibility)!, Self.order.firstIndex(of: newValue.sidebarVisibility)!] }
     }
-    public subscript(section id: String) -> SectionCustomization { SectionCustomization() }
+    /// A phone has no sidebar to move the tabs of a section in.
+    public subscript(section id: String) -> SectionCustomization { get { SectionCustomization() } set {} }
     public mutating func resetTabOrder() {}
     public mutating func resetVisibility() { tabs = [:] }
 }

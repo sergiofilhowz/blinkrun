@@ -1,3 +1,4 @@
+import AVFoundation
 import UIKit
 import XCTest
 
@@ -111,7 +112,76 @@ private final class Watcher: NSObject {
         }
         d.removeObject(forKey: "size")
     }
+    /// All that an app may set tells who watches it, before and after; what stays as it is only where Apple's does.
+    func testWhatAppleHasIsTold() async throws {
+        let v = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 10)), b = UIButton(type: .system), l = UILabel(), s = UIScrollView(frame: v.frame), n = UINavigationItem(title: "a")
+        func told(_ o: NSObject, _ keys: String..., by f: () -> Void) -> [String] {
+            for k in keys { o.addObserver(w, forKeyPath: k, options: [.old, .new], context: nil) }
+            defer { for k in keys { o.removeObserver(w, forKeyPath: k) } }
+            f()
+            return w.take().map { String($0.dropLast(3)) }
+        }
+        XCTAssertEqual(told(v, "tag", "userInteractionEnabled", "transform", "center", "frame") { v.tag = 3; v.isUserInteractionEnabled = false; v.center.x = 5; v.transform = CGAffineTransform(scaleX: 2, y: 2) }, ["tag 1 0 3", "userInteractionEnabled 1 1 0", "center 1 NSPoint: {5, 5} NSPoint: {5, 5}", "transform 1 CGAffineTransform: {{1, 0, 0, 1}, {0, 0}} CGAffineTransform: {{2, 0, 0, 2}, {0, 0}}"])
+        XCTAssertEqual(told(v.layer, "position", "bounds", "frame", "cornerRadius") { v.transform = .identity; v.frame = CGRect(x: 1, y: 2, width: 30, height: 40); v.center = v.center; v.layer.cornerRadius = 3 }, ["position 1 NSPoint: {5, 5} NSPoint: {16, 22}", "bounds 1 NSRect: {{0, 0}, {10, 10}} NSRect: {{0, 0}, {30, 40}}", "cornerRadius 1 0 3"])
+        XCTAssertEqual(told(b, "enabled", "highlighted") { b.isEnabled = false; b.isHighlighted = true }, ["enabled 1 1 0", "highlighted 1 0 0"])
+        XCTAssertEqual(told(l, "text") { l.text = "a" } + told(n, "title") { n.title = "b" }, ["text 1 <null> a", "title 1 a b"])
+        XCTAssertEqual(told(s, "contentSize", "contentOffset", "contentInset", "bounds") { s.contentSize.height = 500; s.contentOffset.y = 10; s.contentOffset.y = 10; s.contentInset.top = 5 }, [
+            "contentOffset 1 NSPoint: {0, 0} NSPoint: {0, 0}", "contentSize 1 NSSize: {0, 0} NSSize: {0, 500}",
+            "bounds 1 NSRect: {{0, 0}, {10, 10}} NSRect: {{0, 10}, {10, 10}}", "contentOffset 1 NSPoint: {0, 0} NSPoint: {0, 10}", "contentOffset 1 NSPoint: {0, 10} NSPoint: {0, 10}",
+            "contentOffset 1 NSPoint: {0, 10} NSPoint: {0, 10}", "contentInset 1 UIEdgeInsets: {0, 0, 0, 0} UIEdgeInsets: {5, 0, 0, 0}"])
+        let p = AVPlayer()
+        var seen: [String] = []
+        let a = p.observe(\.status, options: [.new]) { p, c in seen.append("\(p.status.rawValue) \(c.newValue == nil)") }
+        XCTAssertEqual(p.status, .unknown)
+        p.replaceCurrentItem(with: AVPlayerItem(url: URL(fileURLWithPath: "/nothing.mp4")))
+        for _ in 0..<100 where p.status == .unknown { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(seen, ["1 true"])
+        a.invalidate()
+    }
+    func testAProgressOfOthers() {
+        let p = Progress(totalUnitCount: 10), c = Progress(totalUnitCount: 2), keys = ["fractionCompleted", "completedUnitCount", "finished", "localizedDescription"]
+        for k in keys { p.addObserver(w, forKeyPath: k, options: [.old, .new], context: nil) }
+        p.addChild(c, withPendingUnitCount: 5)
+        XCTAssertEqual(w.take(), [])
+        c.completedUnitCount = 1
+        XCTAssertEqual(w.take(), ["localizedDescription 1 0% completed 25% completed []", "fractionCompleted 1 0 0.25 []"])
+        c.completedUnitCount = 2
+        c.completedUnitCount = 2
+        XCTAssertEqual(w.take(), ["localizedDescription 1 25% completed 50% completed []", "completedUnitCount 1 0 5 []", "localizedDescription 1 25% completed 50% completed []", "fractionCompleted 1 0.25 0.5 []"])
+        p.completedUnitCount = 10
+        XCTAssertEqual(w.take().first, "finished 1 0 1 []")
+        for k in keys { p.removeObserver(w, forKeyPath: k) }
+    }
+    func testOperationsSayHowFarTheyAre() {
+        let q = OperationQueue(), one = BlockOperation {}, two = BlockOperation {}, three = BlockOperation {}
+        q.isSuspended = true
+        two.addDependency(one)
+        for k in ["isReady", "isExecuting", "isFinished"] { one.addObserver(w, forKeyPath: k, options: [.old, .new], context: nil) }
+        two.addObserver(w, forKeyPath: "isReady", options: [.old, .new], context: nil)
+        q.addOperation(one)
+        q.isSuspended = false
+        q.waitUntilAllOperationsAreFinished()
+        one.waitUntilFinished()
+        Thread.sleep(forTimeInterval: 0.1)
+        XCTAssertEqual(w.take(), ["isExecuting 1 0 1 []", "isReady 1 0 1 []", "isExecuting 1 1 0 []", "isFinished 1 0 1 []"])
+        for k in ["isReady", "isExecuting", "isFinished"] { one.removeObserver(w, forKeyPath: k) }
+        two.removeObserver(w, forKeyPath: "isReady")
+        three.addDependency(two)
+        XCTAssertFalse(three.isReady)
+        three.cancel()
+        XCTAssertTrue(three.isReady)
+    }
+    func testAllWhoReadTheSameDefaultsHear() {
+        let d = UserDefaults(suiteName: "watching.two")!, e = UserDefaults(suiteName: "watching.two")!
+        d.removeObject(forKey: "level")
+        var seen: [String] = []
+        let a = d.observe(\.level, options: [.old, .new]) { d, c in seen.append("\(d.level) \(c.oldValue.map { "\($0)" } ?? "-") \(c.newValue.map { "\($0)" } ?? "-")") }
+        e.set(1, forKey: "level"); e.set(1, forKey: "level"); d.set(2, forKey: "level"); d.removeObject(forKey: "level")
+        XCTAssertEqual(seen, ["1 - 1", "2 1 2", "0 2 -"])
+        a.invalidate()
+    }
 }
+extension UserDefaults { @objc fileprivate dynamic var level: Int { integer(forKey: "level") } }
 @objc private enum Mood: Int { case good, bad }
 private final class Kinds: NSObject {
     @objc var small: Int32 = 0, real = 0.0, word: String? = "w", number: NSNumber?, list: [String] = [], box = CGRect.zero, on = false

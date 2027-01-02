@@ -91,9 +91,20 @@ extension Set: ObjectBridged {
     }
 }
 extension NSRange: ObjectBridged { public func _bridgeToObjectiveC() -> NSValue { NSValue(range: self) }; public static func from(_ o: NSValue) -> NSRange? { o.held as? NSRange } }
-extension CGPoint: ObjectBridged { public func _bridgeToObjectiveC() -> NSValue { NSValue(holding: self) }; public static func from(_ o: NSValue) -> CGPoint? { o.held as? CGPoint } }
-extension CGSize: ObjectBridged { public func _bridgeToObjectiveC() -> NSValue { NSValue(holding: self) }; public static func from(_ o: NSValue) -> CGSize? { o.held as? CGSize } }
-extension CGRect: ObjectBridged { public func _bridgeToObjectiveC() -> NSValue { NSValue(holding: self) }; public static func from(_ o: NSValue) -> CGRect? { o.held as? CGRect } }
+/// A structure that an NSValue stands for, and its numbers as that writes them
+public protocol _Structure: ObjectBridged where _ObjectiveCType == NSValue { var _numbers: String? { get } }
+extension _Structure {
+    public func _bridgeToObjectiveC() -> NSValue { NSValue(holding: self) }
+    public static func from(_ o: NSValue) -> Self? { o.held as? Self }
+    public var _numbers: String? { nil }
+}
+/// `{1, 2.5}`
+public func _written(_ all: CGFloat...) -> String { "{" + all.map { plainNumber(Double($0)) }.joined(separator: ", ") + "}" }
+extension CGPoint: _Structure { public var _numbers: String? { _written(x, y) } }
+extension CGSize: _Structure { public var _numbers: String? { _written(width, height) } }
+extension CGRect: _Structure { public var _numbers: String? { "{\(_written(minX, minY)), \(_written(width, height))}" } }
+extension CGVector: _Structure {}
+extension CGAffineTransform: _Structure { public var _numbers: String? { "{\(_written(a, b, c, d)), \(_written(tx, ty))}" } }
 
 // Only a number that says the same comes out: 1.5 isn't an Int, 300 isn't a UInt8, and only 0 and 1 are a Bool.
 extension Bool: ObjectBridged {
@@ -147,9 +158,7 @@ func boxed(_ value: Any) -> NSObject? {
     case let v as Set<AnyHashable>: return NSSet(set: v)
     case let v as Substring: return NSString(holding: String(v))
     case let v as NSRange: return NSValue(range: v)
-    case let v as CGPoint: return NSValue(holding: v)
-    case let v as CGSize: return NSValue(holding: v)
-    case let v as CGRect: return NSValue(holding: v)
+    case let v as any _Structure: return v._bridgeToObjectiveC()
     case let v as IndexSet: return NSIndexSet(indexSet: v)
     case let v as CharacterSet: return NSCharacterSet(set: v)
     case let v as any Error: return _convertErrorToNSError(v)

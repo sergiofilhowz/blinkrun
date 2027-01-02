@@ -59,7 +59,10 @@ struct Stand {
         super.init(coder: coder)
         sets()
     }
+    /// The phone may be turned half round, and every size stays.
+    @objc private func wasTurned() { measures() }
     private func sets() {
+        NotificationCenter.default.addObserver(self, selector: #selector(wasTurned), name: UIApplication.didChangeStatusBarOrientationNotification, object: nil)
         backgroundColor = .white
         scroll.web = self
         scroll.frame = bounds
@@ -82,7 +85,7 @@ struct Stand {
 
     /// A page runs from the first thing that it is given on.
     private(set) var isOpen = false
-    private func opens() {
+    func opens() {
         guard !isOpen else { return }
         isOpen = true
         Pages.views[id] = Pages.Held(view: self)
@@ -212,23 +215,25 @@ struct Stand {
         }
         measures()
     }
-    private var told: (CGSize, CGFloat, Bool, CGFloat, UIEdgeInsets)?
-    open override func layoutSubviews() { super.layoutSubviews(); makesRoom(); measures() }
+    private var told: (CGSize, CGFloat, Bool, CGFloat, UIEdgeInsets)?, screen = (CGSize.zero, 0)
+    open override func layoutSubviews() { super.layoutSubviews(); makesRoom(); measures(); looksElsewhere() }
     open override func safeAreaInsetsDidChange() {
         super.safeAreaInsetsDidChange()
         makesRoom()
         if !Keyboard.isThere || safeAreaInsets.bottom < over { calm = safeAreaInsets.bottom }
-        measures()
+        // As a phone turns this comes before the new frame, and the page must not hear of a window that there never was.
+        setNeedsLayout()
         if wasOver, !Keyboard.isThere { wasOver = false; staysWithin() }
-        looksElsewhere()
     }
     open override func didMoveToWindow() { super.didMoveToWindow(); measures(); looksElsewhere() }
     open override var isOpaque: Bool { didSet { measures(); wears() } }
     func measures() {
-        guard isOpen, told == nil || told! != (windowSize, pixels, isOpaque, pageZoom, corners) else { return }
+        let way = UIApplication.shared.statusBarOrientation, held = way == .landscapeRight ? 90 : way == .landscapeLeft ? -90 : 0, now = (UIScreen.main.bounds.size, held)
+        guard isOpen, told == nil || now != screen || told! != (windowSize, pixels, isOpaque, pageZoom, corners) else { return }
+        screen = now
         if let told, told.3 != pageZoom { seen = (.zero, 0) }
         told = (windowSize, pixels, isOpaque, pageZoom, corners)
-        tells(.sizes) { n in n.long(windowSize.width); n.long(windowSize.height); n.real(pixels); n.flag(isOpaque); n.edges(corners) }
+        tells(.sizes) { n in n.long(windowSize.width); n.long(windowSize.height); n.real(now.0.width); n.real(now.0.height); n.word(UInt32(bitPattern: Int32(held))); n.real(pixels); n.flag(isOpaque); n.edges(corners) }
         looksElsewhere()
     }
     private func dresses() {
@@ -253,13 +258,14 @@ struct Stand {
         guard seen != (at, zoom) || open != self.open else { return }
         seen = (at, zoom)
         self.open = open
-        tells(.scrolls) { n in n.long(at.minX); n.long(at.minY); n.long(at.width); n.long(at.height); n.real(zoom * pageZoom); n.long(open.width); n.long(open.height); n.real(zoom) }
+        let isWhole = zoom == scale && open.height >= windowSize.height / zoom - 0.5
+        tells(.scrolls) { n in n.long(at.minX); n.long(at.minY); n.long(at.width); n.long(at.height); n.real(zoom * pageZoom); n.long(open.width); n.long(open.height); n.real(zoom); n.flag(isWhole) }
     }
     /// What is left of the page's window, which goes on under the keys (`visualViewport`)
     private var open = CGSize.zero
     /// How much of it the phone's keys are over, while somebody writes into the page or looks for words in it
     private var keys: CGFloat = 0
-    @_spi(Modules) open override func keyboardMoved() { super.keyboardMoved(); makesRoom() }
+    @_spi(Modules) open override func keyboardMoved() { super.keyboardMoved(); if !Keyboard.isPulled { makesRoom() } }
     private func makesRoom() {
         let now = content.isFirstResponder || findInteraction?.isFindNavigatorVisible == true ? over : 0
         guard now != keys else { return }
@@ -650,14 +656,6 @@ struct Stand {
 
     // MARK: Scripts
 
-    /// What an app wants to be a link though the page has it as text only: nobody finds and makes them yet, so a page that has some says so.
-    private func detects() {
-        let t = configuration.dataDetectorTypes, all = (t.contains(.link) ? [#"(https?://|www\.)\w|\w@\w+\.\w"#] : []) + (t.contains(.phoneNumber) ? [#"(^|[^\d.])(\+\d{1,3}[ .-]?)?\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}(?!\d)"#] : [])
-        guard !all.isEmpty, let way = String(data: try! JSONEncoder().encode(all.joined(separator: "|")), encoding: .utf8) else { return }
-        runs("(() => { const all = document.createTreeWalker(document, 4), way = new RegExp(\(way)); while (all.nextNode()) { const t = all.currentNode; if (way.test(t.data) && !t.parentElement?.closest('a, script, style, textarea, noscript')) return t.data.trim() } return null })()", nil, nil, .defaultClient) { r in
-            if case .success(let s as String) = r { unready("a link of its own for \"\(s)\" in a web page (`dataDetectorTypes`)") as Void }
-        }
-    }
     private var calls: [UInt32: (Result<Any?, any Error>) -> Void] = [:]
     private func runs(_ s: String, _ arguments: [String: Any]?, _ f: WKFrameInfo?, _ w: WKContentWorld, _ done: @escaping (Result<Any?, any Error>) -> Void) {
         if isBarred { return done(.failure(WKError(.javaScriptAppBoundDomain))) }
@@ -748,8 +746,9 @@ struct Stand {
         return PagePiece.all(&r, in: content)
     }
 
-    // MARK: What isn't there yet
+    // MARK: On paper
 
+    open override func viewPrintFormatter() -> UIViewPrintFormatter { PageOnPaper(self) }
     open func pdf(configuration: WKPDFConfiguration = .init()) async throws -> Data { try await paper(configuration) }
     open func createPDF(configuration: WKPDFConfiguration = .init(), completionHandler: @escaping @MainActor (Result<Data, any Error>) -> Void) { Task { do { completionHandler(.success(try await paper(configuration))) } catch { completionHandler(.failure(error)) } } }
     public class func handlesURLScheme(_ s: String) -> Bool { ["http", "https", "file", "about", "data", "blob", "ftp"].contains(s.lowercased()) }

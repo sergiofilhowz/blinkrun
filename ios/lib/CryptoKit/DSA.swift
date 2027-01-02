@@ -1,5 +1,5 @@
 // Signatures that a quantum computer can't make either: ML-DSA (FIPS 204).
-// UNMEASURED: which error a key of a wrong size gives, and a context that is too long; whether the same message is signed the same way twice.
+// UNMEASURED: which error a public key of a wrong size gives.
 
 import Foundation
 import Native
@@ -15,25 +15,25 @@ struct _DsaKey: Sendable {
     private let seed: SecureBytes, secret: SecureBytes, kind: _Dsa
     let open: [UInt8]
     init(_ k: _Dsa, _ s: [UInt8], _ known: [UInt8]? = nil) throws {
-        if s.count != 32 { throw CryptoKitError.incorrectKeySize }
+        if s.count != 32 { throw CryptoKitError.incorrectParameterSize }
         let both = k.keys(s)
         (kind, seed, secret, open) = (k, SecureBytes(s), SecureBytes(both.secret), both.open)
-        if let known, known != open { throw KEM.Errors.publicKeyMismatchDuringInitialization }
+        if let known, known != open { throw CryptoKitError.unwrapFailure }
     }
     /// The seed, and what proves that it is whole
     init(_ k: _Dsa, checked b: [UInt8]) throws {
-        if b.count != 64 { throw CryptoKitError.incorrectKeySize }
+        if b.count != 64 { throw CryptoKitError.incorrectParameterSize }
         try self.init(k, Array(b[..<32]))
-        if !same(SHA3_256.of(open), Array(b[32...])) { throw KEM.Errors.publicKeyMismatchDuringInitialization }
+        if !same(SHA3_256.of(open), Array(b[32...])) { throw CryptoKitError.unwrapFailure }
     }
     var bytes: [UInt8] { seed.bytes }
     var checked: Data { Data(seed.bytes + SHA3_256.of(open)) }
     func signature<D: DataProtocol>(_ data: D, _ context: [UInt8]) throws -> Data {
-        if context.count > 255 { throw CryptoKitError.incorrectParameterSize }
+        if context.count > 255 { throw CryptoKitError.underlyingCoreCryptoError(error: -7) }
         return Data(kind.signature(secret.bytes, hash(open, context, data), _chance(32)))
     }
 }
-private func opened(_ k: _Dsa, _ b: [UInt8]) throws -> [UInt8] { if b.count != k.openSize { throw CryptoKitError.incorrectKeySize }; return b }
+private func opened(_ k: _Dsa, _ b: [UInt8]) throws -> [UInt8] { if b.count != k.openSize { throw CryptoKitError.underlyingCoreCryptoError(error: -7) }; return b }
 
 public enum MLDSA65: Sendable {
     public struct PublicKey: Sendable {

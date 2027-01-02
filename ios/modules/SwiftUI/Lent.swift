@@ -13,6 +13,16 @@
     return h.host.size(p)
 }
 
+/// How far a view without words stays over another one.
+@_spi(Modules) @MainActor public func _room(over v: some View, _ e: EnvironmentValues) -> CGFloat {
+    let h = HostView(frame: .zero)
+    h.host.still = true
+    h.host.more = { $0 = e }
+    h.host.show(v)
+    defer { h.host.end() }
+    return ViewSpacing().distance(to: h.host.rims, along: .vertical)
+}
+
 /// A part of a picture that is heard by itself: a bar of a chart, a pin of a map.
 @_spi(Modules) public struct SpokenPart {
     /// Where it is in the view, and what a test is told of it beyond what somebody who listens hears.
@@ -21,7 +31,8 @@
 }
 extension View {
     /// What is heard of a view that draws all of its parts by itself. Nobody is asked before somebody listens.
-    @_spi(Modules) public nonisolated func speaks(_ parts: @escaping @MainActor () -> [SpokenPart]) -> some View { kept("speaks", parts) }
+    /// `whole`: they are in a group that is as large as the view, and not as they take together.
+    @_spi(Modules) public nonisolated func speaks(whole: Bool = false, _ parts: @escaping @MainActor () -> [SpokenPart]) -> some View { kept("speaks", parts, whole) }
 }
 extension Marked {
     func parts() -> [NSObject] {
@@ -52,7 +63,7 @@ extension Text { @_spi(Modules) @MainActor public func _said(_ e: EnvironmentVal
 /// A shape in a picture of UIKit's, as a style looks here: filled, or along its line.
 @_spi(Modules) @MainActor public func _inks(_ p: CGPath, _ s: any ShapeStyle, _ line: StrokeStyle?, _ e: EnvironmentValues, in c: CGContext) {
     let list = DisplayList(), pen = Pen(list: list, scale: e.displayScale), d = e.dye(s), room = p.boundingBoxOfPath
-    if let line { pen.stroke(.path(p), in: room, d, line) } else { pen.fill(.path(p), in: room, d, e, rule: .evenOdd) }
+    if let line { pen.stroke(.path(p), in: room, d, line, e) } else { pen.fill(.path(p), in: room, d, e, rule: .evenOdd) }
     c.add(.list(list))
 }
 /// What a label says and shows, for who draws it in its own way.

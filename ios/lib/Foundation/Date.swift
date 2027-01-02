@@ -65,6 +65,7 @@ open class NSDate: NSObject, NSCopying, NSSecureCoding, Comparable, @unchecked S
     public func encode(with coder: NSCoder) { coder.encode(timeIntervalSinceReferenceDate, forKey: "NS.time") }
     public static var supportsSecureCoding: Bool { true }
     public func copy(with zone: NSZone? = nil) -> Any { self }
+    open func description(with locale: Any?) -> String { held.description(with: locale as? Locale) }
     open class var distantFuture: Date { .distantFuture }
     open class var distantPast: Date { .distantPast }
     open var timeIntervalSince1970: TimeInterval { held.timeIntervalSince1970 }
@@ -95,8 +96,12 @@ public struct DateInterval: Hashable, Comparable, Codable, CustomStringConvertib
     public var description: String { "\(start) to \(end)" }
     public var debugDescription: String { description }
 }
-open class NSDateInterval: NSObject, NSCopying, @unchecked Sendable {
+open class NSDateInterval: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     let held: DateInterval
+    public override init() { held = DateInterval() }
+    public static var supportsSecureCoding: Bool { true }
+    public required init?(coder: NSCoder) { guard let a = coder.decodeObject(forKey: "NS.startDate") as? Date else { return nil }; held = DateInterval(start: a, duration: coder.decodeDouble(forKey: "NS.duration")) }
+    public func encode(with c: NSCoder) { c.encode(held.start as NSDate, forKey: "NS.startDate"); c.encode(held.duration, forKey: "NS.duration") }
     init(_ d: DateInterval) { held = d }
     public init(start: Date, end: Date) { held = DateInterval(start: start, end: end) }
     public init(start: Date, duration: TimeInterval) { held = DateInterval(start: start, duration: duration) }

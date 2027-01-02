@@ -1838,7 +1838,7 @@ fn (w: mut Program)->cross_call(node: u32, n: Node, c: mut Crosser) {
 // Of a struct that has all it needs, `S()` is the `init` that takes nothing, not the one that could
 // be given more.
 fn (w: mut Program)->plain_init(decl: u32) u32 {
-    var at: u32 = w.members.get(pair(w.holder(decl), W_INIT)) ?? 0
+    var at: u32 = w->first_member(w.holder(decl), W_INIT)
     for at != 0 {
         w->type_of(at)
         let d: Decl = w.decl(at)

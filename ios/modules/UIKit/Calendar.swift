@@ -45,6 +45,17 @@ extension UIDatePicker: Days {
     var design: UIFontDescriptor.SystemDesign { .default }
 }
 
+/// Numbers in the digits of a language.
+@MainActor enum Digits {
+    /// The first digit of each, which the others follow
+    private static var zeros: [String: UInt32] = [:]
+    static func write(_ n: Int, pads: Bool = false, _ l: Locale?) -> String {
+        let l = l ?? .current, zero = zeros[l.identifier] ?? { let f = NumberFormatter(); f.locale = l; return f.string(from: 0)?.unicodeScalars.first?.value ?? 48 }(), s = pads && n < 10 ? "0\(n)" : "\(n)"
+        zeros[l.identifier] = zero
+        return zero == 48 ? s : String(String.UnicodeScalarView(s.unicodeScalars.map { Unicode.Scalar($0.value - 48 + zero) ?? $0 }))
+    }
+}
+
 /// A month: its name, the days of the week, and a row for each week.
 final class MonthView: UIView {
     /// Over other things it is a little smaller, and its arrows are in black.
@@ -72,8 +83,12 @@ final class MonthView: UIView {
         return Grid(left: floats ? 10 : 5 / 3, wide: wide, high: round + (round <= 38 ? 0 : (round - 38) * 7 / 18), round: round, all: all, low: 0)
     }
     /// Always as high as six weeks need, whatever month it is: fewer have more room. A view has room for five, with what is under their days.
-    func high(_ width: CGFloat) -> CGFloat { isView ? 313 / 3 + 5 * grid(width).high : ((259 / 3 + 6 * grid(width).high + (floats ? 52 / 3 : 31 / 3)) * 3).rounded() / 3 }
+    func high(_ width: CGFloat) -> CGFloat { isView ? 313 / 3 + 5 * grid(width).high : ((top + 6 * grid(width).high + (floats ? 52 / 3 : 31 / 3)) * 3).rounded() / 3 }
     private var weeks = 6
+    /// Where the days begin: under their names, which some languages need more room for
+    private var top: CGFloat { 259 / 3 + UIFont.room(.footnote) }
+    /// From right to left it is turned over in its own width.
+    private func turned(_ r: CGRect) -> CGRect { let g = grid(bounds.width); return mirrored(r, in: CGRect(x: g.left, y: 0, width: g.all, height: 0)) }
 
     /// The month of the day that is picked.
     func show() {
@@ -89,7 +104,7 @@ final class MonthView: UIView {
             let d = c.date(byAdding: .day, value: i, to: start) ?? start
             v.day = d
             v.at = skip + i
-            (v.words, v.isNow, v.isSelected) = ((i + 1).formatted(.number.locale(c.locale ?? .current)), c.isDateInToday(d), picker.isPicked(d))
+            (v.words, v.isNow, v.isSelected) = (Digits.write(i + 1, c.locale), c.isDateInToday(d), picker.isPicked(d))
             v.isEnabled = has(d) && picker.has(d)
             v.accessibilityLabel = (v.isNow ? today + ", " : "") + picker.say(d, "EEEEMMMMd", alone: false)
             v.mark = picker.hasMarks ? picker.mark(d) : nil
@@ -105,12 +120,12 @@ final class MonthView: UIView {
     /// The month with its arrows, and the days.
     var asked: [NSObject] {
         func piece(_ v: Part, _ label: String, _ name: String, _ value: String? = nil, in inside: [NSObject] = []) -> AskedPiece { AskedPiece(v, .button, label, value: value, name: "DatePicker." + name, in: inside, enabled: v.isEnabled) }
-        let parts = [piece(back, String(system: "Previous Month"), "PreviousMonth"), piece(ahead, String(system: "Next Month"), "NextMonth"), piece(title, wheels == nil ? String(system: "Show year picker") : String(system: "Hide year picker"), wheels == nil ? "Show" : "Hide", title.words, in: [AskedPiece(title, .staticText, title.words, CGRect(x: 4, y: 4, width: title.fit - 67 / 3, height: title.bounds.height - 8), in: [])])]
+        let parts = [piece(back, String(system: "Previous Month"), "PreviousMonth"), piece(ahead, String(system: "Next Month"), "NextMonth"), piece(title, wheels == nil ? String(system: "Show year picker") : String(system: "Hide year picker"), wheels == nil ? "Show" : "Hide", title.words, in: [AskedPiece(title, .staticText, title.words, title.mirrored(CGRect(x: 4, y: 4, width: title.fit - 67 / 3, height: title.bounds.height - 8)))])]
         let x = isView ? grid(bounds.width).left : 5 / 3, w = isView ? min(391, bounds.width) : bounds.width - 3
         let head = AskedPiece(self, .button, String(system: "Month"), value: title.words, CGRect(x: x, y: 16, width: w, height: 113 / 3), in: parts)
         if let wheels { return [head, wheels] }
         let days = cells.map { c in AskedPiece(c, .button, c.accessibilityLabel, in: [AskedPiece(c, .staticText, c.words, c.wordsRoom)], enabled: c.isEnabled, selected: c.isSelected) }
-        return [head, AskedPiece(self, .collectionView, CGRect(x: x, y: 256 / 3, width: w, height: bounds.height - (isView ? 304 : 280) / 3), in: days)]
+        return [head, AskedPiece(self, .collectionView, CGRect(x: x, y: top - 1, width: w, height: bounds.height - (isView ? 304 : 280) / 3 - UIFont.room(.footnote)), in: days)]
     }
     private func has(_ d: Date) -> Bool {
         let c = own
@@ -145,15 +160,16 @@ final class MonthView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let g = grid(bounds.width), right = g.left + g.all, pitch: CGFloat = floats ? 137 / 3 : 130 / 3
-        title.frame = CGRect(x: isView ? 8 : g.left + (floats ? 6 : 8), y: 16, width: title.fit, height: 113 / 3)
-        ahead.frame = CGRect(x: floats ? right - 12.5 - 65 / 3 : (isView ? bounds.width : right) + 6 - 130 / 3, y: 16, width: 130 / 3, height: 113 / 3)
-        back.frame = ahead.frame.offsetBy(dx: -pitch, dy: 0)
+        title.frame = turned(CGRect(x: isView ? 8 : g.left + (floats ? 6 : 8), y: 16, width: title.fit, height: 113 / 3))
+        let next = CGRect(x: floats ? right - 12.5 - 65 / 3 : (isView ? bounds.width : right) + 6 - 130 / 3, y: 16, width: 130 / 3, height: 113 / 3)
+        (ahead.frame, back.frame) = (turned(next), turned(next.offsetBy(dx: -pitch, dy: 0)))
         // The weeks share what room there is, where it is more than six need.
-        let high = isView ? max(g.high * min(1, 5 / CGFloat(weeks)), ((bounds.height - 313 / 3) / CGFloat(max(5, weeks)) * 3 + 0.01).rounded(.down) / 3) : (6 * g.high / CGFloat(max(1, weeks)) * 3).rounded(.down) / 3
+        let high = isView ? max(g.high * min(1, 5 / CGFloat(weeks)), ((bounds.height - 313 / 3) / CGFloat(max(5, weeks)) * 3 + 0.01).rounded(.down) / 3) : (6 * g.high / CGFloat(max(1, weeks)) * 3).rounded() / 3
         for v in cells {
             v.isHidden = wheels != nil
-            (v.round, v.low) = (g.round, g.low)
-            v.frame = CGRect(x: g.left + CGFloat(v.at % 7) * g.wide, y: 259 / 3 + CGFloat(v.at / 7) * high, width: g.wide, height: high)
+            // In a view it is as large as there is room for.
+            (v.round, v.low) = (isView ? min(44, g.wide, high - g.low) : g.round, g.low)
+            v.frame = turned(CGRect(x: g.left + CGFloat(v.at % 7) * g.wide, y: top + CGFloat(v.at / 7) * high, width: g.wide, height: high))
         }
         (back.isHidden, ahead.isHidden) = (wheels != nil, wheels != nil)
         if let wheels, isView { wheels.frame = CGRect(x: 8, y: ((((bounds.height + 161 / 3) / 2 - 116) * 3).rounded()) / 3, width: bounds.width - 16, height: 216) }
@@ -163,8 +179,8 @@ final class MonthView: UIView {
         guard wheels == nil else { return }
         let g = grid(bounds.width), c = own, names = c.shortStandaloneWeekdaySymbols, f = picker.font(13, .semibold)
         for i in 0..<7 {
-            let s = NSAttributedString(string: names[(c.firstWeekday - 1 + i) % 7].uppercased(with: c.locale), attributes: [.font: f]), l = s.lines(font: f), x = g.left + (CGFloat(i) + 0.5) * g.all / 7
-            s.write(l, at: CGPoint(x: ((x - l.size.width / 2) * scale).rounded() / scale, y: 209 / 3), font: f, color: Looks.ink(.secondaryLabel, traitCollection), into: list)
+            let s = NSAttributedString(string: names[(c.firstWeekday - 1 + i) % 7].uppercased(with: c.locale), attributes: [.font: f]), l = s.lines(font: f), x = turned(CGRect(x: g.left + (CGFloat(i) + 0.5) * g.all / 7, y: 0, width: 0, height: 0)).minX
+            s.write(l, at: CGPoint(x: ((x - l.size.width / 2) * scale).rounded() / scale, y: 209 / 3 + UIFont.room(.footnote) / 3), font: f, color: Looks.ink(.secondaryLabel, traitCollection), into: list)
         }
     }
     override func tintColorDidChange() { super.tintColorDidChange(); [title, back, ahead].forEach { $0.setNeedsDisplay() }; cells.forEach { $0.setNeedsDisplay() } }
@@ -173,9 +189,11 @@ final class MonthView: UIView {
     private final class Cell: UIControl {
         weak var page: MonthView?
         /// What stands under its number
-        var mark: UICalendarView.Decoration? { didSet { if mark !== oldValue { own?.removeFromSuperview(); own = mark?.view?(); if let own { own.isUserInteractionEnabled = false; addSubview(own) } } } }
+        var mark: UICalendarView.Decoration? { didSet { if mark !== oldValue { own?.removeFromSuperview(); own = mark?.view?(); if let own { frameOfMark.isUserInteractionEnabled = false; frameOfMark.clipsToBounds = true; addSubview(frameOfMark); frameOfMark.addSubview(own); setNeedsLayout() } } } }
         private var own: UIView?
-        override func layoutSubviews() { super.layoutSubviews(); if let own { let s = own.intrinsicContentSize.width > 0 ? own.intrinsicContentSize : own.bounds.size; own.frame = CGRect(x: (bounds.width - s.width) / 2, y: bounds.height - low / 2 - s.height / 2, width: s.width, height: s.height) } }
+        /// An app's view under a day is cut off where the next day's begins.
+        private lazy var frameOfMark = UIView()
+        override func layoutSubviews() { super.layoutSubviews(); if let own { let s = own.intrinsicContentSize.width > 0 ? own.intrinsicContentSize : own.bounds.size; frameOfMark.frame = CGRect(x: 2, y: bounds.height - low, width: bounds.width - 4, height: low); own.frame = CGRect(x: (bounds.width - 4 - s.width) / 2, y: (low - s.height) / 2, width: s.width, height: s.height) } }
         var day = Date(), at = 0, words = "", isNow = false, round: CGFloat = 44, low: CGFloat = 0
         /// The middle of its number: over the room for what stands under it
         private var middle: CGFloat { (bounds.height - low) / 2 }
@@ -184,8 +202,8 @@ final class MonthView: UIView {
         private var font: UIFont { page?.picker.font(20, isSelected ? .semibold : .regular) ?? .systemFont(ofSize: 20) }
         /// Where its number is, as large as the letters are.
         var wordsRoom: CGRect {
-            let f = font, w = NSAttributedString(string: words, attributes: [.font: f]).lines(font: f).size.width, wide = (w * 3).rounded(.up) / 3
-            return CGRect(x: bounds.midX - wide / 2, y: middle - 12, width: wide, height: 24)
+            let f = font, w = NSAttributedString(string: words, attributes: [.font: f]).lines(font: f).size.width, wide = (w * 3).rounded(.up) / 3, high = 24 + UIFont.room(.title3)
+            return CGRect(x: bounds.midX - wide / 2, y: middle - high / 2, width: wide, height: high)
         }
         override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
             let t = traitCollection, f = font, s = NSAttributedString(string: words, attributes: [.font: f]), l = s.lines(font: f)
@@ -216,14 +234,15 @@ final class MonthView: UIView {
         override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
             let t = traitCollection, tint = Looks.ink(tintColor, t), black = Looks.ink(.label, t), share: CGFloat = isHighlighted ? 0.2 : 1
             func faint(_ c: CGColor) -> CGColor { c.copy(alpha: c.alpha * share) ?? c }
-            guard kind == .title else { return Looks.symbol(kind == .back ? "chevron.left" : "chevron.right", 20, .semibold, at: CGPoint(x: bounds.midX, y: 18.833), !isEnabled ? Looks.ink(.tertiaryLabel, t) : page?.floats == true ? faint(black) : faint(tint), into: list, scale: scale) }
+            let flips = effectiveUserInterfaceLayoutDirection == .rightToLeft
+            guard kind == .title else { return Looks.symbol((kind == .back) != flips ? "chevron.left" : "chevron.right", 20, .semibold, at: CGPoint(x: bounds.midX, y: 18.833), !isEnabled ? Looks.ink(.tertiaryLabel, t) : page?.floats == true ? faint(black) : faint(tint), into: list, scale: scale) }
             let (s, l) = text
-            s.write(l, at: CGPoint(x: 4, y: bounds.midY - l.size.height / 2), font: font, color: faint(isSelected ? tint : black), into: list)
-            let mid = CGPoint(x: fit - 27.5 / 3, y: 18.833)
+            s.write(l, at: CGPoint(x: flips ? bounds.width - 4 - l.size.width : 4, y: bounds.midY - l.size.height / 2), font: font, color: faint(isSelected ? tint : black), into: list)
+            let mid = CGPoint(x: flips ? bounds.width - fit + 27.5 / 3 : fit - 27.5 / 3, y: 18.833)
             list.save()
             // Open, it points down.
-            if isSelected { list.transform(CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: mid.x + mid.y, ty: mid.y - mid.x)) }
-            Looks.symbol("chevron.right", 17, .semibold, .small, at: mid, faint(tint), into: list, scale: scale)
+            if isSelected { list.transform(flips ? CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: mid.x - mid.y, ty: mid.y + mid.x) : CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: mid.x + mid.y, ty: mid.y - mid.x)) }
+            Looks.symbol(flips ? "chevron.left" : "chevron.right", 17, .semibold, .small, at: mid, faint(tint), into: list, scale: scale)
             list.restore()
         }
     }
@@ -235,12 +254,18 @@ final class DatePlate: UIControl {
     let isDay: Bool
     init(_ p: UIDatePicker, day: Bool) { (picker, isDay) = (p, day); super.init(frame: .zero); isOpaque = false }
     required init?(coder: NSCoder) { unready() }
-    private var font: UIFont { .systemFont(ofSize: UIFont.TextStyle.body.points(traitCollection.preferredContentSizeCategory)) }
+    /// That of the body, with digits as wide as each other in a time.
+    private var font: UIFont { let f = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traitCollection); return isDay ? f : f.withEvenDigits }
     private var text: (NSAttributedString, TextLines) { let s = NSAttributedString(string: picker.words(day: isDay), attributes: [.font: font]); return (s, s.lines(font: font)) }
     var fit: CGFloat { (text.1.size.width * 3).rounded(.up) / 3 + 24 }
     /// The digits of some languages need more room.
     private var isTall: Bool { text.1.size.height > font.lineHeight + 0.25 }
-    var high: CGFloat { max(22, (font.lineHeight * 3 - 0.01).rounded(.up) / 3) + (isTall ? 16 : 14) }
+    /// As high as its letters; beside a time never less than two lines of the usual size are apart.
+    var high: CGFloat {
+        func up(_ v: CGFloat) -> CGFloat { (v * 3 - 0.01).rounded(.up) / 3 }
+        let usual = UIFont.preferredFont(forTextStyle: .body, compatibleWith: UITraitCollection(preferredContentSizeCategory: .large))
+        return max(up(font.lineHeight), isDay ? 0 : up(usual.lineHeight + usual.leading)) + (isTall ? 16 : 14)
+    }
     /// While what it opened is there, its words are in the tint.
     var isOpen = false { didSet { setNeedsDisplay() } }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (picker.words(day: isDay), nil, picker.isEnabled ? .button : [.button, .notEnabled]) }
@@ -306,7 +331,7 @@ final class PickerPlate: UIView {
         list.save()
         list.transform(CGAffineTransform(translationX: at.x * (1 - share), y: at.y * (1 - share)).scaledBy(x: share, y: share))
         if share < 1 { list.layer(opacity: share) }
-        Looks.glass(into: list, .rounded(plate.frame, 34, smooth: true), as: .balloon, dark: traitCollection.userInterfaceStyle == .dark)
+        Looks.glass(into: list, .rounded(plate.frame, 34, smooth: true), dark: traitCollection.userInterfaceStyle == .dark)
         if share < 1 { list.restore() }
         list.restore()
     }
@@ -344,8 +369,8 @@ extension MonthView {
         for (c, day) in zip(cells, (all[1] as? AskedPiece)?.part?.inside ?? []) {
             guard let day = day as? AskedPiece, let number = day.part?.inside else { continue }
             let low: CGFloat = picker.hasMarks ? 52 / 3 : 0, r = c.bounds, top = CGRect(x: 0, y: 0, width: r.width, height: r.height - low)
-            let round = CGRect(x: ((r.width - 44) * 3 / 2).rounded() / 3, y: ((top.height - 44) * 3 / 2).rounded() / 3, width: 44, height: 44)
-            _ = day.holds([box(c, r, [box(c, top, [box(c, round)] + number)] + (low > 0 ? [box(c, CGRect(x: 2, y: top.maxY - 1 / 3, width: r.width - 4, height: low), c.mark?.sign(in: c, under: top.maxY - 1 / 3, low) ?? c.subviews)] : []))])
+            let d = isView ? c.round : 44, round = CGRect(x: ((r.width - d) * 3 / 2).rounded() / 3, y: ((top.height - d) * 3 / 2).rounded() / 3, width: d, height: d)
+            _ = day.holds([box(c, r, [box(c, top, (day.accessibilityTraits.contains(.notEnabled) ? [] : [box(c, round)]) + number)] + (low > 0 ? [box(c, CGRect(x: 2, y: top.maxY - 1 / 3, width: r.width - 4, height: low), c.mark?.sign(in: c, under: top.maxY - 1 / 3, low) ?? c.subviews.flatMap(\.subviews))] : []))])
         }
         return whole([all[0], box(self, names), all[1]])
     }

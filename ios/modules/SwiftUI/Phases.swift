@@ -25,12 +25,19 @@ public struct KeyframeStep<Value> {
     init(_ to: Value, _ duration: TimeInterval?, _ way: Way, push: Value? = nil, pull: Value? = nil) { (self.to, self.duration, self.way, self.push, self.pull) = (to, duration, way, push, pull) }
 }
 @resultBuilder public struct KeyframeTrackContentBuilder<Value: Animatable> {
-    public static func buildExpression<K: KeyframeTrackContent>(_ k: K) -> KeyframeSteps<Value> where K.Value == Value { KeyframeSteps(_steps: k._steps) }
-    public static func buildBlock(_ all: KeyframeSteps<Value>...) -> KeyframeSteps<Value> { KeyframeSteps(_steps: all.flatMap(\._steps)) }
-    public static func buildArray(_ all: [KeyframeSteps<Value>]) -> KeyframeSteps<Value> { KeyframeSteps(_steps: all.flatMap(\._steps)) }
-    public static func buildEither(first: KeyframeSteps<Value>) -> KeyframeSteps<Value> { first }
-    public static func buildEither(second: KeyframeSteps<Value>) -> KeyframeSteps<Value> { second }
-    public static func buildOptional(_ o: KeyframeSteps<Value>?) -> KeyframeSteps<Value> { o ?? KeyframeSteps(_steps: []) }
+    /// Those of one of two ways, whichever the app took.
+    public struct Conditional<ConditionalValue, First: KeyframeTrackContent, Second: KeyframeTrackContent>: KeyframeTrackContent where ConditionalValue == First.Value, First.Value == Second.Value {
+        public typealias Value = ConditionalValue
+        public let _steps: [KeyframeStep<ConditionalValue>]
+        public var body: Self { return self }
+    }
+    public static func buildExpression<K: KeyframeTrackContent>(_ k: K) -> K where K.Value == Value { k }
+    public static func buildBlock() -> some KeyframeTrackContent<Value> { KeyframeSteps<Value>(_steps: []) }
+    public static func buildPartialBlock<K: KeyframeTrackContent>(first: K) -> K where K.Value == Value { first }
+    public static func buildPartialBlock(accumulated: some KeyframeTrackContent<Value>, next: some KeyframeTrackContent<Value>) -> some KeyframeTrackContent<Value> { KeyframeSteps(_steps: accumulated._steps + next._steps) }
+    public static func buildArray(_ all: [some KeyframeTrackContent<Value>]) -> some KeyframeTrackContent<Value> { KeyframeSteps(_steps: all.flatMap(\._steps)) }
+    public static func buildEither<First: KeyframeTrackContent, Second: KeyframeTrackContent>(first: First) -> Conditional<Value, First, Second> where First.Value == Value, First.Value == Second.Value { Conditional(_steps: first._steps) }
+    public static func buildEither<First: KeyframeTrackContent, Second: KeyframeTrackContent>(second: Second) -> Conditional<Value, First, Second> where First.Value == Value, First.Value == Second.Value { Conditional(_steps: second._steps) }
 }
 public struct LinearKeyframe<Value: Animatable>: KeyframeTrackContent { public let _steps: [KeyframeStep<Value>]; public var body: Self { return self }; public init(_ to: Value, duration: TimeInterval, timingCurve: UnitCurve = .linear) { _steps = [KeyframeStep(to, duration, .linear(timingCurve))] } }
 public struct CubicKeyframe<Value: Animatable>: KeyframeTrackContent { public let _steps: [KeyframeStep<Value>]; public var body: Self { return self }; public init(_ to: Value, duration: TimeInterval, startVelocity: Value? = nil, endVelocity: Value? = nil) { _steps = [KeyframeStep(to, duration, .cubic, push: startVelocity, pull: endVelocity)] } }
@@ -39,10 +46,10 @@ public struct MoveKeyframe<Value: Animatable>: KeyframeTrackContent { public let
 
 /// One track of any kind: how long it is, and what it makes of a value some time after its start.
 protocol Tracked { func lasts<Root>(from: Root) -> Double; func put<Root>(_ time: Double, into v: inout Root, from: Root) }
-public struct KeyframeTrack<Root, Value: Animatable>: Keyframes { public typealias Track = Self; public var body: Self { return self }; let path: AnyKeyPath, steps: [KeyframeStep<Value>] }
+public struct KeyframeTrack<Root, Value, Content: KeyframeTrackContent>: Keyframes where Value == Content.Value { public var body: Self { return self }; let path: AnyKeyPath, steps: [KeyframeStep<Value>] }
 extension KeyframeTrack {
-    public init(_ path: WritableKeyPath<Root, Value>, @KeyframeTrackContentBuilder<Value> content: () -> KeyframeSteps<Value>) { self.path = path; steps = content()._steps }
-    public init(@KeyframeTrackContentBuilder<Value> content: () -> KeyframeSteps<Value>) where Root == Value { path = \Root.self; steps = content()._steps }
+    public init(_ path: WritableKeyPath<Root, Value>, @KeyframeTrackContentBuilder<Value> content: () -> Content) { self.path = path; steps = content()._steps }
+    public init(@KeyframeTrackContentBuilder<Root> content: () -> Content) where Root == Value { path = \Root.self; steps = content()._steps }
 }
 extension KeyframeTrack: Tracked {
     func lasts<R>(from: R) -> Double { (path as? WritableKeyPath<R, Value>).map { Self.walk(.infinity, from[keyPath: $0].animatableData, steps).long } ?? 0 }
@@ -105,10 +112,22 @@ public struct AllKeyframes<Value>: Keyframes {
     static func tracks<K: Keyframes>(_ k: K) -> [any Tracked] { if let a = k as? AllKeyframes<K.Value> { return a.tracks }; return (k as? any Tracked).map { [$0] } ?? tracks(k.body) }
 }
 @resultBuilder public struct KeyframesBuilder<Value> {
-    public static func buildExpression<V: Animatable>(_ t: KeyframeTrack<Value, V>) -> AllKeyframes<Value> { AllKeyframes(tracks: [t]) }
-    public static func buildExpression<K: KeyframeTrackContent>(_ k: K) -> AllKeyframes<Value> where K.Value == Value { AllKeyframes(tracks: [KeyframeTrack<Value, Value>(path: \Value.self, steps: k._steps)]) }
-    @_disfavoredOverload public static func buildExpression<K: Keyframes>(_ k: K) -> AllKeyframes<Value> where K.Value == Value { AllKeyframes(tracks: AllKeyframes<Value>.tracks(k)) }
-    public static func buildBlock(_ all: AllKeyframes<Value>...) -> AllKeyframes<Value> { AllKeyframes(tracks: all.flatMap(\.tracks)) }
+    // Tracks, one beside the other. What one of them is of, among keyframes, is its root, and not the property that it moves.
+    public static func buildExpression<V, C>(_ t: KeyframeTrack<Value, V, C>) -> AllKeyframes<Value> { AllKeyframes(tracks: [t]) }
+    public static func buildExpression<K: Keyframes>(_ k: K) -> K where K.Value == Value { k }
+    public static func buildPartialBlock<K: Keyframes>(first: K) -> K where K.Value == Value { first }
+    public static func buildPartialBlock(accumulated: some Keyframes<Value>, next: some Keyframes<Value>) -> some Keyframes<Value> { AllKeyframes(tracks: AllKeyframes<Value>.tracks(accumulated) + AllKeyframes<Value>.tracks(next)) }
+    public static func buildFinalResult<K: Keyframes>(_ k: K) -> K where K.Value == Value { k }
+    // Or what one track is of, one after the other
+    public static func buildExpression<K: KeyframeTrackContent>(_ k: K) -> K where K.Value == Value { k }
+    @_disfavoredOverload public static func buildBlock() -> some Keyframes<Value> { AllKeyframes<Value>(tracks: []) }
+    public static func buildBlock() -> some KeyframeTrackContent<Value> where Value: Animatable { KeyframeSteps<Value>(_steps: []) }
+    public static func buildPartialBlock<K: KeyframeTrackContent>(first: K) -> K where K.Value == Value { first }
+    public static func buildPartialBlock(accumulated: some KeyframeTrackContent<Value>, next: some KeyframeTrackContent<Value>) -> some KeyframeTrackContent<Value> { KeyframeSteps(_steps: accumulated._steps + next._steps) }
+    public static func buildArray(_ all: [some KeyframeTrackContent<Value>]) -> some KeyframeTrackContent<Value> { KeyframeSteps(_steps: all.flatMap(\._steps)) }
+    public static func buildEither<First: KeyframeTrackContent, Second: KeyframeTrackContent>(first: First) -> KeyframeTrackContentBuilder<Value>.Conditional<Value, First, Second> where First.Value == Value, First.Value == Second.Value { KeyframeTrackContentBuilder<Value>.Conditional(_steps: first._steps) }
+    public static func buildEither<First: KeyframeTrackContent, Second: KeyframeTrackContent>(second: Second) -> KeyframeTrackContentBuilder<Value>.Conditional<Value, First, Second> where First.Value == Value, First.Value == Second.Value { KeyframeTrackContentBuilder<Value>.Conditional(_steps: second._steps) }
+    public static func buildFinalResult<K: KeyframeTrackContent>(_ k: K) -> KeyframeTrack<Value, Value, K> where K.Value == Value { KeyframeTrack { k } }
 }
 /// Where a value is along all its tracks.
 public struct KeyframeTimeline<Value> {

@@ -5,14 +5,19 @@ import CoreGraphics
 
 /// The thin lines of lists.
 final class Hairline: UIView {
-    var color = UIColor.separator
-    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { list.fill(.rect(bounds), .color(Looks.ink(color, traitCollection))) }
+    var color = UIColor.separator, effect: UIVisualEffect?
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { write(into: list, bounds) }
+    /// Made of what is below it, where the app wants that.
+    func write(into list: DisplayList, _ r: CGRect) { if let effect { effect.draw(into: list, .rect(r), traitCollection) } else { list.fill(.rect(r), .color(Looks.ink(color, traitCollection))) } }
     override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false; isOpaque = false }
     required init?(coder: NSCoder) { super.init(coder: coder) }
     override var part: AskedPart? { AskedPart(.other, []) }
 }
 
+/// What is in a cell and says where the line under it begins
+@_spi(Modules) @MainActor public protocol LineStarts: UIView { var lineStart: CGFloat? { get } }
 @MainActor @preconcurrency open class UITableViewCell: UIView, UIGestureRecognizerDelegate {
+    @_foreign("UITableViewCellSeparatorStyle") public nonisolated enum SeparatorStyle: Int, Sendable { case none, singleLine, singleLineEtched }
     @_foreign public nonisolated enum CellStyle: Int, Sendable { case `default`, value1, value2, subtitle }
     @_foreign public nonisolated enum SelectionStyle: Int, Sendable { case none, blue, gray, `default` }
     @_foreign public nonisolated enum FocusStyle: Int, Sendable { case `default`, custom }
@@ -56,6 +61,8 @@ final class Hairline: UIView {
     // MARK: Words and picture
     private var words: UILabel?, more: UILabel?, picture: UIImageView?
     /// On a phone with an accessibility size what it says takes the lines that it needs, and what is else beside each other is one under the other. In a view that is alone in having such a size it isn't so.
+    /// The picture stands in the first line of the words.
+    private var isInLine = false, inLine = CGRect.zero
     private let stacks = UIScreen.main.traitCollection.preferredContentSizeCategory.isAccessibilityCategory
     private func label(_ size: CGFloat, _ c: UIColor, _ a: NSTextAlignment = .natural) -> UILabel {
         let l = UILabel()
@@ -111,12 +118,13 @@ final class Hairline: UIView {
     private var given: UIBackgroundConfiguration?, ownGround = false
     open var backgroundConfiguration: UIBackgroundConfiguration? {
         get { ownGround ? given : usesSystemGround ? defaultBackgroundConfiguration() : nil }
-        set { (given, ownGround) = (newValue, true); if newValue != nil { backgroundColor = nil }; setNeedsDisplay(); dress() }
+        set { (given, ownGround) = (newValue, true); if newValue != nil { backgroundColor = nil }; setNeedsDisplay(); setNeedsLayout(); dress() }
     }
     private var usesSystemGround: Bool { backgroundColor == nil && backgroundView == nil }
     open var configurationState: UICellConfigurationState {
         var s = UICellConfigurationState(traitCollection: traitCollection)
         (s.isSelected, s.isHighlighted, s.isEditing, s.isSwiped, s.isReordering, s.isDisabled) = (isSelected, isHighlighted, isEditing, isSwiped, isCarried, !isUserInteractionEnabled)
+        (s.cellDragState, s.cellDropState) = (drags, aimed)
         return s
     }
     public typealias ConfigurationUpdateHandler = (UITableViewCell, UICellConfigurationState) -> Void
@@ -278,27 +286,34 @@ final class Hairline: UIView {
     private var signPart = Chase(0)
     var hasHandle: Bool { edits && moves && (showsReorderControl || table?.isMovable == true) }
     private var indent: CGFloat { CGFloat(indentationLevel) * indentationWidth }
-    private var start: CGFloat { edits && (chooses || sign != .none || indents) ? 44 : 0 }
+    /// Measured: on a phone that lies on its side all begins four points nearer to what is kept clear than to the edge of one that stands.
+    private var start: CGFloat { edits && (chooses || sign != .none || indents) ? 20 + (chooses || sign != .none ? RowSizes(traitCollection).room : RowSizes(traitCollection).empty) - near : 0 }
+    /// What of that lies within the content: nothing, unless the table says that its content goes to the edge. What is in it is where it would be all the same.
+    private var within: (lead: CGFloat, end: CGFloat) { table?.insetsContentViewsToSafeArea == false ? clear : (0, 0) }
+    private var near: CGFloat { table?.style != .insetGrouped && clear.lead > 0 ? 4 : 0 }
     private var flips: Bool { effectiveUserInterfaceLayoutDirection == .rightToLeft }
     /// What it leaves free where its content starts, and where it ends.
     private var clear: (lead: CGFloat, end: CGFloat) { let e = table?.free ?? (0, 0); return flips ? (e.right, e.left) : (e.left, e.right) }
     /// Where the sign and the handle are.
-    var signPlace: CGRect? { edits && (chooses || sign != .none) ? CGRect(x: flips ? bounds.width - clear.lead - 44.833 - indent : clear.lead + 19.167 + indent, y: bounds.midY - 13, width: 25.667, height: 25.667) : nil }
-    var handlePlace: CGRect? { hasHandle ? CGRect(x: flips ? clear.end : bounds.width - clear.end - 52, y: 0, width: 52, height: bounds.height) : nil }
+    var signPlace: CGRect? { edits && (chooses || sign != .none) ? {
+        let z = RowSizes(traitCollection), s = z.ring, x = clear.lead - near + 20 + (z.room - s) / 2 + indent
+        return CGRect(x: flips ? bounds.width - x - s : x, y: bounds.midY - s / 2 - 1 / 6, width: s, height: s)
+    }() : nil }
+    var handlePlace: CGRect? { hasHandle ? { let w = 25 + RowSizes(traitCollection).handle; return CGRect(x: flips ? clear.end : bounds.width - clear.end - w, y: 0, width: w, height: bounds.height) }() : nil }
     private func signs(into list: DisplayList, _ scale: CGFloat) {
-        let k = signPart.now(), t = traitCollection
+        let k = signPart.now(), t = traitCollection, z = RowSizes(t)
         guard k > 0.01 else { return }
         func snap(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
         let side: CGFloat = flips ? -1 : 1, mid = snap(bounds.midY)
         list.layer(opacity: k)
         if let s = signPlace {
             let at = CGPoint(x: s.midX - side * 44 * (1 - k), y: mid)
-            if chooses { Looks.choice(into: list, at: at, on: isSelected, tint: Looks.ink(tintColor, t), t) } else if sign == .insert { Looks.plus(into: list, at: at, t) } else { Looks.minus(into: list, at: at, t) }
+            if chooses { Looks.choice(into: list, at: at, on: isSelected, tint: Looks.ink(tintColor, t), look: z.round, t) } else if sign == .insert { Looks.plus(into: list, at: at, grown: s.width / 25.667, t) } else { Looks.minus(into: list, at: at, grown: s.width / 25.667, t) }
         }
         if hasHandle {
-            let free = clear.end, x = (flips ? free + 33.573 : bounds.width - free - 33.573) + side * 44 * (1 - k)
-            Looks.handle(into: list, at: CGPoint(x: x, y: mid + 0.519), wide: 21.49, thick: 1.404, apart: 4.776, t)
-            if !ends.isEmpty || (edits ? editingAccessoryView : accessoryView) != nil { list.fill(.rect(CGRect(x: flips ? free + 55 : bounds.width - free - 56, y: 0, width: 1, height: bounds.height)), .color(Looks.ink(.separator, t))) }
+            let free = clear.end, g = z.handle / 27, off = 20 + 13.573 * g, x = (flips ? free + off : bounds.width - free - off) + side * 44 * (1 - k)
+            Looks.handle(into: list, at: CGPoint(x: x, y: mid + 0.519 * g), wide: 21.49 * g, thick: 1.404 * g, apart: 4.776 * g, t)
+            if !ends.isEmpty || (edits ? editingAccessoryView : accessoryView) != nil { list.fill(.rect(CGRect(x: flips ? free + z.handle + 28 : bounds.width - free - z.handle - 29, y: 0, width: 1, height: bounds.height)), .color(Looks.ink(.separator, t))) }
         }
         list.restore()
     }
@@ -315,14 +330,29 @@ final class Hairline: UIView {
     private var inset: UIEdgeInsets?
     /// In groups that are edited the line begins with the words where one reads from the right, and further out where one reads from the left: both measured.
     open var separatorInset: UIEdgeInsets {
-        get { inset ?? table.map { t in t.isInsetGiven ? t.separatorInset : UIEdgeInsets(top: 0, left: t.style == .insetGrouped && edits && start > 0 ? flips ? 16 + start + indent : 16 : 20, bottom: 0, right: t.style == .insetGrouped ? 20 : 16) }.map { var e = $0; if table?.isInsetGiven != true { e.left = pictureEnd ?? e.left + clear.lead; e.right += clear.end }; return e } ?? UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 0) }
-        set { inset = newValue; setNeedsLayout() }
+        get { edges ?? table.map { t in UIEdgeInsets(top: 0, left: t.style == .insetGrouped ? edits && start > 0 ? flips ? 16 + start + indent : 16 : 20 : 20, bottom: 0, right: t.style == .insetGrouped ? 20 : max(16, t.sideRoom)) }.map { var e = $0; e.left = pictureEnd ?? e.left - near + clear.lead; e.right += clear.end; return e } ?? fresh }
+        // A cell may say it in each of its layouts.
+        set { if inset != newValue { inset = newValue; setNeedsLayout() } }
     }
+    /// What the app gave it or its table, and that from its edges: its words begin there too, or after its picture.
+    private var told: UIEdgeInsets? { inset ?? (table?.isInsetGiven == true ? table!.separatorInset : nil) }
+    private var edges: UIEdgeInsets? { told.map { i in
+        guard let table, table.separatorInsetReference == .fromAutomaticInsets else { return i }
+        let m: CGFloat = table.style == .insetGrouped ? 20 : 16
+        return UIEdgeInsets(top: i.top, left: i.left + m + clear.lead, bottom: i.bottom, right: i.right + m + clear.end)
+    } }
+    /// Of one that is being made for a table: who changes only its left gets the table's right and eight points more. Measured.
+    private var fresh: UIEdgeInsets { let i = UITableView.asking?.separatorInset ?? .zero; return UIEdgeInsets(top: 0, left: i.left + 8, bottom: 0, right: i.right + 8) }
     /// Where the words begin that come after a picture.
     private var pictureEnd: CGFloat? {
         let off = flips ? bounds.width - contentView.frame.maxX : contentView.frame.minX
-        if let p = picture, p.image != nil, let w = words { return off + (flips ? contentView.bounds.width - w.frame.maxX : w.frame.minX) }
-        if let c = shown as? UIListContentView, (content as? UIListContentConfiguration)?.image != nil, let x = c.textStart { return off + x }
+        if let p = picture, p.image != nil, let w = words { if isInLine { return 15 }; return off + (flips ? contentView.bounds.width - w.frame.maxX : w.frame.minX) }
+        if let c = shown as? UIListContentView, let l = content as? UIListContentConfiguration {
+            if l.image != nil, let x = c.textStart { return off + x }
+            // The words of a cell that is edited have moved, and with them the line of one that has a content.
+            if start > 0 { return off + 16 + indent }
+        }
+        if let x = (shown as? any LineStarts)?.lineStart { return off + x }
         return nil
     }
     private(set) var over: Hairline?, under: Hairline?
@@ -333,6 +363,9 @@ final class Hairline: UIView {
             guard on else { l?.removeFromSuperview(); l = nil; return }
             if l == nil { l = Hairline(); addSubview(l!) }
             l!.frame = r()
+            // Without a colour there is none to see.
+            let c = table.map { $0.separatorColor ?? .clear } ?? .separator, e = table?.separatorEffect
+            if l!.color != c || l!.effect !== e { (l!.color, l!.effect) = (c, e); l!.setNeedsDisplay() }
         }
         put(&over, top, table?.style == .plain ? CGRect(origin: CGPoint(x: line.minX, y: 0), size: line.size) : CGRect(x: 0, y: 0, width: bounds.width, height: 1))
         put(&under, bottom, whole ? CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1) : line)
@@ -343,12 +376,15 @@ final class Hairline: UIView {
     /// The margins that the table has for its rows.
     private var side: CGFloat { table?.style == .insetGrouped ? 20 : 16 }
     override var usualMargins: NSDirectionalEdgeInsets { NSDirectionalEdgeInsets(top: 15, leading: side, bottom: 15, trailing: side) }
+    /// What a row has over its words and under them stays, whatever it lies under.
+    open override var layoutMargins: UIEdgeInsets { get { var m = super.layoutMargins; if insetsLayoutMarginsFromSafeArea { let e = safeAreaInsets; m.top -= e.top; m.bottom -= e.bottom }; return m } set { super.layoutMargins = newValue } }
     open override func layoutSubviews() {
         super.layoutSubviews()
         measures = true
         defer { measures = false }
         update()
         arrange(bounds.size)
+        UIBackgroundConfiguration.stand(ownGround ? given : nil, in: self)
         backgroundView?.frame = bounds
         if let v = selectedBackgroundView, v.superview === self { v.frame = bounds }
         if let v = multipleSelectionBackgroundView, v.superview === self { v.frame = bounds }
@@ -360,14 +396,14 @@ final class Hairline: UIView {
         func snap(_ v: CGFloat) -> CGFloat { (v * px - 0.01).rounded() / px }
         func put(_ v: UIView, _ r: CGRect) { let r = flip ? CGRect(x: w - r.maxX, y: r.minY, width: r.width, height: r.height) : r; if v.frame != r { v.frame = r } }
         let free = clear
-        var end = w - free.end - (hasHandle ? 56 : 0), held = false
-        // Each has a column that is as wide as a symbol.
         let sizes = RowSizes(traitCollection)
+        var end = w - free.end - (hasHandle ? sizes.handle + 20 : 0), held = hasHandle
+        // Each has a column that is as wide as a symbol.
         // Beside the corners of a phone on its side it is four points nearer to what is kept clear than to the edge of one that stands.
-        var at = w - free.end - (hasHandle ? 64 : free.end > 0 ? 16 : 20)
+        var at = w - free.end - (hasHandle ? sizes.handle + 37 : free.end > 0 ? 16 : 20)
         if let v = edits ? editingAccessoryView : accessoryView, v.superview === self {
             let s = v.frame.size
-            put(v, CGRect(x: at - s.width, y: (((h - s.height) / 2) * px + 0.01).rounded() / px, width: s.width, height: s.height))
+            put(v, CGRect(x: at - s.width, y: (((h - s.height) / 2) * px).rounded() / px, width: s.width, height: s.height))
             (end, held) = (at - s.width, true)
         }
         for e in ends {
@@ -377,9 +413,11 @@ final class Hairline: UIView {
             (end, held) = (at - room, true)
             at -= room + 8
         }
-        let lead = start, m = side
-        put(contentView, CGRect(x: free.lead + lead, y: 0, width: max(0, end - free.lead - lead), height: h))
-        let first = (lead > 0 ? 16 : m) + indent, last = held ? 8 : m, margins = UIEdgeInsets(top: 15, left: flip ? last : first, bottom: 15, right: flip ? first : last)
+        if !held, let t = table, t.sideRoom > 0 { end -= t.sideRoom; held = true }
+        let lead = start, m = side, x = free.lead - within.lead + lead
+        if !held { end += within.end }
+        put(contentView, CGRect(x: x, y: 0, width: max(0, end - x), height: h))
+        let first = (lead > 0 ? 16 : m) + (shown == nil ? 0 : indent), last = held ? 8 : m, margins = UIEdgeInsets(top: 15, left: flip ? last : first, bottom: 15, right: flip ? first : last)
         if contentView.layoutMargins != margins { contentView.layoutMargins = margins }
         if let shown { shown.frame = contentView.bounds; if (content as? UIListContentConfiguration)?.image != nil { shown.layoutIfNeeded() } } else { place(contentView.bounds.size, held) }
     }
@@ -391,9 +429,12 @@ final class Hairline: UIView {
         guard words != nil || more != nil || picture != nil else { return one }
         let flip = flips, w = size.width, h = size.height
         func put(_ v: UIView?, _ r: CGRect) { guard !only, let v else { return }; let r = flip && r != .zero ? CGRect(x: w - r.maxX, y: r.minY, width: r.width, height: r.height) : r; if v.frame != r { v.frame = r } }
-        let lead = (start > 0 ? 16 : 20) + indent, right = held ? 8 : side
+        // Of one that is in no table, as measured, the words begin four points earlier.
+        let indent = indent + within.lead, given = table == nil ? nil : edges.map { max(16, $0.left - clear.lead - start) }, lead = given.map { $0 + indent } ?? (start > 0 || table == nil ? 16 : 20 - near) + indent, right = held ? 8 : side + within.end
         var x = lead
-        let tall = one
+        // Large words need more where a switch is.
+        let extra = stacks ? ((edits ? editingAccessoryView : accessoryView) as? UISwitch)?.bounds.height ?? 0 : 0
+        var tall = (stacks ? RowSizes.least : one) + extra
         if let p = picture {
             if let i = p.image {
                 let symbol = i.symbolName != nil
@@ -403,25 +444,28 @@ final class Hairline: UIView {
                 let left = (start > 0 ? 16 : side) + indent, column = symbol ? sizes.column : 0, at = left + (column > 0 ? (column - s.width) / 2 : 0), px = max(1, traitCollection.displayScale)
                 // A symbol is put where it is lined up, which leaves out what of it is over and under the letters.
                 var r = p.frame(forAlignmentRect: CGRect(x: at, y: (h - s.height) / 2 - (symbol ? 1 / 6 : 0), width: s.width, height: s.height))
-                r.origin.y = (r.minY * px - 0.01).rounded() / px
-                put(p, r)
-                x = max(left + column, at + s.width) + 15
-            } else { put(p, .zero) }
-        }
+                r.origin.y = stacks ? ceil((h - r.height) / 2) : (r.minY * px - 0.01).rounded() / px
+                // Large words begin after it in their first line, if it isn't higher than that.
+                isInLine = stacks && has(words) && s.height <= words!.font.lineHeight
+                if isInLine { (inLine, words!.lead) = (r, s.width + (table?.style == .insetGrouped ? 20 : 15)) } else { put(p, r); if !only { words?.lead = 0 }; x = given.map { max($0 + indent, at + s.width + 15) } ?? max(left + column, at + s.width) + 15; if stacks { tall = max(tall, ceil(s.height + RowSizes.fold(words?.font.pointSize ?? 17) - 0.01)) } }
+            } else { put(p, .zero); isInLine = false; words?.lead = 0 }
+        } else if isInLine { isInLine = false; words?.lead = 0 }
+        defer { if isInLine, !only, let p = picture { var r = inLine; r.origin.y = (words!.frame.minY + sizes.middle(words!.font.lineHeight) - r.height / 2).rounded(.down); put(p, r) } }
         let wide = max(0, w - x - right)
         func fit(_ l: UILabel?, _ w: CGFloat) -> CGSize { guard has(l) else { return .zero }; let s = l!.sizeThatFits(CGSize(width: w, height: 0)); return CGSize(width: min(s.width, w), height: s.height) }
-        /// Words of more than one line have less around them than one line has.
-        func folded(_ high: CGFloat, _ l: UILabel?) -> CGFloat { let p = l?.font.pointSize ?? 17; return high > (stacks ? 0 : 1.4 * p) ? ceil(high + RowSizes.fold(p) - 0.01) : 0 }
+        /// Words of more than one line, or of an app's own font, have less around them than one line of the usual ones has. (Of one
+        /// that only the table makes large, as the phone's words aren't, nothing is known.)
+        func folded(_ high: CGFloat, _ l: UILabel?) -> CGFloat { let p = l?.font.pointSize ?? 17; return high > (stacks || !sizes.isLarge ? 0 : 1.4 * p) ? ceil(high + RowSizes.fold(p) - (stacks || high > 1.4 * p ? 0.01 : 0.5)) + extra : 0 }
         let a = fit(words, style == .value2 && !stacks ? 91 : wide)
         if stacks, style == .value1 || style == .value2 {
             let b = fit(more, wide), all = a.height + b.height, y = ceil((h - all) / 2)
             put(words, CGRect(x: x, y: y, width: a.width, height: a.height))
             put(more, CGRect(x: x, y: y + a.height, width: b.width, height: b.height))
-            return max(tall + (style == .value2 ? sizes.pair - one : 0), folded(all, words ?? more))
+            return max(tall, folded(all, words ?? more))
         }
         switch style {
         case .default:
-            put(words, CGRect(x: x, y: 0, width: wide, height: h))
+            if stacks { put(words, CGRect(x: x, y: ceil((h - a.height) / 2), width: a.width, height: a.height)) } else { put(words, CGRect(x: x, y: 0, width: wide, height: h)) }
             return max(tall, folded(a.height, words))
         case .value1:
             let b = fit(more, max(0, wide - a.width - 6)), y = ceil((h - a.height) / 2)
@@ -437,9 +481,9 @@ final class Hairline: UIView {
             let b = fit(more, wide)
             guard has(more) else { put(words, CGRect(x: x, y: ceil((h - a.height) / 2), width: a.width, height: a.height)); put(more, .zero); return max(tall, folded(a.height, words)) }
             let u = sizes.under(words?.font, more?.font), all = a.height + u.gap + b.height, px = max(1, traitCollection.displayScale), y = (((h - all) / 2 - u.up) * px).rounded() / px
-            put(words, CGRect(x: x, y: y, width: a.width, height: a.height))
+            put(words, CGRect(x: x, y: u.usual ? y + u.gap - sizes.gap(folds: stacks || a.height > 1.4 * (words?.font.pointSize ?? 17)) : y, width: a.width, height: a.height))
             put(more, CGRect(x: x, y: y + a.height + u.gap, width: b.width, height: b.height))
-            return max(tall, ceil(all + u.room - 0.01))
+            return max(tall, ceil(all + u.room - 0.01) + extra)
         }
     }
     /// It is as high as its content in the width that the row has.
@@ -455,9 +499,10 @@ final class Hairline: UIView {
             let s = shown.systemLayoutSizeFitting(CGSize(width: wide, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
             return CGSize(width: target.width, height: max((content as? UIListContentConfiguration)?.least(traitCollection) ?? 0, s.height) + 1)
         }
-        if contentView.subviews.contains(where: { !$0.translatesAutoresizingMaskIntoConstraints }) {
-            let s = contentView.systemLayoutSizeFitting(CGSize(width: wide, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
-            if s.height > 0 { return CGSize(width: target.width, height: s.height + 1) }
+        // One that is free to be higher is almost as high as any other; one that has to be nothing is as high as its line.
+        if contentView.tied?.held.isEmpty == false {
+            let s = contentView.systemLayoutSizeFitting(CGSize(width: wide, height: RowSizes(traitCollection).one - 2), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+            return CGSize(width: target.width, height: s.height + 1)
         }
         return CGSize(width: target.width, height: place(contentView.bounds.size, contentView.layoutMargins.right == 8, only: true))
     }
@@ -467,20 +512,23 @@ final class Hairline: UIView {
     open override func invalidateIntrinsicContentSize() { super.invalidateIntrinsicContentSize(); sizes() }
 
     open func dragStateDidChange(_ s: DragState) {}
+    /// It is on its way; something else is over the table, or would go into this one.
+    var drags = UICellConfigurationState.DragState.none { didSet { if drags != oldValue { setNeedsUpdateConfiguration() } } }
+    var aimed = UICellConfigurationState.DropState.none { didSet { if aimed != oldValue { setNeedsUpdateConfiguration() } } }
     open var userInteractionEnabledWhileDragging = false
 
     // MARK: Who asks
     override open var part: AskedPart? {
         let by = table?.sides.aside(of: self).map { $0.side.right ? -$0.side.aside.to : $0.side.aside.to } ?? 0
         func ground(_ inside: [NSObject] = [], _ by: CGFloat = 0) -> NSObject { AskedPiece(self, .other, bounds.offsetBy(dx: by, dy: 0), in: inside) }
-        var inside: [NSObject] = by == 0 ? [ground([ground()])] : [ground([], -by), ground([ground()])]
+        var inside: [NSObject] = table == nil ? [] : by == 0 ? [ground([ground()])] : [ground([], -by), ground([ground()])]
         if let s = signPlace {
             let picture = AskedPiece(self, .image, String(system: chooses ? "Circle" : sign == .insert ? "add" : "remove"), name: chooses ? isSelected ? "selected" : "circle" : sign == .insert ? "plus.circle.fill" : "minus.circle.fill", s)
             inside.append(AskedPiece(self, .button, chooses ? nil : String(system: sign == .insert ? "Insert {0}" : "Remove {0}", name), s.offsetBy(dx: 0, dy: -1), in: [picture], selected: chooses && isSelected))
         }
         // A label or a picture with nothing in it isn't there.
         if let picture, picture.image != nil, picture.superview === contentView { inside.append(picture) }
-        inside += contentView.part == nil && contentView.accessibilityIdentifier == nil ? contentView.subviews.filter { !(($0 as? UILabel).map { $0 === words || $0 === more } == true && ($0 as! UILabel).text?.isEmpty != false || $0 === picture) } as [NSObject] : [contentView]
+        inside += contentView.part == nil && contentView.accessibilityIdentifier == nil ? contentView.subviews.filter { !(($0 as? UILabel).map { $0 === words || $0 === more } == true && ($0 as! UILabel).text?.isEmpty != false || $0 === picture) }.flatMap { $0 is UIListContentView && $0.accessibilityIdentifier == nil ? $0.subviews : [$0] } as [NSObject] : [contentView]
         // The line over all of it is there before what is behind it.
         if let over { if over.frame.minX < 0.5 { inside.insert(over, at: 0) } else { inside.append(over) } }
         // Those without a line have one too, which nobody sees.
@@ -491,7 +539,7 @@ final class Hairline: UIView {
         }
         if let v = edits ? editingAccessoryView : accessoryView { inside.append(v) }
         inside += ends.reversed() as [NSObject]
-        var p = AskedPart(.cell, inside, byPlace: true)
+        var p = AskedPart(.cell, inside, byPlace: table != nil)
         p.aside = by
         // A finger that is sent to a row goes to its sign.
         if edits, !chooses, sign != .none, let s = signPlace { p.point = convert(CGPoint(x: s.midX, y: s.midY), to: nil) }
@@ -511,16 +559,16 @@ final class Hairline: UIView {
 
 extension Looks {
     /// Green and round, with a cross: puts a row in.
-    static func plus(into list: DisplayList, at p: CGPoint, _ t: UITraitCollection) {
-        list.fill(.path(CGPath(ellipseIn: CGRect(x: p.x - 10.833, y: p.y - 10.833, width: 21.667, height: 21.667), transform: nil)), .color(ink(.systemGreen, t)))
-        for s in [CGSize(width: 11, height: 1.667), CGSize(width: 1.667, height: 11)] { list.fill(capsule(CGRect(x: p.x - s.width / 2, y: p.y - s.height / 2, width: s.width, height: s.height)), .color(CGColor(gray: 1, alpha: 1))) }
+    static func plus(into list: DisplayList, at p: CGPoint, grown k: CGFloat = 1, _ t: UITraitCollection) {
+        list.fill(.path(CGPath(ellipseIn: CGRect(x: p.x - 10.833 * k, y: p.y - 10.833 * k, width: 21.667 * k, height: 21.667 * k), transform: nil)), .color(ink(.systemGreen, t)))
+        for s in [CGSize(width: 11 * k, height: 1.667 * k), CGSize(width: 1.667 * k, height: 11 * k)] { list.fill(capsule(CGRect(x: p.x - s.width / 2, y: p.y - s.height / 2, width: s.width, height: s.height)), .color(CGColor(gray: 1, alpha: 1))) }
     }
     /// A ring, and a filled one with a check where the row is chosen.
-    @_spi(Modules) public static func choice(into list: DisplayList, at p: CGPoint, on: Bool, tint: CGColor, _ t: UITraitCollection) {
-        let name = on ? "checkmark.circle.fill" : "circle", look = Symbol.Look(size: 17, scale: .large), s = Symbol(name), size = s.size(look)
-        // The check is white, and no hole in the disc.
-        if on { list.fill(.path(CGPath(ellipseIn: CGRect(x: p.x - 9, y: p.y - 9, width: 18, height: 18), transform: nil)), .color(CGColor(gray: 1, alpha: 1))) }
-        s.write(into: list, in: CGRect(x: p.x - size.width / 2, y: p.y - size.height / 2, width: size.width, height: size.height), look: look, .color(on ? tint : ink(.tertiaryLabel, t)))
+    @_spi(Modules) public static func choice(into list: DisplayList, at p: CGPoint, on: Bool, tint: CGColor, isOnTint: Bool = false, look: Symbol.Look = Symbol.Look(size: 17, scale: .large), _ t: UITraitCollection) {
+        let name = on ? "checkmark.circle.fill" : "circle", s = Symbol(name), size = s.size(look), k = size.width * 9 / 25.667
+        // The check is white, and no hole in the disc. On a ground of the tint the disc is white, and the check a hole.
+        if on, !isOnTint { list.fill(.path(CGPath(ellipseIn: CGRect(x: p.x - k, y: p.y - k, width: 2 * k, height: 2 * k), transform: nil)), .color(CGColor(gray: 1, alpha: 1))) }
+        s.write(into: list, in: CGRect(x: p.x - size.width / 2, y: p.y - size.height / 2, width: size.width, height: size.height), look: look, .color(on ? isOnTint ? CGColor(gray: 1, alpha: 1) : tint : ink(.tertiaryLabel, t)))
     }
 }
 
@@ -547,14 +595,14 @@ extension Looks {
         if words == nil, content == nil {
             let l = UILabel()
             // They go with what the phone has for its text, and not with a view that has another.
-            (l.font, l.textColor, l.numberOfLines) = (isFoot ? Self.small : .preferredFont(forTextStyle: .headline, compatibleWith: UIScreen.main.traitCollection), .secondaryLabel, table?.style == .plain ? 1 : 0)
+            (l.font, l.textColor, l.numberOfLines) = (isFoot ? Self.small : .preferredFont(forTextStyle: .headline, compatibleWith: UIScreen.main.traitCollection).evenLines, .secondaryLabel, table?.style == .plain ? 1 : 0)
             contentView.addSubview(l)
             words = l
         }
         return words
     }
     /// Small, in lines that are 16 points high
-    private static var small: UIFont { let f = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: UIScreen.main.traitCollection).pointSize); return f.spread((f.lineHeight + 0.4).rounded(.up) - f.lineHeight) }
+    private static var small: UIFont { let f = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: UIScreen.main.traitCollection).pointSize); return f.spread((f.lineHeight + 0.4).rounded(.up) - f.lineHeight).evenLines }
     public var detailTextLabel: UILabel? { if more == nil, content == nil { let l = UILabel(); (l.font, l.textColor) = (.preferredFont(forTextStyle: .footnote), .secondaryLabel); contentView.addSubview(l); more = l }; return more }
     open var backgroundView: UIView? { didSet { oldValue?.removeFromSuperview(); if let backgroundView { insertSubview(backgroundView, at: 0); setNeedsLayout() } } }
     private var content: (any UIContentConfiguration)?, shown: (UIView & UIContentView)?
@@ -571,7 +619,7 @@ extension Looks {
             setNeedsLayout()
         }
     }
-    open var backgroundConfiguration: UIBackgroundConfiguration? { didSet { setNeedsDisplay() } }
+    open var backgroundConfiguration: UIBackgroundConfiguration? { didSet { setNeedsDisplay(); setNeedsLayout() } }
     open var configurationState: UIViewConfigurationState { UIViewConfigurationState(traitCollection: traitCollection) }
     public typealias ConfigurationUpdateHandler = (UITableViewHeaderFooterView, UIViewConfigurationState) -> Void
     open var configurationUpdateHandler: ConfigurationUpdateHandler? { didSet { setNeedsUpdateConfiguration() } }
@@ -582,16 +630,18 @@ extension Looks {
     open func defaultBackgroundConfiguration() -> UIBackgroundConfiguration { table?.style == .plain ? .listPlainHeaderFooter() : .listGroupedHeaderFooter() }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { (automaticallyUpdatesBackgroundConfiguration ? backgroundConfiguration?.updated(for: configurationState) : backgroundConfiguration)?.write(into: list, bounds, self) }
     private var side: CGFloat { table?.style == .insetGrouped ? 20 : 16 }
+    override var usualMargins: NSDirectionalEdgeInsets { let own = table?.style == .insetGrouped ? 16 + side : side; return NSDirectionalEdgeInsets(top: 8, leading: own, bottom: 8, trailing: own) }
     open override func layoutSubviews() {
         super.layoutSubviews()
         if isStale { isStale = false; let s = configurationState; hears(.configuration, { ($0 as! UITableViewHeaderFooterView).setNeedsUpdateConfiguration() }) { updateConfiguration(using: s); configurationUpdateHandler?(self, s) } }
+        UIBackgroundConfiguration.stand(backgroundConfiguration, in: self)
         backgroundView?.frame = bounds
         arrange()
     }
     /// What it leaves free beside its content
     private var sides: (left: CGFloat, right: CGFloat) {
         guard let t = table else { return (0, 0) }
-        return t.style == .insetGrouped ? (16 + t.safeAreaInsets.left, 16 + t.safeAreaInsets.right) : t.free
+        return t.style == .insetGrouped ? (16 + t.safeAreaInsets.left, 16 + t.safeAreaInsets.right) : t.insetsContentViewsToSafeArea ? t.free : (0, 0)
     }
     private func contentWidth(_ w: CGFloat) -> CGFloat { max(0, w - sides.left - sides.right) }
     private func arrange() {
@@ -602,13 +652,14 @@ extension Looks {
         if let shown { shown.frame = contentView.bounds; return }
         let w = contentView.bounds.width
         guard let l = words, !(l.text ?? "").isEmpty else { return }
-        // The words stand over the rows, and under them.
+        // The words stand over the rows, and under them; at the very edge of what is kept clear on a phone that lies on its side.
+        let lies = table?.style != .insetGrouped && sides.left + sides.right > 0, side = lies ? 0 : side
         let room = w - side - 20
         var s = l.textRect(forBounds: CGRect(x: 0, y: 0, width: room, height: 1e4), limitedToNumberOfLines: l.numberOfLines).size
         let plain = table?.style == .plain, high = plain ? s.height.rounded(.up) : s.height, many = high > 1.8 * (l.font?.lineHeight ?? 0)
         if plain { s.width.round(.up) }
         let y: CGFloat = plain ? isFoot ? 6 : 4 : isFoot ? many ? 22 / 3.0 : 23 / 3.0 : h - (many ? 6 : 19 / 3.0) - high
-        l.frame = CGRect(x: flip ? w - side - min(s.width, room) : side, y: y, width: min(s.width, room), height: high)
+        l.frame = CGRect(x: flip && !lies ? w - side - min(s.width, room) : side, y: y, width: min(s.width, room), height: high)
         if let more { let b = more.sizeThatFits(CGSize(width: w, height: 0)); more.frame = CGRect(x: w - side - b.width, y: l.frame.maxY - b.height, width: b.width, height: b.height) }
     }
     /// As high as its content, where that says how high it is.

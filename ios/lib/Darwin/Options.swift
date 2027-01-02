@@ -291,7 +291,7 @@ public func openat(_ folder: Int32, _ path: UnsafePointer<CChar>, _ flags: Int32
     }
     let r = Int32(done(_native_call(72, Int(file), Int(native), Int(value))))
     if r >= 0, what == F_DUPFD || what == F_DUPFD_CLOEXEC || what == 115 {
-        manners[r] = manners[file]
+        manners[r] = manners[file]?.fresh
         manners.closes(r, what == 115)
     }
     return r

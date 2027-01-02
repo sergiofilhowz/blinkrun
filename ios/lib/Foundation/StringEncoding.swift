@@ -13,6 +13,20 @@ extension String {
         /// Code page 437, which only Core Foundation has a name for
         static let dosLatinUS = Encoding(rawValue: 0x80000400)
         public var description: String { String.localizedName(of: self) }
+        /// What the list of IANA calls it, the name that a page or a mail has for it
+        public var ianaName: String? { Self.known.first { $0.0 == self }?.1[0] }
+        public init?(ianaName n: String) {
+            let n = n.lowercased()
+            guard let e = Self.known.first(where: { $0.1.contains { $0.lowercased() == n } })?.0 else { return nil }
+            self = e
+        }
+        private static let known: [(Encoding, [String])] = [
+            (.utf8, ["UTF-8", "csUTF8"]), (.ascii, ["US-ASCII", "iso-ir-6", "ANSI_X3.4-1968", "ANSI_X3.4-1986", "ISO_646.irv:1991", "ISO646-US", "us", "IBM367", "cp367", "csASCII"]),
+            (.utf16, ["UTF-16", "csUTF16"]), (.utf16BigEndian, ["UTF-16BE", "csUTF16BE"]), (.utf16LittleEndian, ["UTF-16LE", "csUTF16LE"]), (.utf32, ["UTF-32", "csUTF32"]), (.utf32BigEndian, ["UTF-32BE", "csUTF32BE"]), (.utf32LittleEndian, ["UTF-32LE", "csUTF32LE"]),
+            (.isoLatin1, ["ISO-8859-1", "iso-ir-100", "ISO_8859-1:1987", "ISO_8859-1", "latin1", "l1", "IBM819", "CP819", "csISOLatin1"]), (.isoLatin2, ["ISO-8859-2", "iso-ir-101", "ISO_8859-2:1987", "ISO_8859-2", "latin2", "l2", "csISOLatin2"]),
+            (.windowsCP1250, ["windows-1250", "cswindows1250"]), (.windowsCP1251, ["windows-1251", "cswindows1251"]), (.windowsCP1252, ["windows-1252", "cswindows1252"]), (.windowsCP1253, ["windows-1253", "cswindows1253"]), (.windowsCP1254, ["windows-1254", "cswindows1254"]),
+            (.japaneseEUC, ["EUC-JP", "Extended_UNIX_Code_Packed_Format_for_Japanese", "csEUCPkdFmtJapanese"]), (.shiftJIS, ["Shift_JIS", "MS_Kanji", "csShiftJIS"]), (.iso2022JP, ["ISO-2022-JP", "csISO2022JP"]), (.macOSRoman, ["macintosh", "mac", "csMacintosh"]),
+        ]
     }
     public static func localizedName(of e: Encoding) -> String {
         switch e {
@@ -229,12 +243,18 @@ extension String {
         return text
     }
     public init(contentsOf url: URL, usedEncoding: inout Encoding) throws {
-        let data = try Data(contentsOf: url)
+        // Another address than a file's is taken for one.
+        guard url.isFileURL else { throw CocoaError(.fileReadNoSuchFile, userInfo: [NSFilePathErrorKey: url.path, NSURLErrorKey: url, NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: 2)]) }
+        self = try String.guessed(try Data(contentsOf: url), &usedEncoding, [NSFilePathErrorKey: url.path, NSURLErrorKey: url])
+    }
+    /// The text that bytes are, by what stands before them
+    static func guessed(_ data: Data, _ usedEncoding: inout Encoding, _ info: [String: Any]) throws -> String {
         let marked = data.withUnsafeBytes { markOf($0.assumingMemoryBound(to: UInt8.self)) }
         let encoding = marked?.0 ?? .utf8
-        guard let text = String(data: data.dropFirst(marked?.1 ?? 0), encoding: encoding) else { throw CocoaError(.fileReadUnknownStringEncoding, userInfo: [NSFilePathErrorKey: url.path, NSURLErrorKey: url]) }
+        guard let text = String(data: data.dropFirst(marked?.1 ?? 0), encoding: encoding) else { throw CocoaError(.fileReadUnknownStringEncoding, userInfo: info) }
         // The order of the bytes isn't said, only that it is of 16 or of 32 bits.
-        (self, usedEncoding) = (text, [.utf16LittleEndian, .utf16BigEndian].contains(encoding) ? .utf16 : [.utf32LittleEndian, .utf32BigEndian].contains(encoding) ? .utf32 : encoding)
+        usedEncoding = [.utf16LittleEndian, .utf16BigEndian].contains(encoding) ? .utf16 : [.utf32LittleEndian, .utf32BigEndian].contains(encoding) ? .utf32 : encoding
+        return text
     }
     public init(contentsOfFile path: String, usedEncoding: inout Encoding) throws { try self.init(contentsOf: URL(fileURLWithPath: path), usedEncoding: &usedEncoding) }
     public init(contentsOf url: URL) throws { var e = Encoding.utf8; try self.init(contentsOf: url, usedEncoding: &e) }

@@ -9,7 +9,7 @@ open class AVAudioMix: NSObject, @unchecked Sendable { open var inputParameters:
 public final class AVPlayerItemErrorLogEvent: NSObject { public let errorStatusCode = 0, errorDomain = "", errorComment: String? = nil }
 public final class AVPlayerItemErrorLog: NSObject { public let events: [AVPlayerItemErrorLogEvent] = [] }
 public let AVPlayerItemFailedToPlayToEndTimeErrorKey = "AVPlayerItemFailedToPlayToEndTimeErrorKey"
-@_foreign public struct AVAudioTimePitchAlgorithm: Hashable, Sendable { public let rawValue: String; public static let timeDomain = Self(rawValue: "TimeDomain"), spectral = Self(rawValue: "Spectral"), varispeed = Self(rawValue: "Varispeed") }
+@_foreign public struct AVAudioTimePitchAlgorithm: NamedText, Hashable, Sendable { public let rawValue: String; public static let timeDomain = Self(rawValue: "TimeDomain"), spectral = Self(rawValue: "Spectral"), varispeed = Self(rawValue: "Varispeed") }
 
 open class AVPlayerItem: NSObject, @unchecked Sendable {
     @_foreign public enum Status: Int, Sendable { case unknown, readyToPlay, failed }
@@ -21,6 +21,7 @@ open class AVPlayerItem: NSObject, @unchecked Sendable {
     /// The player it is in.
     @MainActor weak var player: AVPlayer?
     private var film: Film?, asked = false
+    open override var description: String { "<\(super.description.dropFirst().dropLast()), asset = \(asset)>" }
     open private(set) var status = Status.unknown
     open private(set) var error: (any Error)?
     open var duration: CMTime { film?.duration ?? .indefinite }
@@ -38,6 +39,7 @@ open class AVPlayerItem: NSObject, @unchecked Sendable {
     open func seek(to t: CMTime, toleranceBefore: CMTime, toleranceAfter: CMTime, completionHandler f: ((Bool) -> Void)?) { seek(to: t, completionHandler: f) }
     @discardableResult open func seek(to t: CMTime, toleranceBefore: CMTime, toleranceAfter: CMTime) async -> Bool { await withCheckedContinuation { c in seek(to: t) { c.resume(returning: $0) } } }
     @discardableResult open func seek(to t: CMTime) async -> Bool { await withCheckedContinuation { c in seek(to: t) { c.resume(returning: $0) } } }
+    open func cancelPendingSeeks() {}
     open func errorLog() -> AVPlayerItemErrorLog? { nil }
     /// Reads what it is made of, once a player has it.
     @MainActor func start() {
@@ -66,17 +68,36 @@ open class AVPlayerItem: NSObject, @unchecked Sendable {
     @_foreign public enum TimeControlStatus: Int, Sendable { case paused, waitingToPlayAtSpecifiedRate, playing }
     @_foreign public enum Status: Int, Sendable { case unknown, readyToPlay, failed }
     @_foreign public enum ActionAtItemEnd: Int, Sendable { case advance, pause, none }
-    @_foreign public struct WaitingReason: Hashable, Sendable { public let rawValue: String; public static let toMinimizeStalls = Self(rawValue: "AVPlayerWaitingToMinimizeStallsReason"), noItemToPlay = Self(rawValue: "AVPlayerWaitingWithNoItemToPlayReason"), evaluatingBufferingRate = Self(rawValue: "AVPlayerWaitingWhileEvaluatingBufferingRateReason") }
+    @_foreign public struct WaitingReason: NamedText, Hashable, Sendable { public let rawValue: String; public static let toMinimizeStalls = Self(rawValue: "AVPlayerWaitingToMinimizeStallsReason"), noItemToPlay = Self(rawValue: "AVPlayerWaitingWithNoItemToPlayReason"), evaluatingBufferingRate = Self(rawValue: "AVPlayerWaitingWhileEvaluatingBufferingRateReason") }
     private final class Watch: NSObject { let every: Double, queue: DispatchQueue, tell: @Sendable (CMTime) -> Void; var timer: Timer?; init(_ e: Double, _ q: DispatchQueue, _ t: @escaping @Sendable (CMTime) -> Void) { (every, queue, tell) = (e, q, t) } }
     /// Where it was the last time that it began, stopped or went elsewhere, and when that was.
     private var place = 0.0, since = 0.0, speed: Float = 0, ending: Timer?, watches: [Watch] = []
 
     public nonisolated override init() { super.init() }
-    public init(playerItem: AVPlayerItem?) { currentItem = playerItem; super.init(); playerItem?.player = self; playerItem?.start() }
+    public init(playerItem: AVPlayerItem?) { currentItem = playerItem; super.init(); if playerItem != nil { wakes() }; playerItem?.player = self; playerItem?.start() }
     public convenience init(url: URL) { self.init(playerItem: AVPlayerItem(url: url)) }
     open private(set) var currentItem: AVPlayerItem? { didSet { changed(\AVPlayer.currentItem, from: oldValue, to: currentItem) } }
+    /// Who watches its rate hears of that before what comes of it.
+    open override class func automaticallyNotifiesObservers(forKey key: String) -> Bool { key != "rate" && super.automaticallyNotifiesObservers(forKey: key) }
+    /// What plays for it is another program, which has to be there first: it says what it was told once more then.
+    private func wakes() {
+        if status != .unknown || isWaking { return }
+        isWaking = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            changed(\AVPlayer.actionAtItemEnd, from: actionAtItemEnd, to: actionAtItemEnd)
+            status = .readyToPlay
+            changed(\AVPlayer.status, from: .unknown, to: status)
+            changed(\AVPlayer.isMuted, from: isMuted, to: isMuted)
+            changed(\AVPlayer.volume, from: volume, to: volume)
+        }
+    }
+    private var isWaking = false
     open func replaceCurrentItem(with i: AVPlayerItem?) {
         guard i !== currentItem else { return }
+        if i != nil { wakes() }
+        let was = timeControlStatus
+        defer { if was == timeControlStatus { changed(\AVPlayer.timeControlStatus, from: was, to: was) } }
         currentItem?.player = nil
         (place, since) = (i.map { $0.begins.isNumeric ? $0.begins.seconds : 0 } ?? 0, 0)
         currentItem = i
@@ -97,8 +118,8 @@ open class AVPlayerItem: NSObject, @unchecked Sendable {
             follow()
         }
     }
-    open dynamic var defaultRate: Float = 1, volume: Float = 1, isMuted = false, actionAtItemEnd = ActionAtItemEnd.pause, automaticallyWaitsToMinimizeStalling = true, allowsExternalPlayback = true, preventsDisplaySleepDuringVideoPlayback = true
-    open var status: Status { .readyToPlay }
+    open var defaultRate: Float = 1, volume: Float = 1, isMuted = false, actionAtItemEnd = ActionAtItemEnd.pause, automaticallyWaitsToMinimizeStalling = true, allowsExternalPlayback = true, preventsDisplaySleepDuringVideoPlayback = true
+    open private(set) var status = Status.unknown
     open var error: (any Error)? { nil }
     open func play() { rate = defaultRate }
     open func pause() { rate = 0 }
@@ -214,7 +235,12 @@ open class AVPlayerItem: NSObject, @unchecked Sendable {
 }
 
 @MainActor @preconcurrency open class AVPlayerLayer: CALayer, @unchecked Sendable {
-    open var player: AVPlayer?, videoGravity = AVLayerVideoGravity.resizeAspect
+    open var player: AVPlayer? { didSet { setNeedsDisplay() } }
+    open var videoGravity = AVLayerVideoGravity.resizeAspect, pixelBufferAttributes: [String: Any]?
+    public override init() { super.init() }
+    public override init(layer: Any) { super.init(layer: layer) }
+    public required init?(coder: NSCoder) { super.init(coder: coder) }
+    public convenience init(player p: AVPlayer?) { self.init(); player = p }
     private var hasPicture: Bool { player?.currentItem?.hasPicture ?? false }
     open override func paint(into list: DisplayList, scale: CGFloat) { if hasPicture { unready("the picture of an AVPlayer") } }
     open var isReadyForDisplay: Bool { hasPicture }

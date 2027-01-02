@@ -4,7 +4,7 @@
 // Buttons, switches and the other controls: what they are made of, by the style that the environment has.
 
 /// What a finger does something to. The box says where, the node says what.
-@MainActor protocol Pressed: Node { var isOff: Bool { get }; var isApart: Bool { get }; var role: ButtonRole? { get }; var isMarked: Bool { get }; var lift: Looks.Lift { get }; func press(_ down: Bool); func fire() }
+@MainActor protocol Pressed: Node { var isOff: Bool { get }; var isApart: Bool { get }; var opensMenu: Bool { get }; var role: ButtonRole? { get }; var mark: CGFloat { get }; var lift: Looks.Lift { get }; func press(_ down: Bool); func fire() }
 final class PressBox: Around, Drawn {
     var pressed: (any Pressed)? { node as? any Pressed }
     /// It is the row of the list that it is in: that hears the finger, and shows it.
@@ -24,10 +24,11 @@ extension Button: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env:
 final class ButtonNode<L: View>: OneNode, Pressed {
     private(set) var view: Button<L>?
     private var slots: [AnyObject?] = [], down = false, byStyle = false
-    var isMarked: Bool { down || view?.open?() == true }
+    var mark: CGFloat { down ? 1 : view?.open?() ?? 0 }
     let lift = Looks.Lift()
     var isOff: Bool { !env.isEnabled || byStyle }
     var isApart: Bool { view?.isApart == true }
+    var opensMenu: Bool { view?.opensMenu == true }
     var role: ButtonRole? { view?.role }
     override func take(_ v: Any, _ env: EnvironmentValues) { view = (v as! Button<L>); self.env = env; waiting = false; again() }
     override func again() {
@@ -61,15 +62,34 @@ final class ButtonNode<L: View>: OneNode, Pressed {
             inner[told: "buttonStyle"] = env.told["buttonStyle"]
             inner.step(out: "buttonStyle")
             kid = growAny(kid, styled(s, PrimitiveButtonStyleConfiguration(role: view.role, label: label, run: view.action)), inner)
-        default: plate(env.told["inBar"] != nil ? .inBar(env, view.role, words: view.label is Text, down: down) : .bare(env, view.role, down: down && (env.told["inList"] == nil || view.isApart || env.told["buttonStyle"]?.first is BorderlessButtonStyle)))
+        default:
+            if let at: ToolbarItemPlacement.Own = env.told("inBar"), view.role == .confirm || at == .confirm, inner.font == env.barFont { inner.font = .system(size: env.barWords, weight: .semibold) }
+            plate(env.told["inBar"] != nil ? .inBar(env, view.role, words: view.label is Text, down: down) : .bare(env, view.role, down: down && (env.told["inList"] == nil || view.isApart || env.told["buttonStyle"]?.first is BorderlessButtonStyle)))
         }
         if was != byStyle { reshaped() }
     }
     private func styled<S: ButtonStyle>(_ s: S, _ c: ButtonStyleConfiguration) -> any View { var s = s; return ask(&s, &slots) { $0.makeBody(configuration: c) } }
     private func styled<S: PrimitiveButtonStyle>(_ s: S, _ c: PrimitiveButtonStyleConfiguration) -> any View { var s = s; return ask(&s, &slots) { $0.makeBody(configuration: c) } }
     override func makeBoxes() -> [Box] { let all = kid?.boxes ?? []; return byStyle ? all : all.map { PressBox($0, self) } }
-    func press(_ d: Bool) { if d != down { down = d; lift.press(d); changed() } }
-    func fire() { view?.action() }
+    func press(_ d: Bool) {
+        guard d != down else { return }
+        down = d
+        lift.press(d)
+        changed()
+        held += 1
+        if d, env.told("buttonRepeatBehavior") == ButtonRepeatBehavior.enabled, !boxes.contains(where: { ($0 as? PressBox)?.isRow == true }) { repeats(held) } else if !d, hasRepeated { Frame.after(0) { [weak self] in self?.hasRepeated = false } }
+    }
+    /// One that repeats does what it is for twice a second for as long as the finger stays on it, and then not once more as that goes.
+    private var held = 0, hasRepeated = false
+    private func repeats(_ n: Int) {
+        Frame.after(0.5) { [weak self] in
+            guard let self, down, held == n, !isOff, !gone else { return }
+            hasRepeated = true
+            view?.action()
+            repeats(n)
+        }
+    }
+    func fire() { if hasRepeated { hasRepeated = false } else { view?.action() } }
     override func ended() { view = nil; slots = [] }
 }
 /// A view that is made of others, by what is around it.
@@ -92,13 +112,14 @@ extension Toggle: Made {
     func made(_ n: Node) -> some View {
         if n.inMenu { return AnyView(VStack { label.kept("menuTitle") }.kept("menuPart", MenuPart.toggle(isOn))) }
         let c = ToggleStyleConfiguration(label: Given(label), isOn: isOn, isMixed: isMixed), hidden = n.env[told: "labelsHidden"] != nil
-        let s = n.env[told: "toggleStyle"]?.first as? any ToggleStyle
+        var s = n.env[told: "toggleStyle"]?.first as? any ToggleStyle
+        if s is DefaultToggleStyle { s = nil }
         // In a group of controls it is some parts, and none of them is one to turn on.
         if let s = s as? PartToggleStyle { return AnyView(erased(s, c)) }
         let own: any View = switch s {
         // A switch has no words: it hangs from the line that they stand on.
         case nil where n.inColumns, is SwitchToggleStyle where n.inColumns: NamedRow(name: label, control: Hanging().callAsFunction { Switch(isOn: isOn, tint: (s as? SwitchToggleStyle)?.tint) }.alignmentGuide(.firstTextBaseline) { _ in 0 })
-        case nil, is SwitchToggleStyle: HStack { if !hidden { VStack(alignment: .leading) { label }; Spacer() }; Switch(isOn: isOn, tint: (s as? SwitchToggleStyle)?.tint).padding(.vertical, n.inList && !hidden ? -4 : 0) }
+        case nil, is SwitchToggleStyle: HStack { if !hidden { VStack(alignment: .leading) { label }; Spacer() }; Switch(isOn: isOn, tint: (s as? SwitchToggleStyle)?.tint).padding(.vertical, n.inList && !hidden ? -4 : 0) }.kept("ofControl")
         case is ButtonToggleStyle: Button(action: { isOn.wrappedValue.toggle() }) { label }.buttonStyle(HeldButtonStyle(on: isOn.wrappedValue))
         case let s?: erased(s, c)
         }
@@ -130,14 +151,16 @@ extension Link: Made { func made(_ n: Node) -> some View { let open = n.env.open
 extension ShareLink: Made {
     func made(_ n: Node) -> some View {
         Button(action: { [weak n] in
-            let all: [Any] = items.map { i in
-                switch i {
-                case is String, is URL: return i
-                case let s as AttributedString: return NSAttributedString(s)
-                default: unready("sharing a value of the app's own")
-                }
+            let all: [Any] = items.compactMap { i in
+                guard i.title == nil else { return nil }
+                return switch i.it { case is String, is URL: i.it; case let s as AttributedString: NSAttributedString(s); default: nil }
             }
-            UIActivityViewController(activityItems: all, applicationActivities: nil).opens(in: n?.host?.view.window)
+            guard all.count != items.count else { return UIActivityViewController(activityItems: all, applicationActivities: nil).opens(in: n?.host?.view.window) }
+            // What a type of its own becomes, and what the app shows of it, comes once it is made.
+            let c = UIActivityItemsConfiguration(itemProviders: items.map { $0.carried() }), titles = items.map { i in n.flatMap { n in i.title?.attributed(n.env).string } }, pictures = items.map(\.picture)
+            c.perItemMetadataProvider = { $1 == .title ? titles[$0] : nil }
+            c.previewProvider = { i, _, _ in pictures[i]?() }
+            UIActivityViewController(activityItemsConfiguration: c).opens(in: n?.host?.view.window)
         }) { label }
     }
 }
@@ -154,18 +177,37 @@ extension NavigationLink: Made {
         let go: @MainActor () -> Void = { [weak n] in
             if let kept { kept.wrappedValue = true; return }
             guard let n, let stack = stack() else { return }
-            if let to { stack.go(from: n, nil) { to } } else { stack.go(from: n, value, nil) }
+            if let to { stack.go(from: n, nil) { [weak n] in ((n as? any MadeOf)?.held as? Self)?.to ?? to } } else { stack.go(from: n, value, nil) }
         }
-        let open: @MainActor () -> Bool = { [weak n] in n.flatMap { stack()?.leads($0, to == nil ? value : nil) } == true }
-        Group { if n.inList { Button(action: go) { HStack { label; Spacer(minLength: 0); if n.env.told("linkSign") != Visibility.hidden { Chevron() } }.contentShape(Rectangle()) }.opened(open).buttonStyle(RowButtonStyle()).disabled(still).kept("leads", value as Any) } else { Button(action: go) { label }.disabled(still) } }
+        let _ = to != nil && kept == nil ? stack()?.looksAgain(n) : nil
+        let open: @MainActor () -> CGFloat = { [weak n] in n.flatMap { stack()?.leads($0, to == nil ? value : nil) } ?? 0 }
+        Group { if n.inList { Button(action: go) { HStack { label; Spacer(minLength: n.env.told("linkSign") != Visibility.hidden ? 12 : 0); if n.env.told("linkSign") != Visibility.hidden { Chevron() } }.contentShape(Rectangle()) }.opened(open).buttonStyle(RowButtonStyle()).disabled(still).kept("leads", value as Any) } else { Button(action: go) { label }.disabled(still) } }
             .modifier(Led(open: kept, to: to))
     }
 }
-extension PasteButton: Made { func made(_ n: Node) -> some View { let f = given, types = types; return Button(action: { f(UIPasteboard.general.itemProviders.filter { p in types.contains { p.hasItemConforming(to: $0) } }) }) { SwiftUI.Label(String(system: "Paste"), systemImage: "doc.on.clipboard").padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12)) } } }
+/// One plate in the tint with white on it, as UIKit's own, and pale while there is nothing for it. A test finds no more of it than a button.
+extension PasteButton: Made {
+    func made(_ n: Node) -> some View {
+        let f = given, types = types
+        func there() -> [NSItemProvider] { UIPasteboard.general.itemProviders.filter { p in types.contains { p.hasItemConforming(to: $0) } } }
+        return Button(action: { f(there()) }) { PasteLook(has: { !there().isEmpty }).accessibilityHidden(true) }.accessibilityLabel(Text(verbatim: String(system: "Paste")))
+    }
+}
+private struct PasteLook: View {
+    let has: () -> Bool
+    @State private var turn = 0
+    var body: some View {
+        let on = turn >= 0 && has()
+        HStack(spacing: 4) { Image(systemName: "doc.on.clipboard").imageScale(.small); Text(verbatim: String(system: "Paste")) }
+            .foregroundStyle(.white).padding(.horizontal, 12).frame(height: 103 / 3) // in every language
+            .background(.tint.opacity(on ? 1 : 0.25), in: .rect(cornerRadius: 5.95))
+            .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in turn += 1 }
+    }
+}
 extension ContentUnavailableView: Made { func made(_ n: Node) -> some View {
         // Where there is no room for it, it scrolls, and goes without its picture.
         ViewThatFits(in: .vertical) {
-            what(label.labelStyle(EmptyLabelStyle()))
+            what(label.labelStyle(EmptyLabelStyle())).padding(.vertical, 16)
             ScrollView { what(label.labelStyle(.titleOnly).font(.title3.weight(.bold))).padding(.vertical, 16).frame(maxWidth: .infinity) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -189,18 +231,22 @@ extension DisclosureGroup: Made {
 private struct Disclosing: View {
     let given: Binding<Bool>?, rows: Bool, chooses: Bool, label: AnyView, content: () -> AnyView
     @State private var own = false
+    @Environment(\.tableDepth) private var depth
     init(given: Binding<Bool>?, rows: Bool, chooses: Bool, label: AnyView, content: @escaping () -> AnyView) { (self.given, self.rows, self.chooses, self.label, self.content) = (given, rows, chooses, label, content) }
     /// What opens it, and each thing in it: in a list, rows of the list.
     private func parts(_ on: Binding<Bool>) -> some View {
         Group {
             let arrow = Chevron(open: on.wrappedValue, black: true), open = { on.wrappedValue.toggle() }
+            // Of a table's only the arrow opens it, which takes no room of the columns.
+            if rows, depth != nil { label.overlay(alignment: .trailing) { Button(action: open) { arrow.contentShape(Rectangle()) }.buttonStyle(QuietButtonStyle()) } }
             // A row that can be chosen is chosen by a finger on it, and only its arrow opens it.
-            if rows, chooses { Button(action: open) { HStack { label; Spacer(minLength: 0); arrow.contentShape(Rectangle()).onTapGesture(perform: open) }.contentShape(Rectangle()) }.buttonStyle(RowButtonStyle()) }
+            else if rows, chooses { Button(action: open) { HStack { label; Spacer(minLength: 0); arrow.contentShape(Rectangle()).onTapGesture(perform: open) }.contentShape(Rectangle()) }.buttonStyle(RowButtonStyle()).springLoadingBehavior(.disabled) }
             else {
                 let what = HStack { label; Spacer(minLength: 0); arrow }.contentShape(Rectangle())
-                if rows { Button(action: open) { what }.buttonStyle(QuietButtonStyle()) } else { Button(action: open) { what.padding(.vertical, 4).kept("opens") } }
+                // Whatever the app says, nothing that is carried opens it.
+                Group { if rows { Button(action: open) { what }.buttonStyle(QuietButtonStyle()) } else { Button(action: open) { what.padding(.vertical, 4).kept("opens") } } }.springLoadingBehavior(.disabled)
             }
-            if rows { Inside(open: on.wrappedValue) { AnyView(content().padding(.leading, 20)) } } else if on.wrappedValue { VStack { content() } }
+            if rows { Inside(open: on.wrappedValue) { depth.map { AnyView(content().environment(\.tableDepth, $0 + 1)) } ?? AnyView(content().padding(.leading, 20)) } } else if on.wrappedValue { VStack { content() } }
         }
     }
     var body: some View { let on = given ?? $own; if rows { parts(on) } else { VStack(spacing: 0) { parts(on) } } }
@@ -234,7 +280,16 @@ private struct GoesOn: View {
 extension ProgressView: Made {
     func made(_ n: Node) -> some View {
         if let own { return AnyView(GoesOn(of: own)) }
+        if let span { return AnyView(goes(from: span.0.lowerBound, to: span.0.upperBound, emptier: span.1)) }
         return AnyView(drawn(n))
+    }
+    /// As often as it is another px long, until it is over.
+    private func goes(from: Date, to: Date, emptier: Bool) -> some View {
+        let long = max(to.timeIntervalSince(from), .leastNonzeroMagnitude)
+        return TimelineView(Until(from: from, by: min(1, max(1 / 30, long / 1000)), to: to)) { c in
+            let part = max(0, min(1, c.date.timeIntervalSince(from) / long))
+            Self(value: emptier ? 1 - part : part, total: 1, label: label, now: now, isTimed: true)
+        }
     }
     @ViewBuilder private func drawn(_ n: Node) -> some View {
         let size = n.env.controlSize, style = n.env.told["progressViewStyle"]?.first, circle = value == nil || style is CircularProgressViewStyle
@@ -249,25 +304,27 @@ extension ProgressView: Made {
             let part = (value ?? 0) / max(total, .leastNonzeroMagnitude)
             VStack(alignment: .leading, spacing: 4) {
                 if let label { label }
-                Sketch(height: 4, mirrors: true) { r, e, pen in Looks.progress(into: pen.list, in: pen.snap(r), part: part, tint: tint.flatMap { e.dye($0).color } ?? Stamps.ink(\UIProgressView.progressTintColor, e.traits) ?? e.tintInk, track: Stamps.ink(\UIProgressView.trackTintColor, e.traits), e.traits) }.accessibilityValue(String(systemPercent: Int(part * 100))).kept("sign", "bar")
+                Sketch(height: 4, mirrors: true) { r, e, pen in Looks.progress(into: pen.list, in: pen.snap(r), part: part, tint: tint.flatMap { e.dye($0).color } ?? Stamps.ink(\UIProgressView.progressTintColor, e.traits) ?? e.tintInk, track: Stamps.ink(\UIProgressView.trackTintColor, e.traits), e.traits) }.accessibilityValue(String(systemPercent: said(part))).kept("sign", "bar")
                 if let now { now.font(.caption).foregroundStyle(Color(uiColor: .secondaryLabel)) }
             }
-            .kept("one", Kind.progressIndicator, label as Any, String(systemPercent: Int(part * 100)))
+            .kept("one", Kind.progressIndicator, label as Any, String(systemPercent: said(part)), isTimed ? "timed" : "counted")
         }
     }
+    /// Time is told to the nearest percent, and what an app counts to the last that is full.
+    private func said(_ part: Double) -> Int { isTimed ? Int((part * 100).rounded()) : Int(part * 100) }
     private func erased<S: ProgressViewStyle>(_ s: S, _ c: ProgressViewStyleConfiguration) -> any View { Styled(kind: "progressViewStyle", style: s) { $0.makeBody(configuration: c) } }
 }
 extension Slider: Made {
     func made(_ n: Node) -> some View {
         let long = range.upperBound - range.lowerBound, part = long > 0 ? max(0, min(1, (value.wrappedValue - range.lowerBound) / long)) : 0
         func go(to p: Double) {
-            var v = range.lowerBound + max(0, min(1, p)) * long
+            var v = range.lowerBound + max(marks.usable.lowerBound, min(marks.usable.upperBound, p)) * long
             if let step, step > 0 { v = min(range.upperBound, range.lowerBound + ((v - range.lowerBound) / step).rounded() * step) }
             if v != value.wrappedValue { value.wrappedValue = v }
         }
         return HStack {
             if let least { least }
-            SliderTrack(part: part, go: go, editing: editing)
+            SliderTrack(part: part, marks: marks, go: go, editing: editing)
                 .accessibilityValue(range == 0...1 ? String(systemPercent: Int((part * 100).rounded()), bare: true) : value.wrappedValue.formatted(.number.precision(.fractionLength(0...3))))
                 .accessibilityAdjustableAction { d in go(to: part + (d == .increment ? 0.1 : -0.1)) }
                 .kept("kind", Kind.slider, label)
@@ -279,14 +336,18 @@ extension Slider: Made {
     }
 }
 private struct SliderTrack: View {
-    let part: Double, go: (Double) -> Void, editing: (Bool) -> Void
+    let part: Double, marks: SliderMarks, go: (Double) -> Void, editing: (Bool) -> Void
     @State private var thumb = Thumb()
     @Environment(\.layoutDirection) private var way
     var body: some View {
         thumb.told = { go(Double($0)) }
         thumb.begins = { editing(true) }
         thumb.rests = { editing(false) }
-        return Sketch(height: 31, mirrors: true) { r, e, pen in Looks.slider(into: pen.list, in: pen.snap(r), part: part, enabled: e.isEnabled, tint: Stamps.ink(\UISlider.minimumTrackTintColor, e.traits) ?? e.tintInk, rest: Stamps.ink(\UISlider.maximumTrackTintColor, e.traits), thumb: Stamps.ink(\UISlider.thumbTintColor, e.traits) ?? .white, e.traits) }
+        return Sketch(height: 31, mirrors: true) { r, e, pen in
+            let bare = e.told("sliderThumbVisibility") == Visibility.hidden
+            Looks.dots(into: pen.list, in: r, at: marks.ticks.map { CGFloat($0) }, e.displayScale, e.traits)
+            Looks.slider(into: pen.list, in: pen.snap(r), from: marks.from.map { CGFloat($0) }, part: part, bare: bare, enabled: e.isEnabled, tint: Stamps.ink(\UISlider.minimumTrackTintColor, e.traits) ?? e.tintInk, rest: Stamps.ink(\UISlider.maximumTrackTintColor, e.traits), thumb: bare ? nil : Stamps.ink(\UISlider.thumbTintColor, e.traits) ?? .white, e.traits)
+        }
             .contentShape(Rectangle())
             .gesture(Sliding(thumb: thumb, part: CGFloat(part), turned: way == .rightToLeft))
     }
@@ -338,6 +399,7 @@ extension Stepper: Made {
             .background { Sketch(mirrors: true) { r, e, pen in Looks.stepper(into: pen.list, at: pen.snap(r).origin, less: less, more: more, e.traits) } }
             .padding(.vertical, n.inList && !hidden ? -6 : 0)
         }
+        .kept("ofControl")
         .kept("stepper", label, now as Any))
     }
 }
@@ -350,22 +412,29 @@ extension Node {
 }
 extension Picker: Made {
     func made(_ n: Node) -> some View {
-        let style = n.env.told["pickerStyle"]?.first, tags: [SelectionValue] = Tags.of(content, n), row = n.inList, shown = row && !n.hidesLabels
-        let part = MenuPart.pick(now: AnyHashable(selection.wrappedValue), apart: style is MenuPickerStyle, set: { if let v = $0.base as? SelectionValue { selection.wrappedValue = v } }, rows: { Options<SelectionValue>(under: $0).all.map { (AnyHashable($0.tag), $0.nodes) } })
+        let style = n.env.told["pickerStyle"]?.first, tags: [SelectionValue?] = Tags.of(content, n), row = n.inList, shown = row && !n.hidesLabels
+        let part = MenuPart.pick(now: ([selection.wrappedValue] + also).map { AnyHashable($0) }, as: style is MenuPickerStyle ? .apart : style is PalettePickerStyle ? .palette : .rows, set: { if let v = $0.base as? SelectionValue { selection.wrappedValue = v } }, rows: { Options<SelectionValue>(under: $0).all.map { ($0.tag.map { AnyHashable($0) } ?? AnyHashable(ObjectIdentifier(Options<SelectionValue>.self)), $0.nodes) } })
         if n.inMenu { VStack { label.kept("menuTitle"); content.kept("menuInside") }.kept("menuPart", part) }
-        else if style is SegmentedPickerStyle { Segments(selection: selection, tags: tags, content: content).accessibilityElement(children: .contain).kept("kind", Kind.segmentedControl)}
+        else if style is SegmentedPickerStyle || style is TabsPickerStyle || style is PalettePickerStyle { Segments(selection: selection, tags: tags, content: content).accessibilityElement(children: .contain).kept("kind", Kind.segmentedControl)}
         else if style is WheelPickerStyle || style is InlinePickerStyle && !row { RowWheel(selection: selection, tags: tags, content: content).kept("kind", Kind.picker, label) }
         else if style is InlinePickerStyle {
             // All that there is to pick are rows, and in a list they are a section, whose title is the label. In a section of the app's that is a row before them.
             if n.isInSection { if shown { label }; rows } else if shown { Section { rows } header: { Group(subviews: label) { if let one = $0.first { one } } } } else { Section { rows } }
+        } else if style is NavigationLinkPickerStyle {
+            // Its words are its name and what is picked now its value. Outside of a list a test finds no button there.
+            let title = Tags.words(label, n), list = n.env.told["listStyle"]?.first, tint = n.env.ownTint
+            let link = NavigationLink { PickScreen(of: self, title: title ?? "", list: list, tint: tint) } label: { HStack { label; Spacer(); chosen.foregroundStyle(Color(uiColor: .secondaryLabel)).kept("value") } }
+            if row { link } else { link.kept("kind", Kind.staticText) }
         } else {
             HStack(alignment: n.inColumns ? .firstTextBaseline : .center) {
                 if shown { label; Spacer() } else if n.inColumns { label }
                 Button(action: { [weak n] in n?.button.open(VStack { content.kept("menuInside") }.kept("menuPart", part), fixed: true) }) {
-                    HStack(spacing: 4) { Only(tag: selection.wrappedValue, content: content); UpDown() }
+                    HStack(spacing: 4) { ZStack { chosen }.frame(minHeight: (n.env.font ?? .body).line(n.env)); UpDown() }
+                        .font((n.env.font ?? .body).leading(.tight))
                         .foregroundStyle(row ? EnvironmentValues.system(.secondaryLabel) : n.env.isEnabled ? n.env.tinted : EnvironmentValues.system(.tertiaryLabel))
                         .padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: row ? 0 : 12))
                 }
+                .forMenu
                 .buttonStyle(PickButtonStyle())
                 .kept("choice", label)
                 .padding(.vertical, row ? -7 : 0)
@@ -375,25 +444,45 @@ extension Picker: Made {
         }
     }
 }
+/// All there is to pick, on a screen of its own, which goes as soon as one is picked.
+private struct PickScreen<L: View, V: Hashable, C: View>: View {
+    let of: Picker<L, V, C>, title: String, list: Any?, tint: AnyShapeStyle?
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.self) private var env
+    var body: some View {
+        List {
+            Group(sections: of.content) { all in
+                if all.allSatisfy({ $0.header.isEmpty && $0.footer.isEmpty }), all.count < 2 { rows(of.content) }
+                else { ForEach(all) { s in Section { rows(s.content) } header: { s.header } footer: { s.footer.frame(minHeight: Font.body.line(env), alignment: .top) } } }
+            }
+        }
+        .kept("listStyle", list ?? DefaultListStyle())
+        .navigationTitle(Text(verbatim: title)).navigationBarTitleDisplayMode(.inline)
+    }
+    private func rows(_ all: some View) -> some View { of.rows(all, tint: tint) { dismiss() } }
+}
 extension Picker {
-    /// Each of them a row, with a sign on the one that is picked, in the colour of the app whatever the tint is. What has no tag is a row too, and can't be picked.
-    private var rows: some View {
-        ForEach(subviews: content) { one in
+    /// What is picked now: in words of the app's own, or as it says it among the others.
+    @ViewBuilder private var chosen: some View { if let now { now } else { Only(tag: selection.wrappedValue, content: content) } }
+    private var rows: some View { rows(content, tint: nil) {} }
+    /// Each of them a row, with a sign on the one that is picked, in the colour of the app whatever the tint is, but on a screen of its own. What has no tag is a row too, and can't be picked. Where several are picked all are said to be, and none has the sign.
+    fileprivate func rows(_ all: some View, tint: AnyShapeStyle?, then: @escaping () -> Void) -> some View {
+        ForEach(subviews: all) { one in
             if let t = one.containerValues.stands(for: SelectionValue.self) {
-                let now = t == selection.wrappedValue
-                Button { selection.wrappedValue = t } label: { PickRow(now: now, one: one) }.buttonStyle(RowButtonStyle(fades: false)).accessibilityAddTraits(now ? .isSelected : [])
-            } else { PickRow(now: false, one: one) }
+                let now = t == selection.wrappedValue || also.contains(t)
+                Button { selection.wrappedValue = t; then() } label: { PickRow(now: now && also.isEmpty, one: one, tint: tint) }.buttonStyle(RowButtonStyle(fades: false)).accessibilityAddTraits(now ? .isSelected : [])
+            } else { PickRow(now: false, one: one, tint: tint) }
         }
     }
 }
 private struct PickRow: View {
-    let now: Bool, one: Subview
+    let now: Bool, one: Subview, tint: AnyShapeStyle?
     @Environment(\.isEnabled) private var enabled
     var body: some View {
         HStack {
             one.foregroundStyle(EnvironmentValues.system(enabled ? .label : .tertiaryLabel))
             Spacer(minLength: 0)
-            if now { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Color.accentColor).accessibilityHidden(true) }
+            if now { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(tint ?? AnyShapeStyle(Color.accentColor)).accessibilityHidden(true) }
         }
         .contentShape(Rectangle())
     }
@@ -403,14 +492,17 @@ extension ColorPicker: Made {
         let hidden = n.hidesLabels, chosen = selection.wrappedValue
         return HStack {
             if !hidden { label; Spacer() }
-            Sketch(width: 28, height: 28) { r, e, pen in Looks.well(into: pen.list, in: pen.snap(r), chosen.resolve(in: e).cgColor, e.traits) }.padding(.vertical, n.inList ? -4 : 0).contentShape(Rectangle()).onTapGesture { [weak n] in
+            Sketch(width: 28, height: 28) { r, e, pen in Looks.well(into: pen.list, in: pen.snap(r), chosen.seen(in: e)) }.padding(.vertical, n.inList ? -4 : 0).contentShape(Rectangle()).onTapGesture { [weak n] in
                 guard let n, n.env.isEnabled else { return }
                 let c = UIColorPickerViewController()
                 (c.supportsAlpha, c.selectedColor) = (supportsOpacity, UIColor(selection.wrappedValue))
+                if let t = label as? Text { c.title = t.words }
                 c.chose = { selection.wrappedValue = Color($0) }
+                c.ofAWell()
                 c.opens(in: n.host?.view.window)
             }
         }
+        .kept("ofControl")
         .kept("well", label, chosen)
     }
 }
@@ -425,8 +517,8 @@ extension DatePicker: Made {
             if !hidden, !month { label; Spacer() }
             if style is WheelDatePickerStyle { DateWheels(selection: selection, from: from, to: to, shown: shown).kept("kind", Kind.datePicker, label) }
             else if month { DateWheels(selection: selection, from: from, to: to, shown: shown, style: .inline).kept("kind", Kind.datePicker, label).padding(.leading, hidden ? 0 : 8) }
-            else { DateWheels(selection: selection, from: from, to: to, shown: shown, style: .compact, high: both ? 36 : 34.333).padding(.vertical, n.inList ? 0.1667 : 0) }
-        })
+            else { DateWheels(selection: selection, from: from, to: to, shown: shown, style: .compact, high: both ? nil : 34.333 + UIFont.room(.body)).padding(.top, n.inList ? 0.1665 : 0).padding(.bottom, n.inList ? 0.1668 : 0) }
+        }.kept("ofControl"))
     }
     private func erased<S: DatePickerStyle>(_ s: S, _ c: DatePickerStyleConfiguration) -> any View { Styled(kind: "datePickerStyle", style: s) { $0.makeBody(configuration: c) } }
 }

@@ -1,0 +1,23 @@
+0 thrown Errors expectedPSK
+1 thrown Errors expectedPSK
+15 thrown Errors expectedPSK
+16 thrown CryptoKitError authenticationFailure
+17 thrown CryptoKitError authenticationFailure
+16
+empty 0 bytes
+ciphertextTooShort 7 CryptoKit.HPKE.Errors The operation couldn’t be completed. (CryptoKit.HPKE.Errors error 7.)
+expectedPSK 4 CryptoKit.HPKE.Errors The operation couldn’t be completed. (CryptoKit.HPKE.Errors error 4.)
+exportOnlyMode 2 CryptoKit.HPKE.Errors The operation couldn’t be completed. (CryptoKit.HPKE.Errors error 2.)
+inconsistentPSKInputs 3 CryptoKit.HPKE.Errors The operation couldn’t be completed. (CryptoKit.HPKE.Errors error 3.)
+all 000102030405060708090a0b0c0d0e0f
+no thrown No No()
+256
+0000000000000000000000000000000000000000000000000000000000000000
+few 01
+6b105c889c7a0115
+016b105c889c7a0115123afe7bf41600195df6b9c37198694a3649cb8e3a6dcd21b573551be0a698
+cc6efb872c237f565ee82df42e4cab00098b13710395e3c6d29f2907d69e4f04d75926dfa6c8d9af
+SHA256 digest: 5cac4f980fedc3d3f1f99b4be3472c9b30d56523e632d151237ec9309048bda9
+SHA256 digest: 5cac4f980fedc3d3f1f99b4be3472c9b30d56523e632d151237ec9309048bda9
+152
+exit 0

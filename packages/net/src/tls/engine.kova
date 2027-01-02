@@ -85,6 +85,14 @@ pub struct Engine {
     // The server would like a certificate of the client's. It gets an empty list, where there is
     // none.
     pub requested: bool,
+    // Whom the server believes, each name after its length, where it asked with names.
+    pub authorities: List<u8>,
+    // The schemes that the other side said it verifies.
+    pub verifies: List<u16>,
+    // What secrets of the connection's are made from for who uses it (RFC 5705; RFC 8446, 7.5), and
+    // for TLS 1.2 the two randoms.
+    exporter: ?crypto::Secret,
+    randoms: List<u8>,
     // The name that a client asked this server for.
     pub asked_name: List<u8>,
     pub signing: List<u8>,
@@ -176,8 +184,15 @@ fn phone_suites() List<Suite> {
 fn suites_for(asked: []u16, tls12: bool, tls13: bool) List<Suite> {
     var all: List<Suite> = phone_suites()
     var suites = List<Suite>.new()
+    // Who names some of TLS 1.3 gets those of it, and who names none all of them.
+    var some = false
     for suite in all {
-        if (suite.tls12() && tls12 && asked.len() == 0) || (!suite.tls12() && tls13) {
+        some = some || (!suite.tls12() && asked.contains(suite.code()))
+    }
+    for suite in all {
+        if suite.tls12() && tls12 && asked.len() == 0 {
+            suites->push(suite)
+        } else if !suite.tls12() && tls13 && (!some || asked.contains(suite.code())) {
             suites->push(suite)
         }
     }
@@ -253,6 +268,10 @@ fn Engine.new(first: Suite, shake: own Shake) Engine {
         heard: false,
         chain: List<x509::Certificate>.new(),
         requested: false,
+        authorities: List<u8>.new(),
+        verifies: List<u16>.new(),
+        exporter: null,
+        randoms: List<u8>.new(),
         asked_name: List<u8>.new(),
         signing: List<u8>.new(),
         scheme: 0,
@@ -718,8 +737,8 @@ fn (e: mut Engine)->hear(said: own List<u8>, io: std::Io) !Alert {
         }
         Awaited.Certificate => {
             if kind == CERTIFICATE_REQUEST && e.version == TLS13 && !e.requested {
-                let schemes: Cursor = try read_certificate_request(said)
-                e.shake.schemes = numbers(schemes.rest(said))
+                let request: CertificateRequest = try read_certificate_request(said)
+                e->hear_request(request, said)
                 e.requested = true
             } else if kind != CERTIFICATE {
                 return Alert.UnexpectedMessage
@@ -775,8 +794,8 @@ fn (e: mut Engine)->hear(said: own List<u8>, io: std::Io) !Alert {
                 // What the server thinks may help to find the key: there is only one.
                 e.shake.premaster = e.premaster_of(0)
             } else if kind == CERTIFICATE_REQUEST && !e.requested && !e.suite.psk() {
-                let schemes: Cursor = try read_certificate_request12(said)
-                e.shake.schemes = numbers(schemes.rest(said))
+                let request: CertificateRequest = try read_certificate_request12(said)
+                e->hear_request(request, said)
                 e.requested = true
             } else if kind != SERVER_HELLO_DONE {
                 return Alert.UnexpectedMessage
@@ -939,6 +958,50 @@ fn (e: Engine).premaster_of(i: usize) crypto::Secret {
     return crypto::Secret.from(both)
 }
 
+fn (e: mut Engine)->hear_request(request: CertificateRequest, said: []u8) {
+    e.shake.schemes = numbers(request.schemes.rest(said))
+    e.verifies = e.shake.schemes.clone()
+    e.authorities = request.authorities.rest(said).clone()
+}
+
+// From here on who uses the connection can make secrets of it.
+fn (e: mut Engine)->keep_exporter() {
+    if e.shake.schedule != null {
+        e.exporter = derive_secret(
+            e.suite.hash_algorithm(),
+            e.shake.schedule.secret,
+            "exp master",
+            e.shake.transcript,
+        )
+    }
+}
+
+// `n` bytes that only the two ends know, for `label` and `context`, if there is one; empty before
+// there are keys.
+pub fn (e: Engine).secret_for(label: String, context: ?[]u8, n: usize) List<u8> {
+    if e.exporter == null {
+        return List<u8>.new()
+    }
+    let hash: crypto::HashAlgorithm = e.suite.hash_algorithm()
+    var about = List<u8>.new()
+    if e.version == TLS13 {
+        // A label and a length have a byte and 255 hashes for them (RFC 8446, 7.1).
+        if label.len() > 249 || n > 255 * hash.digest_length() {
+            return List<u8>.new()
+        }
+        if context != null {
+            about->append(context)
+        }
+        let own_one: crypto::Secret = derive_secret(hash, e.exporter, label, "")
+        return expand_label(hash, own_one, "exporter", hash.digest(about), n).bytes().clone()
+    }
+    about->append(e.randoms[0..])
+    if context != null {
+        put_vector16(mut about, context)
+    }
+    return prf(hash, e.exporter, label, about, n).bytes().clone()
+}
+
 // The scheme for this side's key, if it has one that the other side verifies.
 fn (e: Engine).own_scheme() ?u16 {
     if e.shake.identity == null {
@@ -954,6 +1017,7 @@ fn (e: mut Engine)->answer() {
     }
     e.shake.schedule->master()
     e.shake.later = e.shake.schedule.traffic(e.shake.transcript)
+    e->keep_exporter()
     if e.requested {
         let scheme: ?u16 = e.own_scheme()
         e->show_certificates(scheme != null)
@@ -1029,6 +1093,8 @@ fn (e: mut Engine)->derive12() {
         randoms,
         e.shake.transcript,
     )
+    e.exporter = crypto::Secret.from(e.shake.master.bytes())
+    e.randoms = own randoms
 }
 
 fn (e: mut Engine)->finish12() {

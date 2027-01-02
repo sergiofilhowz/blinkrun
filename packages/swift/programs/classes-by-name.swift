@@ -10,3 +10,6 @@ for name in ["main.Plain", "main.Below", "Below", "Other", "main.Renamed", "main
 }
 print((NSClassFromString("main.Below") as? NSObject.Type)?.init() as Any)
 print(NSStringFromClass(NSClassFromString("NSObject")!))
+// Those of Foundation go by the names that Objective-C has for them, and not by Swift's.
+let known = ["NSProgress", "NSOperation", "NSOperationQueue", "NSBundle", "NSUserDefaults", "NSTimer", "NSThread", "NSFileManager", "NSFileHandle", "NSProcessInfo", "NSNotificationCenter", "NSRunLoop", "NSURLSession", "NSScanner", "NSPipe", "NSPort", "NSFormatter", "NSDateFormatter", "NSNumberFormatter", "NSJSONSerialization", "NSXMLParser", "NSHTTPCookie", "NSURLProtocol", "NSUndoManager", "NSUnitLength", "NSURL"]
+print(known.filter { NSClassFromString($0).map(NSStringFromClass) != $0 }, NSClassFromString("Progress") == nil, NSClassFromString("NSNothing") == nil, NSClassFromString("Foundation.Bundle") == nil, NSClassFromString("Foundation.JSONDecoder") == JSONDecoder.self, NSClassFromString("JSONDecoder") == nil, NSClassFromString("NSProgress") == Progress.self)

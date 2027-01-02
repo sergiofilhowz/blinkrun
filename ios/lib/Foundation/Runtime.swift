@@ -27,7 +27,14 @@ func _forwardedTo(_ object: AnyObject, _ name: String, _ must: Bool) -> Any? {
 func _respondsTo(_ object: AnyObject, _ name: String) -> Bool { (object as? NSObject)?.responds(to: Selector(name)) ?? false }
 
 public func NSSelectorFromString(_ name: String) -> Selector { Selector(name) }
-public func NSClassFromString(_ name: String) -> AnyClass? { _classNamed(name) }
+/// A class is found by the one name that `NSStringFromClass` has for it: `NSBundle` and never `Foundation.Bundle`.
+public func NSClassFromString(_ name: String) -> AnyClass? {
+    guard !(name.hasPrefix("XC") && isDriven), let found = _classNamed(name) else { return nil }
+    return name.hasPrefix("_Tt") || className(found) == name ? found : nil
+}
+/// An app that tests drive from outside is on an iPhone without them, and some ask for `XCTestCase` by its name to know whether they are
+/// tested. Here one program has both.
+private let isDriven = getenv("BLINKRUN_STAGE") != nil && getenv("XCTestConfigurationFilePath") == nil
 public func NSStringFromSelector(_ selector: Selector) -> String { selector.name }
 
 // ---- methods as values ----
@@ -93,12 +100,7 @@ extension NSObjectProtocol {
     }
 }
 extension NSObject {
-    /// What a class itself has: `sharedApplication` of a `UIApplication` that only an app may ask for
-    @discardableResult open class func perform(_ selector: Selector!, with a: Any? = nil, with b: Any? = nil) -> Unmanaged<AnyObject>! {
-        guard let call = _classMessage(self, selector.name) else { _raise(.invalidArgumentException, "+[\(className(self)) \(selector.name)]: unrecognized selector sent to class \(Unmanaged.passUnretained(self as AnyObject).toOpaque())") }
-        return call(self, a, b).map { let one = $0 as AnyObject; _Lent.add(one); return Unmanaged.passUnretained(one) }
-    }
-    @discardableResult public func perform(_ selector: Selector!, with a: Any? = nil, with b: Any? = nil) -> Unmanaged<AnyObject>? {
+    @discardableResult public func perform(_ selector: Selector!, with a: Any? = nil, with b: Any? = nil) -> Unmanaged<AnyObject>! {
         selector.send(to: self, a, b).map { let one = $0 as AnyObject; _Lent.add(one); return Unmanaged.passUnretained(one) }
     }
     public func perform(_ selector: Selector, with a: Any?, afterDelay delay: TimeInterval, inModes modes: [RunLoop.Mode] = [.default]) {
@@ -113,9 +115,6 @@ extension NSObject {
         let on = target as AnyObject
         for one in Delayed.waiting where one.target === on && (selector == nil || one.selector == selector! && same(one.given as Any, object as Any)) { one.timer.invalidate() }
         Delayed.waiting.removeAll { !$0.timer.isValid }
-    }
-    public func performSelector(onMainThread selector: Selector, with a: Any?, waitUntilDone wait: Bool) {
-        if Thread.isMainThread && wait { selector.send(to: self, a) } else if wait { DispatchQueue.main.sync { _ = selector.send(to: self, a) } } else { RunLoop.main.perform(inModes: [.common]) { selector.send(to: self, a) } }
     }
     /// On a thread of its own, which ends with it.
     public func performSelector(inBackground selector: Selector, with a: Any?) {

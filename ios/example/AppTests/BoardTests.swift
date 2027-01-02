@@ -232,6 +232,42 @@ final class BoardTabbed: UIViewController { @IBOutlet weak var words: UILabel!; 
         XCTAssertEqual(table.dataSource?.tableView?(table, titleForHeaderInSection: 0), "Top")
         XCTAssertEqual(table.dataSource?.tableView?(table, titleForFooterInSection: 0), "Below")
     }
+    /// What a file says and doesn't say, as Apple's takes it.
+    func testWhatAFileLeavesOut() throws {
+        let v = UINib(nibName: "BoardOdds", bundle: bundle).instantiate(withOwner: nil)[0] as! UIView
+        func at<V: UIView>(_ n: Int) -> V { v.viewWithTag(n) as! V }
+        let box: UIView = at(1), button: UIButton = at(2), label: UILabel = at(3), picture: UIImageView = at(4)
+        for one in [box, button, label, picture] {
+            XCTAssertEqual(one.autoresizingMask, [.flexibleRightMargin, .flexibleBottomMargin])
+            XCTAssertTrue(one.translatesAutoresizingMaskIntoConstraints, "a place of its own is enough")
+        }
+        v.frame.size = CGSize(width: 400, height: 500); v.layoutIfNeeded()
+        XCTAssertEqual(box.frame, CGRect(x: 10, y: 20, width: 40, height: 30))
+        var (r, g, b, a) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0))
+        box.backgroundColor?.getRed(&r, green: &g, blue: &b, alpha: &a)
+        for (one, apple) in [(r, 1.01), (g, 0.58), (b, 0.31)] { XCTAssertEqual(one, apple, accuracy: 0.006) }
+        XCTAssertEqual([button.titleLabel?.font.pointSize, label.font.pointSize], [17, 18])
+        XCTAssertFalse(label.isHighlighted)
+        XCTAssertEqual([picture.accessibilityIdentifier, picture.accessibilityLabel], ["star", "favorite"])
+        XCTAssertFalse(picture.isOpaque)
+        // One of UIKit's that only the file names, and a value of it by its path
+        let odd: UIView = at(5)
+        XCTAssertTrue(NSStringFromClass(type(of: odd)).hasSuffix("AttributionView"))
+        XCTAssertEqual(odd.layer.cornerRadius, 4)
+    }
+    func testWhatAButtonSaysOfItself() {
+        XCTAssertEqual(UIButton(type: .custom).titleColor(for: .normal), .white)
+        let b = UIButton(type: .system); b.tintColor = .systemGreen
+        XCTAssertEqual(b.titleColor(for: .highlighted), .systemGreen)
+        for k in [UIButton.ButtonType.detailDisclosure, .infoLight, .infoDark, .contactAdd] { let b = UIButton(type: k); XCTAssertNil(b.titleLabel); XCTAssertNil(b.imageView); XCTAssertNotNil(b.image(for: .normal)) }
+    }
+    func testWhatIsAPlaceForOtherScreens() {
+        XCTAssertEqual([UIViewController(), UINavigationController(), UITabBarController()].map(\.definesPresentationContext), [false, true, true])
+        let t = UITabBarItem(tabBarSystemItem: .search, tag: 0)
+        XCTAssertNotNil(t.image)
+        let bar = UINavigationBar(); bar.items = [UINavigationItem(title: "Here")]
+        XCTAssertEqual([bar.accessibilityIdentifier, UIToolbar().accessibilityIdentifier], ["Here", "Toolbar"])
+    }
     /// What the file has for a phone that lies on its side comes when it is turned, and goes again; what the app changed stays.
     func testWhatTheFileHasForAnotherSizeClass() throws {
         let v = try XCTUnwrap(UINib(nibName: "BoardTurns", bundle: bundle).instantiate(withOwner: nil).first as? UIView), c = UIViewController()

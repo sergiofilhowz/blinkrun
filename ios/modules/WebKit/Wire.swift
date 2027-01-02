@@ -38,8 +38,6 @@ import Native
     static func tell(_ n: Note) {
         guard let (good, bell) = _native_host(40, n.bytes) else { unready("web pages outside of `blinkrun ios`") }
         guard good, ears == nil, !isGone else { return }
-        // The pages have threads of their own.
-        _Hour.hasCompany()
         var r = Reader(bell)
         let all = DispatchSource.makeReadSource(fileDescriptor: Int32(bitPattern: r.word()), queue: .main)
         all.setEventHandler { MainActor.assumeIsolated { hear() } }
@@ -128,7 +126,7 @@ extension Says {
     /// The page stands still until it has its answer.
     var stands: Bool { self == .dialog || self == .popup || self == .goesWithin }
 }
-enum Asks: UInt8 { case opens = 1, closes, sizes, scrolls, looks, stores, letters, scrollsPart, ways, loads = 10, shows, goes, reloads, stops, keeps, recalls, decides = 20, heads, feeds, ends, runs = 30, scripts, listens, replies, rules, usesRules, saves, dropsSaved, touches = 40, types, presses, focuses, pans, chooses, holds, picks, edits, hasCopied, snaps = 50, finds, reads, film, films, fills, guards, seeks, showsFound, takesPicture, cookies = 60, setsCookie, dropsCookie, records, clears, shutsCookies }
+enum Asks: UInt8 { case opens = 1, closes, sizes, scrolls, looks, stores, letters, scrollsPart, ways, loads = 10, shows, goes, reloads, stops, keeps, recalls, decides = 20, heads, feeds, ends, runs = 30, scripts, listens, replies, rules, usesRules, saves, dropsSaved, touches = 40, types, presses, focuses, pans, chooses, holds, picks, edits, hasCopied, snaps = 50, finds, reads, film, films, fills, guards, seeks, showsFound, takesPicture, cookies = 60, setsCookie, dropsCookie, records, clears, shutsCookies, prints }
 
 struct Note {
     private(set) var bytes: [UInt8]

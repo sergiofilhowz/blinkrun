@@ -1,6 +1,6 @@
 // When two have changed the same: who wins
 
-public enum NSMergePolicyType: UInt, Sendable { case errorMergePolicyType = 0, mergeByPropertyStoreTrumpMergePolicyType, mergeByPropertyObjectTrumpMergePolicyType, overwriteMergePolicyType, rollbackMergePolicyType }
+@_foreign public enum NSMergePolicyType: UInt, Sendable { case errorMergePolicyType = 0, mergeByPropertyStoreTrumpMergePolicyType, mergeByPropertyObjectTrumpMergePolicyType, overwriteMergePolicyType, rollbackMergePolicyType }
 
 open class NSMergeConflict: NSObject, @unchecked Sendable {
     public let sourceObject: NSManagedObject, oldVersionNumber: Int, newVersionNumber: Int
@@ -15,6 +15,16 @@ open class NSMergeConflict: NSObject, @unchecked Sendable {
         // What it was made from, and what the coordinator has by now; nobody looks into the file.
         (objectSnapshot, cachedSnapshot, persistedSnapshot) = (o._row.map { o._snapshot($0) }, now.map { o._snapshot($0) } ?? [:], nil)
     }
+    /// Of one that the coordinator has as it was read, where the file has another since
+    init(_ o: NSManagedObject, _ now: _Row?, asRead had: _Row) {
+        (sourceObject, newVersionNumber, oldVersionNumber, _now) = (o, now.map { Int($0.version) } ?? 0, Int(had.version), now)
+        (objectSnapshot, cachedSnapshot, persistedSnapshot) = (nil, o._snapshot(had), now.map { o._snapshot($0) })
+    }
+    /// Of one that the coordinator has read anew, and the object hasn't
+    init(_ o: NSManagedObject, _ now: _Row?, readAnew had: _Row) {
+        (sourceObject, newVersionNumber, oldVersionNumber, _now) = (o, Int(had.version), Int(o._row?.version ?? 0), now)
+        (objectSnapshot, cachedSnapshot, persistedSnapshot) = (o._row.map { o._snapshot($0) }, o._snapshot(had), nil)
+    }
     open override var description: String { "NSMergeConflict (0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))) for NSManagedObject (0x\(String(UInt(bitPattern: ObjectIdentifier(sourceObject)), radix: 16))) with objectID '\(sourceObject.objectID)' with oldVersion = \(oldVersionNumber) and newVersion = \(newVersionNumber == 0 ? "<deleted>" : "\(newVersionNumber)") and old object snapshot = \(NSDictionary(dictionary: objectSnapshot ?? [:])) and new cached row = \(cachedSnapshot.map { "\(NSDictionary(dictionary: $0))" } ?? "(null)")" }
 }
 open class NSConstraintConflict: NSObject, @unchecked Sendable {
@@ -23,10 +33,17 @@ open class NSConstraintConflict: NSObject, @unchecked Sendable {
         (constraint, databaseObject, databaseSnapshot, conflictingObjects, conflictingSnapshots) = (c, d, s, o, all.compactMap { $0 as? [AnyHashable: Any] })
         constraintValues = Dictionary(c.map { ($0, o.first?.value(forKey: $0) ?? NSNull()) }) { $1 }
     }
+    public convenience init(constraint c: [String], database d: NSManagedObject?, databaseSnapshot s: [AnyHashable: Any]?, conflicting o: [NSManagedObject], conflictingSnapshots all: [Any]) { self.init(constraint: c, databaseObject: d, databaseSnapshot: s.map { Dictionary($0.map { ("\($0.key)", $0.value) }) { $1 } }, conflictingObjects: o, conflictingSnapshots: all) }
     open override var description: String { "NSConstraintConflict (0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))) for constraint \(NSArray(array: constraint)): database: \(databaseObject.map { "\($0)" } ?? "(null)"), conflictedObjects: \(NSArray(array: conflictingObjects))" }
 }
 extension NSManagedObject {
     final var _isGoing: Bool { _state.contains(.deleted) }
+    /// What was saved of it last; of one that never was, what it began with
+    final var _was: [String: Any] {
+        if let _row { return _snapshot(_row) }
+        let all = entity._all, begun = entity._beginning
+        return Dictionary(uniqueKeysWithValues: all.indices.map { i in (all[i].name, (all[i] as? NSAttributeDescription).map { begun[i].plain($0.attributeType) ?? NSNull() } ?? ((all[i] as? NSRelationshipDescription)?.isToMany ?? false ? NSSet() : NSNull())) })
+    }
     /// Its plain values, as it has them or as a row does
     final func _snapshot(_ r: _Row?) -> [String: Any] {
         var out: [String: Any] = [:]
@@ -52,7 +69,11 @@ open class NSMergePolicy: NSObject, @unchecked Sendable {
         for c in all {
             let o = c.sourceObject
             guard let context = o._context else { continue }
-            guard let now = c._now else { context._wasDeleted(o, comesBack: mergeType == .overwriteMergePolicyType); continue }
+            guard let now = c._now else {
+                // SwiftData's stays where it is, and nothing of it is written.
+                if mergeType != .overwriteMergePolicyType || context._owner == nil { context._wasDeleted(o, comesBack: mergeType == .overwriteMergePolicyType) }
+                continue
+            }
             if o._isGoing { if mergeType == .rollbackMergePolicyType { context._stays(o, now) } else { o._row = now }; continue }
             switch mergeType {
             case .rollbackMergePolicyType: o._marks = _Marks(); context.renew(o, now)
@@ -67,19 +88,30 @@ open class NSMergePolicy: NSObject, @unchecked Sendable {
     open func resolve(optimisticLockingConflicts list: [NSMergeConflict]) throws { try resolve(mergeConflicts: list) }
     open func resolve(constraintConflicts list: [NSConstraintConflict]) throws {
         if list.isEmpty { return }
-        if mergeType == .errorMergePolicyType { throw _wrong(NSManagedObjectConstraintMergeError, [NSPersistentStoreSaveConflictsErrorKey: list]) }
+        if mergeType == .errorMergePolicyType { throw _wrong(NSManagedObjectConstraintMergeError, [NSPersistentStoreSaveConflictsErrorKey: list, "NSExceptionOmitCallstacks": 1]) }
         for c in list {
             guard let context = c.conflictingObjects.first?._context else { continue }
             let alive = c.conflictingObjects.filter { !$0._isGoing && $0._context === context }
-            guard let last = alive.last else { continue }
+            guard var last = alive.last else { continue }
             if let there = c.databaseObject {
                 if there._state.contains(.fault) { there._fire() }
+                // The new one is there in its place.
+                if mergeType == .overwriteMergePolicyType, context._owner == nil {
+                    context.delete(there)
+                    for o in alive.dropLast() { context._drop(o) }
+                    context.processPendingChanges()
+                    continue
+                }
                 switch mergeType {
-                case .mergeByPropertyObjectTrumpMergePolicyType, .overwriteMergePolicyType: context._becomes(there, last, all: mergeType == .overwriteMergePolicyType && last._state.contains(.inserted))
+                case .mergeByPropertyObjectTrumpMergePolicyType, .overwriteMergePolicyType: context._becomes(there, last, all: (context._owner == nil || mergeType == .overwriteMergePolicyType) && last._state.contains(.inserted))
                 default: break
                 }
-                for o in alive where o !== there { context._drop(o, for: there) }
-            } else { for o in alive.dropLast() { context._drop(o, for: last) } }
+                for o in alive where o !== there { context._drop(o) }
+            } else {
+                // Whoever merges keeps the one that came first.
+                if context._owner == nil, mergeType == .mergeByPropertyObjectTrumpMergePolicyType || mergeType == .mergeByPropertyStoreTrumpMergePolicyType { last = alive[0] }
+                for o in alive where o !== last { context._drop(o) }
+            }
         }
     }
 }
@@ -95,13 +127,19 @@ extension NSManagedObjectContext {
             let now = shelf.row(o._id._key.table - s._base, o._id._key.pk)
             if now === old || now?.version == old.version { continue }
             if now == nil, o._isGoing { continue }
+            if _owner == nil, !o._isGoing, let had = s._older.row(o._id._key) {
+                if had.version != old.version { all.append(NSMergeConflict(o, now, readAnew: had)); if policy.mergeType != .errorMergePolicyType { s._older.drop(o._id._key) }; continue }
+                all.append(NSMergeConflict(o, now, asRead: had))
+                s._older.drop(o._id._key)
+                continue
+            }
             all.append(NSMergeConflict(o, now))
         }
         if !all.isEmpty { try policy.resolve(optimisticLockingConflicts: all); processPendingChanges() }
         for round in 0..<10 {
             let c = twins(s, shelf, mine)
             if c.isEmpty { break }
-            if round == 9 { throw _wrong(NSManagedObjectConstraintMergeError, [NSPersistentStoreSaveConflictsErrorKey: c]) }
+            if round == 9 { throw _wrong(NSManagedObjectConstraintMergeError, [NSPersistentStoreSaveConflictsErrorKey: c, "NSExceptionOmitCallstacks": 1]) }
             try policy.resolve(constraintConflicts: c)
             processPendingChanges()
         }
@@ -131,7 +169,7 @@ extension NSManagedObjectContext {
             }
             if there == nil, here.count < 2 { continue }
             if let there { if there._state.contains(.fault) { there._fire() } }
-            found.append(NSConstraintConflict(constraint: r.names, databaseObject: there, databaseSnapshot: there.flatMap { o in o._row.map { o._snapshot($0) } }, conflictingObjects: here, conflictingSnapshots: here.map { $0._snapshot(nil) }))
+            found.append(NSConstraintConflict(constraint: r.names, databaseObject: there, databaseSnapshot: there.flatMap { o in o._row.map { o._snapshot($0) } }, conflictingObjects: here, conflictingSnapshots: here.map { $0._was }))
         }
         return found
     }
@@ -141,13 +179,15 @@ extension NSManagedObjectContext {
             let r = there.entity._all[i] as? NSRelationshipDescription
             if r == nil, !all, !new._marks[i] { continue }
             let v = new._get(i)
-            if let r { if r.isToMany { if new._many(i).isEmpty { continue } } else if v.isNone { continue } }
+            if let r { if r.isToMany { if new._many(i).isEmpty { continue } } else if v.isNone, !all || _owner != nil { continue } }
             if _Kept.same(there._get(i), v) { continue }
             there._set(i, v)
         }
     }
-    /// One that was never saved stays what it is, without a row of its own.
-    final func _drop(_ o: NSManagedObject, for there: NSManagedObject) { if o._state.contains(.inserted) { _unlist(o) } else { delete(o); processPendingChanges() } }
+    /// There may be only one, and it isn't this. A model of SwiftData's stays what it is, without a row of its own.
+    final func _drop(_ o: NSManagedObject) {
+        if !o._state.contains(.inserted) { delete(o); processPendingChanges() } else if _owner != nil { _unlist(o) } else { leaves(o); _empties(o) }
+    }
     final func _stays(_ o: NSManagedObject, _ now: _Row) { _deleted.remove(o, ordered: true); o._state.remove(.deleted); o._marks = _Marks(); renew(o, now) }
     /// Somebody has deleted what was changed here.
     final func _wasDeleted(_ o: NSManagedObject, comesBack: Bool) {

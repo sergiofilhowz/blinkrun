@@ -1,5 +1,8 @@
 import Darwin
 
+/// Closes a file that the program may know the number of, by way of what minds those: another that gets the number isn't to be taken for it.
+func leaveFile(_ file: Int32) { let e = errno; close(file); errno = e }
+
 // Core Foundation's sockets: a file of the system's, whose news a run loop tells; and streams on a file that is there already.
 // UNMEASURED: in which order several news are told, what a stream at its end tells.
 
@@ -56,7 +59,7 @@ public final class CFSocket: _CFKind, @unchecked Sendable {
         if watcher != 0 { _wake(watcher); return }
         guard isValid, isScheduled > 0, events != 0 else { return }
         watcher = _spawn { [self] in
-            while isValid, isScheduled > 0, events != 0 { if _waitFiles([(file, events)])[0] != 0 { source?.fire(); break } }
+            while isValid, isScheduled > 0, events != 0 { let came = _waitFiles([(file, events)])[0]; if came & 32 != 0 { break }; if came != 0 { source?.fire(); break } }
             watcher = 0
         }
     }
@@ -88,10 +91,11 @@ public final class CFSocket: _CFKind, @unchecked Sendable {
             var b = [UInt8](repeating: 0, count: 1 << 16), a = [UInt8](repeating: 0, count: 128), n: socklen_t = 128
             let k = b.withUnsafeMutableBytes { b in a.withUnsafeMutableBytes { recvfrom(file, b.baseAddress!, b.count, MSG_DONTWAIT, $0.baseAddress!.assumingMemoryBound(to: sockaddr.self), &n) } }
             if k < 0 { if errno == EAGAIN { return }; on &= ~3 }
-            // The end comes as nothing at all, once.
-            if k == 0, type == SOCK_STREAM { on &= ~3 }
             let d = Data(b[..<max(0, k)]) as CFData
-            told?(self, .dataCallBack, n > 0 ? Data(a[..<Int(n)]) as CFData : nil, Unmanaged.passUnretained(d).toOpaque(), info)
+            // Of a stream it's the other end's address. UNMEASURED but for a pair of sockets.
+            told?(self, .dataCallBack, n > 0 ? Data(a[..<Int(n)]) as CFData : CFSocketCopyPeerAddress(self), Unmanaged.passUnretained(d).toOpaque(), info)
+            // The end comes as nothing at all, once, and with it goes the socket.
+            if k == 0, type == SOCK_STREAM { invalidate() }
         }
     }
     private var type: Int32 { var t: Int32 = 0, n: socklen_t = 4; _ = getsockopt(file, SOL_SOCKET, SO_TYPE, &t, &n); return t }
@@ -127,7 +131,7 @@ public final class CFSocket: _CFKind, @unchecked Sendable {
         context.info = nil
     }
 }
-public func CFSocketGetTypeID() -> CFTypeID { 81 }
+public func CFSocketGetTypeID() -> CFTypeID { 61 }
 public func CFSocketCreate(_ a: CFAllocator!, _ family: Int32, _ type: Int32, _ proto: Int32, _ kinds: CFOptionFlags, _ f: CFSocketCallBack!, _ c: UnsafePointer<CFSocketContext>!) -> CFSocket! {
     let family = family <= 0 ? PF_INET : family, type = family == PF_INET && type <= 0 ? SOCK_STREAM : type, proto = family == PF_INET && proto <= 0 ? (type == SOCK_STREAM ? IPPROTO_TCP : type == SOCK_DGRAM ? IPPROTO_UDP : proto) : proto
     let s = socket(family, type, proto)

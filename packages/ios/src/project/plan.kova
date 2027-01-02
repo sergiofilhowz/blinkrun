@@ -21,6 +21,8 @@ pub struct Plan {
     pub info: Map<String, plist::Value>,
     // What that of a module with tests says, by the module's name
     pub bundles: Map<String, Map<String, plist::Value>>,
+    // Tags of what the app asks for when it needs it
+    pub tags: List<String>,
     // What is there and isn't run, in words
     pub left: List<String>,
     pub packages: List<Package>,
@@ -43,6 +45,7 @@ fn Plan.new() Plan {
         makers: List<Module>.new(),
         info: Map<String, plist::Value>.new(),
         bundles: Map<String, Map<String, plist::Value>>.new(),
+        tags: List<String>.new(),
         left: List<String>.new(),
         packages: List<Package>.new(),
         products: List<String>.new(),
@@ -79,8 +82,11 @@ pub struct Module {
     pub bundle: String,
     // It is a package's.
     pub outside: bool,
+    // Which package, counted from 1; 0 for the app's own. What a package keeps to itself others
+    // don't see.
+    pub package: u32,
     // The name of that package
-    pub package: String,
+    pub package_name: String,
     // Files of it are in Objective-C.
     pub has_objc: bool,
     // It is the program that makes macros.
@@ -110,7 +116,8 @@ pub fn Module.of(name: String) Module {
         header: "",
         bundle: "",
         outside: false,
-        package: "",
+        package: 0,
+        package_name: "",
         has_objc: false,
         makes_macros: false,
         names_assets: true,

@@ -70,6 +70,26 @@ final class PathTests: XCTestCase {
         XCTAssertEqual(p.description, "1 2.5 m 5 -5 10 0 q 0 0 l h")
         XCTAssertEqual(Path(p.description), p)
         XCTAssertEqual(Path("0 0 10 20 re")?.boundingRect, CGRect(x: 0, y: 0, width: 10, height: 20))
-        for s in ["1 2 l", "1 m", "1 2 m 3", "1 2 z"] { XCTAssertNil(Path(s), s) }
+        for s in ["1 m", "m", "1,2 m", "1 2 z", "nan 0 m", "inf 0 m", "1 2 m 3 4 y", Path().description] { XCTAssertNil(Path(s), s) }
+        // What goes on from nowhere is left out, and numbers without a letter at the end
+        for (s, d) in [("", ""), ("1 2 l", ""), ("h", ""), ("1 2 m 3 4", "1 2 m"), ("1 2 m 3 4 5 6 v", "1 2 m 1 2 3 4 5 6 c"), ("+1 .5 m", "1 0.5 m"), ("0x10 0 m", "16 0 m")] { XCTAssertEqual(Path(s)?.description, d, s) }
+        XCTAssertEqual(Path().description, "inf inf m inf inf l inf inf l inf inf l h")
+        XCTAssertEqual(Path { $0.move(to: CGPoint(x: 1_234_567.125, y: 1e20)); $0.addLine(to: CGPoint(x: 1.0 / 3, y: 1e-9)) }.description, "1.23457e+06 1e+20 m 0.333333 1e-09 l")
+        XCTAssertTrue(Path(CGRect.null).isEmpty)
+        XCTAssertEqual(Path { $0.move(to: .zero); $0.addLine(to: CGPoint(x: 1.0 / 3, y: 0)) }.boundingRect.width, CGFloat(Float(1.0 / 3)))
+    }
+    /// One that was copied or kept goes its own way, and looks the same.
+    func testAPathIsCopiedAndKept() throws {
+        let p = UIBezierPath(ovalIn: CGRect(x: 0, y: 0, width: 10, height: 20))
+        p.move(to: .zero); p.addQuadCurve(to: CGPoint(x: 5, y: 5), controlPoint: CGPoint(x: 1, y: 4)); p.addLine(to: CGPoint(x: 9, y: 1))
+        (p.lineWidth, p.lineCapStyle, p.lineJoinStyle, p.miterLimit, p.usesEvenOddFillRule) = (3, .round, .bevel, 4, true)
+        let twin = p.copy() as! UIBezierPath, kept = try XCTUnwrap(NSKeyedUnarchiver.unarchivedObject(ofClass: UIBezierPath.self, from: NSKeyedArchiver.archivedData(withRootObject: p, requiringSecureCoding: true)))
+        for one in [twin, kept] {
+            XCTAssertEqual(one.cgPath, p.cgPath)
+            XCTAssertEqual([one.lineWidth, one.miterLimit, CGFloat(one.lineCapStyle.rawValue), CGFloat(one.lineJoinStyle.rawValue)], [3, 4, 1, 2])
+            XCTAssertTrue(one.usesEvenOddFillRule)
+        }
+        twin.close()
+        XCTAssertNotEqual(twin.cgPath, p.cgPath)
     }
 }

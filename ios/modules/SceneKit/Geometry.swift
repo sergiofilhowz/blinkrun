@@ -4,7 +4,7 @@ import UIKit
 // A surface: lists of numbers for its corners, and lists of which corners make its triangles, lines and points.
 
 public class SCNGeometrySource: NSObject, NSSecureCoding {
-    @_foreign public struct Semantic: RawRepresentable, Hashable, Sendable {
+    @_foreign public struct Semantic: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let vertex = Self(rawValue: "kGeometrySourceSemanticVertex"), normal = Self(rawValue: "kGeometrySourceSemanticNormal"), color = Self(rawValue: "kGeometrySourceSemanticColor"), texcoord = Self(rawValue: "kGeometrySourceSemanticTexcoord")
@@ -233,11 +233,15 @@ open class SCNLevelOfDetail: NSObject {
     public convenience init(geometry g: SCNGeometry?, screenSpaceRadius r: CGFloat) { self.init(g, r, 0) }
     public convenience init(geometry g: SCNGeometry?, worldSpaceDistance d: CGFloat) { self.init(g, 0, d) }
 }
-open class SCNGeometryTessellator: NSObject { open var tessellationFactorScale: CGFloat = 1, isAdaptive = false, isScreenSpace = false, edgeTessellationFactor: CGFloat = 1, insideTessellationFactor: CGFloat = 1, maximumEdgeLength: CGFloat = 1 }
+open class SCNGeometryTessellator: NSObject { open var tessellationFactorScale: CGFloat = 1, isAdaptive = false, isScreenSpace = false, edgeTessellationFactor: CGFloat = 1, insideTessellationFactor: CGFloat = 1, maximumEdgeLength: CGFloat = 1
+    /// Without it, and without a picture that moves the surface, the finer triangles lie as flat as the coarse ones.
+    open var smoothingMode = SCNTessellationSmoothingMode.none { didSet { if smoothingMode != .none { unready("a surface of SceneKit that is made rounder (SCNGeometryTessellator.smoothingMode)") } } }
+}
+@objc public enum SCNTessellationSmoothingMode: Int, Sendable { case none, pnTriangles, phong }
 
 // MARK: Hits
 
-@_foreign public struct SCNHitTestOption: RawRepresentable, Hashable, Sendable {
+@_foreign public struct SCNHitTestOption: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let firstFoundOnly = Self(rawValue: "kHitTestFirstFoundOnly"), sortResults = Self(rawValue: "kHitTestSortResults"), clipToZRange = Self(rawValue: "kHitTestClipToZRange"), backFaceCulling = Self(rawValue: "kHitTestBackFaceCulling"), boundingBoxOnly = Self(rawValue: "kHitTestBoundingBoxOnly")

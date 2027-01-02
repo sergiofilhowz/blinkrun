@@ -62,7 +62,7 @@ import XCTest
         w.pages = 0
         XCTAssertThrowsError(try x.save()) { e in
             XCTAssertEqual((e as? CocoaError)?.code, .validationMultipleErrors)
-            XCTAssertEqual(((e as NSError).userInfo[NSDetailedErrorsKey] as? [NSError])?.map(\.code).sorted(), [NSValidationMissingMandatoryPropertyError, NSValidationNumberTooSmallError])
+            XCTAssertEqual(((e as NSError).userInfo["NSDetailedErrors"] as? [NSError])?.map(\.code).sorted(), [NSValidationMissingMandatoryPropertyError, NSValidationNumberTooSmallError])
         }
         x.rollback()
         XCTAssertFalse(x.hasChanges)
@@ -171,6 +171,58 @@ import XCTest
         XCTAssertEqual(c.fetchedObjects, [a, d])
         XCTAssertEqual(c.indexPath(forObject: d), IndexPath(row: 1, section: 0))
     }
+    /// Whose sections are kept under a name may ask for something else once those were given up.
+    func testAControllerWithACacheAsksForSomethingElse() throws {
+        let x = try container().viewContext
+        work("a", in: x); work("b", in: x)
+        try x.save()
+        let r = Work.fetchRequest()
+        r.sortDescriptors = [NSSortDescriptor(key: "title", ascending: true)]
+        let c = NSFetchedResultsController(fetchRequest: r, managedObjectContext: x, sectionNameKeyPath: nil, cacheName: "works")
+        defer { NSFetchedResultsController<any NSFetchRequestResult>.deleteCache(withName: "works") }
+        try c.performFetch()
+        try c.performFetch()
+        XCTAssertEqual(c.fetchedObjects?.map(\.title), ["a", "b"])
+        // Another order isn't another question.
+        c.fetchRequest.sortDescriptors = [NSSortDescriptor(key: "title", ascending: false)]
+        try c.performFetch()
+        XCTAssertEqual(c.fetchedObjects?.map(\.title), ["b", "a"])
+        NSFetchedResultsController<any NSFetchRequestResult>.deleteCache(withName: "works")
+        c.fetchRequest.predicate = NSPredicate(format: "title == 'b'")
+        try c.performFetch()
+        XCTAssertEqual(c.fetchedObjects?.map(\.title), ["b"])
+        NSFetchedResultsController<any NSFetchRequestResult>.deleteCache(withName: nil)
+        c.fetchRequest.predicate = NSPredicate(format: "title == 'a'")
+        try c.performFetch()
+        XCTAssertEqual(c.fetchedObjects?.map(\.title), ["a"])
+    }
+    /// The way of before there were index descriptions
+    func testAnIndexIsAskedForTheOldWay() {
+        let e = NSEntityDescription(), all = ["name", "size"].map { let a = NSAttributeDescription(); (a.name, a.attributeType) = ($0, .stringAttributeType); return a }
+        e.properties = all
+        e.compoundIndexes = [["name", "size"]]
+        XCTAssertEqual(e.indexes.map(\.name), ["name_size"])
+        XCTAssertEqual((e.compoundIndexes as? [[NSAttributeDescription]])?.map { $0.map(\.name) }, [["name", "size"]])
+        e.compoundIndexes = []
+        all[0].isIndexed = true
+        XCTAssertEqual(e.indexes.map(\.name), ["name"])
+        XCTAssertEqual(e.compoundIndexes.count, 0)
+    }
+    func testAnIndexIsCopiedWhole() throws {
+        let e = NSEntityDescription(), a = NSAttributeDescription()
+        (e.name, a.name, a.attributeType) = ("Word", "text", .stringAttributeType)
+        e.properties = [a]
+        let part = NSFetchIndexElementDescription(property: a, collationType: .binary), index = NSFetchIndexDescription(name: "byText", elements: [part])
+        part.isAscending = false
+        index.partialIndexPredicate = NSPredicate(format: "text != nil")
+        e.indexes = [index]
+        XCTAssertTrue(index.entity === e)
+        let copy = (e.copy() as! NSEntityDescription).indexes[0]
+        XCTAssertEqual(copy.name, "byText")
+        XCTAssertEqual(copy.elements.map(\.propertyName), ["text"])
+        XCTAssertEqual(copy.elements.map(\.isAscending), [false])
+        XCTAssertEqual(copy.partialIndexPredicate, NSPredicate(format: "text != nil"))
+    }
     private final class Sections: NSObject, NSFetchedResultsControllerDelegate {
         var log: [String] = []
         func controller(_ c: NSFetchedResultsController<any NSFetchRequestResult>, didChange o: Any, at: IndexPath?, for type: NSFetchedResultsChangeType, newIndexPath: IndexPath?) { log.append("\((o as! Work).title ?? "") \(type.rawValue) \((o as! Work).isDeleted)") }
@@ -227,6 +279,78 @@ import XCTest
         for end in ["", "-wal", "-shm"] { XCTAssertTrue(FileManager.default.fileExists(atPath: at + end), end) }
     }
 
+    /// What another coordinator has saved in the same file is seen when it is fetched: until then a coordinator gives what it has read before.
+    func testAnotherCoordinatorsSavesComeWithAFetch() throws {
+        func opened() throws -> NSPersistentContainer {
+            let c = NSPersistentContainer(name: "Shelf", managedObjectModel: Self.model)
+            _ = try c.persistentStoreCoordinator.addPersistentStore(ofType: NSSQLiteStoreType, configurationName: nil, at: folder.appendingPathComponent("Shelf.sqlite"))
+            return c
+        }
+        let here = try opened(), x = here.viewContext, y = try opened().viewContext, a = work("a", in: x)
+        try x.save()
+        let b = try y.fetch(Work.fetchRequest())[0]
+        b.title = "b"; try y.save()
+        XCTAssertEqual(a.title, "a")
+        x.refresh(a, mergeChanges: false)
+        XCTAssertEqual(a.title, "a")
+        x.refresh(a, mergeChanges: true)
+        XCTAssertEqual(a.title, "a")
+        let z = here.newBackgroundContext()
+        z.performAndWait { XCTAssertEqual((try? z.existingObject(with: a.objectID) as? Work)?.title, "a") }
+        XCTAssertEqual(try x.fetch(Work.fetchRequest()).map(\.title), ["a"])
+        x.refresh(a, mergeChanges: false)
+        XCTAssertEqual(a.title, "b")
+
+        b.title = "c"; try y.save()
+        x.stalenessInterval = 0
+        x.refreshAllObjects()
+        XCTAssertEqual(a.title, "c")
+        x.stalenessInterval = -1
+
+        // Who saves over it hears what the coordinator had and what is there.
+        b.pages = 5; try y.save(); a.pages = 9
+        XCTAssertThrowsError(try x.save()) { e in
+            let c = (e as NSError).userInfo["conflictList"] as? [NSMergeConflict]
+            XCTAssertEqual(c?.count, 1)
+            XCTAssertNil(c?.first?.objectSnapshot)
+            XCTAssertEqual(c?.first?.cachedSnapshot?["pages"] as? Int, 100)
+            XCTAssertEqual(c?.first?.persistedSnapshot?["pages"] as? Int, 5)
+        }
+        x.mergePolicy = NSMergePolicy.mergeByPropertyObjectTrump
+        try x.save()
+        y.reset()
+        XCTAssertEqual(try y.fetch(Work.fetchRequest()).map(\.pages), [9])
+    }
+    /// What an app writes beside the objects is in the file with the next save that writes something.
+    func testWhatAStoreSaysOfItselfWaitsForASave() throws {
+        let c = try container(), all = c.persistentStoreCoordinator, x = c.viewContext, s = try XCTUnwrap(all.persistentStores.first), u = try XCTUnwrap(s.url)
+        func inside() throws -> String? { try NSPersistentStoreCoordinator.metadataForPersistentStore(ofType: NSSQLiteStoreType, at: u)["mine"] as? String }
+        func say(_ v: String) { var m = all.metadata(for: s); m["mine"] = v; all.setMetadata(m, for: s) }
+        say("a")
+        XCTAssertEqual(s.metadata["mine"] as? String, "a")
+        try s.loadMetadata()
+        XCTAssertNil(s.metadata["mine"])
+        say("b"); work("One", in: x); try x.save()
+        XCTAssertEqual(try inside(), "b")
+        try s.loadMetadata()
+        XCTAssertEqual(s.metadata["mine"] as? String, "b")
+        let again = try container()
+        XCTAssertEqual(again.persistentStoreCoordinator.persistentStores.first?.metadata["mine"] as? String, "b")
+        XCTAssertEqual(try again.viewContext.count(for: Work.fetchRequest()), 1)
+    }
+    /// A store that is destroyed while it is open is the coordinator's no longer.
+    func testAStoreIsDestroyed() throws {
+        let c = try container(), all = c.persistentStoreCoordinator, x = c.viewContext, s = try XCTUnwrap(all.persistentStores.first), u = try XCTUnwrap(s.url), none = u.deletingLastPathComponent().appendingPathComponent("none.sqlite")
+        defer { for f in [u, none] { for end in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: f.path + end) } } }
+        _ = Work(context: x)
+        XCTAssertThrowsError(try all.addPersistentStore(ofType: NSSQLiteStoreType, configurationName: nil, at: none, options: [NSReadOnlyPersistentStoreOption: true])) { XCTAssertEqual(($0 as NSError).code, NSFileReadNoSuchFileError) }
+        try all.destroyPersistentStore(at: u, ofType: NSSQLiteStoreType)
+        XCTAssertEqual(all.persistentStores, [])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: u.path))
+        XCTAssertThrowsError(try all.remove(s)) { XCTAssertEqual(($0 as NSError).code, NSCoreDataError) }
+        try all.destroyPersistentStore(at: none, ofType: NSSQLiteStoreType)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: none.path))
+    }
     /// A program may end at any byte of a save: then the store is as it was before, and takes the next one.
     func testASaveThatIsCutShortIsNone() throws {
         let c = try container(), x = c.viewContext, file = folder.appendingPathComponent("Shelf.sqlite")
@@ -241,16 +365,16 @@ import XCTest
         let all = try Data(contentsOf: file)
         XCTAssertGreaterThan(all.count, before + 300)
         func titles(_ c: NSPersistentContainer) throws -> [String] { try c.viewContext.fetch(Work.fetchRequest()).map { String(($0.title ?? "").prefix(6)) }.sorted() }
-        for n in stride(from: before, through: all.count, by: 1) {
+        for n in stride(from: before, through: all.count, by: 1) { try autoreleasepool {
             try all.prefix(n).write(to: folder.appendingPathComponent("Cut.sqlite"))
             let cut = try container("Cut")
             XCTAssertEqual(try titles(cut), n == all.count ? ["First", "Second"] : ["First"], "after \(n) of \(all.count)")
             XCTAssertEqual(try cut.viewContext.count(for: Writer.fetchRequest()), n == all.count ? 1 : 0)
-            guard n % 50 == 0, n < all.count else { continue }
+            guard n % 50 == 0, n < all.count else { return }
             work("Third", in: cut.viewContext)
             try cut.viewContext.save()
             XCTAssertEqual(try titles(container("Cut")), ["First", "Third"])
-        }
+        } }
     }
     func testAClassHasRulesOfItsOwn() throws {
         let x = try container().viewContext, w = work("banned", in: x)
@@ -290,7 +414,7 @@ import XCTest
         let c = NSFetchedResultsController(fetchRequest: r, managedObjectContext: x, sectionNameKeyPath: "title", cacheName: nil)
         c.delegate = shows
         try c.performFetch()
-        XCTAssertEqual(shows.log, ["snapshot [\"b\", \"c\"] 2"])
+        XCTAssertEqual(shows.log, ["snapshot [b, c] 2"])
         XCTAssertEqual(shows.texts, ["b", "c"])
         _ = work("a", in: x)
         try x.save()
@@ -386,6 +510,11 @@ extension CoreDataTests {
         XCTAssertEqual(ear.take(), [])
         try c.save()
         XCTAssertEqual(ear.take(), ["upper will", "upper B C"])
+
+        c.refreshAllObjects()
+        XCTAssertEqual(ear.take(), ["name will", "other will", "upper will", "upper C <null>", "other o <null>", "name c <null>"])
+        XCTAssertTrue(o.isFault)
+        _ = o.value(forKey: "name"); _ = ear.take()
 
         c.reset()
         XCTAssertEqual(ear.take(), ["name will", "other will", "upper will", "upper C <null>", "other o <null>", "name c <null>"])

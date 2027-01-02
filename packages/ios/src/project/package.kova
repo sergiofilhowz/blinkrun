@@ -579,6 +579,7 @@ fn (g: mut Graph)->add_target(
         m.oldest = text_at(g.all[at].says, "oldest")
     }
     m.outside = g.root != at
+    m.package = u32(at) + 1
     for one in items_at(target, "swift") {
         if !is_for_us(one, traits) {
             continue
@@ -638,7 +639,7 @@ fn (g: mut Graph)->add_target(
         }
     }
     m->walk(folder, by, io)
-    m.package = g.all[at].name()
+    m.package_name = g.all[at].name()
     var headers: String = text_at(target, "headers")
     if headers == "" {
         headers = "include"

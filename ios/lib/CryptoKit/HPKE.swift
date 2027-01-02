@@ -29,7 +29,7 @@ extension Curve25519.KeyAgreement.PublicKey: HPKEDiffieHellmanPublicKey {
 extension Curve25519.KeyAgreement.PrivateKey: HPKEDiffieHellmanPrivateKeyGeneration {}
 
 public enum HPKE: Sendable {
-    public enum Errors: Error { case inconsistentParameters, inconsistentCiphersuiteAndKey, exportOnlyMode, inconsistentPSKInputs, expectedPSK, unexpectedPSK, outOfRangeSequenceNumber }
+    public enum Errors: Error { case inconsistentParameters, inconsistentCiphersuiteAndKey, exportOnlyMode, inconsistentPSKInputs, expectedPSK, unexpectedPSK, outOfRangeSequenceNumber, ciphertextTooShort }
     public enum KEM: CaseIterable, Hashable, Sendable {
         case P256_HKDF_SHA256, P384_HKDF_SHA384, P521_HKDF_SHA512, Curve25519_HKDF_SHA256, XWingMLKEM768X25519
         fileprivate var id: Int { switch self { case .P256_HKDF_SHA256: 0x10; case .P384_HKDF_SHA384: 0x11; case .P521_HKDF_SHA512: 0x12; case .Curve25519_HKDF_SHA256: 0x20; case .XWingMLKEM768X25519: 0x647A } }
@@ -106,7 +106,7 @@ public enum HPKE: Sendable {
             try self.init(recipientKey, ciphersuite, info, (key.sharedSecretFromKeyAgreement, key.publicKey.hpkeRepresentation(kem: ciphersuite.kem)), presharedKey, presharedKeyIdentifier)
         }
         public init<PK: HPKEKEMPublicKey>(recipientKey: PK, ciphersuite: Ciphersuite, info: Data) throws {
-            _ = try recipientKey.hpkeRepresentation(kem: ciphersuite.kem)
+            // A suite for other keys is taken too, as by Apple's.
             let r = try recipientKey.encapsulate()
             encapsulatedKey = r.encapsulated
             context = Context(ciphersuite, r.sharedSecret.sb.bytes, Array(info), nil, [], known: false)
@@ -134,11 +134,11 @@ public enum HPKE: Sendable {
         public init<SK: HPKEDiffieHellmanPrivateKey>(privateKey: SK, ciphersuite: Ciphersuite, info: Data, encapsulatedKey: Data, authenticatedBy key: SK.PublicKey) throws { try self.init(privateKey, ciphersuite, info, encapsulatedKey, key, nil, Data()) }
         public init<SK: HPKEDiffieHellmanPrivateKey>(privateKey: SK, ciphersuite: Ciphersuite, info: Data, encapsulatedKey: Data, authenticatedBy key: SK.PublicKey, presharedKey: SymmetricKey, presharedKeyIdentifier: Data) throws { try self.init(privateKey, ciphersuite, info, encapsulatedKey, key, presharedKey, presharedKeyIdentifier) }
         public init<SK: HPKEKEMPrivateKey>(privateKey: SK, ciphersuite: Ciphersuite, info: Data, encapsulatedKey: Data) throws {
-            _ = try privateKey.publicKey.hpkeRepresentation(kem: ciphersuite.kem)
             context = Context(ciphersuite, try privateKey.decapsulate(encapsulatedKey).sb.bytes, Array(info), nil, [], known: false)
         }
         public mutating func open<C: DataProtocol, A: DataProtocol>(_ ciphertext: C, authenticating aad: A) throws -> Data {
             try context.check()
+            if ciphertext.count < 16 { throw Errors.expectedPSK }
             guard let d = _Cipher.open(Array(ciphertext), key: context.key, nonce: context.nonce, also: Array(aad), chacha: context.suite.aead == .chaChaPoly) else { throw CryptoKitError.authenticationFailure }
             context.turn += 1
             return Data(d)

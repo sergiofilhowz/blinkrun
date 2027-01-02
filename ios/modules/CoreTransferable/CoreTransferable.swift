@@ -97,7 +97,7 @@ extension TransferRepresentation {
     public func suggestedFileName(_ f: @escaping @Sendable (Item) -> String?) -> some TransferRepresentation<Item> { changed { $0.name = { f($0 as! Item) } } }
     public func visibility(_ v: TransferRepresentationVisibility) -> some TransferRepresentation<Item> { changed { $0.visibility = v.own } }
 }
-public struct TransferRepresentationVisibility: Sendable { let own: NSItemProviderRepresentationVisibility; public static let all = Self(own: .all), team = Self(own: .team), group = Self(own: .group), ownProcess = Self(own: .ownProcess) }
+public struct TransferRepresentationVisibility: Equatable, Sendable { let own: NSItemProviderRepresentationVisibility; public static let all = Self(own: .all), team = Self(own: .team), group = Self(own: .group), ownProcess = Self(own: .ownProcess) }
 
 // MARK: What can by itself
 

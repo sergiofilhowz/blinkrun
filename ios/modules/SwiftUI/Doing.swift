@@ -19,6 +19,8 @@
     var acts: Bool { false }
     /// Whether it reads how large something is, and so hears of each room that a new screen has.
     var measures: Bool { false }
+    /// How many lists, pages and screens of stacks it is in.
+    var inTrees: Int { node.map { $0.ups().dropFirst().reduce(0) { $0 + ($1 is any Listing || $1 is any Tabbed || $1 is any Navigates ? 1 : 0) } } ?? 0 }
     /// Whether the app hears of it once all have heard that they came, the last of all first.
     var isTold: Bool { false }
     var isShown: Bool { false }
@@ -66,7 +68,7 @@ final class KeptNode<Content: View>: Node {
     override var begins: Bool { name == "popover" }
     override var kids: [Node] { let own = kid.map { [$0] } ?? []; return own + side + (shared.map { Array($0.more.values) } ?? []) + (doing?.others ?? []) }
 
-    private(set) var toldTurn = 0, toldIn = -1
+    private(set) var toldTurn = 0
     private weak var borrower: Node?
     override func lent() {
         guard side.contains(where: { $0.made == nil }), let n = borrower else { return }
@@ -75,7 +77,7 @@ final class KeptNode<Content: View>: Node {
         isLent = true
     }
     override func take(_ v: Any, _ env: EnvironmentValues) {
-        let v = v as! Kept<Content>, old = doing
+        let v = v as? Kept<Content> ?? (v as! ModifiedContent<Content, AccessibilityAttachmentModifier>).kept, old = doing
         let first = name.isEmpty, same = name == v.name && alikeAll(values, v.values)
         if name == "id", !same, let was = kid { lose(was, UUID()); kid = nil }
         if !same || self.env.stamp != env.stamp, !first, name == v.name, isStirred, onTheWay.contains(name) { for (i, new) in v.values.enumerated() where i < values.count { set(i, from: values[i], self.env, to: new, env) } }
@@ -83,7 +85,7 @@ final class KeptNode<Content: View>: Node {
         if name == "transaction", !first, let f = v.values.last as? (inout Transaction) -> Void, v.values.count == 1 || !equals(values[0], v.values[0]) { host?.change(under: self, f) }
         let other = !first && name != v.name
         (name, values, self.env) = (v.name, v.values, env)
-        if !same { toldTurn += 1; toldIn = first ? -1 : host?.turn ?? -1 }
+        if !same { toldTurn += 1 }
         if other { kid?.each { if $0 is any Sleeper { $0.reshaped() } } }
         if let doing { doing.node = self; doing.began(after: old); host?.watch(self) }
         var inner = env
@@ -152,6 +154,7 @@ final class KeptNode<Content: View>: Node {
     func hears() { doing?.hears() }
     var acts: Bool { doing?.acts == true }
     var measures: Bool { doing?.measures == true }
+    var inTrees: Int { doing?.inTrees ?? 0 }
     var isTold: Bool { doing?.isTold == true }
     var isShown: Bool { doing?.isShown == true }
     var tells: Bool { name == "onChange" }
@@ -164,8 +167,8 @@ final class KeptNode<Content: View>: Node {
     }
 }
 /// `tells` of a value that changed, not that a view came or went.
-@MainActor protocol Settling: Node { func settle(_ h: Host); func hears(); var acts: Bool { get }; var measures: Bool { get }; var isTold: Bool { get }; var tells: Bool { get }; /* it has said that it shows */ var isShown: Bool { get } }
-extension Settling { func hears() {}; var acts: Bool { false }; var measures: Bool { false }; var isTold: Bool { false }; var tells: Bool { false }; var isShown: Bool { false } }
+@MainActor protocol Settling: Node { func settle(_ h: Host); func hears(); var acts: Bool { get }; var measures: Bool { get }; var inTrees: Int { get }; var isTold: Bool { get }; var tells: Bool { get }; /* it has said that it shows */ var isShown: Bool { get } }
+extension Settling { func hears() {}; var acts: Bool { false }; var measures: Bool { false }; var inTrees: Int { 0 }; var isTold: Bool { false }; var tells: Bool { false }; var isShown: Bool { false } }
 extension KeptNode: Settling {}
 extension KeptNode: Phased {
     func phase(_ p: TransitionPhase) {
@@ -177,7 +180,7 @@ extension KeptNode: Phased {
 /// Those whose values are somewhere between two while they change.
 private let onTheWay: Set<String> = [
     "opacity", "scaleEffect", "rotationEffect", "rotation3DEffect", "transformEffect", "projectionEffect", "blur", "shadow", "brightness", "contrast", "saturation", "grayscale", "colorMultiply", "hueRotation",
-    "cornerRadius", "clipShape", "border", "background", "overlay",
+    "cornerRadius", "clipShape", "border", "background", "overlay", "visualEffect",
 ]
 extension KeptNode: Sided { func lends(to n: Node) { (borrower, isLent) = (n, true) }; var beside: [Box] { side.flatMap(\.boxes) }; var sides: [Node] { side }; var inner: Node? { kid } }
 extension KeptNode: Told { var toldName: String { name }; var toldValues: [Any] { values } }
@@ -201,6 +204,7 @@ extension EnvironmentValues {
     @_spi(Modules) public func finds(with i: UIFindInteraction?, while isHere: @escaping () -> Bool) {
         guard let shown: Binding<Bool> = told("findNavigator") else { return }
         let wants = shown.wrappedValue
+        i?.arrows = 28
         i?.turned = { now in if shown.wrappedValue != now { shown.wrappedValue = now } }
         guard let i, wants != i.isFindNavigatorVisible else { return }
         DispatchQueue.main.async {
@@ -210,17 +214,17 @@ extension EnvironmentValues {
     }
 }
 private let inherited: Set<String> = [
-    "contentTransition", "fontWeight", "fontDesign", "fontWidth", "italic", "monospaced", "monospacedDigit", "underline", "strikethrough", "kerning", "tracking", "baselineOffset", "textCase", "lineHeight", "allowsTightening", "textSelection", "typesettingLanguage", "textRenderer",
-    "foregroundStyle", "foregroundColor", "tint", "backgroundStyle", "buttonStyle", "inspected", "navigationSplitViewStyle", "buttonBorderShape", "buttonRepeatBehavior", "labelStyle", "labelSpacing", "labelRoom", "menuStays", "linkSign", "sectionIndexLabel", "indexVisibility", "indexViewStyle", "reorders", "toggleStyle", "pickerStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle", "listStyle", "tabViewStyle", "labelsHidden", "progressViewStyle", "inStack", "oldStack", "boxes", "inColumns", "navigationViewStyle", "gaugeStyle", "groupBoxStyle", "controlGroupStyle", "formStyle", "listItemTint", "disclosureGroupStyle", "labeledContentStyle", "menuStyle",
-    "keyboardType", "textContentType", "textInputAutocapitalization", "autocorrectionDisabled", "submitLabel", "writingToolsBehavior", "symbolRenderingMode", "symbolVariableValueMode", "symbolColorRenderingMode", "symbolVariant", "symbolEffect", "symbolEffectsRemoved", "imageScale", "scrollIndicators", "scrollClipDisabled", "scrollBounceBehavior", "scrollDismissesKeyboard", "scrollContentBackground",
-    "textSelectionAffinity", "glassTransition", "defaultAppStorage", "fileDialogDefaultDirectory", "fileDialogBrowserOptions", "fileDialogURLEnabled", "scrollTargetBehavior", "contentMargins", "hoverEffectDisabled", "focusEffectDisabled", "listRowSpacing", "listSectionSpacing", "listSectionMargins", "speechSpellsOutCharacters", "searchFocused", "searchToolbarBehavior", "searchSelection", "searchField", "searchScopes", "searchSuggestions", "suggestionsHidden", "scopes", "wipes", "tabAccessory", "tabBarMinimizeBehavior", "tabViewSearchActivation", "privacySensitive", "speechAlwaysIncludesPunctuation", "speechAnnouncementsQueued", "speechAdjustedPitch",
+    "contentTransition", "fontWeight", "fontDesign", "fontWidth", "italic", "monospaced", "monospacedDigit", "underline", "strikethrough", "kerning", "tracking", "baselineOffset", "textCase", "lineHeight", "allowsTightening", "textScale", "textVariant", "multilineTextAlignmentStrategy", "writingDirectionStrategy", "attributedTextFormattingDefinition", "textSelection", "typesettingLanguage", "textRenderer",
+    "foregroundStyle", "foregroundColor", "tint", "backgroundStyle", "buttonStyle", "arrangementViewStyle", "inspected", "navigationSplitViewStyle", "tableStyle", "buttonBorderShape", "buttonRepeatBehavior", "labelStyle", "labelSpacing", "labelRoom", "menuStays", "paletteSelectionEffect", "linkSign", "sectionIndexLabel", "indexVisibility", "tableColumnHeaders", "indexViewStyle", "toggleStyle", "sliderThumbVisibility", "pickerStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle", "textInputBorderShape", "textInputFormattingControlVisibility", "listStyle", "tabViewStyle", "labelsHidden", "progressViewStyle", "inStack", "oldStack", "boxes", "inColumns", "navigationViewStyle", "gaugeStyle", "groupBoxStyle", "controlGroupStyle", "formStyle", "listItemTint", "disclosureGroupStyle", "labeledContentStyle", "menuStyle",
+    "keyboardType", "textContentType", "textInputAutocapitalization", "autocorrectionDisabled", "submitLabel", "writingToolsBehavior", "symbolRenderingMode", "symbolVariableValueMode", "symbolColorRenderingMode", "symbolVariant", "symbolEffect", "symbolEffectsRemoved", "imageScale", "scrollClipDisabled", "scrollContentBackground",
+    "textSelectionAffinity", "glassTransition", "defaultAppStorage", "fileDialogDefaultDirectory", "fileDialogBrowserOptions", "fileDialogURLEnabled", "scrollTargetBehavior", "contentMargins", "hoverEffectDisabled", "defaultHoverEffect", "scrollInputBehavior", "webViewScrollInputBehavior", "springLoadingBehavior", "listRowSpacing", "listSectionSpacing", "listSectionMargins", "speechSpellsOutCharacters", "searchFocused", "searchToolbarBehavior", "searchSelection", "searchField", "searchScopes", "searchSuggestions", "suggestionsHidden", "scopes", "wipes", "tabAccessory", "tabBarMinimizeBehavior", "tabViewSearchActivation", "privacySensitive", "speechAlwaysIncludesPunctuation", "speechAnnouncementsQueued", "speechAdjustedPitch",
 ]
 /// Said of the one view that is the first to ask: a scroll view, a list.
-private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange", "refreshable"]
+private let forNext: Set<String> = ["itemMenu", "defaultScrollAnchor", "onScrollPhaseChange", "refreshable", "sectionActions"]
 @MainActor private func tell(_ name: String, _ v: [Any], _ e: inout EnvironmentValues, content: some View) {
     if name == "foregroundColor" || name == "foregroundStyle" {
         // A level is one below what was said around it, in an `AnyShapeStyle` too, and paler than the first also if a second was said.
-        e[told: "foregroundStyle"] = v[0] is ForegroundStyle || e.told["foregroundStyle"] == nil && (v[0] as? any ShapeStyle).flatMap(Deeper.named) == 0 ? e.told["foregroundStyle"] : v.map { one in (one as? any ShapeStyle).flatMap(Deeper.named).map(e.named) ?? one }
+        e[told: "foregroundStyle"] = v[0] is ForegroundStyle ? e.told["foregroundStyle"] : v.map { one in (one as? any ShapeStyle).flatMap(Deeper.named).map(e.named) ?? one }
         return
     }
     // No weight leaves the one that was said, and not bold only takes bold away.
@@ -235,6 +239,8 @@ private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange"
         return
     }
     switch name {
+    // What is on a material takes its light from it.
+    case "background": if let m = (v[0] as? AnyShapeStyle)?.own as? Material ?? v[0] as? Material { e.backgroundMaterial = m }
     case "font": e.font = v[0] as? Font
     case "lineLimit":
         if v.count == 2 { e.lineLimit = v[0] as? Int; e[told: "leastLines"] = (v[1] as? Bool) == true ? [v[0]] : nil }
@@ -254,13 +260,18 @@ private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange"
         else { unready("dynamicTypeSize(\(v[0]))") as Void }
     case "redacted": e.redactionReasons.formUnion(v[0] as! RedactionReasons)
     case "unredacted": e.redactionReasons = []
+    case "scrollIndicators": let on = v[0] as! ScrollIndicatorVisibility, a = v[1] as! Axis.Set; if a.contains(.horizontal) { e.horizontalScrollIndicatorVisibility = on }; if a.contains(.vertical) { e.verticalScrollIndicatorVisibility = on }
+    case "scrollBounceBehavior": let b = v[0] as! ScrollBounceBehavior, a = v[1] as! Axis.Set; if a.contains(.horizontal) { e.horizontalScrollBounceBehavior = b }; if a.contains(.vertical) { e.verticalScrollBounceBehavior = b }
+    case "scrollDismissesKeyboard": e.scrollDismissesKeyboardMode = v[0] as! ScrollDismissesKeyboardMode
     case "controlSize": e.controlSize = v[0] as! ControlSize
     case "labelsVisibility": e.labelsVisibility = v[0] as! Visibility
+    case "keyboardShortcut": e[told: "shortcut"] = (v[0] as? KeyboardShortcut).map { [$0] }
     case "findNavigator": e[told: name] = v
     case "findDisabled", "replaceDisabled": if v[0] as! Bool { e[told: name] = v }
     case "scrollDisabled": if v[0] as! Bool { e.isScrollEnabled = false }
     case "disabled": if v[0] as! Bool { e.isEnabled = false }
-    case "toolbarItem": e[told: "inBar"] = [(v[0] as! ToolbarItemPlacement).own]
+    case "focusEffectDisabled": if v[0] as! Bool { e.isFocusEffectEnabled = false }
+    case "toolbarItem": let own = (v[0] as! ToolbarItemPlacement).own; e[told: "inBar"] = [own]; if own == .confirm { e.font = .system(size: e.barWords, weight: .semibold) }
     case "onSubmit": e[told: name] = (e[told: name] ?? []) + v
     case "submitScope": if v[0] as! Bool { e[told: "onSubmit"] = nil }
     case "holding": e[told: "placeholder"] = [v[0]] + (e[told: "placeholder"] ?? [])
@@ -271,35 +282,44 @@ private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange"
 // MARK: The boxes they put
 
 /// What it says doesn't change where anything is: the look, the voice and the touch of what is inside. Found by name.
+private let turners: Set<String> = ["scaleEffect", "rotationEffect", "transformEffect", "rotation3DEffect", "projectionEffect", "visualEffect", "scrollTransition", "flipsForRightToLeftLayoutDirection", "layoutDirectionBehavior"]
 final class Marked: Around {
-    override func inner(_ p: CGPoint) -> CGPoint? { beforeTurning(p) }
+    override func inner(_ p: CGPoint) -> CGPoint? { turns ? beforeTurning(p) : p }
     let name: String, values: [Any]
+    override var turns: Bool { isTurning }
+    private let isTurning: Bool
+    override var turning3: CATransform3D? { asTurned }
+    override var isBending: Bool { isTurning && node?.ways?.values.contains { $0.isMoving } == true }
     /// How far a background that goes on under the edges of the screen reaches.
     private(set) var wide: CGRect?
-    init(_ name: String, _ values: [Any], _ own: Box, _ n: Node) { (self.name, self.values) = (name, values); super.init(own, n) }
+    init(_ name: String, _ values: [Any], _ own: Box, _ n: Node) { (self.name, self.values, isTurning) = (name, values, turners.contains(name)); super.init(own, n) }
     override func place(_ g: Ground) {
         var g = g
         if name == "opacity" { g.alpha *= CGFloat(max(0, min(1, values[0] as! Double))) } else if name == "hidden" { g.alpha = 0; g.hidden = true }
-        if name == "background" || name == "overlay", values.count > 1, let e = values[1] as? Edge.Set { wide = bled(frame, g, e) }
+        if name == "background" || name == "overlay", values.count > 1, let e = values[1] as? Edge.Set {
+            let r = bled(frame, g, e), d = CGRect(x: r.minX - frame.minX, y: r.minY - frame.minY, width: r.width - frame.width, height: r.height - frame.height)
+            wide = r
+            if let beyond { beyond.put(d) } else if d != .zero { beyond = Reach(d) }
+        }
         if name == "onDrag" { node?.host?.givesSome() }
-        own.put(frame.origin, proposal, g, by: self)
+        own.put(isTurning && (name != "visualEffect" || asTurned != nil) ? onPixels.origin : frame.origin, proposal, g, by: self)
     }
 }
 private let marks: Set<String> = [
-    "matchedTransitionSource", "navigationTransition", "tabRole", "labelled", "toggled", "badged", "glassed", "glassPool", "glassUnion", "opens", "kind", "one", "gauge", "stepper", "choice", "pick", "along", "segment", "menu", "sign", "worth", "well", "sought", "token", "named", "menuPart", "menuTitle", "menuInside",
+    "matchedTransitionSource", "navigationTransition", "tabRole", "tabPlacement", "labelled", "toggled", "badged", "glassed", "glassID", "geometryGroup", "glassPool", "glassUnion", "opens", "kind", "one", "gauge", "stepper", "choice", "pick", "along", "segment", "menu", "sign", "worth", "value", "well", "sought", "token", "named", "menuPart", "menuTitle", "menuInside",
     "speaks", "opacity", "hidden", "border", "cornerRadius", "clipShape", "clipped", "mask", "shadow", "blur", "brightness", "contrast", "saturation", "grayscale", "colorInvert", "luminanceToAlpha", "colorMultiply", "hueRotation", "blendMode", "compositingGroup", "drawingGroup",
-    "scaleEffect", "rotationEffect", "rotation3DEffect", "transformEffect", "projectionEffect", "visualEffect", "scrollTransition", "contentShape", "allowsHitTesting", "contextMenu", "onDrag", "onDrop", "tag", "id", "coordinateSpace", "containerShape",
-    "gesture", "highPriorityGesture", "simultaneousGesture", "onTapGesture", "menuHeld", "onLongPressGesture", "onHover", "onContinuousHover", "hoverEffect", "onKeyPress", "keyboardShortcut", "focusable", "focused", "focusedValue", "focusedSceneValue", "defaultFocus", "focusSection", "focusScope",
+    "scaleEffect", "rotationEffect", "rotation3DEffect", "transformEffect", "projectionEffect", "visualEffect", "scrollTransition", "layoutDirectionBehavior", "contentShape", "allowsHitTesting", "contextMenu", "onDrag", "reorders", "copyable", "cuttable", "pasteDestination", "onDrop", "dragContainer", "dragContainerSelection", "dragConfiguration", "dropConfiguration", "onDragSessionUpdated", "onDropSessionUpdated", "tag", "id", "coordinateSpace", "containerShape",
+    "gesture", "highPriorityGesture", "simultaneousGesture", "onTapGesture", "menuHeld", "onLongPressGesture", "onHover", "onContinuousHover", "hoverEffect", "onPencilDoubleTap", "onPencilSqueeze", "handGestureShortcut", "onKeyPress", "keyboardShortcut", "focusable", "focused", "focusedValue", "focusedSceneValue", "defaultFocus", "focusSection", "focusScope",
     "accessibilityElement", "accessibilityChildren", "accessibilityRepresentation", "accessibilityLabel", "accessibilityHint", "accessibilityValue", "accessibilityIdentifier", "accessibilityInputLabels", "accessibilityHidden", "accessibilityAddTraits", "accessibilityRemoveTraits", "accessibilitySortPriority",
     "accessibilityHeading", "accessibilityAction", "accessibilityActions", "accessibilityAdjustableAction", "accessibilityScrollAction", "accessibilityZoomAction", "accessibilityActivationPoint", "accessibilityFocused", "accessibilityRespondsToUserInteraction", "accessibilityShowsLargeContentViewer",
-    "accessibilityIgnoresInvertColors", "accessibilityTextContentType", "accessibilityLinkedGroup", "accessibilityDirectTouch", "accessibilityCustomContent", "listRowInsets", "listRowBackground", "containerValue", "gridCellColumns", "gridCellAnchor", "gridCellUnsizedAxes", "gridColumnAlignment", "listRowSeparator", "listRowSeparatorTint", "listSectionSeparator", "listSectionSeparatorTint", "swipeActions", "onDelete", "onMove", "deleteDisabled", "moveDisabled", "badge", "tabItem", "help", "scrollTargetLayout", "matchedGeometryEffect", "background", "overlay",
-    "toolbarTitleMenu", "toolbarMinimizationBehavior", "toolbarMinimizationRestoration", "toolbarMinimizationSafeAreaAdjustment", "toolbarRole", "searchPresentationToolbarBehavior", "navigationSubtitle", "toolbarRemoving", "toolbarPart", "smallSeek", "presentationDetents", "presentationDragIndicator", "presentationBackground", "presentationCornerRadius", "presentationCompactAdaptation", "presentationContentInteraction", "presentationBackgroundInteraction", "interactiveDismissDisabled", "navigationTitle", "selectionDisabled", "navigationSplitViewColumnWidth", "leads", "edits", "navigationBarTitleDisplayMode", "navigationBarHidden", "navigationBarBackButtonHidden", "navigationDestination", "toolbar", "searchable", "toolbarItem", "page", "toolbarBackground", "toolbarColorScheme", "statusBarHidden", "persistentSystemOverlays", "preferredColorScheme",
-    "transition", "sensoryFeedback", "flipsForRightToLeftLayoutDirection", "defersSystemGestures", "onOpenURL", "onContinueUserActivity", "userActivity", "handlesExternalEvents", "onHingeChange", "fileImporter", "fileExporter", "scrollIndicatorsFlash",
+    "accessibilityIgnoresInvertColors", "accessibilityTextContentType", "accessibilityLinkedGroup", "accessibilityDirectTouch", "accessibilityCustomContent", "accessibilityLabeledPair", "accessibilityDefaultFocus", "accessibilityDragPoint", "accessibilityDropPoint", "accessibilityScrollStatus", "accessibilityOff", "listRowInsets", "listRowBackground", "containerValue", "gridCellColumns", "gridCellAnchor", "gridCellUnsizedAxes", "gridColumnAlignment", "listRowSeparator", "listRowSeparatorTint", "listSectionSeparator", "listSectionSeparatorTint", "swipeActions", "onDelete", "onMove", "deleteDisabled", "moveDisabled", "badge", "tabItem", "help", "scrollTargetLayout", "matchedGeometryEffect", "background", "overlay",
+    "toolbarTitleMenu", "toolbarMinimizationBehavior", "toolbarMinimizationRestoration", "toolbarMinimizationSafeAreaAdjustment", "toolbarRole", "toolbarTitleAlignment", "spilled", "shown", "searchPresentationToolbarBehavior", "navigationSubtitle", "toolbarRemoving", "toolbarPart", "smallSeek", "presentationDetents", "presentationDragIndicator", "presentationBackground", "presentationCornerRadius", "presentationCompactAdaptation", "presentationContentInteraction", "presentationBackgroundInteraction", "interactiveDismissDisabled", "navigationTitle", "selectionDisabled", "navigationSplitViewColumnWidth", "leads", "edits", "navigationBarTitleDisplayMode", "navigationBarHidden", "navigationBarBackButtonHidden", "navigationDestination", "toolbar", "searchable", "toolbarItem", "page", "toolbarBackground", "toolbarColorScheme", "statusBarHidden", "persistentSystemOverlays", "preferredColorScheme",
+    "transition", "sensoryFeedback", "flipsForRightToLeftLayoutDirection", "defersSystemGestures", "onOpenURL", "onContinueUserActivity", "userActivity", "handlesExternalEvents", "fileImporter", "fileExporter", "scrollIndicatorsFlash",
 ]
 /// Those that a row asleep goes by too, for how long it is.
 private let ofRows: Set<String> = ["listRowInsets", "listRowSeparator", "listRowSeparatorTint", "swipeActions", "onDelete", "onMove", "deleteDisabled", "moveDisabled"]
 /// They say nothing about what is inside: how it moves, what Xcode's canvas calls it.
-private let quiet: Set<String> = ["animation", "transaction", "holding", "geometryGroup", "previewDisplayName", "redacted", "unredacted", "font", "lineLimit", "lineSpacing", "multilineTextAlignment", "minimumScaleFactor", "truncationMode", "dynamicTypeSize", "controlSize", "findNavigator", "findDisabled", "replaceDisabled", "scrollDisabled", "disabled", "onSubmit", "submitScope", "labelsVisibility", "presentationSizing", "inspectorColumnWidth"]
+private let quiet: Set<String> = ["isDetailLink", "focusEffectDisabled", "scrollIndicators", "scrollBounceBehavior", "scrollDismissesKeyboard", "animation", "transaction", "holding", "previewDisplayName", "redacted", "unredacted", "font", "lineLimit", "lineSpacing", "multilineTextAlignment", "minimumScaleFactor", "truncationMode", "dynamicTypeSize", "controlSize", "findNavigator", "findDisabled", "replaceDisabled", "scrollDisabled", "disabled", "onSubmit", "submitScope", "labelsVisibility", "presentationSizing", "inspectorColumnWidth"]
 
 @MainActor func wrap(_ name: String, _ v: [Any], _ b: Box, _ side: [Box], _ n: Node) -> Box {
     func number(_ i: Int) -> CGFloat? { v[i] as? CGFloat }
@@ -310,11 +330,13 @@ private let quiet: Set<String> = ["animation", "transaction", "holding", "geomet
     switch name {
     case "frame": return v.count == 3 ? Fixed(number(0), number(1), v[2] as! Alignment, b, n) : Flexible(.init(least: number(0), ideal: number(1), most: number(2)), .init(least: number(3), ideal: number(4), most: number(5)), v[6] as! Alignment, b, n)
     case "padding": return Padded(insets(), b, n)
+    case "marginGuide": return Guided(v[0] as! Edge.Set, b, n)
     case "safeAreaPadding": return SafePadded(insets(), b, n)
     case "safeAreaInset", "safeAreaBar":
         if let e = v[0] as? VerticalEdge { return Inset(side, e == .top ? .top : .bottom, Alignment(horizontal: v[1] as! HorizontalAlignment, vertical: .center), number(2), b, n, isBar: name == "safeAreaBar") }
         return Inset(side, v[0] as! HorizontalEdge == .leading ? .leading : .trailing, Alignment(horizontal: .center, vertical: v[1] as! VerticalAlignment), number(2), b, n, isBar: name == "safeAreaBar")
-    case "ignoresSafeArea": return Bleeding(v[1] as! Edge.Set, v[0] as! SafeAreaRegions, b, n)
+    case "ignoresSafeArea": return Bleeding(v[1] as! Edge.Set, v[0] as! SafeAreaRegions, v.count > 2 ? v[2] as? Alignment : nil, b, n)
+    case "ofControl": return said { $0.isOfControl = true }
     case "fixedSize": return FixedSize(v[0] as! Bool, v[1] as! Bool, b, n)
     case "aspectRatio": return Aspect(number(0), fill: v[1] as! ContentMode == .fill, b, n)
     case "offset": return Moved(v[0] as! CGSize, b, n)
@@ -466,14 +488,26 @@ final class Measures<T: Equatable>: Doing {
     private var was: T?
     override var measures: Bool { true }
     private weak var box: Box?
+    private var safe = EdgeInsets()
+    private lazy var inTrees_ = super.inTrees
+    override var inTrees: Int { inTrees_ }
     nonisolated init(_ of: @escaping (GeometryProxy) -> T, _ f: @escaping (T, T) -> Void) { (self.of, tell_) = (of, f) }
-    override func began(after old: Doing?) { if let old = old as? Measures<T> { (was, box) = (old.was, old.box) } }
-    override func wrap(_ b: Box, _ n: Node) -> Box { let m = Said(b, n); box = m; return m }
+    override func began(after old: Doing?) { if let old = old as? Measures<T> { (was, box, safe) = (old.was, old.box, old.safe) } }
+    override func wrap(_ b: Box, _ n: Node) -> Box {
+        let m = Said(b, n)
+        m.hears = { [weak self, unowned m] g in self?.safe = g.covered(m.frame, m.env.layoutDirection == .rightToLeft) }
+        box = m
+        return m
+    }
     override func settle(_ h: Host) {
         guard let box, box.canvas != nil else { return }
         // One of a lazy stack that was only measured, and never in sight, says nothing.
         if was == nil, let node, node.ups().contains(where: { ($0 as? any Lazy)?.hides(node) ?? false }) { return }
-        let now = of(GeometryProxy(box))
+        // Nor does one on a page that was never in sight.
+        if was == nil, let page = sequence(first: box as Box, next: \.over).lazy.compactMap({ $0 as? PageBox }).first, !page.isSeen { return }
+        // Where something in what turns or grows is, is told with each picture of that; what only moves is told where it goes.
+        if box.isOnItsWay { h.measures(node!) }
+        let now = of(GeometryProxy(box, safe))
         if let was, was == now { return }
         let old = was ?? now
         was = now
