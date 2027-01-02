@@ -294,7 +294,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
 
 @MainActor @preconcurrency open class UIDatePicker: UIControl {
     @_foreign public nonisolated enum Mode: Int, Sendable { case time, date, dateAndTime, countDownTimer, yearAndMonth }
-    open dynamic var date = Date() { didSet { if !still { isDated = true; show(animated: false) } } }
+    open var date = Date() { didSet { if !still { isDated = true; show(animated: false) } } }
     open var minimumDate: Date? { didSet { if minimumDate != oldValue { month?.show() } } }
     open var maximumDate: Date? { didSet { if maximumDate != oldValue { month?.show() } } }
     open override var isEnabled: Bool { didSet { if isEnabled != oldValue { month?.show(); [day, time].forEach { $0?.setNeedsDisplay() } } } }

@@ -8,7 +8,9 @@ private extension UIButton.ButtonType {
     /// What the system's own are called
     var says: String? { switch self { case .detailDisclosure, .infoLight, .infoDark: "More Info"; case .contactAdd: "add"; case .close: "close"; default: nil } }
 }
-@MainActor @preconcurrency open class UIButton: UIControl {
+@MainActor @preconcurrency open class UIButton: UIControl, Springing {
+    open var isSpringLoaded = false
+    public func spring(at p: CGPoint) -> Sprung? { isSpringLoaded && isEnabled ? Sprung(self) { [weak self] in self?.performPrimaryAction() } : nil }
     @_foreign("UIButtonType") public nonisolated enum ButtonType: Int, Sendable { case custom, system, detailDisclosure, infoLight, infoDark, contactAdd, close = 7; public static let roundedRect = Self.system }
     private var titles: [State: String] = [:], words: [State: NSAttributedString] = [:], images: [State: UIImage] = [:], grounds: [State: UIImage] = [:], colors: [State: UIColor] = [:], shades: [State: UIColor] = [:], sizes: [State: UIImage.SymbolConfiguration] = [:]
     private let plainLabel = UILabel(), plainImage = UIImageView()
@@ -290,7 +292,7 @@ private extension UIButton.ButtonType {
     /// It is as large as it is, whatever it is told.
     open override var frame: CGRect { get { super.frame } set { super.frame = CGRect(origin: newValue.origin, size: Looks.switchSize) } }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
-    open dynamic var isOn = false { didSet { if oldValue != isOn { swing = nil }; setNeedsDisplay() } }
+    open var isOn = false { didSet { if oldValue != isOn { swing = nil }; setNeedsDisplay() } }
     private var swing: Swing?
     open var onTintColor: UIColor? { didSet { setNeedsDisplay() } }
     open var thumbTintColor: UIColor? { didSet { setNeedsDisplay() } }

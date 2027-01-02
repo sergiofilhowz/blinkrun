@@ -5,7 +5,7 @@ import CoreGraphics
 
 @_foreign public nonisolated enum UIBarMetrics: Int, Sendable { case `default`, compact, defaultPrompt = 101, compactPrompt }
 
-@MainActor @preconcurrency open class UISegmentedControl: UIControl {
+@MainActor @preconcurrency open class UISegmentedControl: UIControl, Springing {
     public nonisolated static let noSegment = -1
     private final class One: UIView {
         let words = UILabel(), picture = UIImageView()
@@ -74,7 +74,7 @@ import CoreGraphics
     open func contentOffsetForSegment(at i: Int) -> CGSize { at(i)?.off ?? .zero }
     open func setEnabled(_ on: Bool, forSegmentAt i: Int) { at(i)?.isOn = on; changed() }
     open func isEnabledForSegment(at i: Int) -> Bool { at(i)?.isOn ?? false }
-    open dynamic var selectedSegmentIndex: Int { get { chosen } set { choose(newValue < ones.count && newValue >= 0 ? newValue : Self.noSegment) } }
+    open var selectedSegmentIndex: Int { get { chosen } set { choose(newValue < ones.count && newValue >= 0 ? newValue : Self.noSegment) } }
     open var isMomentary = false { didSet { if isMomentary { chosen = Self.noSegment; changed() } } }
     open var apportionsSegmentWidthsByContent = false { didSet { changed() } }
     open var isSpringLoaded = false
@@ -235,12 +235,15 @@ import CoreGraphics
     }
     open override func endTracking(_ t: UITouch?, with event: UIEvent?) {
         defer { took = nil; carries = false; setNeedsDisplay() }
-        guard let i = took, isTouchInside else { return }
+        if let i = took, isTouchInside { lands(i, event) }
+    }
+    private func lands(_ i: Int, _ event: UIEvent?) {
         if isMomentary { chosen = i; says(i, event); chosen = Self.noSegment; return }
         guard i != chosen else { return }
         choose(i)
         says(i, event)
     }
+    public func spring(at p: CGPoint) -> Sprung? { !isSpringLoaded || !isEnabled ? nil : segment(p).flatMap { i in ones[i].isOn && i != chosen ? Sprung(ones[i]) { [weak self] in self?.lands(i, nil) } : nil } }
     private func says(_ i: Int, _ event: UIEvent?) { if let a = ones[i].action { a.from = self; a.handler(a) }; tell(.valueChanged, event) }
     open override func cancelTracking(with event: UIEvent?) { (took, carries) = (nil, false); if chosen >= 0 { plate.go(CGFloat(chosen)) }; setNeedsDisplay() }
 

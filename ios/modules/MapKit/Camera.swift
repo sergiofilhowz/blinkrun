@@ -13,6 +13,9 @@ public final class MKMapCamera: NSObject, NSCopying, NSSecureCoding, @unchecked 
         self.init(lookingAtCenter: c, fromDistance: hypot(flat, a), pitch: atan2(flat, a) * 180 / .pi, heading: flat < 0.01 ? 0 : (atan2(p.x - q.x, q.y - p.y) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360))
     }
     public convenience init(lookingAt i: MKMapItem, forViewSize s: CGSize, allowPitch: Bool) { self.init(lookingAtCenter: i.placemark.coordinate, fromDistance: 1000, pitch: 0, heading: 0) }
+    public convenience init(lookingAtCenterCoordinate c: CLLocationCoordinate2D, fromDistance d: CLLocationDistance, pitch p: CGFloat, heading h: CLLocationDirection) { self.init(lookingAtCenter: c, fromDistance: d, pitch: p, heading: h) }
+    public convenience init(lookingAtCenterCoordinate c: CLLocationCoordinate2D, fromEyeCoordinate e: CLLocationCoordinate2D, eyeAltitude a: CLLocationDistance) { self.init(lookingAtCenter: c, fromEyeCoordinate: e, eyeAltitude: a) }
+    public convenience init(lookingAtMapItem i: MKMapItem, forViewSize s: CGSize, allowPitch: Bool) { self.init(lookingAt: i, forViewSize: s, allowPitch: allowPitch) }
     public static var supportsSecureCoding: Bool { true }
     public func encode(with c: NSCoder) { for (k, v) in [("latitude", centerCoordinate.latitude), ("longitude", centerCoordinate.longitude), ("distance", centerCoordinateDistance), ("heading", heading), ("pitch", Double(pitch))] { c.encode(v, forKey: k) } }
     public convenience init?(coder c: NSCoder) { self.init(lookingAtCenter: CLLocationCoordinate2D(latitude: c.decodeDouble(forKey: "latitude"), longitude: c.decodeDouble(forKey: "longitude")), fromDistance: c.decodeDouble(forKey: "distance"), pitch: CGFloat(c.decodeDouble(forKey: "pitch")), heading: c.decodeDouble(forKey: "heading")) }
@@ -21,16 +24,22 @@ public final class MKMapCamera: NSObject, NSCopying, NSSecureCoding, @unchecked 
     public override var hash: Int { centerCoordinateDistance.hashValue }
 }
 extension MKMapView {
-    @MainActor @preconcurrency public final class CameraZoomRange: NSObject, NSCopying {
+    @MainActor @preconcurrency public final class CameraZoomRange: NSObject, NSCopying, NSSecureCoding {
         public nonisolated let minCenterCoordinateDistance: CLLocationDistance, maxCenterCoordinateDistance: CLLocationDistance
         public nonisolated init?(minCenterCoordinateDistance a: CLLocationDistance = MKMapCameraZoomDefault, maxCenterCoordinateDistance b: CLLocationDistance = MKMapCameraZoomDefault) { guard a < 0 || b < 0 || a <= b else { return nil }; (minCenterCoordinateDistance, maxCenterCoordinateDistance) = (a, b) }
+        public nonisolated static var supportsSecureCoding: Bool { true }
+        public nonisolated func encode(with c: NSCoder) { c.encode(minCenterCoordinateDistance, forKey: "min"); c.encode(maxCenterCoordinateDistance, forKey: "max") }
+        public nonisolated convenience init?(coder c: NSCoder) { self.init(minCenterCoordinateDistance: c.decodeDouble(forKey: "min"), maxCenterCoordinateDistance: c.decodeDouble(forKey: "max")) }
         public nonisolated func copy(with: NSZone? = nil) -> Any { self }
     }
-    @MainActor @preconcurrency public final class CameraBoundary: NSObject, NSCopying {
+    @MainActor @preconcurrency public final class CameraBoundary: NSObject, NSCopying, NSSecureCoding {
         public nonisolated let mapRect: MKMapRect
         public nonisolated init?(mapRect r: MKMapRect) { guard !r.isEmpty else { return nil }; mapRect = r }
         public nonisolated convenience init?(coordinateRegion r: MKCoordinateRegion) { self.init(mapRect: r.rect) }
         public nonisolated var region: MKCoordinateRegion { MKCoordinateRegion(mapRect) }
+        public nonisolated static var supportsSecureCoding: Bool { true }
+        public nonisolated func encode(with c: NSCoder) { for (k, v) in [("x", mapRect.minX), ("y", mapRect.minY), ("width", mapRect.width), ("height", mapRect.height)] { c.encode(v, forKey: k) } }
+        public nonisolated convenience init?(coder c: NSCoder) { self.init(mapRect: MKMapRect(x: c.decodeDouble(forKey: "x"), y: c.decodeDouble(forKey: "y"), width: c.decodeDouble(forKey: "width"), height: c.decodeDouble(forKey: "height"))) }
         public nonisolated func copy(with: NSZone? = nil) -> Any { self }
     }
 }

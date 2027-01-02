@@ -153,6 +153,9 @@ extension View {
     public nonisolated func multilineTextAlignment(_ a: TextAlignment) -> some View { kept("multilineTextAlignment", a) }
     public nonisolated func minimumScaleFactor(_ k: CGFloat) -> some View { kept("minimumScaleFactor", k) }
     public nonisolated func truncationMode(_ m: Text.TruncationMode) -> some View { kept("truncationMode", m) }
+    public nonisolated func multilineTextAlignment(strategy s: Text.AlignmentStrategy) -> some View { kept("multilineTextAlignmentStrategy", s) }
+    public nonisolated func writingDirection(strategy s: Text.WritingDirectionStrategy) -> some View { kept("writingDirectionStrategy", s) }
+    public nonisolated func textScale(_ s: Text.Scale, isEnabled: Bool = true) -> some View { kept("textScale", s, isEnabled) }
     public nonisolated func allowsTightening(_ on: Bool) -> some View { kept("allowsTightening", on) }
     public nonisolated func textSelection<S: TextSelectability>(_ s: S) -> some View { kept("textSelection", s) }
     public nonisolated func textRenderer<R: TextRenderer>(_ r: R) -> some View { kept("textRenderer", r) }
@@ -171,6 +174,8 @@ extension View {
     public nonisolated func pickerStyle<S: PickerStyle>(_ s: S) -> some View { kept("pickerStyle", s) }
     public nonisolated func datePickerStyle<S: DatePickerStyle>(_ s: S) -> some View { kept("datePickerStyle", s) }
     public nonisolated func textFieldStyle<S: TextFieldStyle>(_ s: S) -> some View { kept("textFieldStyle", s) }
+    public nonisolated func textInputBorderShape(_ s: TextInputBorderShape) -> some View { kept("textInputBorderShape", s) }
+    public nonisolated func textInputFormattingControlVisibility(_ v: Visibility, for p: TextInputFormattingControlPlacement.Set) -> some View { kept("textInputFormattingControlVisibility", v, p) }
     public nonisolated func textEditorStyle(_ s: some TextEditorStyle) -> some View { kept("textEditorStyle", s) }
     public nonisolated func progressViewStyle<S: ProgressViewStyle>(_ s: S) -> some View { kept("progressViewStyle", s) }
     public nonisolated func listStyle<S: ListStyle>(_ s: S) -> some View { kept("listStyle", s) }
@@ -202,6 +207,7 @@ extension View {
     public nonisolated func headerProminence(_ p: Prominence) -> some View { environment(\.headerProminence, p) }
     public nonisolated func listRowSpacing(_ n: CGFloat?) -> some View { kept("listRowSpacing", n as Any) }
     public nonisolated func swipeActions<V: View>(edge: HorizontalEdge = .trailing, allowsFullSwipe: Bool = true, @ViewBuilder content: () -> V) -> some View { kept("swipeActions", edge, allowsFullSwipe, content()) }
+    public nonisolated func swipeActions(edge: HorizontalEdge = .trailing, allowsFullSwipe: Bool = true, @ViewBuilder content: () -> some View, onPresentationChanged: @escaping (Bool) -> Void) -> some View { kept("swipeActions", edge, allowsFullSwipe, content(), onPresentationChanged) }
     public nonisolated func badge(_ n: Int) -> some View { Badged(own: kept("badge", n), badge: n == 0 ? nil : Text("\(n)"), told: "\(n)") }
     public nonisolated func badge(_ t: Text?) -> some View { Badged(own: kept("badge", t as Any), badge: t) }
     public nonisolated func badge(_ k: LocalizedStringKey) -> some View { Badged(own: kept("badge", k), badge: Text(k)) }
@@ -257,14 +263,18 @@ extension View {
     public nonisolated func id<ID: Hashable>(_ i: ID) -> some View { kept("id", i) }
     public nonisolated func onAppear(perform: (() -> Void)? = nil) -> some View { kept("onAppear", Appears(perform, nil)) }
     public nonisolated func onDisappear(perform: (() -> Void)? = nil) -> some View { kept("onDisappear", Appears(nil, perform)) }
-    public nonisolated func task(priority: TaskPriority = .userInitiated, @_inheritActorContext _ f: sending @escaping @isolated(any) () async -> Void) -> some View { kept("task", Working(id: nil, same: { _ in true }) { [f = Handed(f)] in Task.immediate(priority: priority, operation: f.v) }) }
-    public nonisolated func task<T: Equatable>(id: T, priority: TaskPriority = .userInitiated, @_inheritActorContext _ f: sending @escaping @isolated(any) () async -> Void) -> some View { kept("task", Working(id: id, same: { ($0.id as? T) == id }) { [f = Handed(f)] in Task.immediate(priority: priority, operation: f.v) }) }
+    public nonisolated func task(name: String? = nil, priority: TaskPriority = .userInitiated, file: String = #fileID, line: Int = #line, @_inheritActorContext _ f: sending @escaping @isolated(any) () async -> Void) -> some View { kept("task", Working(id: nil, same: { _ in true }) { [f = Handed(f)] in Task.immediate(name: name, priority: priority, operation: f.v) }) }
+    public nonisolated func task(name: String? = nil, executorPreference: any TaskExecutor, priority: TaskPriority = .userInitiated, file: String = #fileID, line: Int = #line, @_inheritActorContext action f: sending @escaping @isolated(any) () async -> Void) -> some View { kept("task", Working(id: nil, same: { _ in true }) { [f = Handed(f)] in Task(name: name, executorPreference: executorPreference, priority: priority, operation: f.v) }) }
+    public nonisolated func task<T: Equatable>(id: T, name: String? = nil, priority: TaskPriority = .userInitiated, file: String = #fileID, line: Int = #line, @_inheritActorContext _ f: sending @escaping @isolated(any) () async -> Void) -> some View { kept("task", Working(id: id, same: { ($0.id as? T) == id }) { [f = Handed(f)] in Task.immediate(name: name, priority: priority, operation: f.v) }) }
+    public nonisolated func task<T: Equatable>(id: T, name: String? = nil, executorPreference: any TaskExecutor, priority: TaskPriority = .userInitiated, file: String = #fileID, line: Int = #line, @_inheritActorContext _ f: sending @escaping @isolated(any) () async -> Void) -> some View { kept("task", Working(id: id, same: { ($0.id as? T) == id }) { [f = Handed(f)] in Task(name: name, executorPreference: executorPreference, priority: priority, operation: f.v) }) }
     public nonisolated func onChange<V: Equatable>(of v: V, initial: Bool = false, _ f: @escaping (V, V) -> Void) -> some View { kept("onChange", Changes(v, first: initial, f)) }
     public nonisolated func onChange<V: Equatable>(of v: V, initial: Bool = false, _ f: @escaping () -> Void) -> some View { kept("onChange", Changes(v, first: initial) { _, _ in f() }) }
     @_disfavoredOverload public nonisolated func onChange<V: Equatable>(of v: V, perform f: @escaping (V) -> Void) -> some View { kept("onChange", Changes(v, first: false) { f($1) }) }
     public nonisolated func onReceive<P: Publisher>(_ p: P, perform: @escaping (P.Output) -> Void) -> some View where P.Failure == Never { kept("onReceive", Hears(p, perform)) }
     public nonisolated func onOpenURL(perform: @escaping (URL) -> Void) -> some View { kept("onOpenURL", perform) }
+    public nonisolated func onOpenURL(prefersInApp: Bool) -> some View { environment(\.openURL, OpenURLAction { .systemAction($0, prefersInApp: prefersInApp) }) }
     public nonisolated func onContinueUserActivity(_ t: String, perform: @escaping (NSUserActivity) -> Void) -> some View { kept("onContinueUserActivity", t, perform) }
+    public nonisolated func userActivity<P>(_ t: String, element: P?, _ f: @escaping (P, NSUserActivity) -> Void) -> some View { kept("userActivity", t, element != nil, { (a: NSUserActivity) in if let element { f(element, a) } }) }
     public nonisolated func userActivity(_ t: String, isActive: Bool = true, _ f: @escaping (NSUserActivity) -> Void) -> some View { kept("userActivity", t, isActive, f) }
     public nonisolated func handlesExternalEvents(preferring: Set<String>, allowing: Set<String>) -> some View { kept("handlesExternalEvents", preferring, allowing) }
 
@@ -286,6 +296,7 @@ extension View {
     public nonisolated func presentationDetents(_ d: Set<PresentationDetent>, selection: Binding<PresentationDetent>) -> some View { kept("presentationDetents", d, selection) }
     public nonisolated func presentationDragIndicator(_ v: Visibility) -> some View { kept("presentationDragIndicator", v) }
     public nonisolated func presentationBackground<S: ShapeStyle>(_ s: S) -> some View { kept("presentationBackground", s) }
+    public nonisolated func presentationBackground<V: View>(alignment: Alignment = .center, @ViewBuilder content: () -> V) -> some View { kept("presentationBackground", AnyView(content()), alignment) }
     public nonisolated func presentationCornerRadius(_ r: CGFloat?) -> some View { kept("presentationCornerRadius", r as Any) }
     public nonisolated func presentationCompactAdaptation(_ a: PresentationAdaptation) -> some View { presentationCompactAdaptation(horizontal: a, vertical: a) }
     public nonisolated func presentationCompactAdaptation(horizontal: PresentationAdaptation, vertical: PresentationAdaptation) -> some View { kept("presentationCompactAdaptation", horizontal, vertical) }
@@ -316,9 +327,9 @@ public struct ToolbarPlacement: Equatable, Sendable { let own: Int; public stati
 public struct ButtonRepeatBehavior: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), enabled = Self(own: 1), disabled = Self(own: 2) }
 public struct ContentShapeKinds: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let interaction = Self(rawValue: 1), dragPreview = Self(rawValue: 2), contextMenuPreview = Self(rawValue: 4), hoverEffect = Self(rawValue: 8), accessibility = Self(rawValue: 16) }
 public enum PopoverAttachmentAnchor { case rect(Anchor<CGRect>.Source), point(UnitPoint) }
-public struct PresentationDetent: Hashable, Sendable { let own: Int, value: CGFloat; public static let medium = Self(own: 0, value: 0), large = Self(own: 1, value: 0); public static func fraction(_ f: CGFloat) -> Self { Self(own: 2, value: f) }; public static func height(_ h: CGFloat) -> Self { Self(own: 3, value: h) } }
+public struct PresentationDetent: Hashable, Sendable { let own: Int, value: CGFloat; var kind: Kind? = nil; public static let medium = Self(own: 0, value: 0), large = Self(own: 1, value: 0); public static func fraction(_ f: CGFloat) -> Self { Self(own: 2, value: f) }; public static func height(_ h: CGFloat) -> Self { Self(own: 3, value: h) } }
 public struct PresentationAdaptation: Sendable { let own: Int; public static let automatic = Self(own: 0), none = Self(own: 1), popover = Self(own: 2), sheet = Self(own: 3), fullScreenCover = Self(own: 4) }
-public struct SensoryFeedback: Equatable, Sendable { let name: String, strength: Double; init(_ n: String, _ s: Double = 1) { (name, strength) = (n, s) }; public enum Flexibility: Sendable { case rigid, solid, soft }; public enum Weight: Sendable { case light, medium, heavy }; public static let success = Self("success"), warning = Self("warning"), error = Self("error"), selection = Self("selection"), increase = Self("increase"), decrease = Self("decrease"), start = Self("start"), stop = Self("stop"), alignment = Self("alignment"), levelChange = Self("levelChange"), impact = Self("impact"); public static func impact(weight: Weight = .medium, intensity: Double = 1) -> Self { Self("impact \(weight)", intensity) }; public static func impact(flexibility: Flexibility, intensity: Double = 1) -> Self { Self("impact \(flexibility)", intensity) } }
+public struct SensoryFeedback: Equatable, Sendable { let name: String, strength: Double; init(_ n: String, _ s: Double = 1) { (name, strength) = (n, s) }; public enum Flexibility: Sendable { case rigid, solid, soft }; public enum Weight: Sendable { case light, medium, heavy }; public static let success = Self("success"), warning = Self("warning"), error = Self("error"), selection = Self("selection"), increase = Self("increase"), decrease = Self("decrease"), start = Self("start"), stop = Self("stop"), alignment = Self("alignment"), levelChange = Self("levelChange"), impact = Self("impact"), pathComplete = Self("pathComplete"); public static func impact(weight: Weight = .medium, intensity: Double = 1) -> Self { Self("impact \(weight)", intensity) }; public static func impact(flexibility: Flexibility, intensity: Double = 1) -> Self { Self("impact \(flexibility)", intensity) } }
 
 /// A view that hears a publisher.
 public struct SubscriptionView<PublisherType: Publisher, Content: View>: View where PublisherType.Failure == Never {

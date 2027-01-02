@@ -366,7 +366,7 @@ import CoreGraphics
     /// What a sheet has under this controller's view, in the place of the system's ground.
     @_spi(Modules) public var sheetGround: UIView? { get { stage?.lining } set { stage?.lining = newValue } }
     /// Who presents it hears of another size, or else who it is in.
-    open dynamic var preferredContentSize = CGSize.zero { didSet {
+    open var preferredContentSize = CGSize.zero { didSet {
         guard preferredContentSize != oldValue else { return }
         if from != nil { (ownHow ?? presentationController)?.preferredContentSizeDidChange(forChildContentContainer: self); stage?.setNeedsLayout() } else { parent?.preferredContentSizeDidChange(forChildContentContainer: self) }
     } }
@@ -415,7 +415,7 @@ import CoreGraphics
     /// A popover has none to show: what it is where there is little room, its own controller tells.
     open var sheetPresentationController: UISheetPresentationController? { toldStyle == .popover ? nil : sheet }
     final lazy var sheet: UISheetPresentationController = UISheetPresentationController(presentedViewController: self, presenting: nil)
-    open dynamic var title: String? { didSet { navigationItem.said = nil; navigationController?.outermost.navigationBar.changed(); tabItem?.title = title } }
+    open var title: String? { didSet { navigationItem.said = nil; navigationController?.outermost.navigationBar.changed(); tabItem?.title = title } }
     private var tabItem: UITabBarItem?
     /// What its tab says. One that has nothing of its own says what the first of its screens does.
     open var tabBarItem: UITabBarItem! {
@@ -425,7 +425,7 @@ import CoreGraphics
     open var hidesBottomBarWhenPushed = false
     open func setToolbarItems(_ all: [UIBarButtonItem]?, animated: Bool) { toolbarItems = all }
     open internal(set) lazy var navigationItem: UINavigationItem = { let i = UINavigationItem(); i.owner = self; return i }()
-    open dynamic var toolbarItems: [UIBarButtonItem]? { didSet { navigationController?.viewIfLoaded?.setNeedsLayout() } }
+    open var toolbarItems: [UIBarButtonItem]? { didSet { navigationController?.viewIfLoaded?.setNeedsLayout() } }
     /// The stack of SwiftUI's that it is in
     @_spi(Modules) public final weak var stack: UINavigationController?
     open var navigationController: UINavigationController? { sequence(first: self) { $0.parent }.lazy.compactMap { $0 as? UINavigationController ?? $0.stack }.first(where: { _ in true }) }
@@ -525,7 +525,7 @@ import CoreGraphics
     /// That of its screen, unless it has one of its own
     /// How much of the bar was folded away when it was last seen
     var folded: CGFloat?
-    open dynamic var title: String? { get { said ?? owner?.title } set { said = newValue; changed() } }
+    open var title: String? { get { said ?? owner?.title } set { said = newValue; changed() } }
     fileprivate var said: String?
     open var titleView: UIView? { didSet { changed() } }
     /// What the button says that leads back to it

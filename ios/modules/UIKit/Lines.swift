@@ -548,12 +548,14 @@ import CoreGraphics
         (lines[0].width, lines[0].full, size.width, wide) = (pen, pen, pen, pen)
     }
     /// The same lines, each put in a width: 0 at its start, 0.5 in the middle, 1 at its end. They were broken for `room`, past whose end no blank is seen.
-    public func aligned(_ width: CGFloat, _ at: CGFloat, room: CGFloat? = nil) -> Self {
-        guard at > 0 else { return self }
+    public func aligned(_ width: CGFloat, _ at: CGFloat, room: CGFloat? = nil) -> Self { at > 0 ? aligned(width, room: room) { _ in at } : self }
+    public func aligned(_ width: CGFloat, room: CGFloat? = nil, at: (Line) -> CGFloat) -> Self {
         var l = self
-        for i in l.lines.indices { let one = l.lines[i]; l.lines[i].x = (width - one.width) * at; if let room, room.isFinite { l.lines[i].full = max(one.width, min(one.full, one.width + (room - one.width) * (1 - at))) } }
+        for i in l.lines.indices { let one = l.lines[i], at = at(one); guard at > 0 else { continue }; l.lines[i].x = (width - one.width) * at; if let room, room.isFinite { l.lines[i].full = max(one.width, min(one.full, one.width + (room - one.width) * (1 - at))) } }
         return l
     }
+    /// Whether a line is of a paragraph that is read from the right.
+    public func isLeftward(_ l: Line) -> Bool { ways.map { $0.level(ofParagraphAt: l.range.lowerBound) & 1 == 1 } ?? false }
     /// Some of its lines, which are all that count, and begin at the top.
     mutating func keep(_ r: Range<Int>) { let from = r.isEmpty ? 0 : lines[r.lowerBound].top; lines = lines[r].map { var l = $0; l.top -= from; return l } }
     /// A text with tables, from parts that were laid out by themselves. `right` is where the last table ends.

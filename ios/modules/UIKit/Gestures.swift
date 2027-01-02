@@ -34,6 +34,8 @@ extension UIGestureRecognizerDelegate {
     @MainActor public override convenience init() { self.init(target: nil, action: nil) }
     open func addTarget(_ target: Any, action: Selector) { told.append(Told(target as AnyObject, action)) }
     open func removeTarget(_ target: Any?, action: Selector?) { told.removeAll { (target == nil || $0.target === target as AnyObject?) && (action == nil || $0.action == action) } }
+    /// Who watches its state hears of it before those that it tells.
+    open override class func automaticallyNotifiesObservers(forKey key: String) -> Bool { key != "state" && super.automaticallyNotifiesObservers(forKey: key) }
     /// Ended and failed ones go back to the beginning once the ones they told are done.
     open var state = State.possible {
         didSet {
@@ -104,7 +106,7 @@ extension UIGestureRecognizerDelegate {
         for g in all where g.state != .failed && g.state != .possible { g.tells() }
     }
     open weak var delegate: (any UIGestureRecognizerDelegate)?
-    open dynamic var isEnabled = true { didSet { if !isEnabled, [.began, .changed].contains(state) { state = .cancelled; reset() } } }
+    open var isEnabled = true { didSet { if !isEnabled, [.began, .changed].contains(state) { state = .cancelled; reset() } } }
     open var view: UIView? { on }
     open var cancelsTouchesInView = true, delaysTouchesBegan = false, delaysTouchesEnded = true, requiresExclusiveTouchType = true, name: String?
     open var allowedTouchTypes: [NSNumber] = [0, 1, 2, 3], allowedPressTypes: [NSNumber] = []

@@ -77,7 +77,8 @@ import CoreGraphics
 @MainActor @preconcurrency public protocol UITabBarDelegate: NSObjectProtocol { func tabBar(_ b: UITabBar, didSelect i: UITabBarItem) }
 extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITabBarItem) {} }
 
-@MainActor @preconcurrency open class UITabBar: UIView {
+@MainActor @preconcurrency open class UITabBar: UIView, Springing {
+    open var isSpringLoaded = false
     @_foreign public nonisolated enum ItemPositioning: Int, Sendable { case automatic, fill, centered }
     private final class One: UIView {
         let item: UITabBarItem
@@ -111,7 +112,7 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
         setNeedsLayout()
         setNeedsDisplay()
     }
-    open dynamic weak var selectedItem: UITabBarItem? { didSet { if oldValue !== selectedItem { goes(); ones.forEach { $0.setNeedsDisplay() }; setNeedsDisplay() } } }
+    open weak var selectedItem: UITabBarItem? { didSet { if oldValue !== selectedItem { goes(); ones.forEach { $0.setNeedsDisplay() }; setNeedsDisplay() } } }
     open func beginCustomizingItems(_ i: [UITabBarItem]) { unready("tabs that somebody puts in another order") }
     open var isCustomizing: Bool { false }
     open var barTintColor: UIColor? { didSet { setNeedsDisplay() } }
@@ -183,6 +184,7 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
     open override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { held = nil }
     /// For the controller that it belongs to, which has a say in it
     var asks: ((UITabBarItem) -> Bool)?
+    public func spring(at p: CGPoint) -> Sprung? { one(p).flatMap { k in let i = ones[k].item; return i.isEnabled && (isSpringLoaded || i.isSpringLoaded) ? Sprung(i) { [weak self] in self?.pressed(i) } : nil } }
     func pressed(_ i: UITabBarItem) { if asks?(i) ?? true { selectedItem = i; delegate?.tabBar(self, didSelect: i) } }
     /// What is under it gets the fingers that miss its glass.
     open override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { super.hitTest(p, with: event).flatMap { $0 === self && !plate.contains(p) ? nil : $0 } }
@@ -264,7 +266,7 @@ extension UITabBarControllerDelegate {
         shown = all + own.filter { t in !all.contains { $0 === t } }
     }
 
-    open dynamic var viewControllers: [UIViewController]? { get { all } set { setViewControllers(newValue, animated: false) } }
+    open var viewControllers: [UIViewController]? { get { all } set { setViewControllers(newValue, animated: false) } }
     open func setViewControllers(_ c: [UIViewController]?, animated: Bool) {
         let was = selectedViewController
         if overMore != nil { more.viewControllers = Array(more.viewControllers.prefix(1)) }
@@ -299,7 +301,7 @@ extension UITabBarControllerDelegate {
     }
     func again() { dress() }
     open func tab(forIdentifier n: String) -> UITab? { own.lazy.compactMap { $0.named(n) }.first }
-    open dynamic var selectedTab: UITab? {
+    open var selectedTab: UITab? {
         get { shown.indices.contains(selectedIndex) ? shown[selectedIndex].leaf : nil }
         set {
             guard let new = newValue, new !== selectedTab, let top = sequence(first: new, next: { $0.parent }).first(where: { t in shown.contains { $0 === t } }), let i = shown.firstIndex(where: { $0 === top }) else { return }
@@ -337,7 +339,7 @@ extension UITabBarControllerDelegate {
     private var inMore = false
     /// The one that lies over their list
     private var overMore: UIViewController? { more.viewControllers.count > 1 ? more.viewControllers[1] : nil }
-    open dynamic var selectedIndex: Int {
+    open var selectedIndex: Int {
         get { inMore ? overMore.flatMap { c in (most..<count).first { controller($0) === c } } ?? NSNotFound : now }
         set {
             guard newValue >= 0, newValue < count + left, newValue != selectedIndex else { return }
@@ -350,7 +352,7 @@ extension UITabBarControllerDelegate {
         }
     }
     fileprivate func comesBack(to c: UIViewController) { guard let i = (0..<count).first(where: { controller($0) === c }) else { return }; (inMore, now) = (i >= most, i < most ? i : now); tabBar.selectedItem = inMore ? moreItem : item(now) }
-    open dynamic var selectedViewController: UIViewController? {
+    open var selectedViewController: UIViewController? {
         get { inMore ? overMore ?? more : count + left == 0 ? seat?.shown : controller(now) }
         set { if newValue === more, count > 5 { inMore = true; shows() } else if let i = (0..<count).first(where: { controller($0) === newValue }) { selectedIndex = i } }
     }

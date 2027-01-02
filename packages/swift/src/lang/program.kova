@@ -560,9 +560,6 @@ pub struct Program {
     through: Map<u32, u32>,
     // And back: of which variable it is
     through_of: Map<u32, u32>,
-    // Of a variable that is read and written by functions and has a `didSet` all the same: the one
-    // that is it without that
-    pub unwatched: Map<u32, u32>,
     // Each `@Entry var` whose key is still to be made
     entries: List<u32>,
     // The protocols that are `@dynamicMemberLookup`
@@ -770,7 +767,6 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         firsts: Map<u32, u32>.new(),
         through: Map<u32, u32>.new(),
         through_of: Map<u32, u32>.new(),
-        unwatched: Map<u32, u32>.new(),
         entries: List<u32>.new(),
         dynamic: List<u32>.new(),
         declared: Map<u32, u32>.new(),

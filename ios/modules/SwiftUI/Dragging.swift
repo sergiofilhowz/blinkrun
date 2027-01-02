@@ -27,9 +27,9 @@ struct Offer {
     let gives: @MainActor () -> Gift?, preview: (any View)?
     /// The container that it is of, if that has a name
     var space: Namespace.ID?
-    /// Only where a `reorderContainer` is around it
-    var reorders = false
-    @MainActor static func has(_ b: Box) -> Offer? { guard let m = b as? Marked, m.name == "onDrag", m.env.isEnabled, let o = m.values[0] as? Offer, !o.reorders || m.env.told("reorders") == true else { return nil }; return o }
+    /// Which of the collections of a `reorderContainer` it is of: only where there is one it is taken up.
+    var collection: AnyHashable?
+    @MainActor static func has(_ b: Box) -> Offer? { guard let m = b as? Marked, m.name == "onDrag", m.env.isEnabled else { return nil }; return m.values[0] as? Offer }
 }
 extension View {
     public nonisolated func draggable<T: Transferable>(_ v: @autoclosure @escaping () -> T) -> some View { gives { let v = v(); return Gift(items: [carried(v)], ids: own(v)) } }
@@ -80,24 +80,39 @@ final class Loading<T: Transferable>: @unchecked Sendable {
     /// Of a list, that it is in.
     var row: RowBox? { sequence(first: box as Box, next: \.over).lazy.compactMap { $0 as? RowBox }.first { _ in true } }
 }
-extension HostView: DropPlaces {
+extension HostView: DropPlaces, Springing {
     /// All the modifiers around what is under a point, from the inside out, through what scrolls.
     fileprivate func reached(_ p: CGPoint) -> [Reached] {
         var all: [[Reached]] = [], on: (top: Box, view: UIView)? = (host.shown, self)
         while let (top, view) = on {
             on = nil
             let p = convert(p, to: view)
-            guard let b = top.hit(p) else { break }
-            all.append(sequence(first: b, next: \.over).compactMap { one in (one as? Marked).flatMap { $0.canvas === b.canvas ? Reached(box: $0, at: $0.brought(p)) : nil } })
+            guard let b = top.hit(p) ?? ((view as? HostingScrollView)?.node as? ListNode)?.rows.first(where: { $0.frame.contains(p) && $0.carries != nil }) else { break }
+            func found(_ m: Marked) -> Reached? { m.canvas === b.canvas ? Reached(box: m, at: m.brought(p)) : nil }
+            let up = sequence(first: b, next: \.over).compactMap { ($0 as? Marked).flatMap(found) }
+            // A row that may go to another place is taken up wherever the finger is on it.
+            let whole = up.contains { $0.box.name == "onDrag" } ? nil : sequence(first: b, next: \.over).lazy.compactMap { $0 as? RowBox }.first { _ in true }?.carries
+            all.append((whole.flatMap(found).map { [$0] } ?? []) + up)
             if let inner = ((b as? ScrollNode.ScrollBox)?.node as? ScrollNode)?.scroll as? HostingScrollView, let t = inner.top { on = (t, inner) }
         }
         return all.reversed().flatMap { $0 }
     }
     /// A whole row of a list takes nothing, as on Apple's.
-    func dropPlaces(at p: CGPoint) -> [any DropPlace] { reached(p).compactMap { $0.box.name == "onDrop" && $0.box.env.isEnabled && $0.box.values.dropFirst(2).first as? Bool != false && $0.row?.wears($0.box) != true ? Taker($0) : nil } }
+    func dropPlaces(at p: CGPoint) -> [any DropPlace] { reached(p).compactMap { if $0.box.name == "reorders", let r = Reorder.now, r.isIn($0.box.node) { return ReorderPlace($0.box.node!, r) }; return $0.box.name == "onDrop" && $0.box.env.isEnabled && $0.box.values.dropFirst(2).first as? Bool != false && $0.row?.wears($0.box) != true ? Taker($0) : nil } }
+    /// What can be pressed there, if it opens for who carries something
+    func spring(at p: CGPoint) -> Sprung? {
+        var on: (top: Box, view: UIView)? = (host.shown, self), found: Sprung?
+        while let (top, view) = on {
+            on = nil
+            guard let b = top.hit(convert(p, to: view)) else { break }
+            if let one = sequence(first: b, next: \.over).lazy.compactMap({ $0 as? PressBox }).first(where: { _ in true }), let n = one.pressed { found = n.isOff || one.env.springLoadingBehavior != .enabled ? nil : Sprung(n) { [weak n] in n?.fire() } }
+            if let inner = ((b as? ScrollNode.ScrollBox)?.node as? ScrollNode)?.scroll as? HostingScrollView, let t = inner.top { on = (t, inner) }
+        }
+        return found
+    }
     fileprivate func given(at p: CGPoint) -> Dragging? {
         let all = reached(p)
-        guard let i = all.firstIndex(where: { $0.box.name == "onDrag" }), let g = Offer.has(all[i].box), let canvas = all[i].box.canvas, let gift = g.all(Array(all[i...])) else { return nil }
+        guard let i = all.firstIndex(where: { one in one.box.name == "onDrag" && (one.box.values[0] as? Offer)?.collection.map { Reorder.home(all, $0) != nil } != false }), let g = Offer.has(all[i].box), let canvas = all[i].box.canvas, let gift = g.all(Array(all[i...])) else { return nil }
         let one = all[i]
         let d = Dragging(from: self), env = one.box.env, row = one.row, whole = row?.wears(one.box) == true ? row : nil
         d.items = gift.items.map { UIDragItem(itemProvider: $0) }
@@ -137,7 +152,8 @@ extension HostView: DropPlaces {
             }
         }
         Offer.watched(d, gift.ids, Array(all[i...]))
-        if let m = all.first(where: { $0.box.name == "contextMenu" && $0.box.env.isEnabled })?.box ?? row?.menu { d.menu = m.menuOpens(row) }
+        if let c = g.collection, let (k, says) = Reorder.home(all, c), let home = all[k].box.node { (d.localContext as? Luggage)?.reorders(d, Reorder(gift.ids, home, says)) }
+        if let m = all.first(where: { $0.box.name == "contextMenu" && $0.box.env.isEnabled })?.box ?? row?.menu { d.menu = m.menuOpens(row) } else if let row, let open = (row.node as? ListNode)?.menuOpens(row) { d.menu = open }
         return d
     }
     /// A view of the app's that isn't on the screen.
@@ -166,6 +182,8 @@ private final class Taker: DropPlace {
     var placeID: ObjectIdentifier { ObjectIdentifier(node) }
     private var types: [UTType] { on.now.values[0] as! [UTType] }
     private var delegate: any DropDelegate { on.now.values[1] as! any DropDelegate }
+    /// Something else comes upon those that may be reordered: where it is then is said with what is let go.
+    private func comes(_ d: Dragging) { Reorder.comes(d, on.box.node) }
     private func info(_ d: Dragging) -> DropInfo { DropInfo(location: on.place(d), drag: d) }
     /// What the views around it say of its drops, or hear of them
     private func around(_ name: String) -> [Reached] { sequence(first: on.now as Box, next: \.over).compactMap { b in (b as? Marked).flatMap { $0.name == name ? Reached(box: $0, at: .zero) : nil } } }
@@ -174,6 +192,7 @@ private final class Taker: DropPlace {
     func takes(_ d: Dragging) -> Bool { let i = info(d); return i.hasItemsConforming(to: types) && delegate.validateDrop(info: i) }
     func entered(_ d: Dragging) { delegate.dropEntered(info: info(d)); say(.entering, d) }
     func goes(_ d: Dragging) -> UIDropOperation {
+        comes(d)
         say(.active, d)
         let own = delegate.dropUpdated(info: info(d))?.operation
         return (around("dropConfiguration").first.flatMap { one in (one.box.values[0] as? (DropSession) -> DropConfiguration)?(d.session(.active, at: one.place(d))).operation } ?? own ?? .copy).kit

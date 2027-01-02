@@ -10,11 +10,11 @@ import CoreGraphics
     /// It is as large as it is, whatever it is told.
     open override var frame: CGRect { get { super.frame } set { super.frame = CGRect(origin: newValue.origin, size: Looks.stepperSize) } }
     private var now = 0.0, least = 0.0, most = 100.0
-    open dynamic var value: Double { get { now } set { set(newValue) } }
+    open var value: Double { get { now } set { set(newValue) } }
     private func set(_ v: Double) { let v = max(least, min(most, v)); if v != now { now = v; setNeedsDisplay() } }
     /// One edge takes the other along.
-    open dynamic var minimumValue: Double { get { least } set { least = newValue; most = max(most, newValue); set(now); setNeedsDisplay() } }
-    open dynamic var maximumValue: Double { get { most } set { most = newValue; least = min(least, newValue); set(now); setNeedsDisplay() } }
+    open var minimumValue: Double { get { least } set { least = newValue; most = max(most, newValue); set(now); setNeedsDisplay() } }
+    open var maximumValue: Double { get { most } set { most = newValue; least = min(least, newValue); set(now); setNeedsDisplay() } }
     open var stepValue = 1.0, isContinuous = true, autorepeat = true
     open var wraps = false { didSet { setNeedsDisplay() } }
     private var less: Bool { wraps || now > least }
@@ -91,7 +91,7 @@ import CoreGraphics
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     open var progressViewStyle = Style.default { didSet { if progressViewStyle != oldValue { let f = frame; frame = f; invalidateIntrinsicContentSize(); setNeedsDisplay() } } }
     private var part_: Float = 0, chase = Chase(0, 16)
-    open dynamic var progress: Float { get { part_ } set { setProgress(newValue, animated: false) } }
+    open var progress: Float { get { part_ } set { setProgress(newValue, animated: false) } }
     open func setProgress(_ p: Float, animated: Bool) {
         part_ = max(0, min(1, p))
         if animated, window != nil, UIView.areAnimationsEnabled { chase.go(CGFloat(part_)) } else { chase.put(CGFloat(part_)) }
@@ -133,7 +133,7 @@ import CoreGraphics
     public override init(frame: CGRect) { super.init(frame: frame) }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
     open var title: String?, supportsAlpha = true
-    open dynamic var selectedColor: UIColor? { didSet { setNeedsDisplay() } }
+    open var selectedColor: UIColor? { didSet { setNeedsDisplay() } }
     open override var intrinsicContentSize: CGSize { CGSize(width: 28, height: 28) }
     open override func sizeThatFits(_ s: CGSize) -> CGSize { intrinsicContentSize }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { Looks.well(into: list, in: bounds, selectedColor.map { Looks.ink($0, traitCollection) }) }
@@ -151,7 +151,7 @@ import CoreGraphics
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (String(system: "Color"), selectedColor?.accessibilityName, .button) }
 }
 
-/// The dots of pages. A tap on one side of the one that shows goes a page that way.
+/// The dots of pages. A tap beside the one that is on goes a page that way.
 @MainActor @preconcurrency open class UIPageControl: UIControl {
     @_foreign public nonisolated enum InteractionState: Int, Sendable { case none, discrete, continuous }
     @_foreign public nonisolated enum BackgroundStyle: Int, Sendable { case automatic, prominent, minimal }
@@ -159,15 +159,19 @@ import CoreGraphics
     public override init(frame: CGRect) { super.init(frame: frame) }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     private var many = 0, now = 0, first = 0, own: [Int: UIImage] = [:], ownNow: [Int: UIImage] = [:]
-    open dynamic var numberOfPages: Int { get { many } set { many = max(0, newValue); now = max(0, min(many - 1, now)); hides(); invalidateIntrinsicContentSize(); setNeedsDisplay() } }
-    open dynamic var currentPage: Int { get { now } set { let old = now; now = max(0, min(many - 1, newValue)); setNeedsDisplay(); if now != old { progress?.turned(to: now) } } }
+    open var numberOfPages: Int { get { many } set { many = max(0, newValue); now = max(0, min(many - 1, now)); hides(); invalidateIntrinsicContentSize(); setNeedsDisplay() } }
+    open var currentPage: Int { get { now } set { let old = now; now = max(0, min(many - 1, newValue)); setNeedsDisplay(); if now != old { progress?.turned(to: now) } } }
     open var hidesForSinglePage = false { didSet { hides() } }
-    private func hides() { let h = hidesForSinglePage && many < 2; if h || oldHides { isHidden = h }; oldHides = h; setNeedsDisplay() }
+    private func hides() { let h = hidesForSinglePage && many < 2 && !isOfPages; if h || oldHides { isHidden = h }; oldHides = h; setNeedsDisplay() }
+    /// That of SwiftUI's pages: one that shows nothing is still there for a test, and pictures of several sizes all take the room of the widest.
+    @_spi(Modules) public var isOfPages = false
     private var oldHides = false
     open var pageIndicatorTintColor: UIColor? { didSet { setNeedsDisplay() } }
     open var currentPageIndicatorTintColor: UIColor? { didSet { setNeedsDisplay() } }
     open var allowsContinuousInteraction = true
-    open var backgroundStyle = BackgroundStyle.automatic { didSet { setNeedsDisplay() } }
+    open var backgroundStyle = BackgroundStyle.automatic { didSet { if backgroundStyle != oldValue { invalidateIntrinsicContentSize(); setNeedsDisplay() } } }
+    /// What is kept free at its ends and its sides, where a ground may be.
+    private var rims: (ends: CGFloat, sides: CGFloat) { backgroundStyle == .minimal ? (-8, 0) : (20, 16) }
     open private(set) var interactionState = InteractionState.none { didSet { if oldValue != interactionState { setNeedsDisplay() } } }
     open var direction = Direction.natural { didSet { invalidateIntrinsicContentSize(); setNeedsDisplay() } }
     open var preferredIndicatorImage: UIImage? { didSet { setNeedsDisplay() } }
@@ -193,7 +197,7 @@ import CoreGraphics
     func advances(to p: Int) { currentPage = p; tell(.valueChanged, nil) }
     open func size(forNumberOfPages n: Int) -> CGSize {
         guard n > 0 else { return .zero }
-        let all = rooms(0..<n), long = all.reduce(0) { $0 + (stands ? $1.height : $1.width) + 8 } + 20 + longer, thick = all.reduce(0) { max($0, stands ? $1.width : $1.height) } + 16
+        let all = rooms(0..<n), long = all.reduce(0) { $0 + (stands ? $1.height : $1.width) + 8 } + rims.ends + longer, thick = all.reduce(0) { max($0, stands ? $1.width : $1.height) } + rims.sides
         return stands ? CGSize(width: thick, height: long) : CGSize(width: long, height: thick)
     }
     /// With more than eight it isn't any longer.
@@ -205,8 +209,8 @@ import CoreGraphics
 
     /// How many are seen, ten at most. The one that is on keeps two beside it on each side, as long as there are more.
     private func window() -> Int {
-        let all = rooms(0..<many).map { stands ? $0.height : $0.width }, there = (stands ? bounds.height : bounds.width) - 20 - longer, widest = all.max() ?? 0
-        let n = min(many, 10, all.reduce(0) { $0 + $1 + 8 } < there + 0.1 ? many : max(1, Int(there / (widest + 8) + 0.01)))
+        let all = rooms(0..<many).map { stands ? $0.height : $0.width }, there = (stands ? bounds.height : bounds.width) - rims.ends - longer, widest = all.max() ?? 0
+        let n = isOfPages && many < 10 ? max(1, Int(all.reduce(0) { $0 + $1 + 8 } / (widest + 8) + 0.01)) : min(many, 10, all.reduce(0) { $0 + $1 + 8 } < there + 0.1 ? many : max(1, Int(there / (widest + 8) + 0.01)))
         first = max(0, min(many - n, n > 4 ? min(max(first, now - (n - 3)), now - 2) : now - n / 2))
         return n
     }
@@ -215,19 +219,30 @@ import CoreGraphics
         // Where only a few are seen the last is not that small, and between two there is no room for it.
         return n < 3 ? 1 : n < 6 ? d == 0 ? 0.617 : 1 : d == 0 ? 0.446 : d == 1 ? 0.759 : 1
     }
+    /// Where each of those that are seen is, from the left or the top, and how large what stands for it is
+    private func spots(_ n: Int, _ scale: CGFloat) -> [(i: Int, size: CGSize, room: CGRect)] {
+        func px(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
+        let all = rooms(first..<first + n), long = all.reduce(0) { $0 + (stands ? $1.height : $1.width) + 8 } - 8 + longer
+        var at = px((stands ? bounds.midY : bounds.midX) - long / 2)
+        return (0..<n).map { k in
+            let i = turned ? n - 1 - k : k, s = all[i], room = (stands ? s.height : s.width) + (first + i == now ? longer : 0)
+            defer { at += room + 8 }
+            return (i, s, stands ? CGRect(x: px(bounds.midX - s.width / 2), y: at, width: s.width, height: room) : CGRect(x: at, y: px(bounds.midY - s.height / 2), width: room, height: s.height))
+        }
+    }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard many > (hidesForSinglePage ? 1 : 0) else { return }
-        let t = traitCollection, n = window(), pages = first..<first + n, plate = backgroundStyle == .prominent || backgroundStyle == .automatic && interactionState == .continuous
+        let t = traitCollection, n = window(), plate = backgroundStyle == .prominent || backgroundStyle == .automatic && interactionState == .continuous
         // White ones can't be seen on a light ground of their own.
-        let on = Looks.ink(currentPageIndicatorTintColor ?? .white, t), off = pageIndicatorTintColor.map { Looks.ink($0, t) } ?? (plate && t.userInterfaceStyle != .dark ? CGColor(gray: 0, alpha: 0.25) : CGColor(gray: 1, alpha: 0.45))
-        if plate { list.backdrop(Looks.material(1, dark: t.userInterfaceStyle == .dark), in: Looks.capsule(bounds)) }
+        let on = Looks.ink(currentPageIndicatorTintColor ?? .white, t), off = pageIndicatorTintColor.map { Looks.ink($0, t) } ?? (plate ? CGColor(gray: t.userInterfaceStyle == .dark ? 1 : 0, alpha: 0.25) : CGColor(gray: 1, alpha: 0.45))
         func px(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
-        let all = rooms(pages), long = all.reduce(0) { $0 + (stands ? $1.height : $1.width) + 8 } - 8 + longer, across = stands ? bounds.midX : bounds.midY
-        var at = px((stands ? bounds.midY : bounds.midX) - long / 2)
-        for k in 0..<n {
-            let i = turned ? n - 1 - k : k, page = first + i, s = all[i], isNow = page == now, room = (stands ? s.height : s.width) + (isNow ? longer : 0), ink = isNow ? on : off, part = part(i, n)
-            let r = stands ? CGRect(x: px(across - s.width / 2), y: at, width: s.width, height: room) : CGRect(x: at, y: px(across - s.height / 2), width: room, height: s.height)
-            at += room + 8
+        let spots = spots(n, scale)
+        if plate, let first = spots.first?.room, let last = spots.last?.room {
+            let all = spots.reduce(first.union(last)) { $0.union($1.room) }, r = all.insetBy(dx: -(stands ? rims.sides / 2 : rims.ends / 2 + 4), dy: -(stands ? rims.ends / 2 + 4 : rims.sides / 2))
+            list.backdrop(Looks.material(1, dark: t.userInterfaceStyle == .dark), in: Looks.capsule(CGRect(x: px(r.minX), y: px(r.minY), width: px(r.width), height: px(r.height))))
+        }
+        for (i, s, r) in spots {
+            let page = first + i, isNow = page == now, ink = isNow ? on : off, part = part(i, n)
             if let m = picture(page) {
                 // Of a picture only the shape is seen, in the colour of a dot.
                 let w = s.width * part, h = s.height * part
@@ -254,7 +269,11 @@ import CoreGraphics
         return true
     }
     open override func endTracking(_ t: UITouch?, with event: UIEvent?) {
-        if interactionState == .discrete, isTouchInside, let p = t?.location(in: self) { go(now + ((along(p) > (stands ? bounds.midY : bounds.midX)) != turned ? 1 : -1)) }
+        if interactionState == .discrete, isTouchInside, let p = t?.location(in: self), let here = spots(window(), traitCollection.displayScale).first(where: { first + $0.i == now })?.room {
+            // Beside the one that is on, on one side or the other; on that itself it does nothing.
+            let p = along(p), (least, most) = stands ? (here.minY, here.maxY) : (here.minX, here.maxX)
+            if p < least || p > most { go(now + ((p > most) != turned ? 1 : -1)) }
+        }
         interactionState = .none
     }
     open override func cancelTracking(with event: UIEvent?) { interactionState = .none }

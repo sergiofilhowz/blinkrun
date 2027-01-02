@@ -24,6 +24,7 @@ public func CATransform3DMakeScale(_ x: CGFloat, _ y: CGFloat, _ z: CGFloat) -> 
 public func CATransform3DMakeAffineTransform(_ t: CGAffineTransform) -> CATransform3D { CATransform3D(t) }
 public func CATransform3DGetAffineTransform(_ t: CATransform3D) -> CGAffineTransform { t.flat }
 public func CATransform3DIsIdentity(_ t: CATransform3D) -> Bool { t == CATransform3DIdentity }
+extension CATransform3D: _Structure {}
 extension NSValue {
     public convenience init(caTransform3D t: CATransform3D) { self.init(holding: t) }
     public var caTransform3DValue: CATransform3D { held as? CATransform3D ?? CATransform3DIdentity }
@@ -190,11 +191,10 @@ extension CALayerDelegate {
         didSet {
             guard bounds != oldValue, !Self.isQuiet else { return }
             turned("bounds", oldValue)
-            changed(\CALayer.bounds, from: oldValue, to: bounds)
             if bounds.size != oldValue.size { setNeedsLayout(); if needsDisplayOnBoundsChange { setNeedsDisplay() } }
         }
     }
-    open var position = CGPoint.zero { didSet { if position != oldValue, !Self.isQuiet { turned("position", oldValue); changed(\CALayer.position, from: oldValue, to: position) } } }
+    open var position = CGPoint.zero { didSet { if position != oldValue, !Self.isQuiet { turned("position", oldValue) } } }
     open var zPosition: CGFloat = 0 { didSet { if zPosition != oldValue { turned("zPosition", oldValue) } } }
     open var anchorPoint = CGPoint(x: 0.5, y: 0.5) { didSet { if anchorPoint != oldValue { turned("anchorPoint", oldValue) } } }
     open var transform = CATransform3DIdentity { didSet { if transform != oldValue { turned("transform", oldValue) } } }
@@ -221,11 +221,17 @@ extension CALayerDelegate {
         }
         set {
             let old = frame
-            if transform.flat.isIdentity { bounds.size = newValue.size } else { bounds.size = CGRect(origin: .zero, size: newValue.size).applying(CGAffineTransform(a: transform.m11, b: transform.m12, c: transform.m21, d: transform.m22, tx: 0, ty: 0).inverted()).size }
-            position = CGPoint(x: newValue.minX + anchorPoint.x * newValue.width, y: newValue.minY + anchorPoint.y * newValue.height)
+            lies(at: newValue)
             changed(\CALayer.frame, from: old, to: newValue)
         }
     }
+    /// The same without telling who watches its frame, as a view does it.
+    @_spi(Modules) public final func lies(at newValue: CGRect) {
+        position = CGPoint(x: newValue.minX + anchorPoint.x * newValue.width, y: newValue.minY + anchorPoint.y * newValue.height)
+        if transform.flat.isIdentity { bounds.size = newValue.size } else { bounds.size = CGRect(origin: .zero, size: newValue.size).applying(CGAffineTransform(a: transform.m11, b: transform.m12, c: transform.m21, d: transform.m22, tx: 0, ty: 0).inverted()).size }
+    }
+    /// Who watches what moves hears of it where it is another one, and of its frame when that is set.
+    open override class func automaticallyNotifiesObservers(forKey key: String) -> Bool { false }
     private var toRoot: CGAffineTransform { sequence(first: self) { $0.superlayer }.reduce(.identity) { $0.concatenating($1.toSuper) } }
     open func convert(_ p: CGPoint, from other: CALayer?) -> CGPoint { p.applying((other?.toRoot ?? .identity).concatenating(toRoot.inverted())) }
     open func convert(_ p: CGPoint, to other: CALayer?) -> CGPoint { p.applying(toRoot.concatenating((other?.toRoot ?? .identity).inverted())) }
@@ -580,6 +586,7 @@ extension CALayerDelegate {
     var movesAlone: Set<String> { ["position", "bounds", "opacity", "transform", "sublayerTransform", "backgroundColor", "cornerRadius", "contents", "contentsRect", "shadowOpacity", "shadowRadius", "shadowOffset", "shadowColor", "borderWidth", "borderColor", "zPosition", "anchorPoint"] }
     /// A value has become another: it gets there along the action for it, if there is one.
     final func turned(_ key: String, _ old: Any?) {
+        if !Self.isQuiet { _tells(self, key, from: old as Any) }
         if tells { Frame.changed.append { [self] in let new = shown(key); show(old, key); return { self.show(new, key) } } }
         // A view's own way of coming and going is another one.
         if key == "hidden", delegate != nil { return }

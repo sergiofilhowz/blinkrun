@@ -75,7 +75,7 @@ final class KeptNode<Content: View>: Node {
         isLent = true
     }
     override func take(_ v: Any, _ env: EnvironmentValues) {
-        let v = v as! Kept<Content>, old = doing
+        let v = v as? Kept<Content> ?? (v as! ModifiedContent<Content, AccessibilityAttachmentModifier>).kept, old = doing
         let first = name.isEmpty, same = name == v.name && alikeAll(values, v.values)
         if name == "id", !same, let was = kid { lose(was, UUID()); kid = nil }
         if !same || self.env.stamp != env.stamp, !first, name == v.name, isStirred, onTheWay.contains(name) { for (i, new) in v.values.enumerated() where i < values.count { set(i, from: values[i], self.env, to: new, env) } }
@@ -215,13 +215,13 @@ extension EnvironmentValues {
     }
 }
 private let inherited: Set<String> = [
-    "contentTransition", "fontWeight", "fontDesign", "fontWidth", "italic", "monospaced", "monospacedDigit", "underline", "strikethrough", "kerning", "tracking", "baselineOffset", "textCase", "lineHeight", "allowsTightening", "textSelection", "typesettingLanguage", "textRenderer",
-    "foregroundStyle", "foregroundColor", "tint", "backgroundStyle", "buttonStyle", "arrangementViewStyle", "inspected", "navigationSplitViewStyle", "buttonBorderShape", "buttonRepeatBehavior", "labelStyle", "labelSpacing", "labelRoom", "menuStays", "linkSign", "sectionIndexLabel", "indexVisibility", "indexViewStyle", "reorders", "toggleStyle", "pickerStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle", "listStyle", "tabViewStyle", "labelsHidden", "progressViewStyle", "inStack", "oldStack", "boxes", "inColumns", "navigationViewStyle", "gaugeStyle", "groupBoxStyle", "controlGroupStyle", "formStyle", "listItemTint", "disclosureGroupStyle", "labeledContentStyle", "menuStyle",
-    "keyboardType", "textContentType", "textInputAutocapitalization", "autocorrectionDisabled", "submitLabel", "writingToolsBehavior", "symbolRenderingMode", "symbolVariableValueMode", "symbolColorRenderingMode", "symbolVariant", "symbolEffect", "symbolEffectsRemoved", "imageScale", "scrollIndicators", "scrollClipDisabled", "scrollBounceBehavior", "scrollDismissesKeyboard", "scrollContentBackground",
+    "contentTransition", "fontWeight", "fontDesign", "fontWidth", "italic", "monospaced", "monospacedDigit", "underline", "strikethrough", "kerning", "tracking", "baselineOffset", "textCase", "lineHeight", "allowsTightening", "textScale", "textVariant", "multilineTextAlignmentStrategy", "writingDirectionStrategy", "attributedTextFormattingDefinition", "textSelection", "typesettingLanguage", "textRenderer",
+    "foregroundStyle", "foregroundColor", "tint", "backgroundStyle", "buttonStyle", "arrangementViewStyle", "inspected", "navigationSplitViewStyle", "buttonBorderShape", "buttonRepeatBehavior", "labelStyle", "labelSpacing", "labelRoom", "menuStays", "linkSign", "sectionIndexLabel", "indexVisibility", "indexViewStyle", "toggleStyle", "pickerStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle", "textInputBorderShape", "textInputFormattingControlVisibility", "listStyle", "tabViewStyle", "labelsHidden", "progressViewStyle", "inStack", "oldStack", "boxes", "inColumns", "navigationViewStyle", "gaugeStyle", "groupBoxStyle", "controlGroupStyle", "formStyle", "listItemTint", "disclosureGroupStyle", "labeledContentStyle", "menuStyle",
+    "keyboardType", "textContentType", "textInputAutocapitalization", "autocorrectionDisabled", "submitLabel", "writingToolsBehavior", "symbolRenderingMode", "symbolVariableValueMode", "symbolColorRenderingMode", "symbolVariant", "symbolEffect", "symbolEffectsRemoved", "imageScale", "scrollClipDisabled", "scrollContentBackground",
     "textSelectionAffinity", "glassTransition", "defaultAppStorage", "fileDialogDefaultDirectory", "fileDialogBrowserOptions", "fileDialogURLEnabled", "scrollTargetBehavior", "contentMargins", "hoverEffectDisabled", "defaultHoverEffect", "scrollInputBehavior", "webViewScrollInputBehavior", "springLoadingBehavior", "focusEffectDisabled", "listRowSpacing", "listSectionSpacing", "listSectionMargins", "speechSpellsOutCharacters", "searchFocused", "searchToolbarBehavior", "searchSelection", "searchField", "searchScopes", "searchSuggestions", "suggestionsHidden", "scopes", "wipes", "tabAccessory", "tabBarMinimizeBehavior", "tabViewSearchActivation", "privacySensitive", "speechAlwaysIncludesPunctuation", "speechAnnouncementsQueued", "speechAdjustedPitch",
 ]
 /// Said of the one view that is the first to ask: a scroll view, a list.
-private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange", "refreshable"]
+private let forNext: Set<String> = ["itemMenu", "defaultScrollAnchor", "onScrollPhaseChange", "refreshable"]
 @MainActor private func tell(_ name: String, _ v: [Any], _ e: inout EnvironmentValues, content: some View) {
     if name == "foregroundColor" || name == "foregroundStyle" {
         // A level is one below what was said around it, in an `AnyShapeStyle` too, and paler than the first also if a second was said.
@@ -261,6 +261,9 @@ private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange"
         else { unready("dynamicTypeSize(\(v[0]))") as Void }
     case "redacted": e.redactionReasons.formUnion(v[0] as! RedactionReasons)
     case "unredacted": e.redactionReasons = []
+    case "scrollIndicators": let on = v[0] as! ScrollIndicatorVisibility, a = v[1] as! Axis.Set; if a.contains(.horizontal) { e.horizontalScrollIndicatorVisibility = on }; if a.contains(.vertical) { e.verticalScrollIndicatorVisibility = on }
+    case "scrollBounceBehavior": let b = v[0] as! ScrollBounceBehavior, a = v[1] as! Axis.Set; if a.contains(.horizontal) { e.horizontalScrollBounceBehavior = b }; if a.contains(.vertical) { e.verticalScrollBounceBehavior = b }
+    case "scrollDismissesKeyboard": e.scrollDismissesKeyboardMode = v[0] as! ScrollDismissesKeyboardMode
     case "controlSize": e.controlSize = v[0] as! ControlSize
     case "labelsVisibility": e.labelsVisibility = v[0] as! Visibility
     case "findNavigator": e[told: name] = v
@@ -287,7 +290,11 @@ final class Marked: Around {
     override func place(_ g: Ground) {
         var g = g
         if name == "opacity" { g.alpha *= CGFloat(max(0, min(1, values[0] as! Double))) } else if name == "hidden" { g.alpha = 0; g.hidden = true }
-        if name == "background" || name == "overlay", values.count > 1, let e = values[1] as? Edge.Set { wide = bled(frame, g, e) }
+        if name == "background" || name == "overlay", values.count > 1, let e = values[1] as? Edge.Set {
+            let r = bled(frame, g, e), d = CGRect(x: r.minX - frame.minX, y: r.minY - frame.minY, width: r.width - frame.width, height: r.height - frame.height)
+            wide = r
+            if let beyond { beyond.put(d) } else if d != .zero { beyond = Reach(d) }
+        }
         if name == "onDrag" { node?.host?.givesSome() }
         own.put(frame.origin, proposal, g, by: self)
     }
@@ -295,18 +302,18 @@ final class Marked: Around {
 private let marks: Set<String> = [
     "matchedTransitionSource", "navigationTransition", "tabRole", "labelled", "toggled", "badged", "glassed", "glassID", "geometryGroup", "glassPool", "glassUnion", "opens", "kind", "one", "gauge", "stepper", "choice", "pick", "along", "segment", "menu", "sign", "worth", "well", "sought", "token", "named", "menuPart", "menuTitle", "menuInside",
     "speaks", "opacity", "hidden", "border", "cornerRadius", "clipShape", "clipped", "mask", "shadow", "blur", "brightness", "contrast", "saturation", "grayscale", "colorInvert", "luminanceToAlpha", "colorMultiply", "hueRotation", "blendMode", "compositingGroup", "drawingGroup",
-    "scaleEffect", "rotationEffect", "rotation3DEffect", "transformEffect", "projectionEffect", "visualEffect", "scrollTransition", "contentShape", "allowsHitTesting", "contextMenu", "onDrag", "onDrop", "dragContainer", "dragContainerSelection", "dragConfiguration", "dropConfiguration", "onDragSessionUpdated", "onDropSessionUpdated", "tag", "id", "coordinateSpace", "containerShape",
+    "scaleEffect", "rotationEffect", "rotation3DEffect", "transformEffect", "projectionEffect", "visualEffect", "scrollTransition", "layoutDirectionBehavior", "contentShape", "allowsHitTesting", "contextMenu", "onDrag", "reorders", "copyable", "cuttable", "pasteDestination", "onDrop", "dragContainer", "dragContainerSelection", "dragConfiguration", "dropConfiguration", "onDragSessionUpdated", "onDropSessionUpdated", "tag", "id", "coordinateSpace", "containerShape",
     "gesture", "highPriorityGesture", "simultaneousGesture", "onTapGesture", "menuHeld", "onLongPressGesture", "onHover", "onContinuousHover", "hoverEffect", "onPencilDoubleTap", "onPencilSqueeze", "handGestureShortcut", "onKeyPress", "keyboardShortcut", "focusable", "focused", "focusedValue", "focusedSceneValue", "defaultFocus", "focusSection", "focusScope",
     "accessibilityElement", "accessibilityChildren", "accessibilityRepresentation", "accessibilityLabel", "accessibilityHint", "accessibilityValue", "accessibilityIdentifier", "accessibilityInputLabels", "accessibilityHidden", "accessibilityAddTraits", "accessibilityRemoveTraits", "accessibilitySortPriority",
     "accessibilityHeading", "accessibilityAction", "accessibilityActions", "accessibilityAdjustableAction", "accessibilityScrollAction", "accessibilityZoomAction", "accessibilityActivationPoint", "accessibilityFocused", "accessibilityRespondsToUserInteraction", "accessibilityShowsLargeContentViewer",
-    "accessibilityIgnoresInvertColors", "accessibilityTextContentType", "accessibilityLinkedGroup", "accessibilityDirectTouch", "accessibilityCustomContent", "listRowInsets", "listRowBackground", "containerValue", "gridCellColumns", "gridCellAnchor", "gridCellUnsizedAxes", "gridColumnAlignment", "listRowSeparator", "listRowSeparatorTint", "listSectionSeparator", "listSectionSeparatorTint", "swipeActions", "onDelete", "onMove", "deleteDisabled", "moveDisabled", "badge", "tabItem", "help", "scrollTargetLayout", "matchedGeometryEffect", "background", "overlay",
+    "accessibilityIgnoresInvertColors", "accessibilityTextContentType", "accessibilityLinkedGroup", "accessibilityDirectTouch", "accessibilityCustomContent", "accessibilityLabeledPair", "accessibilityDefaultFocus", "accessibilityDragPoint", "accessibilityDropPoint", "accessibilityScrollStatus", "accessibilityOff", "listRowInsets", "listRowBackground", "containerValue", "gridCellColumns", "gridCellAnchor", "gridCellUnsizedAxes", "gridColumnAlignment", "listRowSeparator", "listRowSeparatorTint", "listSectionSeparator", "listSectionSeparatorTint", "swipeActions", "onDelete", "onMove", "deleteDisabled", "moveDisabled", "badge", "tabItem", "help", "scrollTargetLayout", "matchedGeometryEffect", "background", "overlay",
     "toolbarTitleMenu", "toolbarMinimizationBehavior", "toolbarMinimizationRestoration", "toolbarMinimizationSafeAreaAdjustment", "toolbarRole", "searchPresentationToolbarBehavior", "navigationSubtitle", "toolbarRemoving", "toolbarPart", "smallSeek", "presentationDetents", "presentationDragIndicator", "presentationBackground", "presentationCornerRadius", "presentationCompactAdaptation", "presentationContentInteraction", "presentationBackgroundInteraction", "interactiveDismissDisabled", "navigationTitle", "selectionDisabled", "navigationSplitViewColumnWidth", "leads", "edits", "navigationBarTitleDisplayMode", "navigationBarHidden", "navigationBarBackButtonHidden", "navigationDestination", "toolbar", "searchable", "toolbarItem", "page", "toolbarBackground", "toolbarColorScheme", "statusBarHidden", "persistentSystemOverlays", "preferredColorScheme",
     "transition", "sensoryFeedback", "flipsForRightToLeftLayoutDirection", "defersSystemGestures", "onOpenURL", "onContinueUserActivity", "userActivity", "handlesExternalEvents", "fileImporter", "fileExporter", "scrollIndicatorsFlash",
 ]
 /// Those that a row asleep goes by too, for how long it is.
 private let ofRows: Set<String> = ["listRowInsets", "listRowSeparator", "listRowSeparatorTint", "swipeActions", "onDelete", "onMove", "deleteDisabled", "moveDisabled"]
 /// They say nothing about what is inside: how it moves, what Xcode's canvas calls it.
-private let quiet: Set<String> = ["animation", "transaction", "holding", "previewDisplayName", "redacted", "unredacted", "font", "lineLimit", "lineSpacing", "multilineTextAlignment", "minimumScaleFactor", "truncationMode", "dynamicTypeSize", "controlSize", "findNavigator", "findDisabled", "replaceDisabled", "scrollDisabled", "disabled", "onSubmit", "submitScope", "labelsVisibility", "presentationSizing", "inspectorColumnWidth"]
+private let quiet: Set<String> = ["isDetailLink", "scrollIndicators", "scrollBounceBehavior", "scrollDismissesKeyboard", "animation", "transaction", "holding", "previewDisplayName", "redacted", "unredacted", "font", "lineLimit", "lineSpacing", "multilineTextAlignment", "minimumScaleFactor", "truncationMode", "dynamicTypeSize", "controlSize", "findNavigator", "findDisabled", "replaceDisabled", "scrollDisabled", "disabled", "onSubmit", "submitScope", "labelsVisibility", "presentationSizing", "inspectorColumnWidth"]
 
 @MainActor func wrap(_ name: String, _ v: [Any], _ b: Box, _ side: [Box], _ n: Node) -> Box {
     func number(_ i: Int) -> CGFloat? { v[i] as? CGFloat }
@@ -317,6 +324,7 @@ private let quiet: Set<String> = ["animation", "transaction", "holding", "previe
     switch name {
     case "frame": return v.count == 3 ? Fixed(number(0), number(1), v[2] as! Alignment, b, n) : Flexible(.init(least: number(0), ideal: number(1), most: number(2)), .init(least: number(3), ideal: number(4), most: number(5)), v[6] as! Alignment, b, n)
     case "padding": return Padded(insets(), b, n)
+    case "marginGuide": return Guided(v[0] as! Edge.Set, b, n)
     case "safeAreaPadding": return SafePadded(insets(), b, n)
     case "safeAreaInset", "safeAreaBar":
         if let e = v[0] as? VerticalEdge { return Inset(side, e == .top ? .top : .bottom, Alignment(horizontal: v[1] as! HorizontalAlignment, vertical: .center), number(2), b, n, isBar: name == "safeAreaBar") }

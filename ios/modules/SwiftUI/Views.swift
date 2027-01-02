@@ -19,7 +19,7 @@ extension Basic { public var body: Never { unready("the body of \(Self.self)") }
 public struct EmptyView: Basic { public nonisolated init() {} }
 public struct TupleView<T>: Basic { public var value: T; public nonisolated init(_ value: T) { self.value = value } }
 public struct _ConditionalContent<A, B> { public enum Storage { case trueContent(A), falseContent(B) }; public let storage: Storage; nonisolated init(_ s: Storage) { storage = s } }
-extension _ConditionalContent: View, Basic where A: View, B: View {}
+extension _ConditionalContent: View where A: View, B: View { public typealias Body = Never; public var body: Never { fatalError() } }
 extension Optional: View where Wrapped: View { public typealias Body = Never; public var body: Never { unready("the body of an optional view") } }
 public struct AnyView: Basic {
     let own: any View
@@ -79,6 +79,7 @@ nonisolated public struct EmptyModifier: ViewModifier { public typealias Body = 
 
 /// A view with one more thing said of it: the modifier's name and what it was given.
 public struct Kept<Content: View>: Basic { let content: Content, name: String, values: [Any]; nonisolated init(_ c: Content, _ n: String, _ v: [Any]) { (content, name, values) = (c, n, v) } }
+extension ModifiedContent where Content: View, Modifier == AccessibilityAttachmentModifier { var kept: Kept<Content> { Kept(content, modifier.name, modifier.values) } }
 extension View {
     @_spi(Modules) public nonisolated func kept(_ name: String = #function, _ values: Any...) -> Kept<Self> { Kept(self, name, values) }
     public nonisolated func modifier<M>(_ m: M) -> ModifiedContent<Self, M> { ModifiedContent(content: self, modifier: m) }

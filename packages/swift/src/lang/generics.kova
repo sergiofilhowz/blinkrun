@@ -1895,7 +1895,7 @@ pub fn (w: mut Program)->member_asked(base: u32, name: u32, env: u32, asker: u32
     match b.kind {
         Kd.Nominal => {
             let by: u32 = w->torn_by(b.a, name, asker)
-            if by != 0 || !w.shared.contains(name) {
+            if by != 0 || !w->is_torn(b.a, name) {
                 var file: u32 = NO_FILE
                 if by != 0 {
                     file = w.file_for(b.a, by)

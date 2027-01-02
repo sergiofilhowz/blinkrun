@@ -316,23 +316,39 @@ nonisolated extension NSAttributedString {
     }
 }
 nonisolated extension NSMutableAttributedString {
-    /// A paragraph has the style that it begins with all along, and only its own letter a picture. Words that their font lacks keep it all the same: another one writes them.
+    /// What a part has of a paragraph gets the style that it begins with all along, and only its own letter a picture.
     public func fixAttributes(in r: NSRange) {
         guard r.length > 0 else { return }
-        let all = string as NSString, whole = all.paragraphRange(for: r)
+        let all = string as NSString
         beginEditing()
-        var at = whole.location
-        while at < NSMaxRange(whole) {
-            let one = all.paragraphRange(for: NSRange(location: at, length: 0)), first = attribute(.paragraphStyle, at: at, effectiveRange: nil), same = NSRange(location: at, length: one.length)
+        fixFonts(in: r)
+        fixStyles(in: r)
+        fixPictures(in: r)
+        endEditing()
+    }
+    fileprivate func fixPictures(in r: NSRange) {
+        let all = string as NSString
+        var bare: [NSRange] = []
+        enumerateAttribute(.attachment, in: r) { a, one, _ in if a != nil { for i in one.location..<NSMaxRange(one) where all.character(at: i) != 0xFFFC { bare.append(NSRange(location: i, length: 1)) } } }
+        for one in bare { removeAttribute(.attachment, range: one) }
+    }
+    fileprivate func fixStyles(in r: NSRange) {
+        let all = string as NSString
+        var at = r.location
+        while at < NSMaxRange(r) {
+            let one = all.paragraphRange(for: NSRange(location: at, length: 0)), first = attribute(.paragraphStyle, at: at, effectiveRange: nil), same = NSRange(location: at, length: min(NSMaxRange(one), NSMaxRange(r)) - at)
             var has = NSRange()
             _ = attribute(.paragraphStyle, at: at, longestEffectiveRange: &has, in: same)
             if has.length < same.length { if let first { addAttribute(.paragraphStyle, value: first, range: same) } else { removeAttribute(.paragraphStyle, range: same) } }
             at = NSMaxRange(one)
         }
+    }
+    /// Words of no font get the usual one. (For words that a font doesn't have Apple's looks for another, which isn't done: here those are other fonts.)
+    fileprivate func fixFonts(in r: NSRange) {
+        guard let font = UIFont(name: "Helvetica", size: 12) else { return }
         var bare: [NSRange] = []
-        enumerateAttribute(.attachment, in: r) { a, one, _ in if a != nil { for i in one.location..<NSMaxRange(one) where all.character(at: i) != 0xFFFC { bare.append(NSRange(location: i, length: 1)) } } }
-        for one in bare { removeAttribute(.attachment, range: one) }
-        endEditing()
+        enumerateAttribute(.font, in: r) { f, one, _ in if f == nil { bare.append(one) } }
+        for one in bare { addAttribute(.font, value: font, range: one) }
     }
 }
 
@@ -356,6 +372,12 @@ open nonisolated class NSTextStorage: NSMutableAttributedString, @unchecked Send
     open private(set) var layoutManagers: [NSLayoutManager] { get { layouts } set { layouts = newValue } }
     nonisolated(unsafe) private var layouts: [NSLayoutManager] = []
     private var open = 0, processing = false
+    /// Whether the newer layout has it, which takes words of no font as they are.
+    private var isNewer: Bool { watcher != nil || layouts.contains { l in nonisolated(unsafe) let l = l; return MainActor.assumeIsolated { l.startsParagraphsApart } } }
+    public override init(string s: String, attributes a: [NSAttributedString.Key: Any]? = nil) { super.init(string: s, attributes: a); made() }
+    public override init(attributedString t: NSAttributedString) { super.init(attributedString: t); made() }
+    public required init?(coder: NSCoder) { super.init(coder: coder) }
+    private func made() { (processing, editedRange) = (true, NSRange(location: 0, length: length)); fix(); (processing, editedRange, editedMask, changeInLength) = (false, NSRange(location: NSNotFound, length: 0), [], 0) }
     /// The newer text layout's text, which hears of every edit too.
     @MainActor open var textStorageObserver: (any NSTextStorageObserving)? { get { watcher } set { watcher = newValue } }
     nonisolated(unsafe) private weak var watcher: (any NSTextStorageObserving)?
@@ -391,18 +413,16 @@ open nonisolated class NSTextStorage: NSMutableAttributedString, @unchecked Send
         (editedMask, editedRange, changeInLength) = ([], NSRange(location: NSNotFound, length: 0), 0)
     }
     open func ensureAttributesAreFixed(in: NSRange) {}
-    /// In a storage of somebody's own, words of no font get the usual one at once. (For words that a font doesn't have Apple's looks for another, which isn't done.)
+    /// What has changed is fixed for the older layout, which wants a font for all words; the newer one takes them as they are. Paragraphs are always of one style.
     private func fix() {
-        guard type(of: self) != NSTextStorage.self, let font = UIFont(name: "Helvetica", size: 12) else { return }
-        let to = min(NSMaxRange(editedRange), length)
-        var i = editedRange.location
-        while i < to {
-            var r = NSRange()
-            var all = attributes(at: i, effectiveRange: &r)
-            let end = min(NSMaxRange(r), to)
-            if all[.font] == nil { all[.font] = font; setAttributes(all, range: NSRange(location: i, length: end - i)) }
-            i = end
-        }
+        let r = NSRange(location: min(editedRange.location, length), length: max(0, min(NSMaxRange(editedRange), length) - editedRange.location))
+        guard r.length > 0 else { return }
+        if !isNewer { fixFonts(in: r) }
+        fixPictures(in: r)
+        let all = (string as NSString).paragraphRange(for: r)
+        var has = NSRange()
+        _ = attribute(.paragraphStyle, at: all.location, longestEffectiveRange: &has, in: all)
+        if has.length < all.length { fixStyles(in: all) }
     }
     // The usual text keeps the words and the looks; every way of changing them ends in one of these two.
     open override func replaceCharacters(in range: NSRange, with s: String) { beginEditing(); super.replaceCharacters(in: range, with: s); edited(.editedCharacters, range: range, changeInLength: s.utf16.count - range.length); endEditing() }

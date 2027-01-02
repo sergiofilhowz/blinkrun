@@ -470,7 +470,7 @@ fn begin_streams(at: u64) {
 const NO_CODE: String = "not ready: a pointer in the place of a method that isn't the implementation of one"
 
 // What the compiler answers, each by its place here
-const ASKS: [70]String = [
+const ASKS: [73]String = [
     "trap",
     "unready",
     "try_failed",
@@ -489,6 +489,9 @@ const ASKS: [70]String = [
     "rt.type_place",
     "rt.type_label",
     "rt.type_what",
+    "rt.case_count",
+    "rt.case_part",
+    "rt.case_label",
     "rt.any_from",
     "rt.co_spawn",
     "rt.co_park",
@@ -994,6 +997,19 @@ fn (r: mut Runner)->answer_function(name: String, io: std::Io) u64!std::IoError 
             }
         }
         "rt.type_what" => return r->type_what(asked(0), asked(1))
+        "rt.case_count" => return u64(r->cases_of(r.known_type(asked(0))).len())
+        "rt.case_part" => {
+            let type: u32 = r->cases_of(r.known_type(asked(0)))[usize(asked(1))].type
+            if type == 0 {
+                return 0
+            }
+            r->need(N_INFO, type)
+            return r.m->info(type)
+        }
+        "rt.case_label" => {
+            let called: u32 = r->cases_of(r.known_type(asked(1)))[usize(asked(2))].name
+            put_kova_text(asked(0), r.m.w.name_of(called).clone())
+        }
         "rt.any_from" => r->put_any(asked(0), r.known_type(asked(1)), asked(2))
         "rt.reflect_case" => {
             let case: String = r->reflect_case(asked(1), asked(2))

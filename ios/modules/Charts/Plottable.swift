@@ -127,6 +127,18 @@ public struct PlottableProjection<DataElement, Value: Plottable> {
     @_disfavoredOverload public static func value(_ label: LocalizedStringResource, _ p: KeyPath<DataElement, Value>) -> Self { Self(Text(label), p) }
     @_disfavoredOverload public static func value<S: StringProtocol>(_ label: S, _ p: KeyPath<DataElement, Value>) -> Self { Self(Text(label), p) }
 }
+/// From one value to another: as wide as a bin is.
+extension PlottableProjection where Value: Comparable {
+    private init(_ label: Text, _ ends: @escaping (DataElement) -> (Value, Value)) { of = { let (a, b) = ends($0); var t = PlottableValue(label, a).own; t.to = PlottableValue(label, b).own.from; return t } }
+    public static func value(_ label: Text, _ start: KeyPath<DataElement, Value>, _ end: KeyPath<DataElement, Value>) -> Self { Self(label) { ($0[keyPath: start], $0[keyPath: end]) } }
+    public static func value(_ label: Text, _ start: Value, _ end: Value) -> Self { Self(label) { _ in (start, end) } }
+    public static func value(_ label: LocalizedStringKey, _ start: KeyPath<DataElement, Value>, _ end: KeyPath<DataElement, Value>) -> Self { Self(Text(label)) { ($0[keyPath: start], $0[keyPath: end]) } }
+    public static func value(_ label: LocalizedStringKey, _ start: Value, _ end: Value) -> Self { Self(Text(label)) { _ in (start, end) } }
+    @_disfavoredOverload public static func value(_ label: LocalizedStringResource, _ start: KeyPath<DataElement, Value>, _ end: KeyPath<DataElement, Value>) -> Self { Self(Text(label)) { ($0[keyPath: start], $0[keyPath: end]) } }
+    @_disfavoredOverload public static func value(_ label: LocalizedStringResource, _ start: Value, _ end: Value) -> Self { Self(Text(label)) { _ in (start, end) } }
+    @_disfavoredOverload public static func value(_ label: some StringProtocol, _ start: KeyPath<DataElement, Value>, _ end: KeyPath<DataElement, Value>) -> Self { Self(Text(label)) { ($0[keyPath: start], $0[keyPath: end]) } }
+    @_disfavoredOverload public static func value(_ label: some StringProtocol, _ start: Value, _ end: Value) -> Self { Self(Text(label)) { _ in (start, end) } }
+}
 extension PlottableProjection where Value == Date {
     public static func value(_ label: Text, _ p: KeyPath<DataElement, Date>, unit: Calendar.Component, calendar: Calendar = .autoupdatingCurrent) -> Self { Self(label, p, Told.Unit(part: unit, calendar: calendar)) }
     public static func value(_ label: LocalizedStringKey, _ p: KeyPath<DataElement, Date>, unit: Calendar.Component, calendar: Calendar = .autoupdatingCurrent) -> Self { value(Text(label), p, unit: unit, calendar: calendar) }

@@ -114,6 +114,8 @@ extension EnvironmentValues {
         switch c.change.name {
         case "opacity": d.opacity *= CGFloat(c.change.values[0] as! Double)
         case "blendMode": d.blend = c.change.values[0] as! BlendMode
+        // Its places are those of a room that the app says, as the shape has it.
+        case "in": if case .room(let f) = d.own { let all = c.change.values[0] as! CGRect; d.own = .room { r in f(all.offsetBy(dx: r.minX, dy: r.minY)) } }
         default: d.shadows.append(c.change.values[0] as! ShadowStyle)
         }
         return d
@@ -500,9 +502,9 @@ extension Marked {
     }
     /// All that a background covers that goes on under the edges, as far as it is on its way.
     var reachWide: CGRect {
-        guard let wide else { return frame }
-        let (now, end) = (frame, spot)
-        return CGRect(x: now.minX + wide.minX - end.minX, y: now.minY + wide.minY - end.minY, width: now.width + wide.width - end.width, height: now.height + wide.height - end.height)
+        guard wide != nil, let beyond else { return frame }
+        let now = frame, d = Box.isDrawn ? beyond.now : beyond.end
+        return CGRect(x: now.minX + d.minX, y: now.minY + d.minY, width: now.width + d.width, height: now.height + d.height)
     }
     func look(_ pen: Pen) {
         let v = node?.ways == nil ? values : node!.now(values), list = pen.list, e = env
@@ -515,6 +517,7 @@ extension Marked {
         }
         switch name {
         case "hidden": break
+        case "onDrag": if !Reorder.hides(self) { own.write(pen) }
         case "matchedTransitionSource": pen.live { [weak self] in if let self, v[0] as? ZoomKey != ZoomSource.away || ZoomSource.away == nil { own.write($0) } }
         case "glassPool": let near = number(0); pen.live { [own] in $0.one { pen in GlassPool.draw(into: pen.list, spacing: near) { var p = pen; p.list = $0; own.write(p) } } }
         case "glassed":
@@ -615,12 +618,13 @@ extension Marked {
     }
     /// How it is made larger, turned or moved on the plane, if it says so: for what is drawn, and for a finger on it.
     var turning: CGAffineTransform? {
-        guard ["scaleEffect", "rotationEffect", "transformEffect", "flipsForRightToLeftLayoutDirection"].contains(name) else { return nil }
+        guard ["scaleEffect", "rotationEffect", "transformEffect", "flipsForRightToLeftLayoutDirection", "layoutDirectionBehavior"].contains(name) else { return nil }
         let v = node?.ways == nil ? values : node!.now(values)
         switch name {
         case "scaleEffect": let k = v[0] as! CGSize; return around(CGAffineTransform(scaleX: k.width, y: k.height), anchor(v[1] as! UnitPoint))
         case "rotationEffect": return around(CGAffineTransform(rotationAngle: (v[0] as! Angle).radians), anchor(v[1] as! UnitPoint))
         case "transformEffect": return around(v[0] as! CGAffineTransform, frame.origin)
+        case "layoutDirectionBehavior": if case .mirrors(let way) = v[0] as! LayoutDirectionBehavior, way == env.layoutDirection { return around(CGAffineTransform(scaleX: -1, y: 1), CGPoint(x: frame.midX, y: frame.midY)) }; return nil
         case "flipsForRightToLeftLayoutDirection": return v[0] as! Bool && turned ? around(CGAffineTransform(scaleX: -1, y: 1), CGPoint(x: frame.midX, y: frame.midY)) : nil
         default: return nil
         }
@@ -706,8 +710,7 @@ extension TextBox {
         if let between = w.between(text, k, e) {
             if w.lines.lines.count == 1, lines.lines.count == 1 { let l = between.lines(width: .infinity, atMost: 1, font: e.words); return paint(between, l, room(l.size), d, e, pen) }
             // In other lines than before.
-            let side: CGFloat = e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0
-            for one in w.pieces(lines.aligned(spot.width, side), w.spot.origin, now.origin, k) {
+            for one in w.pieces(lines.aligned(spot.width, e, turned), w.spot.origin, now.origin, k) {
                 let part = between.attributedSubstring(from: one.range), l = part.lines(width: .infinity, atMost: 1, font: e.words)
                 paint(part, l, CGRect(x: one.at.x, y: one.at.y - (l.lines.first?.baseline ?? 0), width: l.size.width, height: l.size.height), d, e, pen)
             }
@@ -734,15 +737,15 @@ extension TextBox {
                 lines = blank(text).measured(width: r.width, atMost: 0, font: e.words)
                 r = CGRect(x: pen.snap(r.midX - lines.wide / 2), y: pen.snap(r.midY - lines.size.height / 2), width: lines.wide, height: lines.size.height)
             }
-            let high = ((text.attribute(.font, at: 0, effectiveRange: nil) as? UIFont) ?? e.words).capHeight, round = high / 6, k: CGFloat = e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0
+            let high = ((text.attribute(.font, at: 0, effectiveRange: nil) as? UIFont) ?? e.words).capHeight, round = high / 6
             for (i, one) in lines.lines.enumerated() {
-                let w = isFull(i, lines) ? r.width : one.width, bar = pen.snap(CGRect(x: r.minX + (r.width - w) * k, y: pen.snap(r.minY + one.baseline) - high, width: w, height: high))
+                let w = isFull(i, lines) ? r.width : one.width, k = lines.side(one, e, turned), bar = pen.snap(CGRect(x: r.minX + (r.width - w) * k, y: pen.snap(r.minY + one.baseline) - high, width: w, height: high))
                 pen.list.fill(.rounded(bar, [round, round, round, round], smooth: true), d.ink(r), blend: d.blend.core, opacity: d.share * 0.16)
             }
             return
         }
         let isLayer = pen.lay(d, e)
-        text.write(lines.aligned(r.width, e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0), at: r.origin, font: e.words, ink: d.ink(r), tint: e.dye(TintShapeStyle()).color, apart: true, scale: pen.scale, into: pen.list)
+        text.write(lines.aligned(r.width, e, turned), at: r.origin, font: e.words, ink: d.ink(r), tint: e.dye(TintShapeStyle()).color, apart: true, scale: pen.scale, into: pen.list)
         if isLayer { pen.list.restore() }
     }
 }
@@ -919,7 +922,7 @@ extension GraphicsContext {
                 let size = r?.size ?? CGSize(width: CGFloat.infinity, height: .infinity), measured = t.measure(in: size)
                 let from = r?.origin ?? CGPoint(x: at.x - measured.width * anchor.x, y: at.y - measured.height * anchor.y), d = dye(t.shading, t.env), room = CGRect(origin: from, size: measured)
                 let (text, lines) = t.drawn(in: size), ink = d.ink(room)
-                list.shaded(d, e) { text.write(lines.aligned(measured.width, t.env.multilineTextAlignment == .center ? 0.5 : t.env.multilineTextAlignment == .trailing ? 1 : 0), at: from, font: t.env.words, ink: ink, apart: true, scale: pen.scale, into: list) }
+                list.shaded(d, e) { text.write(lines.aligned(measured.width, t.env, false), at: from, font: t.env.words, ink: ink, apart: true, scale: pen.scale, into: list) }
             case .image(let i, let r, let at, let anchor):
                 let size = r?.size ?? i.size, to = CGRect(origin: r?.origin ?? CGPoint(x: at.x - size.width * anchor.x, y: at.y - size.height * anchor.y), size: size)
                 var e = i.env

@@ -24,6 +24,18 @@ private enum Kept {
     static var all: Everything { get { lock.withLock { if held == nil { held = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Everything.self, from: $0) } ?? .fresh }; return held! } } set { lock.withLock { held = newValue; try? JSONEncoder().encode(newValue).write(to: file) } } }
 }
 extension Notification.Name { public static let EKEventStoreChanged = Notification.Name("EKEventStoreChangedNotification") }
+extension EKEventStore {
+    /// The same as a message that knows its type
+    public struct EventStoreChanged: NotificationCenter.MainActorMessage {
+        public typealias Subject = EKEventStore
+        public static var name: Notification.Name { .EKEventStoreChanged }
+        public init() {}
+        public static func makeMessage(_ n: Notification) -> Self? { Self() }
+    }
+}
+extension NotificationCenter.MessageIdentifier where Self == NotificationCenter.BaseMessageIdentifier<EKEventStore.EventStoreChanged> { public static var eventStoreChanged: Self { .init() } }
+public typealias EKEventStoreRequestAccessCompletionHandler = (Bool, (any Error)?) -> Void
+public typealias EKEventSearchCallback = (EKEvent, UnsafeMutablePointer<ObjCBool>) -> Void
 
 open class EKCalendarItem: EKObject, @unchecked Sendable {
     var own: KeptItem
