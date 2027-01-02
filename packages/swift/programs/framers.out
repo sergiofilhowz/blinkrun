@@ -1,0 +1,373 @@
+-- ready
+client state preparing
+client state ready
+client framer init options Optional(given)
+client framer start
+server state preparing
+server state ready
+server framer init options Optional(given)
+server framer start
+-- one
+client framer out Optional("a") 5 true
+client sent hello nil
+server framer sees 2 false
+server framer parsed true true
+server framer delivered 5 true
+server framer sees 0 false
+server framer parsed false false
+server got hello Lines false a 2 true nil
+-- empty
+client framer out Optional("b") 0 true
+client sent  nil
+server framer sees 2 false
+server framer parsed true true
+server framer delivered 0 true
+server framer sees 0 false
+server framer parsed false false
+server got nil Lines false b 1 true nil
+-- without a message
+client framer out nil 2 true
+client sent xy nil
+server framer sees 2 false
+server framer parsed true true
+server framer delivered 2 true
+server framer sees 0 false
+server framer parsed false false
+server got xy Lines false ? 2 true nil
+-- default context
+client framer out nil 2 true
+client sent de nil
+server framer sees 2 false
+server framer parsed true true
+server framer delivered 2 true
+server framer sees 0 false
+server framer parsed false false
+server got de Lines false ? 2 true nil
+-- part
+client framer out Optional("p") 2 false
+client sent ab nil
+server framer sees 2 false
+server framer parsed true true
+server framer delivered 2 true
+server framer sees 0 false
+server framer parsed false false
+server got ab Lines false p 2 true nil
+-- rest
+-- wakeup
+-- back
+client framer sees 2 false
+client framer parsed true true
+client framer delivered 4 true
+client framer sees 0 false
+client framer parsed false false
+client got back Lines false b 2 true nil
+server framer out Optional("b") 4 true
+server sent back nil
+true nil
+-- end
+-- client cancels
+client state cancelled
+client framer stop
+client framer cleanup
+client sent cd POSIXErrorCode(rawValue: 57): Socket is not connected
+client sent w POSIXErrorCode(rawValue: 57): Socket is not connected
+client sent the end POSIXErrorCode(rawValue: 57): Socket is not connected
+client got nil Final Message true - 0 true nil
+server got nil Final Message true - 0 true nil
+-- server cancels
+server state cancelled
+server framer stop
+server framer cleanup
+-- who calls has no framer
+client state preparing
+client state ready
+server state preparing
+server state ready
+server framer init options Optional(given)
+server framer start
+-- a byte
+client sent a nil
+server framer sees 0 false
+server framer parsed false false
+-- more
+client sent 5he nil
+server framer sees 2 false
+server framer parsed true true
+server framer delivered 5 false
+-- rest and two
+client sent llob1zc0 nil
+server framer sees 2 false
+server framer parsed true true
+server framer delivered 1 true
+server framer sees 2 false
+server framer parsed true true
+server framer delivered 0 true
+server framer sees 0 false
+server framer parsed false false
+server got hello Lines false a 2 true nil
+server got z Lines false b 1 true nil
+server got nil Lines false c 1 true nil
+-- begins
+client sent r9 nil
+server framer sees 2 false
+server framer parsed true true
+server framer delivered 9 false
+-- goes in the middle
+client state cancelled
+client got nil Final Message true - 0 true nil
+server got nil Final Message true - 0 true nil
+-- over
+server state cancelled
+server framer stop
+server framer cleanup
+-- by bytes, part
+client state preparing
+client state ready
+client sent a5hel nil
+server state preparing
+server state ready
+server framer init options Optional(given)
+server framer start
+server framer sees 2 false
+server framer parsed true true
+server framer delivered 5 false
+server got hel Lines false a 2 false nil
+-- by bytes, rest
+client sent lob1z nil
+server framer sees 2 false
+server framer parsed true true
+server framer delivered 1 true
+server framer sees 0 false
+server framer parsed false false
+server got lo Lines false a 2 true nil
+server got z Lines false b 2 true nil
+-- fails
+client sent x0 nil
+server state failed(POSIXErrorCode(rawValue: 94): Bad message)
+server framer sees 2 false
+server framer parsed true true
+server framer cleanup
+server got nil Final Message true - 0 true POSIXErrorCode(rawValue: 94): Bad message
+-- over
+client state cancelled
+client got nil Final Message true - 0 true nil
+server state cancelled
+-- two pieces of one
+client state preparing
+client state ready
+client sent a5hello nil
+server state preparing
+server state ready
+server framer init options Optional(given)
+server framer start
+server framer sees 2 false
+server framer parsed true true
+server framer sees 0 false
+server framer parsed false false
+server got hello Lines false a 1 true nil
+-- over
+client state cancelled
+client got nil Final Message true - 0 true nil
+server state cancelled
+server framer stop
+server framer cleanup
+server got nil Final Message true - 0 true nil
+-- waits for a greeting
+client state preparing
+client state ready
+server state preparing
+server framer init options Optional(given)
+server framer start
+-- greeted
+client sent !a1z nil
+server state ready
+server framer greets 1 false
+server framer sees 2 false
+server framer parsed true true
+server framer delivered 1 true
+server framer sees 0 false
+server framer parsed false false
+server got z Lines false a 2 true nil
+-- over
+client state cancelled
+client got ! socket true - 1 true nil
+client got nil nil false - -1 false POSIXErrorCode(rawValue: 89): Operation canceled
+server state cancelled
+server framer stop
+server framer cleanup
+server got nil Final Message true - 0 true nil
+-- parses what goes out
+client state preparing
+client state ready
+client framer init options Optional(given)
+client framer start
+client framer out Optional("r") 4 true
+client framer out sees 2 false
+client sent read nil
+client own 1 Options
+server state preparing
+server state ready
+server framer init options Optional(given)
+server framer start
+server framer sees 0 false
+server framer parsed false false
+-- server throws it out
+client state failed(POSIXErrorCode(rawValue: 54): Connection reset by peer)
+client framer stop
+client framer cleanup
+client got nil Final Message true - 0 true POSIXErrorCode(rawValue: 54): Connection reset by peer
+server state cancelled
+server framer cleanup
+server got nil nil false - -1 false POSIXErrorCode(rawValue: 89): Operation canceled
+-- over
+client state cancelled
+Lines Lines false nil
+-- ready
+client state preparing
+client state ready
+client framer init options Optional(given)
+client framer start
+server state preparing
+server state ready
+server framer init options Optional(given)
+server framer start
+-- part
+client framer out Optional("p") 2 false
+client sent ab nil
+server framer sees 2 false
+server framer parsed true true
+server framer delivered 2 true
+server framer sees 0 false
+server framer parsed false false
+server got ab Lines false p 2 true nil
+-- rest
+client framer out Optional("p") 2 true
+client sent cd nil
+server framer sees 2 false
+server framer parsed true true
+server framer delivered 2 true
+server framer sees 0 false
+server framer parsed false false
+server got cd Lines false p 2 true nil
+-- wakeup
+client framer out Optional("w") 1 true
+client framer async
+client framer wakeup
+client sent w nil
+server framer sees 2 false
+server framer parsed true true
+server framer delivered 1 true
+server framer sees 0 false
+server framer parsed false false
+server got w Lines false w 2 true nil
+-- back
+client framer sees 2 false
+client framer parsed true true
+client framer delivered 4 true
+client framer sees 0 false
+client framer parsed false false
+client got back Lines false b 2 true nil
+server framer out Optional("b") 4 true
+server sent back nil
+-- three
+client framer out Optional("a") 4 true
+client framer out Optional("b") 2 true
+client framer out Optional("c") 4 true
+client sent much nil
+client sent at nil
+client sent once nil
+server framer sees 2 false
+server framer parsed true true
+server framer delivered 4 true
+server framer sees 2 false
+server framer parsed true true
+server framer delivered 2 true
+server framer sees 2 false
+server framer parsed true true
+server framer delivered 4 true
+server framer sees 0 false
+server framer parsed false false
+server got much Lines false a 1 true nil
+server got at Lines false b 1 true nil
+server got once Lines false c 2 true nil
+-- end
+client sent the end nil
+server got nil Final Message true - 0 true nil
+-- after the end
+client framer out Optional("a") 4 true
+client sent late POSIXErrorCode(rawValue: 32): Broken pipe
+-- the other goes on
+client framer sees 2 false
+client framer parsed true true
+client framer delivered 5 true
+client framer sees 0 false
+client framer parsed false false
+client got still Lines false b 2 true POSIXErrorCode(rawValue: 32): Broken pipe
+server framer out Optional("b") 5 true
+server sent still nil
+-- server cancels
+client state failed(POSIXErrorCode(rawValue: 32): Broken pipe)
+client framer stop
+client framer cleanup
+server state cancelled
+server framer stop
+server framer cleanup
+-- client cancels
+client state cancelled
+-- a last message with content
+client state preparing
+client state ready
+client framer init options Optional(given)
+client framer start
+client framer out Optional("z") 3 true
+client sent bye nil
+server state preparing
+server state ready
+server framer init options Optional(given)
+server framer start
+server framer sees 2 false
+server framer parsed true true
+server framer delivered 3 true
+server framer sees 0 false
+server framer parsed false false
+server got bye Lines false z 2 true nil
+server got nil Final Message true - 0 true nil
+-- over
+client state cancelled
+client framer stop
+client framer cleanup
+client got nil Final Message true - 0 true nil
+server state cancelled
+server framer stop
+server framer cleanup
+-- who calls is sent what fails
+client state preparing
+client state ready
+client state failed(POSIXErrorCode(rawValue: 94): Bad message)
+client framer init options Optional(given)
+client framer start
+client framer out Optional("l") 7 true
+client framer sees 2 false
+client framer parsed true true
+client framer cleanup
+client sent 1234567 nil
+client got nil Final Message true - 0 true POSIXErrorCode(rawValue: 94): Bad message
+server state preparing
+server state ready
+server framer init options Optional(given)
+server framer start
+server framer out Optional("x") 1 true
+server framer sees 2 false
+server framer parsed true true
+server framer delivered 7 true
+server framer sees 0 false
+server framer parsed false false
+server sent x nil
+server got 1234567 Lines false l 2 true nil
+-- over
+client state cancelled
+server state cancelled
+server framer stop
+server framer cleanup
+server got nil Final Message true - 0 true nil
+exit 0

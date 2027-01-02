@@ -4,6 +4,7 @@
 @_native("rt.co_serial") public func _stackSerial() -> Int
 @_native("rt.co_watch") func _watch(_ file: Int, _ events: Int)
 @_native("rt.co_watched") func _watched() -> Int
+@_native("rt.hour") func _hour(_ what: Int, _ value: Int) -> Int
 
 /// Who waits for something, in the order they came.
 public final class _Line {
@@ -115,4 +116,26 @@ public enum _Clock {
             _park()
         }
     }
+}
+/// What is to be known where waits are passed over (`--skip-waits`), which packages/swift/src/raw/leap.kova does: whom this program
+/// waits for that has another clock, and how an app and the test that drives it, which have one, talk with each other.
+public enum _Hour {
+    /// Nothing is passed over while `body` waits, as what it waits for is done elsewhere.
+    public static func outside<T>(_ body: () throws -> T) rethrows -> T {
+        _ = _hour(0, 1)
+        defer { _ = _hour(0, -1) }
+        return try body()
+    }
+    /// From now on there is somebody who works by himself.
+    public static func hasCompany() { _ = _hour(0, 1) }
+    /// This file leads to another of the same hour, or doesn't any more.
+    public static func talks(by file: Int32) { _ = _hour(1, Int(file)) }
+    public static func isDone(with file: Int32) { _ = _hour(2, Int(file)) }
+    /// To be said before something is sent, and after all of it was taken
+    public static func sends(to place: Int) { _ = _hour(3, place) }
+    public static func took() { _ = _hour(4, 0) }
+    /// By which the others know this program. The test is 0.
+    public static var place: Int { _hour(5, 0) }
+    /// A test begins, or what is between two of them: how far it may go is counted from here.
+    public static func begins() { _ = _hour(6, 0) }
 }

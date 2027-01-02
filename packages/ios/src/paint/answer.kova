@@ -39,6 +39,13 @@ import text::utf16
 //   19 bytes: the same packed as zlib does
 //   22 the number of a font from a list before, a size, how many clusters, for each how wide it is to
 //     be or 0, text with a byte 255 after each cluster: as 8, and 0xFFFFFFFF alone for a picture
+//   24 the number that it gets, a picture of H.265: width, height. Of the picture, the number of its
+//     file if its pictures lean on each other (or 0), width, height, how many tiles lie beside each
+//     other (with 65536 more for the first of a file), how many times shorter each side is to be,
+//     how the colours are mixed (by H.273) and 1 if samples go as far as they can (0xFFFFFFFF for
+//     what the samples say themselves), 1 if the colours are multiplied by alpha already; for the
+//     colours and then for alpha: how many packed pictures (or 0), and each with its length before
+//     it, first what holds for all of them; and the ICC profile of its colours, or 0
 // screen.kova has more, for an app that is in the same memory.
 
 // Numbers have four bytes, little-endian.
@@ -250,6 +257,26 @@ pub fn (e: mut Easel)->answer(kind: u32, bytes: []u8, problem: mut String, io: s
             }
         }
         19 => return deflate::zlib(bytes)
+        24 => {
+            let cpu: std::Cpu = io.cpu()
+            let picture: ?codec::Picture = e->photo(bytes, cpu)
+            if picture == null {
+                problem.* = "not a picture"
+            } else {
+                var out = List<u8>.new()
+                push_word(mut out, picture.width)
+                push_word(mut out, picture.height)
+                e->keep(
+                    word_at(bytes, 0),
+                    gfx::Surface{
+                        width: picture.width,
+                        height: picture.height,
+                        pixels: own picture.pixels,
+                    },
+                )
+                return out
+            }
+        }
         _ => problem.* = "no such request: ${kind}"
     }
     return List<u8>.new()

@@ -1,4 +1,4 @@
-import Foundation
+@_spi(Modules) import Foundation
 
 // What few ask of menus: elements that are made once the menu is open, commands under other keys, and the menu of the whole app.
 
@@ -7,7 +7,7 @@ import Foundation
     private let make: (@escaping ([UIMenuElement]) -> Void) -> Void, keeps: Bool
     /// What came of it the last time, if it is asked for no more than once.
     private(set) var kept: [UIMenuElement]?
-    private init(keeps: Bool, _ make: @escaping (@escaping ([UIMenuElement]) -> Void) -> Void) { (self.make, self.keeps) = (make, keeps); super.init("Loading…", nil) }
+    private init(keeps: Bool, _ make: @escaping (@escaping ([UIMenuElement]) -> Void) -> Void) { (self.make, self.keeps) = (make, keeps); super.init(String(system: "Loading…"), nil) }
     public convenience init(_ elementProvider: @escaping (@escaping ([UIMenuElement]) -> Void) -> Void) { self.init(keeps: true, elementProvider) }
     public class func uncached(_ elementProvider: @escaping (@escaping ([UIMenuElement]) -> Void) -> Void) -> UIDeferredMenuElement { UIDeferredMenuElement(keeps: false, elementProvider) }
     func ask(_ then: @escaping ([UIMenuElement]) -> Void) {

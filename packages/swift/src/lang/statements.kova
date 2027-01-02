@@ -140,6 +140,33 @@ pub fn (p: mut Parser)->statement() u32 {
                     return p->node(Nk.Yield, at, value, 0, 0)
                 }
             }
+            W_CASE => {
+                var text = "enum 'case' is not allowed outside of an enum"
+                if p.inside {
+                    text = "'case' label can only appear inside a 'switch' statement"
+                }
+                p->fail_saying(at, text)
+                return 0
+            }
+            W_SUBSCRIPT => {
+                p->fail_saying(at, "'subscript' functions may only be declared within a type")
+                return 0
+            }
+            W_INIT => {
+                // Among the statements of an `init` it is a call that forgets its `self.`.
+                let here: Place = p.place()
+                p->next()
+                let after: u32 = p.tok.at
+                let declares: bool = (
+                    p.is(Tk.LeftParen)
+                    && p.src[p.past_group(usize(after))..].trim_start().starts_with("{")
+                )
+                p->back(here)
+                if declares {
+                    p->fail_saying(after, "initializers may only be declared within a type")
+                    return 0
+                }
+            }
             _ => {
                 if p.may_declare() && p->declares(false) {
                     return p->declaration(false)

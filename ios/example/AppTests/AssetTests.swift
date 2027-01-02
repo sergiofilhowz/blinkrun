@@ -45,6 +45,47 @@ final class AssetTests: XCTestCase {
         XCTAssertTrue(t.hasPrefix("<UIImage:0x") && t.hasSuffix(": ring) {24, 24} renderingMode=automatic(original)>"), t)
         XCTAssertTrue("\(ImageResource(name: "ring", bundle: own))".hasPrefix(#"ImageResource(reference: DeveloperToolsSupport.ResourceReference.named(DeveloperToolsSupport.NamedResource(name: "ring", bundle: NSBundle <"#))
     }
+    /// Who changes a picture has one without its name, and one that stretches or moves is of another kind.
+    func testWhatAChangedPictureIsWrittenAs() throws {
+        let i = try picture("ring"), stretched = "\(i.resizableImage(withCapInsets: UIEdgeInsets(top: 1, left: 1, bottom: 1, right: 1)))"
+        XCTAssertTrue(i.withRenderingMode(.automatic) === i)
+        XCTAssertTrue("\(i.withRenderingMode(.alwaysTemplate))".hasSuffix(" anonymous {24, 24} renderingMode=alwaysTemplate>"))
+        XCTAssertTrue(stretched.hasPrefix("<_UIResizableImage:0x") && stretched.hasSuffix(" anonymous {24, 24} renderingMode=automatic(original)>"), stretched)
+        XCTAssertTrue("\(UIImage.animatedImage(with: [i, i], duration: 1)!)".hasPrefix("<_UIAnimatedImage:0x"))
+        XCTAssertTrue("\(i.withAlignmentRectInsets(UIEdgeInsets(top: 1, left: 1, bottom: 1, right: 1)))".contains(" {24, 24} alignmentRectInsets={1, 1, 1, 1} "))
+        XCTAssertTrue("\(try picture("loose"))".contains(" named(loose) "))
+    }
+    /// The pixels of a symbol are those of its lines, without what is free around them, and so is the size of one that stretches.
+    func testTheLinesOfASymbol() throws {
+        let i = try XCTUnwrap(UIImage(systemName: "star")), c = try XCTUnwrap(i.cgImage)
+        XCTAssertEqual(i.size.width, 22, accuracy: 0.01); XCTAssertEqual(c.width, 56); XCTAssertEqual(c.height, 54)
+        let s = sizes(Image(systemName: "star").resizable(), [.unspecified])[0]
+        XCTAssertEqual(s.width, 18.667, accuracy: 0.01); XCTAssertEqual(s.height, 18, accuracy: 0.01)
+    }
+    /// The first line has the middle of its capital letters where that of the picture is; a symbol stands on the line that the words stand on.
+    @MainActor func testWhereTheWordsOfALabelAre() {
+        final class Kept { var title = CGRect.zero, icon = CGRect.zero }
+        func place<V: View>(_ icon: V) -> Kept {
+            let kept = Kept()
+            func told<C: View>(_ v: C, _ f: @escaping (CGRect) -> Void) -> some View { v.background(GeometryReader { g in Color.clear.onAppear { f(g.frame(in: .named("label"))) } }) }
+            let host = UIHostingController(rootView: Label { told(Text("One\nTwo")) { kept.title = $0 } } icon: { told(icon) { kept.icon = $0 } }.fixedSize().coordinateSpace(.named("label")))
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
+            window.rootViewController = host; window.isHidden = false; window.layoutIfNeeded()
+            for _ in 0..<20 where kept.title == .zero || kept.icon == .zero { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02)) }
+            window.isHidden = true
+            return kept
+        }
+        let small = place(Color.red.frame(width: 10, height: 10)), large = place(Color.red.frame(width: 60, height: 60)), star = place(Image(systemName: "star"))
+        XCTAssertEqual(small.icon.minY - small.title.minY, 5.344, accuracy: 0.02); XCTAssertEqual(large.title.minY - large.icon.minY, 19.656, accuracy: 0.02); XCTAssertEqual(star.title.minY - star.icon.minY, 0.989, accuracy: 0.02)
+    }
+    /// A button with words alone has some room around them, but none when it has a ground.
+    @MainActor func testAButtonOverAPicture() throws {
+        let b = UIButton(type: .custom)
+        b.setTitle("Go", for: .normal)
+        XCTAssertEqual(b.intrinsicContentSize, CGSize(width: 30, height: 34))
+        b.setBackgroundImage(try picture("ring"), for: .normal)
+        XCTAssertEqual(b.intrinsicContentSize, CGSize(width: 24, height: 24))
+    }
     func testAColourForEachLook() throws {
         let c = try XCTUnwrap(UIColor(named: "Brick", in: own, compatibleWith: nil))
         func parts(_ s: UIUserInterfaceStyle) -> [Int] { (c.resolvedColor(with: UITraitCollection(userInterfaceStyle: s)).cgColor.components ?? []).map { Int(($0 * 255).rounded()) } }

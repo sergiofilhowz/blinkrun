@@ -307,6 +307,7 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         if joiner == 0x200D { return Beside.half(a, sign, bold: bolder) * size / 2048 }
         guard let w = beside(a, b, sign), w != 0 else { return 0 }
         // One letter has one letter's space beside it.
+        if Self.standsApart(b) { return w - apart * size / 2048 }
         guard let near = Scripts.width(b, large: 0, bold: 0), near.own, let far = Scripts.width(b, large: place.large, bold: 0) else { return w }
         return w - (far.width - near.width + place.more) * size / 2048
     }
@@ -363,6 +364,8 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     private func freshAdvance(_ c: UInt32) -> CGFloat {
         if Self.isUnseen(c) { return 0 }
         if let file, let g = glyph(c), !file.widths.isEmpty, let cut { return CGFloat(cut.width(g)) * size / CGFloat(file.unitsPerEm) }
+        // Of two vowels in one letter, of Thai and of Lao, the first stands over the consonant.
+        if file == nil, c == 0xE33 || c == 0xEB3 { return freshAdvance(c - 1) }
         if !isSystem, let other = rest.first(where: { !$0.isSystem && $0.has(c) }) { return other.advance(c) }
         if let face, let w = face.advance(c) ?? Self.plain(c).flatMap({ face.advance($0) }) { return w * size }
         if file == nil, let w = blank(c) { return w * size }
@@ -378,11 +381,20 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         let sign = c >= Signs.first && c < 0x2C00 ? (isMono ? Signs.mono : Signs.signs)[Int(c - Signs.first)] : 0
         // Letters for code are all as wide in Hebrew, Arabic and Georgian too; of other scripts the system's stand there.
         if isMono, (0x5BE..<0x780).contains(c) || (0x10D0..<0x1100).contains(c) { return (c < 0x780 ? 1229 : 1233) / 2048 * size }
+        // Narrow kana are nearly half as wide as wide ones; only small black ones are wider than others.
+        if (0x3041..<0x3100).contains(c) && !Self.rareKana.contains(c) || (0xFF66..<0xFFA0).contains(c), isSystem, !isForeign, system != .serif || c >= 0xFF66 {
+            let wider: CGFloat = weight >= 0.6 && size < 20 ? 67.7 : 0
+            return size * (part(Signs.kana) + (c < 0xFF66 ? wider : wider / 2 - 963) / 2048)
+        }
         // Bold is here as the system calls it, a little lighter than a bold font; other fonts have nothing between it and the regular one.
         // Dashes, quotes and squares aren't among them, and most texts have no other letters than those.
-        if c >= 0x180, !(0x2012..<0x2015).contains(c), !(0x2018..<0x201B).contains(c), !(0x201C..<0x201F).contains(c), c != 0x2022, c != 0x2026, !(0x3400..<0xA000).contains(c), !(0xAC00..<0xD7A4).contains(c) {
-            let isArabic = Self.isArabic(c), bold = isArabic ? arabicBolder : (place.light == 1 ? place.between : 0) / 0.317, large = isArabic ? arabic.large : place.large, more = isArabic ? -5 * large : place.more
-            if let one = (isForeign ? Scripts.width(c, large: 0, bold: bold, .foreign) : system == .serif ? Scripts.width(c, large: large, bold: bold, .serif) : nil) ?? Scripts.width(c, large: large, bold: bold), !isMono || !one.own || (0x530..<0x1D00).contains(c) || c >= 0x2E80 { return (one.width + (one.own ? more : 0)) / 2048 * size }
+        if c >= 0x180, system == .rounded || !(0x2012..<0x2015).contains(c) && !(0x2018..<0x201B).contains(c) && !(0x201C..<0x201F).contains(c) && c != 0x2022 && c != 0x2026, !(0x3400..<0xA000).contains(c), !(0xAC00..<0xD7A4).contains(c) {
+            let isArabic = Self.isArabic(c), bold = isArabic ? arabicBolder : (place.light == 1 ? place.between : 0) / 0.317, large = isArabic ? arabic.large : Self.standsApart(c) ? 0 : place.large, more = isArabic ? -5 * large : Self.standsApart(c) ? apart : place.more
+            let at = isArabic ? arabic : place, light = at.light == 0 ? 1 - at.between : 0
+            if system == .mono, let w = Scripts.width(c, large: 0, bold: bold, .code)?.width { return w / 2048 * size }
+            // The rounded ones have a width for small letters and one for large ones, as the system's do; what is the same in all sizes is in the system's table.
+            if system == .rounded, let one = Scripts.width(c, large: Self.between(size, [(17, 0), (28, 1)]), bold: bold, .rounded) { return (one.width + (one.own ? more : 0)) / 2048 * size }
+            if let one = (isForeign ? Scripts.width(c, large: 0, bold: bold, light: light, .foreign) : system == .serif ? Scripts.width(c, large: large, bold: bold, light: light, .serif) : nil) ?? Scripts.width(c, large: large, bold: bold, light: light), !isMono || !one.own || (0x530..<0x1D00).contains(c) || c >= 0x2E80 { return (one.width + (one.own ? more : 0)) / 2048 * size }
         }
         // The bold letters have no Greek ones with a breathing: those come from a font for code.
         if (0x1F00..<0x1F70).contains(c) || (0x1F74..<0x1FB0).contains(c), isSystem, system != .serif, place.light == 1, place.between > 0.3 { return 1233 / 2048 * size }
@@ -436,11 +448,17 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
     /// How wide an Arabic letter is, by its place in the table. They have small letters and large ones too, and no more space at small sizes.
     func formed(_ i: Int) -> CGFloat { (Self.width(UInt32(i), Forms.arabic, [0, UInt32(Forms.arabic.count / 6)], arabic) ?? 0) * size }
     /// Where Arabic letters are among their tables, which are a little heavier than others at the same weight.
-    private lazy var arabic: (light: Int, between: CGFloat, large: CGFloat, more: CGFloat) = {
-        let w = Self.between(weight, [(-0.8, 0), (-0.6, 0.216), (-0.4, 0.667), (0, 1), (0.23, 1.214), (0.3, 1.3705), (0.4, 1.5185), (0.56, 1.775), (0.62, 2)]), i = w >= 1 ? 1 : 0
-        return (i, w - CGFloat(i), max(0, min(1, (size - 17) / 11)), max(0, size - 28) * -0.425)
+    lazy var arabic: (light: Int, between: CGFloat, large: CGFloat, more: CGFloat) = {
+        let w = Self.between(weight, [(-0.8, 0), (-0.6, 0.249), (-0.4, 0.665), (0, 1), (0.23, 1.185), (0.3, 1.3703), (0.4, 1.5183), (0.56, 1.7404), (0.62, 2)]), i = w >= 1 ? 1 : 0
+        return (i, w - CGFloat(i), max(0, min(1, (size - 17) / 11)), max(0, min(80, size) - 28) * -0.425)
     }()
-    private var arabicBolder: CGFloat { (arabic.light == 1 ? arabic.between : 0) / 0.3705 }
+    var arabicBolder: CGFloat { (arabic.light == 1 ? arabic.between : 0) / 0.3705 }
+    /// The scripts of India that stand farther from each other the smaller they are, all letters by as much; those of the south that aren't here don't.
+    private static func standsApart(_ c: UInt32) -> Bool { (0x900..<0xB80).contains(c) || (0xC00..<0xD00).contains(c) }
+    /// By how much more than at 17 points.
+    private lazy var apart = (Self.between(size, zip(12...34, [48, 44, 40, 37, 33, 30, 28, 26, 24, 22, 20, 19, 17, 15, 13, 11, 10, 9, 7, 5, 4, 2, 0] as [CGFloat]).map { (CGFloat($0), $1) }) - 30) * 2.048
+    /// Kana that another font has.
+    private static let rareKana: Set<UInt32> = [0x3094, 0x3095, 0x3096, 0x309F, 0x30A0, 0x30F7, 0x30F8, 0x30F9, 0x30FA, 0x30FF]
     private static func isArabic(_ c: UInt32) -> Bool { (0x600..<0x700).contains(c) || (0x750..<0x780).contains(c) || (0x8A0..<0x900).contains(c) || (0xFB50..<0xFE00).contains(c) || (0xFE70..<0xFEFF).contains(c) }
     /// Out of the six tables, one after the other: small letters, then large ones, each ultra light, regular and black.
     static func width(_ c: UInt32, _ all: [UInt16], _ ranges: [UInt32], _ p: (light: Int, between: CGFloat, large: CGFloat, more: CGFloat)) -> CGFloat? {

@@ -40,11 +40,11 @@ pub struct Frame {
 // Larger pictures are taken for broken ones.
 const MOST_PIXELS: u64 = 1 << 28
 
-fn size_is_fine(width: u32, height: u32) bool {
+pub fn size_is_fine(width: u32, height: u32) bool {
     return width > 0 && height > 0 && u64(width) * u64(height) <= MOST_PIXELS
 }
 
-fn be16(b: []u8, at: usize) u32 {
+pub fn be16(b: []u8, at: usize) u32 {
     if at + 2 > b.len() {
         return 0
     }
@@ -67,7 +67,7 @@ fn le32(b: []u8, at: usize) u32 {
 }
 
 // Tables are written down as hexadecimal digits: anything else would take a line for each number.
-fn from_hex(lines: []String) List<u8> {
+pub fn from_hex(lines: []String) List<u8> {
     var out = List<u8>.new()
     for line in lines {
         let digits: []u8 = line.bytes()
@@ -90,7 +90,7 @@ fn rgba(r: u8, g: u8, b: u8, a: u8) u32 {
 }
 
 // Colours times their alpha, rounded.
-fn premultiplied(p: u32) u32 {
+pub fn premultiplied(p: u32) u32 {
     let a: u32 = p >> 24
     if a == 255 {
         return p

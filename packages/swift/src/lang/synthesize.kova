@@ -654,7 +654,7 @@ fn (w: mut Program)->wraps_nothing(field: u32) bool {
         return false
     }
     let found: u32 = w->attribute_named(w.node(w.wrapper_of(f.mods)).a, f.parent, f.file)
-    if found == 0 || w.decl(found).kind != Dk.Struct {
+    if found == 0 {
         return false
     }
     for one in w->members_of(found, W_INIT) {
@@ -662,14 +662,15 @@ fn (w: mut Program)->wraps_nothing(field: u32) bool {
         let d: Decl = w.decl(one)
         var needs = false
         for i in 0..<d.count {
-            needs = needs || w.params[usize(d.info + i)].value == 0
+            let p: ParamInfo = w.params[usize(d.info + i)]
+            needs = needs || (p.value == 0 && (p.flags & ARG_VARIADIC) == 0)
         }
         if needs {
             continue
         }
-        // What an extension adds isn't asked:
+        // What an extension adds for some types isn't asked:
         // `extension State where Value: ExpressibleByNilLiteral`.
-        if w.decl(d.parent).kind != Dk.Extension {
+        if w.decl(d.parent).kind != Dk.Extension || w.requirement_count(d.parent) == 0 {
             return true
         }
     }
@@ -819,7 +820,9 @@ fn (w: mut Program)->starts_alone(field: u32) bool {
         return false
     }
     // What a wrapper that isn't there asks for is nobody's guess.
-    return w.says_optional(w.node(f.node)) || (w.whole && w->type_of(f.info) == T_ERROR)
+    let called: bool = w.text_of(w.wrapper_of(f.mods)).ends_with(")")
+    let unknown: bool = w.whole && w->type_of(f.info) == T_ERROR
+    return called || unknown || w.says_optional(w.node(f.node))
 }
 
 // `count` is 1 for the one that takes nothing, 2 for the one that leaves out what is private.
@@ -1053,7 +1056,51 @@ fn (w: mut Program)->has_for_two(decl: u32, place: u32, name: u32) bool {
             return true
         }
     }
+    return w->has_from_beside(decl, place, name)
+}
+
+// Whether an operator for two of whatever has a protocol stands beside that protocol, and the type
+// has it: `func == <K: Keyed>(a: K, b: K) -> Bool`.
+fn (w: mut Program)->has_from_beside(decl: u32, place: u32, name: u32) bool {
+    let info: usize = usize(w.decl(decl).info)
+    for i in 0..<w.nominals[info].conforms.len() {
+        let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i])]
+        if w.module_of(c.protocol) == w.core {
+            continue
+        }
+        for one in w.globals_beside(c.protocol, name) {
+            let g: u32 = w->generics_of(one)
+            if (
+                w.generics[usize(g)].owner == one
+                && w.generics[usize(g)].all.len() == 1
+                && w.requires(g, c.protocol)
+                && w.takes_two_of(one, w.generics[usize(g)].all[0])
+                && w->has_all_of(decl, place, one)
+            ) {
+                return true
+            }
+        }
+    }
     return false
+}
+
+// Whether both parameters of an operator are said by the name of its type parameter.
+fn (w: Program).takes_two_of(one: u32, param: u32) bool {
+    let d: Decl = w.decl(one)
+    if d.kind != Dk.Function || d.node == 0 {
+        return false
+    }
+    let list: u32 = w.field(w.node(d.node).c, FN_PARAMETERS)
+    if w.p.tree.count(list) != 2 {
+        return false
+    }
+    for i in 0..<2 {
+        let type: Node = w.node(w.field(w.node(w.p.tree.item(list, i)).c, PA_TYPE))
+        if type.kind != Nk.TypeName || type.a != w.decl(param).name {
+            return false
+        }
+    }
+    return true
 }
 
 fn (w: Program).takes_two(one: u32, decl: u32) bool {

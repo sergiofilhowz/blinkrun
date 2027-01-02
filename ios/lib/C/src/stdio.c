@@ -37,9 +37,41 @@ static int ready(FILE *f) {
     return f->_buffer != 0;
 }
 
+// A file of `funopen`: its bytes are where functions of the program put them.
+#define BY_FUNCTIONS -2
+struct told {
+    FILE f;
+    void *cookie;
+    int (*get)(void *, char *, int);
+    int (*put)(void *, const char *, int);
+    fpos_t (*seek)(void *, fpos_t, int);
+    int (*close)(void *);
+};
+
+static struct told *told(FILE *f) { return f->_file == BY_FUNCTIONS ? (struct told *)f : 0; }
+
+static off_t seek_in(FILE *f, off_t to, int from) {
+    struct told *t = told(f);
+    if (!t) return lseek(f->_file, to, from);
+    if (t->seek) return t->seek(t->cookie, to, from);
+    errno = ESPIPE;
+    return -1;
+}
+
+static long read_some(FILE *f) {
+    struct told *t = told(f);
+    return t ? t->get(t->cookie, (char *)f->_buffer, f->_room) : read(f->_file, f->_buffer, f->_room);
+}
+
+static long write_some(FILE *f, const unsigned char *s, size_t n) {
+    struct told *t = told(f);
+    if (t) return t->put(t->cookie, (const char *)s, n);
+    return f->_file == 1 || f->_file == 2 ? __native_write(f->_file, s, n) : write(f->_file, s, n);
+}
+
 static int write_all(FILE *f, const unsigned char *s, size_t n) {
     while (n) {
-        long k = f->_file == 1 || f->_file == 2 ? __native_write(f->_file, s, n) : write(f->_file, s, n);
+        long k = write_some(f, s, n);
         if (k < 0) {
             f->_failed = 1;
             return EOF;
@@ -72,7 +104,7 @@ int fflush(FILE *f) {
     // One that is read and written holds what was read while there is an end to it.
     if (f->_end == f->_buffer) return f->_writes ? empty(f) : 0;
     // What was read ahead is given back.
-    if (f->_at < f->_end) lseek(f->_file, f->_at - f->_end, SEEK_CUR);
+    if (f->_at < f->_end) seek_in(f, f->_at - f->_end, SEEK_CUR);
     f->_at = f->_end = f->_buffer;
     return 0;
 }
@@ -126,7 +158,7 @@ size_t fwrite(const void *from, size_t size, size_t count, FILE *f) {
         return 0;
     }
     // A file that is read too: what was read ahead is given back.
-    if (f->_reads && f->_end > f->_at) lseek(f->_file, f->_at - f->_end, SEEK_CUR);
+    if (f->_reads && f->_end > f->_at) seek_in(f, f->_at - f->_end, SEEK_CUR);
     if (f->_reads && f->_end != f->_buffer) f->_at = f->_end = f->_buffer;
     if (f->_text) {
         if (f->_room - (f->_at - f->_buffer) <= n && !grow(f, n)) return 0;
@@ -181,7 +213,7 @@ static int more(FILE *f) {
     }
     if (f == stdin && stdout->_how == 1) fflush(stdout);
     if (f->_writes && f->_at > f->_buffer && f->_end == f->_buffer) empty(f);
-    long n = read(f->_file, f->_buffer, f->_room);
+    long n = read_some(f);
     f->_at = f->_end = f->_buffer;
     if (n <= 0) {
         if (n) f->_failed = 1;
@@ -267,7 +299,7 @@ ssize_t getline(char **to, size_t *room, FILE *f) { return getdelim(to, room, '\
 // ---- opening ----
 
 static FILE *add(int file, int reads, int writes) {
-    FILE *f = calloc(1, sizeof *f);
+    FILE *f = calloc(1, file == BY_FUNCTIONS ? sizeof(struct told) : sizeof *f);
     if (!f) return 0;
     f->_file = file;
     f->_reads = reads;
@@ -335,6 +367,22 @@ FILE *open_memstream(char **text, size_t *size) {
     return f;
 }
 
+FILE *funopen(const void *cookie, int (*get)(void *, char *, int), int (*put)(void *, const char *, int),
+              fpos_t (*seek)(void *, fpos_t, int), int (*close)(void *)) {
+    if (!get && !put) {
+        errno = EINVAL;
+        return 0;
+    }
+    struct told *t = (struct told *)add(BY_FUNCTIONS, get != 0, put != 0);
+    if (!t) return 0;
+    t->cookie = (void *)cookie;
+    t->get = get;
+    t->put = put;
+    t->seek = seek;
+    t->close = close;
+    return &t->f;
+}
+
 int fclose(FILE *f) {
     int out = fflush(f);
     for (FILE **at = &files; *at; at = &(*at)->_next) {
@@ -343,13 +391,14 @@ int fclose(FILE *f) {
             break;
         }
     }
-    if (f->_file >= 0 && close(f->_file)) out = EOF;
+    struct told *t = told(f);
+    if (t ? t->close && t->close(t->cookie) : f->_file >= 0 && close(f->_file)) out = EOF;
     if (f->_own) free(f->_buffer);
     if (f != &in_file && f != &out_file && f != &error_file) free(f);
     return out;
 }
 
-int fileno(FILE *f) { return f->_file; }
+int fileno(FILE *f) { return f->_file < 0 ? -1 : f->_file; }
 int feof(FILE *f) { return f->_ended; }
 int ferror(FILE *f) { return f->_failed; }
 void clearerr(FILE *f) { f->_ended = f->_failed = 0; }
@@ -372,14 +421,14 @@ void setbuf(FILE *f, char *to) { setvbuf(f, to, to ? _IOFBF : _IONBF, BUFSIZ); }
 
 int fseeko(FILE *f, off_t to, int from) {
     if (f->_buffer) fflush(f);
-    if (lseek(f->_file, to, from) < 0) return -1;
+    if (seek_in(f, to, from) < 0) return -1;
     f->_ended = 0;
     return 0;
 }
 
 off_t ftello(FILE *f) {
     if (f->_text) return f->_at - f->_buffer;
-    off_t at = lseek(f->_file, 0, SEEK_CUR);
+    off_t at = seek_in(f, 0, SEEK_CUR);
     if (at < 0 || !f->_buffer) return at;
     if (f->_end > f->_buffer) return at - (f->_end - f->_at);
     return at + (f->_at - f->_buffer);

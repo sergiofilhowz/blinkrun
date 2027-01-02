@@ -76,7 +76,7 @@ extension BoardCoder {
             return .systemFont(ofSize: size)
         }
         switch n["type"] {
-        case "boldSystem": return .boldSystemFont(ofSize: size)
+        case "boldSystem": return .systemFont(ofSize: size, weight: .bold)
         case "italicSystem": return .italicSystemFont(ofSize: size)
         default:
             let w: UIFont.Weight = switch n["weight"] { case "ultraLight": .ultraLight; case "thin": .thin; case "light": .light; case "medium": .medium; case "semibold": .semibold; case "bold": .bold; case "heavy": .heavy; case "black": .black; default: .regular }
@@ -312,7 +312,7 @@ extension BoardCoder {
         if let a = pick(n["axis"], ["horizontal", "vertical"]) { s.axis = NSLayoutConstraint.Axis(rawValue: a)! }
         if let d = pick(n["distribution"], ["fill", "fillEqually", "fillProportionally", "equalSpacing", "equalCentering"]) { s.distribution = UIStackView.Distribution(rawValue: d)! }
         // Two names for each of two of them, by the axis
-        if let a = pick(n["alignment"], ["fill", "top", "firstBaseline", "center", "bottom", "lastBaseline"]) { s.alignment = UIStackView.Alignment(rawValue: a)! } 
+        if let a = pick(n["alignment"].map { ["leading": "top", "trailing": "bottom"][$0] ?? $0 }, ["fill", "top", "firstBaseline", "center", "bottom", "lastBaseline"]) { s.alignment = UIStackView.Alignment(rawValue: a)! } 
         if let g = n.number("spacing") { s.spacing = g }
         if let t = n["spacingType"], t == "standard" { s.spacing = UIStackView.spacingUseSystem }
         if let b = n.bool("baselineRelativeArrangement") { s.isBaselineRelativeArrangement = b }

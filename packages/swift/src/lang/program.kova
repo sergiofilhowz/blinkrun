@@ -257,6 +257,9 @@ pub struct Module {
     pub library: bool,
     // Its language is Swift 6, not 5
     pub six: bool,
+    // It is Swift 4, where `try?` adds an optional to one, and an autoclosure goes to another as it
+    // is
+    pub four: bool,
     // `SWIFT_STRICT_CONCURRENCY`: `MINIMAL`, `TARGETED` or `COMPLETE`, which Swift 6 always is
     pub strict: u8 = 0,
     // The oldest system that it is made for, as `read_version` has it; 0 if that isn't asked
@@ -348,7 +351,7 @@ pub fn (f: mut Facts)->add(node: u32, fact: Fact) {
     f->of(node).flags = fact.flags
 }
 
-fn (f: mut Facts)->reach(count: usize) {
+pub fn (f: mut Facts)->reach(count: usize) {
     f.count = math::max(f.count, count)
     for f.places.len() * TOGETHER < f.count {
         f.places->push(0)
@@ -486,6 +489,8 @@ pub struct Program {
     // `$n.T` of such a name: which protocol asks
     askers: Map<u32, u32>,
     operators: Map<u32, u32>,
+    // Operators that two modules have in different groups
+    of_two_groups: Map<u32, bool>,
     // Whether a type has a `??` of its own
     own_coalesce: bool,
     // Whether an operator of that name may give a function
@@ -550,6 +555,8 @@ pub struct Program {
     applied_at: Set<u32>,
     // A type and a protocol that it conforms to by what is made of its parts
     derived: Set<u64>,
+    // The names of types in others that begin with a small letter: `enum parser` in a `GPXError`
+    small_types: Set<u32>,
     // What is written to in the body that is looked at, and whether `self` can change there
     places: List<Spot>,
     // The bodies of what is checked, which are gone through once all of it is known
@@ -580,6 +587,8 @@ pub struct Program {
     homes: Map<u32, Home>,
     // The names of the types with `@globalActor`
     actors: Set<u32>,
+    // Those whose members an `AnyObject` may have, once somebody asks one
+    object_classes: List<u32>,
     // What the functions of an operator change, by its name and how many it takes: `see_operator`
     changers: Map<u64, u32>,
     // Of each closure where it begins and ends, and those that the main queue is given
@@ -667,6 +676,8 @@ pub struct Precedence {
     pub side: i8,
     pub assigns: bool,
     pub node: u32,
+    // The groups below it, by place, of the first 64
+    pub under: u64,
 }
 
 pub fn Program.new(config: own Config, atoms: own Atoms) Program {
@@ -705,6 +716,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         answered_in: Map<Asked, u32>.new(),
         askers: Map<u32, u32>.new(),
         operators: Map<u32, u32>.new(),
+        of_two_groups: Map<u32, bool>.new(),
         own_coalesce: false,
         gives_functions: Map<u32, bool>.new(),
         groups: List<Precedence>.new(),
@@ -741,6 +753,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         applied: List<Written>.new(),
         applied_at: Set<u32>.new(),
         derived: Set<u64>.new(),
+        small_types: Set<u32>.new(),
         places: List<Spot>.new(),
         ways: List<Way>.new(),
         switches: List<u32>.new(),
@@ -757,6 +770,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         comes_after: Map<u32, u32>.new(),
         homes: Map<u32, Home>.new(),
         actors: Set<u32>.new(),
+        object_classes: List<u32>.new(),
         changers: Map<u64, u32>.new(),
         closures: List<[2]u32>.new(),
         on_main: Set<u32>.new(),

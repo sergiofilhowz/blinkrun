@@ -37,8 +37,8 @@ fn (w: mut Program)->check_override(one: u32) {
             w->problem(d.node, "'override' can only be specified on class members")
         } else if (d.flags & D_REQUIRED) != 0 {
             w->problem(d.node, "'required' may only be used on 'init' declarations of a class")
-        } else if d.mods != 0 && (w.node(d.mods).a & (MOD_CLASS | MOD_FINAL)) != 0 {
-            w->problem(d.node, w.said_classless(one))
+        } else if d.mods != 0 && (w.node(d.mods).a & MOD_FINAL) != 0 {
+            w->problem(d.node, "only classes and class members may be marked with 'final'")
         }
         return
     }
@@ -98,24 +98,6 @@ fn (w: mut Program)->check_override(one: u32) {
         d.node,
         "${d.kind.overrides_nothing()}: the '${name}' of ${w.whose(nearest)} is '${labels}${type}'",
     )
-}
-
-// What is `class` or `final` where no class is
-fn (w: Program).said_classless(one: u32) String {
-    let d: Decl = w.decl(one)
-    if (w.node(d.mods).a & MOD_FINAL) != 0 {
-        return "only classes and class members may be marked with 'final'"
-    }
-    var kind = "methods"
-    if d.kind == Dk.Var {
-        kind = "properties"
-    } else if d.kind == Dk.Subscript {
-        kind = "subscripts"
-    }
-    if w.holder(one) == 0 {
-        return "class ${kind} may only be declared on a type"
-    }
-    return "class ${kind} are only allowed within classes; use 'static' to declare a static ${w.told_kind(one)["class ".len()..]}"
 }
 
 fn (kind: Dk).overrides_nothing() String {

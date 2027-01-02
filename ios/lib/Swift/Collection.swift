@@ -791,26 +791,70 @@ extension Slice: MutableCollection where Base: MutableCollection {
     }
 }
 
-struct AnyCollection<Element>: Collection {
-    let _items: [Element]
-    typealias Index = Int
-    typealias Indices = Range<Int>
-    init<C: Collection>(_ base: C) where C.Element == Element { _items = Array(base) }
-    var startIndex: Int { return 0 }
-    var endIndex: Int { return _items.count }
-    var indices: Range<Int> { return 0..<_items.count }
-    func index(after i: Int) -> Int { return i + 1 }
-    subscript(position: Int) -> Element { return _items[position] }
+struct AnyIndex: Comparable {
+    let _base: any Comparable
+    init<BaseIndex: Comparable>(_ base: BaseIndex) { _base = base }
+    private func _as<T: Comparable>(_: T) -> T {
+        guard let one = _base as? T else { fatalError("Incompatible index types") }
+        return one
+    }
+    static func == (a: AnyIndex, b: AnyIndex) -> Bool {
+        func same<T: Comparable>(_ x: T) -> Bool { return x == b._as(x) }
+        return same(a._base)
+    }
+    static func < (a: AnyIndex, b: AnyIndex) -> Bool {
+        func less<T: Comparable>(_ x: T) -> Bool { return x < b._as(x) }
+        return less(a._base)
+    }
+    var _at: Int { return _base as! Int }
 }
-typealias AnyBidirectionalCollection = AnyRandomAccessCollection
+// `_kind`: 0 for what only goes on, 1 for what goes back too, 2 for what goes anywhere at once.
+struct AnyCollection<Element>: Collection {
+    let _items: [Element], _kind: Int
+    typealias Index = AnyIndex
+    init<C: Collection>(_ base: C) where C.Element == Element { (_items, _kind) = (Array(base), 0) }
+    init(_ other: AnyBidirectionalCollection<Element>) { (_items, _kind) = (other._items, other._kind) }
+    init(_ other: AnyRandomAccessCollection<Element>) { (_items, _kind) = (other._items, 2) }
+    var startIndex: AnyIndex { return AnyIndex(0) }
+    var endIndex: AnyIndex { return AnyIndex(_items.count) }
+    var count: Int { return _items.count }
+    func index(after i: AnyIndex) -> AnyIndex { return AnyIndex(i._at + 1) }
+    func index(_ i: AnyIndex, offsetBy n: Int) -> AnyIndex { return AnyIndex(i._at + n) }
+    func distance(from a: AnyIndex, to b: AnyIndex) -> Int { return b._at - a._at }
+    func makeIterator() -> AnyIterator<Element> { return AnyIterator(_items.makeIterator()) }
+    subscript(position: AnyIndex) -> Element { return _items[position._at] }
+}
+struct AnyBidirectionalCollection<Element>: BidirectionalCollection {
+    let _items: [Element], _kind: Int
+    typealias Index = AnyIndex
+    init<C: BidirectionalCollection>(_ base: C) where C.Element == Element { (_items, _kind) = (Array(base), 1) }
+    init(_ other: AnyRandomAccessCollection<Element>) { (_items, _kind) = (other._items, 2) }
+    init?(_ other: AnyCollection<Element>) { if other._kind < 1 { return nil }; (_items, _kind) = (other._items, other._kind) }
+    var startIndex: AnyIndex { return AnyIndex(0) }
+    var endIndex: AnyIndex { return AnyIndex(_items.count) }
+    var count: Int { return _items.count }
+    func index(after i: AnyIndex) -> AnyIndex { return AnyIndex(i._at + 1) }
+    func index(before i: AnyIndex) -> AnyIndex { return AnyIndex(i._at - 1) }
+    func index(_ i: AnyIndex, offsetBy n: Int) -> AnyIndex { return AnyIndex(i._at + n) }
+    func distance(from a: AnyIndex, to b: AnyIndex) -> Int { return b._at - a._at }
+    func makeIterator() -> AnyIterator<Element> { return AnyIterator(_items.makeIterator()) }
+    subscript(position: AnyIndex) -> Element { return _items[position._at] }
+}
 struct AnyRandomAccessCollection<Element>: RandomAccessCollection {
-    let _items: [Element]
-    typealias Index = Int
-    typealias Indices = Range<Int>
-    init<C: Collection>(_ base: C) where C.Element == Element { _items = Array(base) }
-    var startIndex: Int { return 0 }
-    var endIndex: Int { return _items.count }
-    subscript(position: Int) -> Element { return _items[position] }
+    let _items: [Element], _kind: Int
+    typealias Index = AnyIndex
+    init<C: RandomAccessCollection>(_ base: C) where C.Element == Element { (_items, _kind) = (Array(base), 2) }
+    init?(_ other: AnyCollection<Element>) { if other._kind < 2 { return nil }; (_items, _kind) = (other._items, 2) }
+    init?(_ other: AnyBidirectionalCollection<Element>) { if other._kind < 2 { return nil }; (_items, _kind) = (other._items, 2) }
+    var startIndex: AnyIndex { return AnyIndex(0) }
+    var endIndex: AnyIndex { return AnyIndex(_items.count) }
+    var count: Int { return _items.count }
+    func index(after i: AnyIndex) -> AnyIndex { return AnyIndex(i._at + 1) }
+    func index(before i: AnyIndex) -> AnyIndex { return AnyIndex(i._at - 1) }
+    func index(_ i: AnyIndex, offsetBy n: Int) -> AnyIndex { return AnyIndex(i._at + n) }
+    func distance(from a: AnyIndex, to b: AnyIndex) -> Int { return b._at - a._at }
+    func makeIterator() -> AnyIterator<Element> { return AnyIterator(_items.makeIterator()) }
+    subscript(position: AnyIndex) -> Element { return _items[position._at] }
 }
 
 // ---- one collection in another ----

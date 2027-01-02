@@ -16,6 +16,7 @@
     "Tab.Nearby" : {
       "extractionState" : "manual",
       "localizations" : {
+        "ar" : { "stringUnit" : { "state" : "translated", "value" : "بالقرب منك" } },
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Near you" } },
         "pt-BR" : { "stringUnit" : { "state" : "translated", "value" : "Perto de você" } }
       }

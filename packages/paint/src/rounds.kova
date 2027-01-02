@@ -17,7 +17,7 @@ pub struct Sides implements std::Equality {
 
 const ALL_SIDES: Sides = Sides{ top: true, right: true, bottom: true, left: true }
 
-fn color_of(c: css::Color) gfx::Color {
+pub fn color_of(c: css::Color) gfx::Color {
     return gfx::Color{ r: c.r, g: c.g, b: c.b, a: c.a }
 }
 
