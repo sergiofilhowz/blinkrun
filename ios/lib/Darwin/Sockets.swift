@@ -95,7 +95,7 @@ public let EAI_AGAIN: Int32 = 2, EAI_BADFLAGS: Int32 = 3, EAI_FAIL: Int32 = 4, E
 // MARK: How the program sees a file
 
 struct Manner {
-    var blocks = true, sends: UInt64 = 0, receives: UInt64 = 0
+    var blocks = true, signals = false, sends: UInt64 = 0, receives: UInt64 = 0
     /// Of a socket, with Apple's numbers; 0 of a pipe
     var family: Int32 = 0, type: Int32 = 0
     /// A stream that neither calls nor is called

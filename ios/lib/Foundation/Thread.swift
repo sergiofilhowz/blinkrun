@@ -46,7 +46,8 @@ open class Thread: NSObject, @unchecked Sendable {
     open class var main: Thread { first }
     @available(*, noasync, message: "Thread.current cannot be used from async contexts.") open class var current: Thread {
         if isMainThread { return first }
-        let serial = _stackSerial()
+        // (What an actor does where its executor has it done is on the executor's thread.)
+        let serial = _hostSerial()
         if let one = running[serial] { return one }
         // A queue's or a task's: it is known for as long as somebody asks for it.
         if let one = passing.object(forKey: serial) { return one }

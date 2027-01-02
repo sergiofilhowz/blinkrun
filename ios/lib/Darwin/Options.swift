@@ -270,11 +270,13 @@ public func openat(_ folder: Int32, _ path: UnsafePointer<CChar>, _ flags: Int32
     case F_SETFL:
         guard manners[file] != nil else { return Int32(done(_native_call(72, Int(file), 4, Int(linux(value))))) }
         manners[file]!.blocks = value & O_NONBLOCK == 0
+        // (Nobody gets the signal: it is only remembered.)
+        manners[file]!.signals = value & O_ASYNC != 0
         return 0
     case F_GETFL:
         let r = Int32(done(_native_call(72, Int(file), 3)))
         guard r >= 0 else { return r }
-        return manners[file].map { $0.blocks ? apple(r) & ~O_NONBLOCK : apple(r) } ?? apple(r)
+        return manners[file].map { ($0.blocks ? apple(r) & ~O_NONBLOCK : apple(r)) | ($0.signals ? O_ASYNC : 0) } ?? apple(r)
     // A file that a `fork` is to close, which no process here does: that is only remembered.
     case F_GETFD:
         let r = Int32(done(_native_call(72, Int(file), 1)))

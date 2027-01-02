@@ -350,7 +350,11 @@ func plainNumber(_ v: Double) -> String {
 
 // MARK: Numbers in an object
 
-open class NSNumber: NSValue, ExpressibleByIntegerLiteral, ExpressibleByFloatLiteral, ExpressibleByBooleanLiteral, Comparable, @unchecked Sendable {
+/// There is one true and one false, and programs ask with `===` whether a number is one of them.
+protocol OneOfTwo: AnyObject {}
+extension OneOfTwo { init(_ one: Self) { self = one } }
+
+open class NSNumber: NSValue, OneOfTwo, ExpressibleByIntegerLiteral, ExpressibleByFloatLiteral, ExpressibleByBooleanLiteral, Comparable, @unchecked Sendable {
     /// Objective-C's letters: B bool, c s i q whole ones, C S I Q those without a sign, f d real ones, D a Decimal.
     let kind: UInt8
     let bits: UInt64
@@ -365,7 +369,10 @@ open class NSNumber: NSValue, ExpressibleByIntegerLiteral, ExpressibleByFloatLit
     }
     /// Apple's gives no object, where the type says that there is one.
     public convenience init() { unready("NSNumber() without a value") }
-    public convenience init(value: Bool) { self.init(kind: "B", bits: value ? 1 : 0) }
+    static let (yes, no) = (NSNumber(kind: "B", bits: 1), NSNumber(kind: "B", bits: 0))
+    public convenience init(value: Bool) {
+        if Self.self == NSNumber.self { self.init(unsafeDowncast(value ? NSNumber.yes : NSNumber.no, to: Self.self)) } else { self.init(kind: "B", bits: value ? 1 : 0) }
+    }
     public convenience init(value: Int8) { self.init(kind: "c", bits: UInt64(bitPattern: Int64(value))) }
     public convenience init(value: UInt8) { self.init(kind: "C", bits: UInt64(value)) }
     public convenience init(value: Int16) { self.init(kind: "s", bits: UInt64(bitPattern: Int64(value))) }

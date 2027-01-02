@@ -210,6 +210,9 @@ pub struct Maker {
     chains: List<ChainEnd>,
     // `self.init(…)!`: one that gives nothing ends the program.
     must: bool,
+    // What goes in and comes out of a function that stands for another: an optional that holds
+    // nothing is nothing there, however much deeper the other one is.
+    passing: bool,
     writes: List<u32>,
     all_writes: List<Write>,
     forks: List<Fork>,
@@ -408,6 +411,7 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         sunk: false,
         chains: List<ChainEnd>.new(),
         must: false,
+        passing: false,
         writes: List<u32>.new(),
         all_writes: List<Write>.new(),
         forks: List<Fork>.new(),

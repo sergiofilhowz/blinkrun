@@ -1870,6 +1870,7 @@ fn (m: mut Maker)->make_convert(id: u32, key: Key) {
     m->entry(list)
     m->pass_on((m.w.types.at(key.b).a & lang::FUN_ASYNC) != 0)
     let f: Val = m->loaded(Val.memory(key.type, context, i64(m->box_at(key.type))))
+    m.passing = true
     var args = List<Val>.new()
     let arity: usize = m.w.types.arity(key.type)
     if arity == given.len() {
@@ -1888,6 +1889,7 @@ fn (m: mut Maker)->make_convert(id: u32, key: Key) {
         }
     }
     let v: Val = m->take(m->convert(m->call_value(f, args, m.mark()), result))
+    m.passing = false
     m->close(0)
     m->give(v, out)
 }

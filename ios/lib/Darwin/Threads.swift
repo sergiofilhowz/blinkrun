@@ -78,7 +78,7 @@ private final class Running {
     var name = "", over = false, qos: UInt32 = 0, less: Int32 = 0, detached = false, result: UnsafeMutableRawPointer?
     let line = _Line()
 }
-private func me() -> Int { return _onMain() ? 1 : _stackSerial() }
+private func me() -> Int { return _onMain() ? 1 : _hostSerial() }
 private func number(_ thread: pthread_t!) -> Int { return Int(bitPattern: thread) }
 public func pthread_self() -> pthread_t { return pthread_t(bitPattern: me())! }
 public func pthread_equal(_ a: pthread_t!, _ b: pthread_t!) -> Int32 { return a == b ? 1 : 0 }
