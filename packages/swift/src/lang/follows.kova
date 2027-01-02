@@ -12,7 +12,11 @@ pub struct LostName {
 // Keeps what is wrong with an expression. `whole`: all of it, which was solved together
 fn (w: mut Program)->tell(node: u32, text: String, whole: u32) {
     let before: usize = w.problems.len()
-    w->problem(node, text)
+    if text.starts_with("missing argument for") {
+        w->problem_from(node, w.place_of_absent(node), text)
+    } else {
+        w->problem(node, text)
+    }
     if w.problems.len() > before {
         // That the types aren't known may come from anything in the same function.
         let around: Decl = w.decl(w.s.ctx)

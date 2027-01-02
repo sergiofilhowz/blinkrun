@@ -27,9 +27,7 @@ const MISS_REQUIRED: u32 = 9
 
 const MISS_SELF: u32 = 10
 
-const MISS_ACCESS: u32 = 11
-
-const ANSWERS: u32 = 12
+const ANSWERS: u32 = 11
 
 // Who is asked: the type with its own parameters, where it is said to conform and what is known
 // there.
@@ -87,8 +85,21 @@ fn (w: mut Program)->check_debt(who: Debtor, protocol: u32) {
             return
         }
     } else if w->implies(protocol, w.core_type(W_BIG_ANY_OBJECT)) {
-        let name: String = w.name_of(w.decl(protocol).name).clone()
-        w->owes(who, protocol, "`${name}` is for classes only")
+        if protocol != w.core_type(W_BIG_ANY_OBJECT) {
+            let name: String = w.name_of(w.decl(protocol).name).clone()
+            let type: String = w->told_type(who.type)
+            w->say_debt(who, "non-class type '${type}' cannot conform to class protocol '${name}'")
+            return
+        }
+        // Unless it only comes with a protocol that was told of
+        let d: Decl = w.decl(who.place)
+        let at = Where{ ctx: who.place, file: d.file, some: Some.No, whose: 0 }
+        for one in w.p.tree.items(w.field(w.node(d.node).c, TY_INHERITS)).clone() {
+            if w->decl_written(one, at) == protocol {
+                w->say_debt(who, "only protocols can inherit from 'AnyObject'")
+                return
+            }
+        }
         return
     }
     let above: u32 = w.nominals[info].superclass
@@ -138,6 +149,7 @@ fn (w: mut Program)->check_debt(who: Debtor, protocol: u32) {
             missing->append(text)
         }
     }
+    w->check_named_answers(who, protocol)
     if missing.len() > 0 {
         w->owes(who, protocol, missing)
     } else if w.derived.contains(pair(who.decl, protocol)) {
@@ -233,6 +245,15 @@ fn (w: mut Program)->owes(who: Debtor, protocol: u32, why: String) {
     let name: String = w.name_of(w.decl(protocol).name).clone()
     let type: String = w->show_type(who.type)
     let text: String = "type '${type}' does not conform to protocol '${name}': ${why}"
+    w->say_debt(who, text)
+}
+
+fn (w: mut Program)->say_debt(who: Debtor, text: String) {
+    for place in [w.decl(who.place).node, w.decl(who.decl).node] {
+        if w.lacks_some(place) {
+            return
+        }
+    }
     if w.decl(who.place).kind == Dk.Extension {
         w->problem(w.decl(who.place).node, text)
     } else {
@@ -244,13 +265,25 @@ fn (w: mut Program)->owes(who: Debtor, protocol: u32, why: String) {
 fn (w: mut Program)->check_ask(who: Debtor, ask: u32) String {
     var best: u32 = MISS_NAME
     var nearest: u32 = 0
+    // An answer that not all who see the conformance see
+    var unseen: u32 = 0
     let a: Decl = w.decl(ask)
+    let asker: u32 = w.subject(w.holder(ask))
+    let sets: bool = (a.flags & D_SETTABLE) != 0
     var at: u32 = who.type
     for at != 0 && w.types.kind(at) == Kd.Nominal {
         for one in w->members_of(w.types.at(at).a, a.name) {
             let miss: u32 = w->answers(who, one, ask, at)
             if miss == ANSWERS {
-                return ""
+                if !w.is_answer_found(who, one, asker) {
+                    continue
+                }
+                let seen: bool = w->is_answer_seen(who, one, w->said_access(one), asker)
+                if seen && (!sets || w->is_answer_seen(who, one, w->set_access(one), asker)) {
+                    return ""
+                }
+                unseen = one
+                continue
             }
             if nearest == 0 || miss > best {
                 best = miss
@@ -267,9 +300,13 @@ fn (w: mut Program)->check_ask(who: Debtor, ask: u32) String {
             }
             if (
                 w->answers(who, one, ask, who.type) == ANSWERS
+                && w.is_answer_found(who, one, asker)
                 && w->satisfies(who.type, protocol, who.env)
             ) {
-                return ""
+                if w->is_answer_seen(who, one, w->said_access(one), asker) {
+                    return ""
+                }
+                unseen = one
             }
         }
     }
@@ -277,22 +314,28 @@ fn (w: mut Program)->check_ask(who: Debtor, ask: u32) String {
         // `func == (a: X, b: X)` beside the type
         for one in w.globals_beside(who.place, a.name) {
             if w->answers(who, one, ask, who.type) == ANSWERS {
-                return ""
+                if w->is_answer_seen(who, one, w->said_access(one), asker) {
+                    return ""
+                }
+                unseen = one
             }
         }
     }
+    if unseen != 0 {
+        let set: bool = w->is_answer_seen(who, unseen, w->said_access(unseen), asker)
+        w->refuse_unseen(who, unseen, asker, set)
+        return ""
+    }
     let name: String = w.name_of(a.name).clone()
     if best >= MISS_LABELS && w.module_of(nearest) == w.module_of(who.place) {
-        let asker: String = w.name_of(w.decl(w.holder(ask)).name).clone()
-        var text = "`${asker}` asks for other labels than those of this `${name}`"
+        let whose: String = w.name_of(w.decl(asker).name).clone()
+        var text = "`${whose}` asks for other labels than those of this `${name}`"
         if best == MISS_FAILABLE {
-            text = "`${asker}` asks for an `init` that always makes something"
+            text = "`${whose}` asks for an `init` that always makes something"
         } else if best == MISS_REQUIRED {
-            text = "the `init` that `${asker}` asks for must be `required`: the class isn't `final`"
+            text = "the `init` that `${whose}` asks for must be `required`: the class isn't `final`"
         } else if best == MISS_SELF {
-            text = "`${asker}` asks for a `${name}` that gives `Self`: the class isn't `final`"
-        } else if best == MISS_ACCESS {
-            text = "`${asker}` asks for a `${name}` that others can set too"
+            text = "`${whose}` asks for a `${name}` that gives `Self`: the class isn't `final`"
         }
         w->problem(w.decl(nearest).node, text)
         return ""
@@ -349,11 +392,6 @@ fn (w: mut Program)->answers(who: Debtor, one: u32, ask: u32, holder: u32) u32 {
     if has_value && (a.flags & D_SETTABLE) != 0 {
         if (d.flags & D_SETTABLE) == 0 || (d.flags & D_LET) != 0 {
             return MISS_SET
-        }
-        let least: u32 = w.node(d.mods).c / 16
-        let level: u32 = u32(w.decl(w.subject(w.holder(ask))).access)
-        if least != 0 && least < ACCESS_INTERNAL && (level == 0 || level >= ACCESS_INTERNAL) {
-            return MISS_ACCESS
         }
     }
     // What comes from Apple's own says neither.
