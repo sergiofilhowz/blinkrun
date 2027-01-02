@@ -1,0 +1,125 @@
+P 512
+E 513
+Optional<Int> 514
+(Int, String) 769
+Any 771
+() -> () 770
+P.Type 772
+Int 512
+String 512
+Array<Int> 512
+G<Int> 513
+Q1 771
+Any.Type 774
+Q1.Type 774
+Bool 512
+URL 512
+UnsafeRawPointer 512
+() 769
+Result<Int, Error> 513
+true true false true
+P in the module kind 17 generic false 3 2
+fields 3 of 12, kind 0
+  2 a Int
+  0 b String
+  2 c Array<Int>
+CGPoint in another kind 17 generic false 2 2
+fields 2 of 12, kind 0
+  2 x CGFloat
+  2 y CGFloat
+[0, 8, 24]
+E in the module kind 18 generic false 4 2
+fields 6 of 12, kind 2
+  0 one Int
+  0 two (a: Int, String)
+  0 three (label: Array<Int>)
+  1 deep (E, Int)
+  0 none nothing
+  0 last nothing
+H in the module kind 18 generic false 2 2
+fields 4 of 12, kind 2
+  0 one O
+  0 two (a: Int, String)
+  0 none nothing
+  0 last nothing
+Tree in the module kind 18 generic false 2 1
+fields 3 of 12, kind 2
+  1 node (Tree, Tree)
+  1 value Int
+  0 leaf nothing
+N in the module kind 18 generic false 0 3
+fields 3 of 12, kind 2
+  0 a nothing
+  0 b nothing
+  0 c nothing
+Optional in another kind 18 generic true 1 1
+fields 2 of 12, kind 2
+  0 some Int
+  0 none nothing
+Optional in another kind 18 generic true 1 1
+fields 2 of 12, kind 2
+  0 some Bool
+  0 none nothing
+G in the module kind 18 generic true 1 1
+fields 2 of 12, kind 2
+  0 some Double
+  0 other nothing
+In in the module kind 17 generic true 2 4
+fields 2 of 12, kind 0
+  2 t Int
+  0 u Array<Array<String>>
+Int Array<String>
+gone 1
+[4, 0, 1, 2, 5, 3] [2, 0, 1] [0, 1, 2] [1, 0] [1, 0] [1, 0] 0
+0 1
+c nil 7 (4, "four") 9 text (main.E.one(3), 5)
+held 7
+gone 7
+after
+Int 8 8 align 7 plain true far false enum false
+P 32 32 align 7 plain false far true enum false
+Array<O> 8 8 align 7 plain false far false enum false
+UInt8 1 1 align 0 plain true far false enum false
+O 8 8 align 7 plain false far false enum false
+String 16 16 align 7 plain false far false enum false
+(Int, UInt8) 9 16 align 7 plain true far false enum false
+CGRect 32 32 align 7 plain true far true enum false
+2 none ["Int 0", "String 8"]
+3 a b   ["Int 0", "UInt8 8", "Double 16"]
+0 none []
+Any 80000000 0
+AnyObject 0 0
+Q1 80000001 1
+Q2 1 1
+Error 81000001 1
+Q1 & Q2 2 2
+4000000 () []
+4000002 Bool [Swift.Int, Swift.String]
+5000000 Int []
+24000000 Int []
+44000000 () []
+4030001 Int [Swift.Int]
+6000001 () [Swift.Int]
+B in the module kind 16 generic false 
+fields 1 of 12, kind 1
+  2 z Double
+A in the module kind 16 generic false 
+fields 2 of 12, kind 1
+  2 x Int
+  0 y String
+Optional(main.A) 48
+2.5
+B
+  x Int 16 true true
+  y String 24 true false
+  z Double 40 true true
+P
+  a Int 0 true true
+  b String 8 true false
+  c Array<Int> 24 true true
+(a: Int, String)
+  a Int 0 true true
+   String 8 true true
+E
+P true B nil
+exit 0

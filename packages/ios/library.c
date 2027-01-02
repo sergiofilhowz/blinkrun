@@ -2238,6 +2238,9 @@ IN_A_ROW lib_Swift_Optional_swift[] = {
 IN_A_ROW lib_Swift_Numbers_swift[] = {
 #embed "../../ios/lib/Swift/Numbers.swift" suffix(,)
 10};
+IN_A_ROW lib_Swift_Metadata_swift[] = {
+#embed "../../ios/lib/Swift/Metadata.swift" suffix(,)
+10};
 IN_A_ROW lib_Swift_Memory_swift[] = {
 #embed "../../ios/lib/Swift/Memory.swift" suffix(,)
 10};
@@ -4112,6 +4115,7 @@ static const struct {
     {"lib/Swift/KeyPath.swift", lib_Swift_KeyPath_swift, sizeof lib_Swift_KeyPath_swift - 1},
     {"lib/Swift/Lazy.swift", lib_Swift_Lazy_swift, sizeof lib_Swift_Lazy_swift - 1},
     {"lib/Swift/Memory.swift", lib_Swift_Memory_swift, sizeof lib_Swift_Memory_swift - 1},
+    {"lib/Swift/Metadata.swift", lib_Swift_Metadata_swift, sizeof lib_Swift_Metadata_swift - 1},
     {"lib/Swift/Numbers.swift", lib_Swift_Numbers_swift, sizeof lib_Swift_Numbers_swift - 1},
     {"lib/Swift/Optional.swift", lib_Swift_Optional_swift, sizeof lib_Swift_Optional_swift - 1},
     {"lib/Swift/Output.swift", lib_Swift_Output_swift, sizeof lib_Swift_Output_swift - 1},

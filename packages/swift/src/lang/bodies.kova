@@ -3097,6 +3097,9 @@ fn (w: mut Program)->check_one(decl: u32) {
                 w->check_body(body, w->entry_scope(decl), result, builder)
                 w.may_wait = waits
                 w.throwing = 0
+            } else if w.attribute_of(d.mods, W_X_SILGEN_NAME) != 0 {
+                // What is called in its place gets what it gets.
+                w->entry_scope(decl)
             }
             w->end_body()
         }
@@ -3335,6 +3338,7 @@ fn (w: mut Program)->entry_scope(decl: u32) u32 {
     if w.holder(decl) != 0 {
         at = w->self_scope(decl)
     }
+    let elsewhere: bool = w.attribute_of(d.mods, W_X_SILGEN_NAME) != 0
     for i in 0..<usize(d.count) {
         let p: ParamInfo = w.params[usize(d.info) + i]
         var type: u32 = p.type
@@ -3347,7 +3351,7 @@ fn (w: mut Program)->entry_scope(decl: u32) u32 {
         } else if (p.flags & ARG_CONSUMED) != 0 {
             flags |= D_SETTABLE
         }
-        if p.name == W_WILD {
+        if p.name == W_WILD && !elsewhere {
             continue
         }
         if w.node(p.node).kind == Nk.Parameter {
