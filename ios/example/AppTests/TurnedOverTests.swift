@@ -95,6 +95,28 @@ import XCTest
         XCTAssertGreaterThan(try place("Edit").width, 50)
     }
 
+    /// What is in a row makes room for its sign on a spring, and doesn't jump; what comes to its end is there at once.
+    func testARowMakesRoomForItsSign() async throws {
+        final class Ends: UITableViewController {
+            override func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { 1 }
+            override func tableView(_ t: UITableView, cellForRowAt i: IndexPath) -> UITableViewCell { let c = UITableViewCell(); c.textLabel?.text = "Row"; (c.accessoryType, c.editingAccessoryType) = (.disclosureIndicator, .checkmark); return c }
+        }
+        let t = Ends(style: .insetGrouped)
+        shows(t)
+        let c = try XCTUnwrap(t.tableView.cellForRow(at: [0, 0])), own = c.contentView, from = own.frame.minX
+        func seen() -> CGFloat { (own.layer.presentation() ?? own.layer).frame.minX }
+        t.tableView.setEditing(true, animated: true)
+        let to = own.frame.minX
+        XCTAssertNotEqual(from, to)
+        XCTAssertEqual(seen(), from, accuracy: abs(from - to) / 3)
+        for v in c.subviews where v !== own && !v.isHidden { XCTAssertEqual((v.layer.presentation() ?? v.layer).frame, v.frame, "\(type(of: v))") }
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(seen(), to, accuracy: 0.1)
+        t.tableView.setEditing(false, animated: false)
+        window.layoutIfNeeded()
+        XCTAssertEqual(seen(), from, accuracy: 0.1)
+    }
+
     /// Words stand at the right of a label, whatever their letters are, and where they are told to.
     func testWordsOfALabel() throws {
         func inked(_ a: NSTextAlignment) throws -> Int {
