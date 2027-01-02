@@ -63,16 +63,20 @@ public final class FontFile: @unchecked Sendable {
 public enum FontShelf {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var files: [String: FontFile] = [:]
-    nonisolated(unsafe) private static var urls: Set<URL> = []
-    static func add(_ url: URL) -> CTFontManagerError? {
+    /// Where each was registered from, and whether apps may have it.
+    nonisolated(unsafe) private static var places: [URL: (file: FontFile, on: Bool)] = [:]
+    static func add(_ url: URL, enabled: Bool = true) -> CTFontManagerError? {
         guard let data = try? Data(contentsOf: url) else { return .fileNotFound }
         guard let file = FontFile(data) else { return .unrecognizedFormat }
         return lock.withLock {
-            guard urls.insert(url.standardizedFileURL).inserted else { return .alreadyRegistered }
-            for name in [file.postScript, file.full, file.family] where files[name] == nil { files[name] = file }
+            guard places[url.standardizedFileURL] == nil else { return .alreadyRegistered }
+            places[url.standardizedFileURL] = (file, enabled)
+            if enabled { for name in [file.postScript, file.full, file.family] where files[name] == nil { files[name] = file } }
             return nil
         }
     }
+    static func registered(_ on: Bool) -> [(URL, FontFile)] { lock.withLock { places.filter { $0.value.on == on }.map { ($0.key, $0.value.file) }.sorted { $0.0.path < $1.0.path } } }
+    static func place(_ f: FontFile) -> URL? { lock.withLock { places.first { $0.value.file === f }?.key } }
     /// One that an app opened by itself: it answers to its names like the others.
     static func add(_ f: FontFile) -> CTFontManagerError? {
         lock.withLock {
@@ -86,7 +90,13 @@ public enum FontShelf {
     nonisolated(unsafe) private static var loose: [String: FontFile] = [:]
     static func hold(_ f: FontFile) { lock.withLock { if files[f.postScript] !== f { loose[f.postScript] = f } } }
     static func held(_ name: String) -> FontFile? { lock.withLock { files[name] ?? loose[name] } }
-    static func remove(_ url: URL) { lock.withLock { _ = urls.remove(url.standardizedFileURL) } }
+    static func remove(_ url: URL) -> Bool {
+        lock.withLock {
+            guard let was = places.removeValue(forKey: url.standardizedFileURL)?.file else { return false }
+            for k in files.filter({ $0.value === was }).map(\.key) { files[k] = nil }
+            return true
+        }
+    }
     public static func named(_ name: String) -> FontFile? { lock.withLock { files[name] } }
     public static var families: [String] { lock.withLock { Set(files.values.map(\.family)).sorted() } }
     public static func members(of family: String) -> [String] { lock.withLock { Set(files.values.filter { $0.family == family }.map(\.postScript)).sorted() } }

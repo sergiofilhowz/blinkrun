@@ -295,4 +295,70 @@ final class FontTests: XCTestCase {
         XCTAssertEqual(lines(rect, [kCTFramePathWidthAttributeName: 20]), [[20, 10, 54], [24, 10, 34]])
         XCTAssertEqual(lines(CGPath(rect: CGRect(x: 0, y: 0, width: 60, height: 200), transform: nil), [kCTFrameProgressionAttributeName: CTFrameProgression.rightToLeft.rawValue]), [[20, 44, 200], [24, 24, 200]])
     }
+
+    /// A font of our own, whose letters are boxes.
+    private static let boxes = Data(base64Encoded: """
+        AAEAAAAKAIAAAwAgT1MvMmZiV/kAAACsAAAAYGNtYXABPQFeAAABDAAAAJxnbHlmBxgKPAAAAagAAABIaGVhZGHSQ6IAAAHwAAAANmhoZWEF3gIpAAACKAAAACRobXR4BEwAZAAAAkwA\
+        AAAIbG9jYQAAAGwAAAJUAAAADG1heHAABAAFAAACYAAAACBuYW1lCEMf2AAAAoAAAACacG9zdP+fADIAAAMcAAAAIAAEAlgBkAAFAAACigJYAAAASwKKAlgAAAFeADIBLAAAAAAAAAAA\
+        AAAAAAAAAAEAAAAAAAAAAAAAAABLT1ZBAEAAQQB6AyD/OAAAAyAAyAAAAAEAAAAAAfQCvAAAACAAAQAAAAEAAwABAAAADAAEAJAAAAAGAAQAAQACAFoAev//AAAAQQBh//8AAAAAAAEA\
+        BgA4AAAAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQAB\
+        AAEAAQABADIAAAFeAlgAAwAAAQEBAQAyAAABLAAAAAACWAAA/agAAAABADIAAAKKArwAAwAAAQEBAQAyAAACWAAAAAACvAAA/UQAAAABAAAAAQAA4GUCEV8PPPUAAwPoAAAAAAAAAAAA\
+        AAAAAAAAAAAyAAACigK8AAAACAACAAEAAAAAAAEAAAMg/zgAAAK8ADIAMgKKAAEAAAAAAAAAAAAAAAAAAAACAZAAMgK8ADIAAAAAAAAAJAAAAEgAAQAAAAIABAABAAAAAAABAAAAAAAA\
+        AAAAAAAAAAAAAAAAAAYATgADAAEECQABAAoAAAADAAEECQACAA4ACgADAAEECQADAA4AGAADAAEECQAEAAoAJgADAAEECQAFABIAMAADAAEECQAGAAoAQgBCAG8AeABlAHMAUgBlAGcA\
+        dQBsAGEAcgBCAG8AeABlAHMAIAAxAEIAbwB4AGUAcwBWAGUAcgBzAGkAbwBuACAAMQBCAG8AeABlAHMAAAADAAAAAAAA/5wAMgAAAAAAAAAAAAAAAAAAAAAAAAAA
+        """)!
+    /// Fonts that an app registers are there when the handler was told that all is done, and gone after they were given back.
+    func testFontsComeAndGo() throws {
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("boxes-\(UUID().uuidString).ttf")
+        try Self.boxes.write(to: u)
+        defer { try? FileManager.default.removeItem(at: u) }
+        func does(_ f: (@escaping (CFArray, Bool) -> Bool) -> Void) -> [Int] {
+            let done = expectation(description: "done")
+            nonisolated(unsafe) var codes: [Int] = []
+            f { errors, over in codes += (errors as! [NSError]).map(\.code); if over { done.fulfill() }; return true }
+            wait(for: [done], timeout: 5)
+            return codes
+        }
+        func listed() -> [String] { (CTFontManagerCopyRegisteredFontDescriptors(.process, true) as! [CTFontDescriptor]).map { CTFontDescriptorCopyAttribute($0, kCTFontNameAttribute) as! String } }
+        XCTAssertNil(UIFont(name: "Boxes", size: 12))
+        XCTAssertEqual(does { CTFontManagerRegisterFontURLs([u] as CFArray, .process, true, $0) }, [])
+        XCTAssertEqual(UIFont(name: "Boxes", size: 12)?.fontName, "Boxes")
+        XCTAssertTrue(listed().contains("Boxes"))
+        XCTAssertEqual(does { CTFontManagerRegisterFontURLs([u, URL(fileURLWithPath: "/nowhere.ttf")] as CFArray, .process, true, $0) }, [105, 101])
+        XCTAssertEqual(does { CTFontManagerUnregisterFontURLs([u] as CFArray, .process, $0) }, [])
+        XCTAssertNil(UIFont(name: "Boxes", size: 12))
+        XCTAssertFalse(listed().contains("Boxes"))
+        XCTAssertFalse(CTFontManagerUnregisterFontsForURL(u as CFURL, .process, nil))
+        // One that is only read is for whoever has its descriptor.
+        let d = try XCTUnwrap(CTFontManagerCreateFontDescriptorFromData(Self.boxes as CFData))
+        XCTAssertEqual(CTFontCopyPostScriptName(CTFontCreateWithFontDescriptor(d, 12, nil)) as String, "Boxes")
+        XCTAssertNil(UIFont(name: "Boxes", size: 12))
+    }
+    func testCollections() {
+        func family(_ n: String) -> CTFontDescriptor { CTFontDescriptorCreateWithAttributes([kCTFontFamilyNameAttribute: n] as CFDictionary) }
+        func names(_ a: CFArray?) -> [String] { ((a as? [CTFontDescriptor]) ?? []).map { CTFontDescriptorCopyAttribute($0, kCTFontNameAttribute) as! String } }
+        let two = CTFontCollectionCreateWithFontDescriptors([family("Courier"), family("Courier")] as CFArray, nil)
+        XCTAssertEqual(names(CTFontCollectionCreateMatchingFontDescriptors(two)).count, 8)
+        XCTAssertEqual(Set(names(CTFontCollectionCreateMatchingFontDescriptorsWithOptions(two, [kCTFontCollectionRemoveDuplicatesOption: true] as CFDictionary))), ["Courier", "Courier-Bold", "Courier-Oblique", "Courier-BoldOblique"])
+        XCTAssertGreaterThan(names(CTFontCollectionCreateMatchingFontDescriptors(CTFontCollectionCreateFromAvailableFonts(nil))).count, 200)
+        XCTAssertEqual(CFCopyTypeIDDescription(CFGetTypeID(two)) as String, "CTFontCollection")
+    }
+    /// A typesetter that is told which way all goes doesn't ask the words.
+    func testLinesAreSetTheWayThatIsSaid() throws {
+        let t = words("ab, ", .systemFont(ofSize: 20)), usual = CTTypesetterCreateLine(CTTypesetterCreateWithAttributedString(t), CFRange())
+        let other = CTTypesetterCreateLine(try XCTUnwrap(CTTypesetterCreateWithAttributedStringAndOptions(t, [kCTTypesetterOptionForcedEmbeddingLevel: 1] as CFDictionary)), CFRange())
+        XCTAssertEqual(CTLineGetOffsetForStringIndex(usual, 0, nil), 0, accuracy: 0.01)
+        XCTAssertGreaterThan(CTLineGetOffsetForStringIndex(other, 0, nil), 5)
+        let run = (CTLineGetGlyphRuns(usual) as! [CTRun])[0]
+        XCTAssertEqual(CTRunGetImageBounds(run, nil, CFRange()), CTLineGetImageBounds(usual, nil))
+        XCTAssertLessThan(CTRunGetImageBounds(run, nil, CFRange(location: 0, length: 1)).width, 12)
+    }
+    func testReadingsOverWords() {
+        let r = CTRubyAnnotationCreateWithAttributes(.center, .none, .before, "かんじ" as CFString, [kCTRubyAnnotationSizeFactorAttributeName: 0.4] as CFDictionary)
+        XCTAssertEqual(CTRubyAnnotationGetTextForPosition(r, .before) as String?, "かんじ")
+        XCTAssertNil(CTRubyAnnotationGetTextForPosition(r, .after))
+        XCTAssertEqual(CTRubyAnnotationGetSizeFactor(r), 0.4, accuracy: 0.001)
+        XCTAssertEqual(CTRubyAnnotationGetAlignment(r), .center)
+        XCTAssertEqual(CTRubyAnnotationGetOverhang(r), .none)
+    }
 }
