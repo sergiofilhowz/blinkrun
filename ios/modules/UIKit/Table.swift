@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) import QuartzCore
 import CoreGraphics
 
@@ -631,7 +632,7 @@ import CoreGraphics
         (down, downAt) = (i, contentOffset)
         waits?.invalidate()
         // A finger that scrolls doesn't light the row that it started on.
-        let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self, let i = down else { return }; if toldSays.has("tableView:contextMenuConfigurationForRowAt:point:") { menus.touched(i, at: p) }; light() } }
+        let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self, let i = self.down else { return }; if self.toldSays.has("tableView:contextMenuConfigurationForRowAt:point:") { self.menus.touched(i, at: p) }; self.light() } }
         waits = w
         RunLoop.main.add(w, forMode: .common)
     }
@@ -746,7 +747,7 @@ import CoreGraphics
         }
         if let f = tableFooterView { inside.append(f) }
         var p = AskedPart(.table, inside)
-        p.after = Set(heads.keys).union(feet.keys).sorted().flatMap { s in [heads[s], feet[s]].compactMap { ($0 as? UITableViewHeaderFooterView)?.again } } + sides.all.flatMap(\.pieces)
+        p.after = still != nil ? sides.all.flatMap(\.pieces) : Set(heads.keys).union(feet.keys).sorted().flatMap { s in [heads[s], feet[s]].compactMap { ($0 as? UITableViewHeaderFooterView)?.again } } + sides.all.flatMap(\.pieces)
         return p
     }
 }
@@ -762,7 +763,7 @@ extension UITableView: Menued {
         if toldSays.has(name), let c = leading ? delegate!.tableView(self, leadingSwipeActionsConfigurationForRowAt: i) : delegate!.tableView(self, trailingSwipeActionsConfigurationForRowAt: i) { return c }
         if !leading, toldSays.has("tableView:editActionsForRowAt:"), let all = delegate!.tableView(self, editActionsForRowAt: i) { return UISwipeActionsConfiguration(actions: all.map { $0.newer(i) }) }
         guard !leading, sourceSays.has("tableView:commit:forRowAt:"), styleOf(i) == .delete else { return nil }
-        let a = UIContextualAction(style: .destructive, title: delegate?.tableView(self, titleForDeleteConfirmationButtonForRowAt: i) ?? "Delete") { [weak self, weak cell = cells[i]] _, _, done in
+        let a = UIContextualAction(style: .destructive, title: delegate?.tableView(self, titleForDeleteConfirmationButtonForRowAt: i) ?? String(system: "Delete")) { [weak self, weak cell = cells[i]] _, _, done in
             guard let self, let cell, let now = self.indexPath(for: cell) else { return done(false) }
             dataSource.tableView(self, commit: .delete, forRowAt: now)
             done(true)

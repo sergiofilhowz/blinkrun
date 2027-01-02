@@ -14,7 +14,7 @@ public final class MKMapItem: NSObject, NSSecureCoding, @unchecked Sendable {
     public convenience init(location: CLLocation, address: MKAddress?) { self.init(placemark: MKPlacemark(coordinate: location.coordinate)); self.address = address }
     public private(set) var address: MKAddress?
     public var location: CLLocation { placemark.location ?? CLLocation(latitude: placemark.coordinate.latitude, longitude: placemark.coordinate.longitude) }
-    public static func forCurrentLocation() -> MKMapItem { let i = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationManager().location?.coordinate ?? CLLocationCoordinate2D())); (i.isCurrentLocation, i.name) = (true, "Current Location"); return i }
+    public static func forCurrentLocation() -> MKMapItem { let i = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationManager().location?.coordinate ?? CLLocationCoordinate2D())); (i.isCurrentLocation, i.name) = (true, String(system: "Current Location")); return i }
     @discardableResult @MainActor public func openInMaps(launchOptions: [String: Any]? = nil) -> Bool { unready("the Maps app") }
     @discardableResult @MainActor public static func openMaps(with: [MKMapItem], launchOptions: [String: Any]? = nil) -> Bool { unready("the Maps app") }
     public static var supportsSecureCoding: Bool { true }

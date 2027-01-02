@@ -176,7 +176,14 @@ fn (r: mut Runner)->tell_function(name: String, which: u64, before: u64) {
         }
         "rt.message" => {
             let text: String = text_of(asked(2), asked(3))
-            r->tell_made(which, before, [raw::get64(asked(1)), asked(4)], text)
+            var info: u64 = asked(1)
+            var what: u64 = asked(4)
+            if what < 5 {
+                info = raw::get64(info)
+            } else if what == 6 {
+                what = 0
+            }
+            r->tell_made(which, before, [info, what], text)
             return
         }
         "rt.message_holder" => {

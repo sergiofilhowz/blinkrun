@@ -121,7 +121,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
         var parts: [(header: [Box], rows: [Box], footer: [Box], env: EnvironmentValues?, said: [Box])] = []
         for b in all {
             // What is said of a section is said of each of its rows.
-            if let s = b.section { parts.append((s.header, s.rows, s.footer, s.env, sequence(first: b, next: { ($0 as? Around)?.own }).map { $0 })) }
+            if let s = b.section { parts.append((s.header, s.rows, s.footer, s.env, inwards(b))) }
             else if let last = parts.last, last.env == nil { parts[parts.count - 1].rows.append(b) } else { parts.append(([], [b], [], nil, [])) }
         }
         let rooms = parts.map { SectionRoom($0.env ?? env, look) }
@@ -139,8 +139,14 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
             let isPlain = kind == .plain, above = isPlain ? 0 : room.top ?? (n == 0 ? tight || !part.header.isEmpty ? 0 : 35 : half(n, to: n - 1, tied: !part.header.isEmpty))
             let below = isPlain ? 0 : room.bottom ?? (n == parts.count - 1 ? part.footer.isEmpty ? 20 : 0 : half(n, to: n + 1, tied: !part.footer.isEmpty))
             func spaced(_ b: Box, _ top: CGFloat, _ bottom: CGFloat) -> Box { top + bottom > 0 ? Padded(EdgeInsets(top: top, leading: 0, bottom: bottom, trailing: 0), b, self) : b }
+            /// What is said of a section's rows is said of these two as well.
+            func insets(_ b: Box, _ own: EdgeInsets) -> EdgeInsets {
+                var own = own
+                for case let m as Marked in part.said + inwards(b) where m.name == "listRowInsets" { own.take(m, start, end) }
+                return own
+            }
             for h in part.header {
-                let head = HeadBox(RowRoom(EdgeInsets(top: isPlain ? 32 : 10, leading: l, bottom: 10, trailing: t), Flexible(.init(most: .infinity), .init(), .leading, h, self), self), side: start, gap: isPlain ? 22 : 0, self)
+                let head = HeadBox(RowRoom(insets(h, EdgeInsets(top: isPlain ? 32 : 10, leading: l, bottom: 10, trailing: t)), Flexible(.init(most: .infinity), .init(), .leading, h, self), self), side: start, gap: isPlain ? 22 : 0, self)
                 begins = begins ?? head
                 out.append(spaced(head, above, part.rows.isEmpty && part.footer.isEmpty ? below : 0))
             }
@@ -157,13 +163,22 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
                 let under: CGFloat = i == part.rows.count - 1 && kind != .plain && part.footer.isEmpty ? below : 0
                 out.append(over + under + start + end > 0 ? Padded(EdgeInsets(top: over, leading: start, bottom: under, trailing: end), all, self) : all)
             }
-            for f in part.footer { out.append(spaced(HeadBox(RowRoom(EdgeInsets(top: 8, leading: l, bottom: 6, trailing: t), Flexible(.init(most: .infinity), .init(), .leading, f, self), self), side: start, self), 0, below)) }
+            for f in part.footer { out.append(spaced(HeadBox(RowRoom(insets(f, EdgeInsets(top: 8, leading: l, bottom: 6, trailing: t)), Flexible(.init(most: .infinity), .init(), .leading, f, self), self), side: start, self), 0, below)) }
         }
         lay(out.isEmpty)
         return LazyStack(.vertical, HorizontalAlignment.leading.id, 0, out, self)
     }
 }
 
+/// A box and those in it that are around the same.
+@MainActor func inwards(_ b: Box) -> [Box] { Array(sequence(first: b, next: { ($0 as? Around)?.own })) }
+extension EdgeInsets {
+    /// What `listRowInsets` says, from where the row begins and ends
+    @MainActor mutating func take(_ m: Marked, _ start: CGFloat = 0, _ end: CGFloat = 0) {
+        if let i = m.values[0] as? EdgeInsets { self = EdgeInsets(top: i.top, leading: i.leading + start, bottom: i.bottom, trailing: i.trailing + end) }
+        else if m.values.count == 2, let e = m.values[0] as? Edge.Set, let by = m.values[1] as? CGFloat { set(e, by); if e.contains(.leading) { leading += start }; if e.contains(.trailing) { trailing += end } }
+    }
+}
 /// Room around what is in a list, and more of it where rows that go from edge to edge lie beside what the screen keeps free.
 final class RowRoom: Padded {
     override var by: EdgeInsets {
@@ -202,13 +217,16 @@ final class RowBox: Around {
     init(_ b: Box, _ kind: ListKind, first: Bool, last: Bool, foot: Bool, said: [Box] = [], _ n: Node) {
         (self.kind, self.first, self.last, self.foot) = (kind, first, last, foot)
         var own = EdgeInsets(top: 15, leading: kind.inset, bottom: 15, trailing: kind.inset)
-        let inner = Array(sequence(first: b, next: { ($0 as? Around)?.own }))
+        let inner = inwards(b)
         // Who is nearer to the row has the last word.
         for one in said + inner {
-            if let l = one as? Layered, (l.node as? any Told)?.toldName == "listRowBackground" { under = l.ofRows[ObjectIdentifier(b)] ?? l.other }
+            if let l = one as? Layered, let t = l.node as? any Told, t.toldName == "listRowBackground" {
+                // `nil`: as it is where nobody says anything
+                under = (t.toldValues[0] as? any OptionalProtocol_).map { $0.some == nil } == true ? nil : l.ofRows[ObjectIdentifier(b)] ?? l.other
+            }
             guard let m = one as? Marked else { continue }
             switch m.name {
-            case "listRowInsets": if let i = m.values[0] as? EdgeInsets { own = i } else if m.values.count == 2, let e = m.values[0] as? Edge.Set, let by = m.values[1] as? CGFloat { own.set(e, by) }
+            case "listRowInsets": own.take(m)
             case "listRowSeparator": if let v = m.values[0] as? Visibility, let e = m.values[1] as? VerticalEdge.Set { if v == .hidden { bare.formUnion(e) } else { bare.subtract(e) } }
             case "listSectionSeparator": if let v = m.values[0] as? Visibility, let e = m.values[1] as? VerticalEdge.Set, v == .hidden { if first, e.contains(.top) { bare.insert(.top) }; if last, e.contains(.bottom) { bare.insert(.bottom) } }
             case "listRowSeparatorTint": if let e = m.values[1] as? VerticalEdge.Set { let c = m.values[0] as? Color; if e.contains(.top) { dyed.top = c }; if e.contains(.bottom) { dyed.bottom = c } }
@@ -216,7 +234,7 @@ final class RowBox: Around {
             default: break
             }
         }
-        for one in inner { if let m = one as? Marked { deeds.read(m) } }
+        for case let m as Marked in said + inner { deeds.read(m) }
         own_ = own
         of = b
         // What a `ForEach` made for it, or the view itself: as far up as there is nothing but this row.
@@ -236,7 +254,8 @@ final class RowBox: Around {
     override func place(_ g: Ground) {
         let k = max(1, env.displayScale)
         own.put(CGPoint(x: frame.minX - max(0, own.size(proposal).width - frame.width) / 2, y: (frame.minY * k + 1e-4).rounded() / k), proposal, g, by: self)
-        for one in under ?? [] { one.put(frame.origin, ProposedViewSize(frame.size), g, by: self) }
+        let q = ProposedViewSize(frame.size)
+        for one in under ?? [] { let d = aligned(one.dimensions(q), frame.size, .center); one.put(CGPoint(x: frame.minX + d.x, y: frame.minY + d.y), q, g, by: self) }
     }
     /// Where its line starts: under the first words, on the side that one reads from.
     private var text: CGFloat {
@@ -324,7 +343,8 @@ final class RowBox: Around {
         // The line goes with what is next to it too.
         let open = next.map { n in n.isLit || self.list?.sides.side(of: n) != nil } ?? false
         if lined, !isLit, !open, !bare.contains(.bottom), !(next?.bare.contains(.top) ?? false && !last) {
-            let gap = kind == .cards ? insets.trailing : 16 + (self.list?.keeps.trailing ?? 0)
+            // `listRowInsets` don't move the end of it.
+            let gap = (kind == .cards ? kind.inset + (moves ? 37 : 0) : 16) + (self.list?.keeps.trailing ?? 0)
             if !last || kind == .plain { line(turned ? r.minX + gap : text, turned ? text : r.maxX - gap, r.maxY - 1) }
             else if kind == .whole { line(foot && !turned ? text : r.minX, foot && turned ? text : r.maxX, r.maxY - 1) }
         }

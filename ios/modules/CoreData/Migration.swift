@@ -81,28 +81,30 @@ public enum _Migration {
     struct Was { let entity: NSEntityDescription, old: NSEntityDescription?, from: [Int?] }
 
     static func about(_ m: NSManagedObjectModel) -> [String: Any] { [NSStoreModelVersionHashesKey: m.entityVersionHashesByName, NSStoreModelVersionIdentifiersKey: m.versionIdentifiers.compactMap { $0.base as? String }, NSPersistentStoreOSCompatibility: 270300] }
-    private static func failed(_ why: String, _ a: NSManagedObjectModel, _ b: [NSEntityDescription], _ below: NSError? = nil) -> NSError {
+    private static func failed(_ why: String, _ a: NSManagedObjectModel, _ b: [NSEntityDescription]) -> NSError {
         var info: [String: Any] = ["reason": why, "sourceModel": a]
         if let b = b.first?.managedObjectModel { info["destinationModel"] = b }
-        if let below { info[NSUnderlyingErrorKey] = below }
-        return _wrong(below == nil ? NSMigrationMissingMappingModelError : NSMigrationError, info)
+        return _wrong(NSMigrationMissingMappingModelError, info)
     }
-    static func plan(_ a: NSManagedObjectModel, _ b: [NSEntityDescription]) throws -> [Was] {
+    /// `path`: of the file that is to be taken along, which an error names
+    static func plan(_ a: NSManagedObjectModel, _ b: [NSEntityDescription], at path: String? = nil) throws -> [Was] {
         try b.map { e in
-            // What it was called before counts first.
-            let old = a.entities.first { $0.name == e.renamingIdentifier && e.renamingIdentifier != nil } ?? a.entitiesByName[e.name ?? ""]
+            // Both say who they are: by what they were called before, if that is said, and else by their names.
+            let old = a.entities.first { $0.renamingIdentifier ?? $0.name == e.renamingIdentifier ?? e.name }
             let from = try e._all.map { p -> Int? in
                 guard let old else { return nil }
-                guard let was = old._all.first(where: { $0.name == p.renamingIdentifier && p.renamingIdentifier != nil }) ?? old._all.first(where: { $0.name == p.name }), !was.isTransient, !p.isTransient else {
+                guard let was = old._all.first(where: { $0.renamingIdentifier ?? $0.name == p.renamingIdentifier ?? p.name }), !was.isTransient, !p.isTransient else {
                     if let d = p as? NSAttributeDescription, !p.isOptional, !p.isTransient, d._first.isNone {
-                        let below = _wrong(NSCoreDataError, ["reason": "Validation error missing attribute values on mandatory destination attribute", "entity": e.name ?? "", "attribute": p.name])
-                        throw failed("Cannot migrate store in-place: Validation error missing attribute values on mandatory destination attribute", a, b, below)
+                        let why = "Validation error missing attribute values on mandatory destination attribute"
+                        var info: [String: Any] = ["reason": "Cannot migrate store in-place: \(why)", NSUnderlyingErrorKey: _wrong(NSMigrationError, ["reason": why, "entity": e.name ?? "", "attribute": p.name])]
+                        if let path { (info["sourceURL"], info["destinationURL"]) = (URL(fileURLWithPath: path), URL(fileURLWithPath: path)) }
+                        throw _wrong(NSMigrationError, info)
                     }
                     return nil
                 }
-                if let x = was as? NSAttributeDescription, let y = p as? NSAttributeDescription, x.attributeType != y.attributeType { throw failed("Can't find or automatically infer mapping model for migration", a, b, nil) }
-                if was is NSAttributeDescription != (p is NSAttributeDescription) { throw failed("Can't find or automatically infer mapping model for migration", a, b, nil) }
-                if let x = was as? NSRelationshipDescription, let y = p as? NSRelationshipDescription, x.isToMany, !y.isToMany { throw failed("Can't find or automatically infer mapping model for migration", a, b, nil) }
+                if let x = was as? NSAttributeDescription, let y = p as? NSAttributeDescription, x.attributeType != y.attributeType { throw failed("Can't find or automatically infer mapping model for migration", a, b) }
+                if was is NSAttributeDescription != (p is NSAttributeDescription) { throw failed("Can't find or automatically infer mapping model for migration", a, b) }
+                if let x = was as? NSRelationshipDescription, let y = p as? NSRelationshipDescription, x.isToMany, !y.isToMany { throw failed("Can't find or automatically infer mapping model for migration", a, b) }
                 return was._at
             }
             return Was(entity: e, old: old, from: from)
@@ -110,7 +112,7 @@ public enum _Migration {
     }
     /// The same rows in a new file, which takes the place of this name when it is whole
     static func made(_ old: _Shelf, _ path: String, _ entities: [NSEntityDescription], _ about: [String: Any]) throws -> _Shelf {
-        let a = Written.model(old.model), plan = try plan(a, entities), aside = path + ".new"
+        let a = Written.model(old.model), plan = try plan(a, entities, at: path), aside = path + ".new"
         try? FileManager.default.removeItem(atPath: aside)
         let new = _Shelf(file: try _File(aside, new: true, readOnly: false), readOnly: false)
         new.identifier = old.identifier

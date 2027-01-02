@@ -42,3 +42,5 @@ public func SecAccessControlGetTypeID() -> CFTypeID { 76 }
 public func SecAccessControlCreateWithFlags(_ allocator: CFAllocator?, _ protection: CFTypeRef, _ flags: SecAccessControlCreateFlags, _ error: SecKeyError?) -> SecAccessControl? {
     do { return try SecAccessControl("\(protection)", flags).made() } catch let e { error?.pointee = .passRetained(e as NSError); return nil }
 }
+/// What an app has asked its user with, which LocalAuthentication has: what stands below it takes one all the same.
+public protocol _AuthenticationContext: AnyObject {}

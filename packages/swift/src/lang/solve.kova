@@ -202,6 +202,10 @@ pub const HOW_BUILT: u8 = 13
 // What a protocol asks for and a class may leave out (`@objc optional`): an optional of it
 pub const HOW_ASKED: u8 = 14
 
+// What is asked of an `AnyObject`: an optional of it, for which class of object it is, is known
+// only then; `decl` is that of one of them
+pub const HOW_LOOKED: u8 = 15
+
 pub enum Nt implements std::Equality {
     // The node's type
     Type,
@@ -359,8 +363,6 @@ pub struct Solver {
     chained: bool,
     // A name is looked for that something is taken of: `stat.self`
     as_base: bool,
-    // What is asked of that name: `clear` of `Color.clear`; or 0
-    asked_of_base: u32,
     // Variables for the `some` types of the body itself, and which of them each is
     hidden: List<[2]u32>,
     // The variables that stand for a parameter pack, by number: they come to be a `Pack`.
@@ -430,7 +432,6 @@ pub fn Solver.new(base: u32) Solver {
         implicit: 0,
         chained: false,
         as_base: false,
-        asked_of_base: 0,
         hidden: List<[2]u32>.new(),
         many: List<u32>.new(),
         member_vars: Map<u32, u32>.new(),
@@ -1017,7 +1018,7 @@ fn (w: mut Program)->run(con: u32) bool {
             if w.types.kind(a) == Kd.Var {
                 return w->later(con)
             }
-            return w->relate(w->head(w.one_of(a)), w->head(c.b), Ck.Equal, c.node)
+            return w->relate(w->head(w->one_of(a)), w->head(c.b), Ck.Equal, c.node)
         }
         Ck.Unwrap => {
             let a: u32 = w->head(c.a)
@@ -1286,7 +1287,21 @@ fn (w: mut Program)->fail_between(node: u32, a: u32, b: u32) bool {
     return false
 }
 
-// Whether a conversion says nothing yet: one side isn't known at all.
+// Whether a conversion says nothing yet: one side isn't known at all. `f([1])` where an `S?` is
+// wanted and nobody knows `S` yet: no list is an optional, so it goes to the `S`. Any other goes to
+// `b`.
+fn (w: mut Program)->inside_for_list(a: u32, b: u32) u32 {
+    let inner: u32 = w.unwrapped(b)
+    if inner == 0 || w.types.kind(a) != Kd.Var || w.is_outer(a) || !w.is_of_literals(a) {
+        return b
+    }
+    let into: u32 = w->head(inner)
+    if w.types.kind(into) == Kd.Var {
+        return into
+    }
+    return b
+}
+
 fn (w: mut Program)->must_wait(a: u32, b: u32, how: Ck) bool {
     if how == Ck.Equal || a == b {
         return false
@@ -1399,6 +1414,11 @@ fn (w: mut Program)->relate(a: u32, b: u32, how: Ck, node: u32) bool {
                 return w->shape_closure(a, b)
             }
             return w->shape_key_path(a, b, node)
+        }
+        let inner: u32 = w->inside_for_list(a, b)
+        if inner != b && how != Ck.Equal {
+            w->cost(SC_OPTIONAL)
+            return w->relate(a, inner, how, node)
         }
         w->add(
             Con{
@@ -1902,7 +1922,7 @@ fn (w: mut Program)->ask_requirements(of: u32, pack: u32, node: u32) bool {
                         if w.types.kind(b) == Kd.Pack && k < usize(w.types.at(b).count) {
                             other = w.types.part(b, k)
                         }
-                        w->equal(w.one_of(w.types.part(a, k)), w.one_of(other), node)
+                        w->equal(w->one_of(w.types.part(a, k)), w->one_of(other), node)
                     }
                     continue
                 }
@@ -2130,8 +2150,15 @@ fn (w: mut Program)->relate_address(a: u32, b: u32, node: u32) bool {
 }
 
 // What `each x` is of an `x` of this type: `T` of a `repeat T` or of a tuple of that.
-fn (w: Program).one_of(type: u32) u32 {
+fn (w: mut Program)->one_of(type: u32) u32 {
     let t: Ty = w.types.at(type)
+    if t.kind == Kd.Meta && w.types.kind(t.a) == Kd.Pack && w.types.at(t.a).count == 1 {
+        // `(each V).zero`: the type itself, of each
+        let one: u32 = w.types.part(t.a, 0)
+        if w.types.kind(one) == Kd.Each {
+            return w.types->make(Kd.Meta, w.types.at(one).a, [])
+        }
+    }
     if t.kind == Kd.Each {
         return t.a
     }

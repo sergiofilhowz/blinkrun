@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_exported import CoreLocation
 import SwiftUI
 import UIKit
@@ -6,7 +7,7 @@ import UIKit
 
 @_foreign("CLLocationButtonIcon") public enum CLLocationButtonIcon: Int, Sendable { case none, arrowFilled, arrowOutline }
 @_foreign("CLLocationButtonLabel") public enum CLLocationButtonLabel: Int, Sendable { case none, currentLocation, sendCurrentLocation, sendMyCurrentLocation, shareCurrentLocation, shareMyCurrentLocation }
-extension CLLocationButtonLabel { var words: String? { switch self { case .none: nil; case .currentLocation: "Current Location"; case .sendCurrentLocation: "Send Current Location"; case .sendMyCurrentLocation: "Send My Current Location"; case .shareCurrentLocation: "Share Current Location"; case .shareMyCurrentLocation: "Share My Current Location" } } }
+extension CLLocationButtonLabel { var words: String? { switch self { case .none: nil; case .currentLocation: String(system: "Current Location"); case .sendCurrentLocation: String(system: "Send Current Location"); case .sendMyCurrentLocation: String(system: "Send My Current Location"); case .shareCurrentLocation: String(system: "Share Current Location"); case .shareMyCurrentLocation: String(system: "Share My Current Location") } } }
 @MainActor @preconcurrency open class CLLocationButton: UIControl {
     open var icon = CLLocationButtonIcon.arrowFilled { didSet { look() } }
     open var label = CLLocationButtonLabel.currentLocation { didSet { look() } }

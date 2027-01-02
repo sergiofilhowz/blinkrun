@@ -202,10 +202,10 @@ public func _macro_Rule<D>(_ e: Tips.Event<D>, _ f: @escaping @Sendable (Tips.Ev
         lock.withLock { if showing == t.id { showing = nil } }
         for case let o as Tips.MaxDisplayCount in t.options where lock.withLock({ kept.shown[t.id] ?? 0 }) >= o.count { end(t.id, .displayCountExceeded) }
     }
+    private final class Last<V> { var v: V?; init() {} }
     func changes<V: Equatable & Sendable>(_ f: @escaping () -> V) -> AsyncStream<V> {
         AsyncStream { c in
-            final class Last { var v: V?; init() {} }
-            let last = Last(), id = UUID()
+            let last = Last<V>(), id = UUID()
             let look = { let v = f(); if last.v != v { last.v = v; c.yield(v) } }
             look()
             lock.withLock { ears[id] = look }

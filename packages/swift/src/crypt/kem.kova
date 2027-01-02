@@ -1,0 +1,303 @@
+// A key agreed on by sending one: ML-KEM (FIPS 203), whose secret is small numbers in `k` equations
+// of polynomials of 256 parts modulo 3,329. Nothing here takes a time that depends on a secret.
+
+const SMALL_PRIME: i32 = 3329
+
+pub struct Kem {
+    k: usize,
+    // How many bits are kept of each part of a text's two halves
+    du: usize,
+    dv: usize,
+    zetas: [128]i32,
+}
+
+// 768, or 1024 if it is `large`
+pub fn Kem.new(large: bool) Kem {
+    var zetas = [128]i32.filled(1)
+    for i in 1..<128 {
+        // 17 to the power of i, its seven bits the other way round
+        for bit in 0..<7 {
+            if ((i >> bit) & 1) == 1 {
+                var power: i32 = 17
+                for _ in 0..<(6 - bit) {
+                    power = power * power % SMALL_PRIME
+                }
+                zetas[i] = zetas[i] * power % SMALL_PRIME
+            }
+        }
+    }
+    if large {
+        return Kem{ k: 4, du: 11, dv: 5, zetas: zetas }
+    }
+    return Kem{ k: 3, du: 10, dv: 4, zetas: zetas }
+}
+
+pub fn (m: Kem).public_size() usize {
+    return 384 * m.k + 32
+}
+
+pub fn (m: Kem).text_size() usize {
+    return 32 * (m.du * m.k + m.dv)
+}
+
+// Adds SMALL_PRIME if it is below zero
+fn lifted(x: i32) i32 {
+    return x + ((x >> 31) & SMALL_PRIME)
+}
+
+fn (m: Kem).forth(f: mut [256]i32) {
+    var i: usize = 1
+    var n: usize = 128
+    for n >= 2 {
+        var from: usize = 0
+        for from < 256 {
+            for j in from..<(from + n) {
+                let t: i32 = m.zetas[i] * f[j + n] % SMALL_PRIME
+                f[j + n] = lifted(f[j] - t)
+                f[j] = lifted(f[j] + t - SMALL_PRIME)
+            }
+            i += 1
+            from += 2 * n
+        }
+        n /= 2
+    }
+}
+
+fn (m: Kem).back(f: mut [256]i32) {
+    var i: usize = 127
+    var n: usize = 2
+    for n <= 128 {
+        var from: usize = 0
+        for from < 256 {
+            for j in from..<(from + n) {
+                let t: i32 = f[j]
+                f[j] = lifted(t + f[j + n] - SMALL_PRIME)
+                f[j + n] = m.zetas[i] * (f[j + n] - t + SMALL_PRIME) % SMALL_PRIME
+            }
+            i -= 1
+            from += 2 * n
+        }
+        n *= 2
+    }
+    for j in 0..<256 {
+        f[j] = f[j] * 3303 % SMALL_PRIME
+    }
+}
+
+// Adds the product of two that went forth.
+fn (m: Kem).add_product(a: [256]i32, b: [256]i32, out: mut [256]i32) {
+    for i in 0..<128 {
+        let z: i32 = m.zetas[64 + i / 2]
+        let high: i32 = a[2 * i + 1] * b[2 * i + 1] % SMALL_PRIME * z % SMALL_PRIME
+        let other: i32
+        if i % 2 == 0 {
+            other = high
+        } else {
+            other = SMALL_PRIME - high
+        }
+        out[2 * i] = (out[2 * i] + a[2 * i] * b[2 * i] + other) % SMALL_PRIME
+        out[2 * i + 1] = (
+            (out[2 * i + 1] + a[2 * i] * b[2 * i + 1] + a[2 * i + 1] * b[2 * i]) % SMALL_PRIME
+        )
+    }
+}
+
+// `n` bits of each part, one after the other
+fn pack_bits(f: [256]i32, n: usize, out: mut List<u8>) {
+    var held: u64 = 0
+    var count: usize = 0
+    for x in f {
+        held |= u64(x) << u64(count)
+        count += n
+        for count >= 8 {
+            out->push(u8.wrap(held))
+            held >>= 8
+            count -= 8
+        }
+    }
+}
+
+fn unpack_bits(bytes: []u8, n: usize) [256]i32 {
+    var out = [256]i32.filled(0)
+    var held: u64 = 0
+    var count: usize = 0
+    var at: usize = 0
+    for b in bytes {
+        held |= u64(b) << u64(count)
+        count += 8
+        for count >= n && at < 256 {
+            out[at] = i32(held & ((1 << u64(n)) - 1))
+            at += 1
+            held >>= u64(n)
+            count -= n
+        }
+    }
+    return out
+}
+
+fn squeeze(f: [256]i32, n: usize) [256]i32 {
+    var out: [256]i32 = f
+    for i, x in f {
+        out[i] = i32((((u32(x) << u32(n)) + 1664) / 3329) & ((1 << u32(n)) - 1))
+    }
+    return out
+}
+
+fn stretch(f: [256]i32, n: usize) [256]i32 {
+    var out: [256]i32 = f
+    for i, x in f {
+        out[i] = i32((u32(x) * 3329 + (1 << u32(n - 1))) >> u32(n))
+    }
+    return out
+}
+
+// Parts that are as likely as each other
+fn even(seed: []u8, i: usize, j: usize) [256]i32 {
+    var s: Sponge = shake(168, seed, [u8(j), u8(i)])
+    var out = [256]i32.filled(0)
+    var n: usize = 0
+    var b = List<u8>.new()
+    for n < 256 {
+        b->clear()
+        s->give(mut b, 168)
+        for k in 0..<56 {
+            let x: i32 = i32(b[3 * k]) | (i32(b[3 * k + 1] & 15) << 8)
+            let y: i32 = i32(b[3 * k + 1] >> 4) | (i32(b[3 * k + 2]) << 4)
+            if x < SMALL_PRIME && n < 256 {
+                out[n] = x
+                n += 1
+            }
+            if y < SMALL_PRIME && n < 256 {
+                out[n] = y
+                n += 1
+            }
+        }
+    }
+    return out
+}
+
+// Small ones: two bits less two bits
+fn little(seed: []u8, n: usize) [256]i32 {
+    let b: List<u8> = shake256(seed, [u8(n)], 128)
+    var out = [256]i32.filled(0)
+    for i in 0..<256 {
+        let x: i32 = i32((b[i / 2] >> u8(4 * (i % 2))) & 15)
+        out[i] = lifted((x & 1) + ((x >> 1) & 1) - ((x >> 2) & 1) - (x >> 3))
+    }
+    return out
+}
+
+// The secret key as FIPS 203 has it, of a seed of 64 bytes: the small numbers, the public key, its
+// hash, and what a wrong text is answered with
+pub fn (m: Kem).keys(seed: []u8) List<u8> {
+    let g: List<u8> = sha3(72, seed[..<32], [u8(m.k)])
+    var open = List<u8>.new()
+    var out = List<u8>.new()
+    var s = List<[256]i32>.new()
+    for i in 0..<m.k {
+        var one: [256]i32 = little(g[32..<64], i)
+        m.forth(mut one)
+        pack_bits(one, 12, mut out)
+        s->push(one)
+    }
+    for i in 0..<m.k {
+        var t: [256]i32 = little(g[32..<64], m.k + i)
+        m.forth(mut t)
+        for j in 0..<m.k {
+            m.add_product(even(g[..<32], i, j), s[j], mut t)
+        }
+        pack_bits(t, 12, mut open)
+    }
+    open->append(g[..<32])
+    let hash: List<u8> = sha3(136, open, [])
+    out->append(own open)
+    out->append(own hash)
+    out->append(seed[32..<64])
+    return out
+}
+
+// Whether no part of a public key is too large (7.2)
+pub fn (m: Kem).has(open: []u8) bool {
+    for i in 0..<m.k {
+        for x in unpack_bits(open[(384 * i)..<(384 * i + 384)], 12) {
+            if x >= SMALL_PRIME {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+fn (m: Kem).seal(open: []u8, message: []u8, chance: []u8) List<u8> {
+    let seed: []u8 = open[(384 * m.k)..<(384 * m.k + 32)]
+    var y = List<[256]i32>.new()
+    for i in 0..<m.k {
+        var one: [256]i32 = little(chance, i)
+        m.forth(mut one)
+        y->push(one)
+    }
+    var out = List<u8>.new()
+    for i in 0..<m.k {
+        var u = [256]i32.filled(0)
+        for j in 0..<m.k {
+            m.add_product(even(seed, j, i), y[j], mut u)
+        }
+        m.back(mut u)
+        for j, e in little(chance, m.k + i) {
+            u[j] = (u[j] + e) % SMALL_PRIME
+        }
+        pack_bits(squeeze(u, m.du), m.du, mut out)
+    }
+    var v = [256]i32.filled(0)
+    for i in 0..<m.k {
+        m.add_product(unpack_bits(open[(384 * i)..<(384 * i + 384)], 12), y[i], mut v)
+    }
+    m.back(mut v)
+    let said: [256]i32 = stretch(unpack_bits(message, 1), 1)
+    for j, e in little(chance, 2 * m.k) {
+        v[j] = (v[j] + e + said[j]) % SMALL_PRIME
+    }
+    pack_bits(squeeze(v, m.dv), m.dv, mut out)
+    return out
+}
+
+// The text for a public key, and after it the key of 32 bytes that is in it
+pub fn (m: Kem).encapsulate(open: []u8, chance: []u8) List<u8> {
+    let g: List<u8> = sha3(72, chance, sha3(136, open, []))
+    var out: List<u8> = m.seal(open, chance, g[32..<64])
+    out->append(g[..<32])
+    return out
+}
+
+pub fn (m: Kem).decapsulate(secret: []u8, text: []u8) List<u8> {
+    let n: usize = 384 * m.k
+    let open: []u8 = secret[n..<(n + m.public_size())]
+    let rest: []u8 = secret[(n + m.public_size())..]
+    var w = [256]i32.filled(0)
+    for i in 0..<m.k {
+        let from: usize = 32 * m.du * i
+        var u: [256]i32 = stretch(unpack_bits(text[from..<(from + 32 * m.du)], m.du), m.du)
+        m.forth(mut u)
+        m.add_product(unpack_bits(secret[(384 * i)..<(384 * i + 384)], 12), u, mut w)
+    }
+    m.back(mut w)
+    let v: [256]i32 = stretch(unpack_bits(text[(32 * m.du * m.k)..], m.dv), m.dv)
+    for j, x in v {
+        w[j] = lifted(x - w[j])
+    }
+    var message = List<u8>.new()
+    pack_bits(squeeze(w, 1), 1, mut message)
+    let g: List<u8> = sha3(72, message, rest[..<32])
+    let again: List<u8> = m.seal(open, message, g[32..<64])
+    // A text that isn't one gets a key all the same.
+    var differs: u8 = 0
+    for i, b in again {
+        differs |= b ^ text[i]
+    }
+    let mask: u8 = u8.wrap((u32(differs) -% 1) >> 8)
+    var out: List<u8> = shake256(rest[32..<64], text, 32)
+    for i in 0..<32 {
+        out[i] = (g[i] & mask) | (out[i] & ~mask)
+    }
+    return out
+}

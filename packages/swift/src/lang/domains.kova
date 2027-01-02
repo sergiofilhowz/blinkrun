@@ -65,6 +65,16 @@ pub struct Rules {
     loose: Set<u32>,
     // What a local `let` without a type is given
     given: Map<u32, u32>,
+    // Which variable a `self` of `if let self` is made of, or 0 if it is made of something else
+    rebound: Map<u32, u32>,
+    // Of the rooms that something of around may not be used in, which of it was told; the local
+    // functions that use such things, and where local functions are used
+    held: Set<u64>,
+    holds: List<Hold>,
+    named: List<Named>,
+    local_uses: List<LocalUse>,
+    // What is told only if nothing else is wrong with a module
+    late: List<Problem>,
     // Nothing is told: it is only asked what something takes.
     quiet: bool,
     // Where to tell what is wrong with something that isn't written anywhere, or 0
@@ -106,6 +116,12 @@ fn Rules.new() Rules {
         takes: Map<u32, Domain>.new(),
         loose: Set<u32>.new(),
         given: Map<u32, u32>.new(),
+        rebound: Map<u32, u32>.new(),
+        held: Set<u64>.new(),
+        holds: List<Hold>.new(),
+        named: List<Named>.new(),
+        local_uses: List<LocalUse>.new(),
+        late: List<Problem>.new(),
         quiet: false,
         instead: 0,
         uses: List<Use>.new(),
@@ -136,6 +152,7 @@ fn Rules.new() Rules {
             said: false,
             from: 0,
             to: 0,
+            ..
         },
     )
     return out

@@ -35,25 +35,37 @@ public struct FetchResultsCollection<Element: PersistentModel>: RandomAccessColl
 public class ModelContext: Equatable, CustomDebugStringConvertible {
     public static let willSave = Notification.Name("ModelContextWillSave"), didSave = Notification.Name("ModelContextDidSave")
     public enum NotificationKey: String, Sendable { case queryGeneration, invalidatedAllIdentifiers, insertedIdentifiers = "inserted", updatedIdentifiers = "updated", deletedIdentifiers = "deleted", refreshedIdentifiers = "refreshed", invalidatedIdentifiers = "invalidated" }
-    /// The container has its main context and that has the container: as long as an app runs, they stay.
-    public let container: ModelContainer
+    /// A context of one's own keeps its container. The main one is kept by the container, and ends with it even if somebody holds it.
+    private let kept: ModelContainer?
+    private weak var home: ModelContainer?
+    private var hasEnded = false
+    public var container: ModelContainer { if let home { return home }; isGone() }
     public let _core: NSManagedObjectContext
-    var core: NSManagedObjectContext { _core }
-    private var listener: (any NSObjectProtocol)?, isPlanned = false
+    var core: NSManagedObjectContext { if hasEnded { isGone() }; return _core }
+    /// Apple's ends without a word, but for `save()`.
+    private func isGone() -> Never { fatalError("The ModelContainer of this main context is gone, and the context with it. Keep the container for as long as the context is used: the context doesn't") }
+    private var listeners: [any NSObjectProtocol] = [], isPlanned = false
     /// Who works with it from afar goes to where it was made.
     let isOfMain = Thread.isMainThread
 
     public convenience required init(_ container: ModelContainer) { self.init(container, main: false) }
     init(_ c: ModelContainer, main: Bool) {
-        container = c
+        (home, kept) = (c, main ? nil : c)
         _core = NSManagedObjectContext(concurrencyType: main ? .mainQueueConcurrencyType : .confinementConcurrencyType)
         _core.persistentStoreCoordinator = c.coordinator
         _core.mergePolicy = NSMergePolicy.overwrite
-        autosaveEnabled = main
+        autosaveEnabled = true
         _core._owner = self
-        if main { listen() }
+        _core._showsAll = true
+        listen()
     }
-    deinit { listener.map { NotificationCenter.default.removeObserver($0) } }
+    deinit { for l in listeners { NotificationCenter.default.removeObserver(l) } }
+    /// The container goes, and the models lose what they had.
+    func end() {
+        autosaveEnabled = false
+        _core.reset()
+        hasEnded = true
+    }
 
     /// The entity of an object that comes in
     func entity(_ o: _Object) -> NSEntityDescription {
@@ -63,11 +75,13 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
 
     // MARK: Changes
 
-    public var hasChanges: Bool { core.hasChanges }
+    /// Models that were in the store already when they were inserted: they count as new ones until something is saved.
+    private var again: [NSManagedObject] = []
+    public var hasChanges: Bool { _core.hasChanges || !again.isEmpty }
     public var autosaveEnabled: Bool { didSet { if autosaveEnabled { listen(); plan() } } }
     public var undoManager: UndoManager? { get { core.undoManager } set { core.undoManager = newValue } }
     public var author: String? { get { core.transactionAuthor } set { core.transactionAuthor = newValue } }
-    public var insertedModelsArray: [any PersistentModel] { models(core._newObjects) }
+    public var insertedModelsArray: [any PersistentModel] { models(core._newObjects + again) }
     public var changedModelsArray: [any PersistentModel] { models(core._changedObjects) }
     public var deletedModelsArray: [any PersistentModel] { core.processPendingChanges(); return models(core._goneObjects) }
     private func models(_ all: [NSManagedObject]) -> [any PersistentModel] { all.map { ($0 as! _Object).model } }
@@ -75,42 +89,56 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
     public func insert<T: PersistentModel>(_ m: T) {
         let o = m._$o
         if let c = o.managedObjectContext, c !== core { fatalError("Illegal attempt to insert a model in to a different model context. Model \(m.persistentModelID) is already bound to \(String(describing: m.modelContext)) but insert was called on \(self)") }
-        if o.managedObjectContext == nil { o.enter(self) } else { core.insert(o) }
+        if o.managedObjectContext == nil { o.enter(self); return }
+        core.insert(o)
+        if !o.isInserted, !again.contains(o) { again.append(o) }
     }
     public func delete<T: PersistentModel>(_ m: T) { let o = m._$o; if o.managedObjectContext === core { core.delete(o); core.processPendingChanges() } }
+    /// Goes straight to the store: this is no change of the context that waits to be saved.
     public func delete<T: PersistentModel>(model t: T.Type, where p: Predicate<T>? = nil, includeSubclasses: Bool = true) throws {
-        for m in try fetch(FetchDescriptor<T>(predicate: p)) { core.delete(m._$o) }
-        core.processPendingChanges()
+        let c = NSManagedObjectContext(concurrencyType: .confinementConcurrencyType)
+        (c.persistentStoreCoordinator, c.transactionAuthor) = (core.persistentStoreCoordinator, author)
+        for o in try asked({ try c.fetch(FetchDescriptor<T>(predicate: p)._request() as NSFetchRequest<NSManagedObject>) }) { c.delete(o) }
+        c.processPendingChanges()
+        let gone = c._goneObjects.map(\.objectID)
+        try c.save()
+        NSManagedObjectContext.mergeChanges(fromRemoteContextSave: [NSDeletedObjectsKey: gone], into: [core])
     }
     public func processPendingChanges() { core.processPendingChanges() }
-    public func rollback() { core.rollback() }
+    public func rollback() { again = []; core.rollback() }
     public func transaction(block: () throws -> Void) throws { try block(); try save() }
     public func save() throws {
+        if home == nil { fatalError("ModelContext.save() called after its ModelContainer has been deallocated") }
         NotificationCenter.default.post(name: Self.willSave, object: self)
         guard hasChanges else { return }
         var about: [AnyHashable: Any] = [:]
         func ids(_ all: [NSManagedObject]) -> [PersistentIdentifier] { all.map { PersistentIdentifier($0.objectID) } }
         core.processPendingChanges()
-        let new = core._newObjects, changed = core._changedObjects, gone = ids(core._goneObjects)
+        let new = core._newObjects.filter { !$0.isDeleted } + again, changed = core._changedObjects, gone = ids(core._goneObjects.filter { !$0.isInserted })
         try core.save()
+        again = []
         about[NotificationKey.insertedIdentifiers.rawValue] = ids(new)
         about[NotificationKey.updatedIdentifiers.rawValue] = ids(changed)
         about[NotificationKey.deletedIdentifiers.rawValue] = gone
+        about["historyTokens"] = (core.persistentStoreCoordinator?.currentPersistentHistoryToken(fromStores: nil)?._numbers ?? [:]).reduce(into: [String: any HistoryToken]()) { $0[$1.key] = DefaultHistoryToken(tokenValue: [$1.key: Int64($1.value)]) }
         NotificationCenter.default.post(name: Self.didSave, object: self, userInfo: about)
     }
     private func listen() {
-        if listener != nil { return }
-        listener = NotificationCenter.default.addObserver(forName: .NSManagedObjectContextObjectsDidChange, object: core, queue: nil) { [weak self] _ in self?.plan() }
+        if !listeners.isEmpty || !isOfMain { return }
+        listeners = [NotificationCenter.default.addObserver(forName: .NSManagedObjectContextObjectsDidChange, object: _core, queue: nil) { [weak self] _ in self?.plan() }]
+            + ["UIApplicationDidEnterBackgroundNotification", "UIApplicationWillTerminateNotification"].map { NotificationCenter.default.addObserver(forName: Notification.Name($0), object: nil, queue: nil) { [weak self] _ in self?.autosave() } }
     }
-    /// What is changed is saved once the app has nothing else to do.
+    /// What was changed is saved 15 seconds later, or when the app goes: an app that wants it sooner says `save()`.
     private func plan() {
         if !autosaveEnabled || isPlanned || !hasChanges { return }
         isPlanned = true
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            isPlanned = false
-            if autosaveEnabled { do { try save() } catch { print("SwiftData: autosave failed: \(error)") } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+            self?.isPlanned = false
+            self?.autosave()
         }
+    }
+    private func autosave() {
+        if autosaveEnabled, hasChanges { do { try save() } catch { print("SwiftData: autosave failed: \(error)") } }
     }
 
     // MARK: What is there
@@ -124,6 +152,8 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
     }
     public func fetchCount<T: PersistentModel>(_ d: FetchDescriptor<T>) throws -> Int { try asked { try core.count(for: d._request() as NSFetchRequest<NSManagedObject>) } }
     public func fetchIdentifiers<T: PersistentModel>(_ d: FetchDescriptor<T>) throws -> [PersistentIdentifier] {
+        // Identifiers come from the store, which knows nothing of what waits here.
+        if d.includePendingChanges, !d.sortBy.isEmpty { throw SwiftDataError.sortingPendingChangesWithIdentifiers }
         let r: NSFetchRequest<NSManagedObjectID> = d._request()
         r.resultType = .managedObjectIDResultType
         return try asked { try core.fetch(r).map { PersistentIdentifier($0) } }

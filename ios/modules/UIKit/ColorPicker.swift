@@ -1,5 +1,5 @@
 import CoreGraphics
-import Foundation
+@_spi(Modules) import Foundation
 
 // The system's screen for a colour: a grid of them, all of them as a plane, or their parts; how much of it, and the ones put by.
 
@@ -73,7 +73,7 @@ struct Mix: Equatable {
     public init() { super.init(nibName: nil, bundle: nil); modalPresentationStyle = .formSheet }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
 
-    private static let kinds = ["Grid", "Spectrum", "Sliders"]
+    private static let kinds = ["Grid", "Spectrum", "Sliders"].map { String(system: $0) }
     /// The one that was last looked at, and what was put by, are there again the next time.
     private static var last = 0, kept: [Mix] = [0x000000, 0x0161FD, 0x32C759, 0xFFCC02, 0xFF3A30].map { Mix($0) }
     private let head = UINavigationBar(), kind = UISegmentedControl(items: kinds), grid = ColorGrid(), plane = ColorPlane(), opacity = ColorTrack(part: 3), opacityField = UITextField(), opacityName = UILabel(), line = UIView(), sample = ColorSample(), add = ColorSpot(nil)
@@ -110,9 +110,9 @@ struct Mix: Equatable {
         fill()
     }
     private func bar() {
-        let i = UINavigationItem(title: title ?? "Colors")
+        let i = UINavigationItem(title: title ?? String(system: "Colors"))
         i.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak self] _ in guard let self else { return }; dismiss(animated: true); leftByHand() })
-        if supportsEyedropper { i.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "eyedropper.halffull"), primaryAction: UIAction { _ in unready("the eyedropper of the screen for a colour") as Void }); i.rightBarButtonItem?.accessibilityLabel = "Floating color picker" }
+        if supportsEyedropper { i.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "eyedropper.halffull"), primaryAction: UIAction { _ in unready("the eyedropper of the screen for a colour") as Void }); i.rightBarButtonItem?.accessibilityLabel = String(system: "Floating color picker") }
         head.setItems([i], animated: false)
     }
     override func leftByHand() { delegate?.colorPickerViewControllerDidFinish(self) }
@@ -234,7 +234,7 @@ final class ColorPlane: UIControl {
     override func beginTracking(_ t: UITouch, with e: UIEvent?) -> Bool { take(t, true); return true }
     override func continueTracking(_ t: UITouch, with e: UIEvent?) -> Bool { take(t, true); return true }
     override func endTracking(_ t: UITouch?, with e: UIEvent?) { if let t { take(t, false) } }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { ("Color spectrum", mix.color.accessibilityName, .adjustable) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (String(system: "Color spectrum"), mix.color.accessibilityName, .adjustable) }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         list.save()
         list.clip(.rounded(bounds, 18, smooth: true))
@@ -271,7 +271,7 @@ final class ColorTrack: UIControl {
     override func beginTracking(_ t: UITouch, with e: UIEvent?) -> Bool { take(t, true); return true }
     override func continueTracking(_ t: UITouch, with e: UIEvent?) -> Bool { take(t, true); return true }
     override func endTracking(_ t: UITouch?, with e: UIEvent?) { if let t { take(t, false) } }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (["Red", "Green", "Blue", "Opacity"][which], "\(Int((value * (which == 3 ? 100 : 255)).rounded()))" + (which == 3 ? "%" : ""), .adjustable) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (String(system: ["Red", "Green", "Blue", "Opacity"][which]), "\(Int((value * (which == 3 ? 100 : 255)).rounded()))" + (which == 3 ? "%" : ""), .adjustable) }
     override func accessibilityIncrement() { chose?(min(1, value + 0.1), false) }
     override func accessibilityDecrement() { chose?(max(0, value - 0.1), false) }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
@@ -297,7 +297,7 @@ enum Checks {
 /// The colour as it is now: whole in one half, and as much of it as there is in the other.
 final class ColorSample: UIView {
     var mix = Mix(1, 1, 1) { didSet { if mix != oldValue { setNeedsDisplay() } } }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { ("Selected Color", mix.said, []) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (String(system: "Selected Color"), mix.said, []) }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         list.save()
         list.clip(.rounded(bounds, 18, smooth: true))

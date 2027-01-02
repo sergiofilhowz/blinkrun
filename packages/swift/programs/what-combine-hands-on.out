@@ -1,0 +1,126 @@
+none: <Mouth> asked(max(2)) 1 ->max(0) 1 ->max(0) 2 ->max(0) 3 ->max(0) 4 ->max(0) 5 ->max(0) finished | asked(max(1)) | cancelled
+map: <Mouth> asked(max(2)) 2 ->max(0) 2 ->max(0) 4 ->max(0) 6 ->max(0) 8 ->max(0) 10 ->max(0) finished | asked(max(1)) | cancelled
+map path: <Mouth> asked(max(2)) 1 ->max(0) 1 ->max(0) 2 ->max(0) 3 ->max(0) 4 ->max(0) 5 ->max(0) finished | asked(max(1)) | cancelled
+tryMap: <TryMap> asked(max(2)) 1 ->max(0) 1 ->max(0) 2 ->max(0) cancelled failure(main.Oops.two) ->max(0) 4 ->max(0) 5 ->max(0) | |
+mapError: <Mouth> asked(max(2)) 1 ->max(0) 1 ->max(0) 2 ->max(0) 3 ->max(0) 4 ->max(0) 5 ->max(0) finished | asked(max(1)) | cancelled
+filter: <Mouth> asked(max(2)) ->max(1) ->max(1) 2 ->max(0) 3 ->max(0) 4 ->max(0) 5 ->max(0) finished | asked(max(1)) | cancelled
+tryFilter: <TryFilter> asked(max(2)) ->max(1) ->max(1) 2 ->max(0) 3 ->max(0) cancelled failure(main.Oops.one) ->max(0) ->max(0) | |
+compactMap: <Mouth> asked(max(2)) ->max(1) ->max(1) 2 ->max(0) 3 ->max(0) 4 ->max(0) 5 ->max(0) finished | asked(max(1)) | cancelled
+removeDuplicates: <RemoveDuplicates> asked(max(2)) 1 ->max(0) ->max(1) 2 ->max(0) 3 ->max(0) 4 ->max(0) 5 ->max(0) finished | |
+removeDuplicates by: <RemoveDuplicates> asked(max(2)) 1 ->max(0) ->max(1) 2 ->max(0) ->max(1) 4 ->max(0) ->max(1) finished | |
+scan: <Mouth> asked(max(2)) 11 ->max(0) 12 ->max(0) 14 ->max(0) 17 ->max(0) 21 ->max(0) 26 ->max(0) finished | asked(max(1)) | cancelled
+replaceNil: <Mouth> asked(max(2)) 9 ->max(0) 9 ->max(0) 2 ->max(0) 3 ->max(0) 4 ->max(0) 5 ->max(0) finished | asked(max(1)) | cancelled
+dropFirst: <Drop> asked(max(4)) ->max(0) ->max(0) 2 ->max(0) 3 ->max(0) 4 ->max(0) 5 ->max(0) finished | |
+dropFirst 0: <Drop> asked(max(2)) 1 ->max(0) 1 ->max(0) 2 ->max(0) 3 ->max(0) 4 ->max(0) 5 ->max(0) finished | |
+drop while: <DropWhile> asked(max(2)) ->max(1) ->max(1) ->max(1) 3 ->max(0) 4 ->max(0) 5 ->max(0) finished | |
+prefix 3: <Output> asked(max(2)) 1 ->max(0) 1 ->max(0) 2 cancelled finished ->max(0) ->max(0) ->max(0) ->max(0) | |
+prefix 1: <Output> asked(max(2)) 1 cancelled finished ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) | |
+prefix 0: <Output> asked(max(2)) cancelled finished ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) | |
+prefix while: <PrefixWhile> asked(max(2)) 1 ->max(0) 1 ->max(0) 2 ->max(0) cancelled finished ->max(0) ->max(0) ->max(0) | |
+first: <First> asked(unlimited) cancelled 1 finished ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) | |
+first where: <TryFirst> asked(unlimited) ->max(0) ->max(0) ->max(0) cancelled 3 finished ->max(0) ->max(0) ->max(0) | |
+last: <Last> asked(unlimited) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) 5 finished | |
+last where: <LastWhere> asked(unlimited) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) 2 finished | |
+collect: <Collect> asked(unlimited) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) [1, 1, 2, 3, 4, 5] finished | |
+collect 2: <CollectByCount> asked(max(4)) ->max(0) [1, 1] ->max(0) ->max(0) [2, 3] ->max(0) ->max(0) [4, 5] ->max(0) finished | |
+collect 4, unlimited: <CollectByCount> asked(unlimited) ->max(0) ->max(0) ->max(0) [1, 1, 2, 3] ->max(0) ->max(0) ->max(0) [4, 5] finished | |
+collect none: <Collect> asked(unlimited) [] finished | |
+collect fails: <Collect> asked(unlimited) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) failure(main.Oops.one) | |
+count: <Count> asked(unlimited) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) 6 finished | |
+reduce: <Reduce> asked(unlimited) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) 116 finished | |
+max: <Comparison> asked(unlimited) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) 5 finished | |
+min: <Comparison> asked(unlimited) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) 1 finished | |
+contains 2: <Contains> asked(unlimited) ->max(0) ->max(0) cancelled true finished ->max(0) ->max(0) ->max(0) ->max(0) | |
+contains 9: <Contains> asked(unlimited) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) false finished | |
+contains where: <ContainsWhere> asked(unlimited) ->max(0) ->max(0) ->max(0) ->max(0) cancelled true finished ->max(0) ->max(0) | |
+allSatisfy: <AllSatisfy> asked(unlimited) ->max(0) ->max(0) ->max(0) cancelled false finished ->max(0) ->max(0) ->max(0) | |
+allSatisfy all: <AllSatisfy> asked(unlimited) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) true finished | |
+ignoreOutput: <Mouth> asked(max(2)) asked(unlimited) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) finished | asked(max(1)) | cancelled
+output at 2: <Output> asked(max(2)) ->max(1) ->max(1) 2 cancelled finished ->max(0) ->max(0) ->max(0) ->max(0) | |
+output in 1..<3: <Output> asked(max(2)) ->max(1) 1 ->max(0) 2 cancelled finished ->max(0) ->max(0) ->max(0) ->max(0) | |
+output in 4...: <Output> asked(max(2)) ->max(1) ->max(1) ->max(1) ->max(1) 4 ->max(0) 5 ->max(0) finished | |
+replaceEmpty: <ReplaceEmpty> asked(max(2)) asked(unlimited) 7 finished | |
+replaceEmpty, some: <ReplaceEmpty> asked(max(2)) asked(unlimited) 1 ->max(0) finished | |
+replaceError: <ReplaceError> asked(max(2)) 1 ->max(0) 7 finished | |
+replaceError, full: <ReplaceError> asked(max(2)) 1 ->max(0) 2 ->max(0) | 7 finished |
+handleEvents: sub(Mouth) <HandleEvents> req(max(2)) asked(max(2)) out(1) 1 ->max(0) out(1) 1 ->max(0) out(2) 2 ->max(0) out(3) 3 ->max(0) out(4) 4 ->max(0) out(5) 5 ->max(0) end(finished) finished | |
+buffer keepFull dropOldest: asked(max(2)) <Buffer> 1 ->max(1) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) | 4 asked(max(1)) | cancelled
+buffer keepFull dropNewest: asked(max(2)) <Buffer> 1 ->max(1) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) | 1 asked(max(1)) | cancelled
+buffer byRequest dropNewest: asked(unlimited) <Buffer> 1 ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) | 1 | cancelled
+buffer error: asked(unlimited) <Buffer> 1 ->max(0) ->max(0) ->max(0) cancelled ->max(0) ->max(0) ->max(0) | 1 failure(main.Oops.two) |
+share: <Multicast> asked(unlimited) 1 ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) finished | |
+prepend: <Concatenate> 7 8 unheard unheard unheard unheard unheard unheard | 9 | cancelled
+append: <Concatenate> asked(max(2)) 1 ->max(0) 7 | 8 |
+append publisher: <Concatenate> asked(max(2)) 1 ->max(0) 7 finished | |
+merge: <Merge> asked(max(1)) 7 1 ->max(1) ->max(0) | 2 finished |
+combineLatest: <CombineLatest> asked(max(2)) (1, 7) ->max(0) (2, 7) ->max(0) finished | |
+zip: <Zip> asked(max(2)) (1, 7) ->max(0) (2, 8) ->max(0) finished | |
+flatMap: <FlatMap> asked(unlimited) 1 10 ->max(0) ->max(0) ->max(0) | 2 |
+flatMap max 1: <FlatMap> asked(max(1)) 1 10 asked(max(1)) ->max(0) ->max(0) ->max(0) | 2 |
+switchToLatest: <SwitchToLatest> asked(unlimited) 1 10 ->max(0) ->max(0) ->max(0) | 3 |
+catch: <Catch> asked(max(2)) 1 ->max(0) 7 | 8 |
+retry: <Retry> asked(max(2)) 1 ->max(0) asked(max(1)) | asked(max(1)) | cancelled
+more: <Mouth> asked(max(2)) ->max(1) ->max(1) 2 ->max(1) 3 ->max(1) 4 ->max(1) 5 ->max(1) finished | asked(max(1)) | cancelled
+assertNoFailure: <Mouth> asked(max(2)) 1 ->max(0) 1 ->max(0) 2 ->max(0) 3 ->max(0) 4 ->max(0) 5 ->max(0) finished | asked(max(1)) | cancelled
+subscribe on: <SubscribeOn> asked(max(2)) finished | |
+receive on: <ReceiveOn> asked(max(2)) 1 ->max(0) 1 ->max(0) 2 ->max(0) 3 ->max(0) 4 ->max(0) 5 ->max(0) finished | |
+debounce at once: <Debounce> asked(unlimited) 1 ->max(0) 1 ->max(0) 2 ->max(0) 3 ->max(0) 4 ->max(0) 5 ->max(0) finished | |
+throttle at once: <Throttle> asked(unlimited) 1 ->max(0) 1 ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) finished | |
+sequence, one by one: <[1, 2, 3]> 1 2 3 finished
+sequence, two: <[1, 2, 3]> 1 2 | 3 finished |
+sequence, none: <Empty> finished
+just, none: <Just> 5 finished
+fail: <Empty> failure(main.Oops.one)
+empty: <Empty> finished
+empty that stays: <Empty>
+optional: <Optional> 3 finished <Empty> finished
+result: <Once> 3 finished <Empty> failure(main.Oops.two)
+deferred: <Just> 1 finished <Just> 2 finished
+record: <[1, 2]> 1 2 failure(main.Oops.one) <[4]> 4 finished
+future: made a<Future> b<Future> a4 afinished | b4 bfinished c<Future> c4 cfinished
+sinks: 1 2 finished v=3 v=4 9 finished Sink true
+demands: max(3) unlimited max(5) max(2) max(6) unlimited true true true nil Optional(3) max(0) true true max(3)
+completions: finished failure(main.Oops.one) true
+names: Just<Int>(output: 1) Fail<Int, Oops>(error: main.Oops.one) Empty<Int, Never>(completeImmediately: true) Sequence<Array<Int>, Never>(sequence: [1, 2]) Sequence<Array<Int>, Never>(sequence: [1, 2]) AnyPublisher Combine.PassthroughSubject<Swift.Int, Swift.Never> Combine.CurrentValueSubject<Swift.Int, Swift.Never> Anonymous AnySubscriber Publisher(output: Optional(1))
+types: Just<Int> Sequence<Array<Int>, Never> Publisher Sequence<Array<Int>, Never> Publisher Publisher Sequence<PrefixSequence<Array<Int>>, Never> Publisher
+tryMap fails: <TryMap> asked(max(2)) 1 ->max(0) 1 ->max(0) 2 ->max(0) 3 ->max(0) 4 ->max(0) 5 ->max(0) failure(main.Oops.one) | |
+tryScan: <TryScan> asked(max(2)) 1 ->max(0) 2 ->max(0) cancelled failure(main.Oops.two) ->max(0) 5 ->max(0) 9 ->max(0) 14 ->max(0) | |
+tryCompactMap: <TryCompactMap> asked(max(2)) ->max(1) ->max(1) 2 ->max(0) cancelled failure(main.Oops.two) ->max(0) ->max(0) ->max(0) | |
+tryRemoveDuplicates: <TryRemoveDuplicates> asked(max(2)) 1 ->max(0) ->max(1) 2 ->max(0) cancelled failure(main.Oops.two) ->max(0) ->max(0) ->max(0) | |
+tryReduce: <TryReduce> asked(unlimited) ->max(0) ->max(0) ->max(0) cancelled failure(main.Oops.two) ->max(0) ->max(0) ->max(0) | |
+tryDrop: <TryDropWhile> asked(max(2)) ->max(1) ->max(1) 2 ->max(0) 3 ->max(0) 4 ->max(0) 5 ->max(0) finished | |
+tryPrefix: <TryPrefixWhile> asked(max(2)) 1 ->max(0) 1 ->max(0) 2 ->max(0) cancelled failure(main.Oops.two) ->max(0) ->max(0) ->max(0) | |
+tryFirst: <TryFirstWhere> asked(unlimited) ->max(0) ->max(0) ->max(0) cancelled failure(main.Oops.two) ->max(0) ->max(0) ->max(0) | |
+tryLast: <TryLastWhere> asked(unlimited) ->max(0) ->max(0) ->max(0) cancelled failure(main.Oops.two) ->max(0) ->max(0) ->max(0) | |
+tryContains: <TryContainsWhere> asked(unlimited) ->max(0) ->max(0) ->max(0) cancelled failure(main.Oops.two) ->max(0) ->max(0) ->max(0) | |
+tryAllSatisfy: <TryAllSatisfy> asked(unlimited) ->max(0) ->max(0) ->max(0) cancelled failure(main.Oops.two) ->max(0) ->max(0) ->max(0) | |
+tryCatch: <TryCatch> asked(max(2)) 1 ->max(0) failure(main.Oops.one) | |
+first of none: <First> asked(unlimited) finished | |
+last of none: <Last> asked(unlimited) finished | |
+max of none: <Comparison> asked(unlimited) finished | |
+count, fails: <Count> asked(unlimited) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) ->max(0) failure(main.Oops.two) | |
+retries: try1 <Retry> 1 1 try2 2 2 failure(main.Oops.one) try1 <Retry> 1 1 try2 2 2 try3 33 finished
+encode and decode: {"a":4} finished 5 finished DecodingError
+combineLatest: <CombineLatest> (2, 10) (3, 10) (3, 20) (3, 30) finished
+combineLatest with a map: 6 9 failure(main.Oops.two)
+combineLatest, one ends with none: | finished
+zip: <Zip> (1, 10) (2, 20) | (3, 30) finished |
+zip, ends when nothing waits: <Zip> (1, 10) finished |
+merge: <Merge> 1 2 3 finished
+merge many: <Merge> 1 2 failure(main.Oops.one)
+merge, asked for one: <Merge> 1 | 2
+flatMap: <FlatMap> 1 2 3 4 finished
+flatMap fails inside: <FlatMap> failure(main.Oops.two)
+switchToLatest: <SwitchToLatest> 1 3 | finished
+drop until: <DropUntilOutput> 2 3 finished
+drop until, never: <DropUntilOutput> finished |
+catch: <Catch> 1 caught(one) 8 9 finished
+share: a<Multicast> made a1 b<Multicast> | c<Multicast> made c1
+multicast: a<Multicast> b<Multicast> | a1 b1 a2 b2 afinished bfinished | c<Multicast> cfinished
+makeConnectable: a<Multicast> | a1 a2 afinished 5
+measure: 0 0 finished
+print: [] [p: receive subscription: ([1, 2])] [] [p: request unlimited] [] [p: receive value: (1)] [] [p: receive value: (2)] [] [p: receive finished]
+print without a name: [] [receive subscription: (PassthroughSubject)] <Print> [] [request max: (1)] [] [receive value: (1)] 1 [] [request max: (1) (synchronous)] [] [receive error: (one)] failure(main.Oops.one)
+print, cancelled: [] [x: receive subscription: (PassthroughSubject)] <Print> [] [x: request max: (3)] [] [x: receive value: (1)] 1 [] [x: request max: (2)] [] [x: receive cancel] [] [x: receive cancel]
+print above and below: [] [u: receive subscription: (PassthroughSubject)] [] [d: receive subscription: (Print)] [] [d: request unlimited] [] [u: request unlimited] [] [u: receive value: (1)] [] [u: request max: (1) (synchronous)] [] [u: receive value: (2)] [] [d: receive value: (4)] [] [d: receive cancel] [] [u: receive cancel]
+exit 0

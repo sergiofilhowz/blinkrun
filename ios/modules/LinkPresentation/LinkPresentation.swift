@@ -111,7 +111,7 @@ open class LPLinkView: UIView {
         host.text = metadata.title == nil ? nil : name
         accessibilityLabel = [metadata.title, name].compactMap { $0 }.joined(separator: ", ")
         picture.image = nil
-        if let p = metadata.imageProvider { let m = metadata; p.loadObject(ofClass: UIImage.self) { [weak self] i, _ in DispatchQueue.main.async { MainActor.assumeIsolated { if let self, metadata === m, let i = i as? UIImage { picture.image = i; setNeedsLayout(); invalidateIntrinsicContentSize() } } } } }
+        if let p = metadata.imageProvider { let m = metadata; p.loadObject(ofClass: UIImage.self) { [weak self] i, _ in DispatchQueue.main.async { MainActor.assumeIsolated { if let self, self.metadata === m, let i = i as? UIImage { self.picture.image = i; self.setNeedsLayout(); self.invalidateIntrinsicContentSize() } } } } }
         setNeedsLayout()
         invalidateIntrinsicContentSize()
     }

@@ -3,9 +3,9 @@ import Foundation
 // Connections for `async` code (iOS 26): NetworkConnection, NetworkListener and NetworkBrowser, over NWConnection, NWListener and NWBrowser.
 // A connection starts with the first thing that is asked of it, and is cancelled when nobody holds it any more.
 //
-// From Apple's public pages. UNMEASURED: what is thrown where a stream ends before all that was asked for, where a task that waits is
-// cancelled (here the connection is cancelled with it) and where `run` is called again; that what a listener's handler throws is the end of
-// that connection only; what the metadata have besides the `type` of TLV.
+// From Apple's public pages, and streams of bytes beside Apple's. UNMEASURED: what is thrown where a task that waits is cancelled (here the
+// connection is cancelled with it) and where `run` is called again; that what a listener's handler throws is the end of that connection
+// only; what the metadata of messages have besides the `type` of TLV.
 
 private let channels = DispatchQueue(label: "com.apple.network.channels")
 
@@ -54,7 +54,8 @@ public class NetworkChannel<ApplicationProtocol: NetworkProtocolOptions>: Equata
     }
     deinit { inner.cancel() }
     public static func == (a: NetworkChannel, b: NetworkChannel) -> Bool { a === b }
-    public var id: String { inner.debugDescription.split(separator: " ").first.map { String($0.dropFirst()) } ?? "" }
+    /// The number that it goes by in what is written of it
+    public var id: String { inner.debugDescription.split(separator: " ").first.map { String($0.dropFirst(2)) } ?? "" }
     public var debugDescription: String { inner.debugDescription }
     public var maximumDatagramSize: Int { inner.maximumDatagramSize }
     public var parameters: NWParameters { inner.parameters }
@@ -67,7 +68,12 @@ public class NetworkChannel<ApplicationProtocol: NetworkProtocolOptions>: Equata
             c.requestEstablishmentReport(queue: channels) { if let r = $0 { k.resume(returning: r) } else { k.resume(throwing: NWError.posix(.ENOTCONN)) } }
         }
     }
-    public func dataTransferReport() async throws -> NWConnection.DataTransferReport { unready("NetworkChannel.dataTransferReport") }
+    /// It begins where it is asked for, and so nothing has gone yet.
+    public func dataTransferReport() async throws -> NWConnection.DataTransferReport {
+        try await ready()
+        let r = inner.startDataTransferReport()
+        return await withCheckedContinuation { k in r.collect(queue: channels) { k.resume(returning: $0) } }
+    }
 
     func begin() { inner.start(queue: channels) }
     private typealias Piece = (bytes: Data?, came: _Came)
@@ -112,13 +118,11 @@ extension NetworkChannel where ApplicationProtocol: StreamProtocol {
     public func sendIdempotent<Content: DataProtocol>(_ content: Content, endOfStream: Bool = false, @ProtocolMetadataBuilder metadata builder: () -> [NWProtocolMetadata] = { [] }) { drop(Data(content), builder(), last: endOfStream) }
     public func sendIdempotent<Value: NetworkFixedWidthInteger>(_ value: Value, endOfStream: Bool = false, @ProtocolMetadataBuilder metadata builder: () -> [NWProtocolMetadata] = { [] }) { drop(bytes(value), builder(), last: endOfStream) }
     public func receive(atLeast: Int = 1, atMost: Int) async throws -> ApplicationProtocol.Message<Data> { try await piece(atLeast, atMost) }
-    public func receive(exactly n: Int) async throws -> ApplicationProtocol.Message<Data> {
-        let m = try await piece(n, n)
-        if m.content.count < n { throw NWError.posix(.ENODATA) }
-        return m
-    }
+    /// At the end of the stream it is what there was.
+    public func receive(exactly n: Int) async throws -> ApplicationProtocol.Message<Data> { try await piece(n, n) }
     public func receive<Value: NetworkFixedWidthInteger>(as type: Value.Type) async throws -> ApplicationProtocol.Message<Value> {
         let m = try await receive(exactly: MemoryLayout<Value>.size)
+        // (Where the stream ends within it the program ends, as Apple's does.)
         return (m.content.withUnsafeBytes { Value(bigEndian: $0.loadUnaligned(as: Value.self)) }, m.metadata)
     }
 }
@@ -193,7 +197,7 @@ public final class NetworkConnection<ApplicationProtocol: NetworkProtocolOptions
     fileprivate convenience init(_ e: NWEndpoint, _ s: _Stack) { let p = NWParameters(); s.put(on: p); self.init(NWConnection(to: e, using: p)) }
     public var currentPath: NWPath? { inner.currentPath }
     public var localEndpoint: NWEndpoint? { currentPath?.localEndpoint }
-    public var remoteEndpoint: NWEndpoint? { currentPath?.remoteEndpoint }
+    public var remoteEndpoint: NWEndpoint? { currentPath?.remoteEndpoint ?? inner.endpoint }
     public func tryNextEndpoint() { inner.cancelCurrentEndpoint() }
     @discardableResult public func onStateUpdate(_ handler: @escaping @isolated(any) @Sendable (NetworkConnection<ApplicationProtocol>, NetworkChannel<ApplicationProtocol>.State) -> Void) -> Self {
         heard = { [weak self] s in guard let self else { return }; news.tell { await handler(self, s) } }
@@ -202,15 +206,17 @@ public final class NetworkConnection<ApplicationProtocol: NetworkProtocolOptions
 }
 extension NetworkConnection where ApplicationProtocol: OneToOneProtocol {
     public convenience init(to endpoint: NWEndpoint, @ProtocolStackBuilder<ApplicationProtocol> using builder: () -> ApplicationProtocol) { self.init(endpoint, builder()._stack) }
-    public convenience init(to endpoint: NWEndpoint, using builder: NWParametersBuilder<ApplicationProtocol>) { self.init(NWConnection(to: endpoint, using: builder.parameters)) }
+    public convenience init(to endpoint: NWEndpoint, using builder: NWParametersBuilder<ApplicationProtocol>) { self.init(NWConnection(to: endpoint, using: builder.whole)) }
     public convenience init(to provider: any Connectable, @ProtocolStackBuilder<ApplicationProtocol> using builder: () -> ApplicationProtocol) { self.init(provider._endpoint, builder()._stack) }
-    public convenience init(to provider: any Connectable, using builder: NWParametersBuilder<ApplicationProtocol>) { self.init(NWConnection(to: provider._endpoint, using: builder.parameters)) }
+    public convenience init(to provider: any Connectable, using builder: NWParametersBuilder<ApplicationProtocol>) { self.init(NWConnection(to: provider._endpoint, using: builder.whole)) }
     @discardableResult public func onPathUpdate(_ handler: @escaping @isolated(any) @Sendable (NetworkConnection<ApplicationProtocol>, NWPath) -> Void) -> Self {
         inner.pathUpdateHandler = { [weak self] p in guard let self else { return }; news.tell { await handler(self, p) } }
         return self
     }
     @discardableResult public func onViabilityUpdate(_ handler: @escaping @isolated(any) @Sendable (NetworkConnection<ApplicationProtocol>, Bool) -> Void) -> Self {
-        inner.viabilityUpdateHandler = { [weak self] b in guard let self else { return }; news.tell { await handler(self, b) } }
+        // That it is when it begins is no news.
+        nonisolated(unsafe) var was = true
+        inner.viabilityUpdateHandler = { [weak self] b in guard let self, b != was else { return }; was = b; news.tell { await handler(self, b) } }
         return self
     }
     @discardableResult public func onBetterPathUpdate(_ handler: @escaping @isolated(any) @Sendable (NetworkConnection<ApplicationProtocol>, Bool) -> Void) -> Self {
@@ -227,7 +233,7 @@ public nonisolated(nonsending) func withNetworkConnection<ApplicationProtocol: O
 public protocol ListenerProvider { var service: NWListener.Service { get } }
 public struct BonjourListenerProvider: ListenerProvider {
     public let service: NWListener.Service
-    public init(name: String? = nil, type: String, domain: String? = nil, txtRecord: NWTXTRecord? = nil) { service = .init(name: name, type: type, domain: domain, txtRecord: txtRecord?.data) }
+    public init(name: String? = nil, type: String, domain: String? = nil, txtRecord: NWTXTRecord? = nil) { var s = NWListener.Service(name: name, type: type, domain: domain); s.txtRecordObject = txtRecord; service = s }
 }
 extension ListenerProvider where Self == BonjourListenerProvider { public static func bonjour(name: String? = nil, type: String, domain: String? = nil, txtRecord: NWTXTRecord? = nil) -> BonjourListenerProvider { .init(name: name, type: type, domain: domain, txtRecord: txtRecord) } }
 
@@ -240,7 +246,7 @@ public final class NetworkListener<ApplicationProtocol: NetworkProtocolOptions>:
     private var ran = false, heard: StateUpdateHandler?
     private init(_ p: NWParameters, _ s: (any ListenerProvider)?) throws { inner = try NWListener(using: p); inner.service = s?.service }
     public convenience init(for provider: (any ListenerProvider)? = nil, @ProtocolStackBuilder<ApplicationProtocol> using builder: () -> ApplicationProtocol) throws { let p = NWParameters(); builder()._stack.put(on: p); try self.init(p, provider) }
-    public convenience init(for provider: (any ListenerProvider)? = nil, using builder: NWParametersBuilder<ApplicationProtocol>) throws { try self.init(builder.parameters, provider) }
+    public convenience init(for provider: (any ListenerProvider)? = nil, using builder: NWParametersBuilder<ApplicationProtocol>) throws { try self.init(builder.whole, provider) }
     deinit { inner.cancel() }
     /// There is one when it is known.
     public var port: NWEndpoint.Port? { inner.port == .any ? nil : inner.port }
@@ -272,7 +278,6 @@ public final class NetworkListener<ApplicationProtocol: NetworkProtocolOptions>:
                 g.cancelAll()
             }
         } onCancel: { l.cancel() }
-        try Task.checkCancellation()
     }
 }
 

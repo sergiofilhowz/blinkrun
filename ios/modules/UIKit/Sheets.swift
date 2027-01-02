@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) import QuartzCore
 import CoreGraphics
 
@@ -32,7 +33,7 @@ final class Stage: UIView {
         // A tap beside what is shown sends it away.
         func region(_ r: CGRect) -> AskedPiece {
             let p = plate.frame, free = p.minY > safeAreaInsets.top + 20 ? CGPoint(x: bounds.midX, y: (safeAreaInsets.top + p.minY) / 2) : CGPoint(x: bounds.midX, y: (p.maxY + bounds.maxY) / 2)
-            return AskedPiece(self, .other, "dismiss popup", name: "PopoverDismissRegion", r, point: convert(free, to: nil))
+            return AskedPiece(self, .other, String(system: "dismiss popup"), name: "PopoverDismissRegion", r, point: convert(free, to: nil))
         }
         switch way {
         case .question:
@@ -45,7 +46,7 @@ final class Stage: UIView {
         case .sheet:
             guard let s = c.sheetPresentationController else { return AskedPart(.other, [view]) }
             var all: [NSObject] = isGlass && !isOpen ? [region(CGRect(x: -bounds.width, y: -bounds.height, width: bounds.width * 3, height: bounds.height * 3))] : []
-            if let r = grab { all.append(AskedPiece(plate, .button, "Sheet Grabber", value: s.now?.identifier == .large ? "Expanded" : "Half screen", r)) }
+            if let r = grab { all.append(AskedPiece(plate, .button, String(system: "Sheet Grabber"), value: s.now?.identifier == .large ? String(system: "Expanded") : String(system: "Half screen"), r)) }
             return AskedPart(.other, all + [view])
         }
     }
@@ -420,6 +421,11 @@ private final class Pulls: UIGestureRecognizer {
 }
 /// What the presented view is in: with corners of its own, and room at the bottom for the line that leads home.
 final class Panel: UIView {
+    /// What it holds are the views of controllers, each of which has one more around it.
+    private let wraps: Bool
+    init(wraps: Bool = false) { self.wraps = wraps; super.init(frame: .zero) }
+    required init?(coder: NSCoder) { unready() }
+    override var part: AskedPart? { wraps ? AskedPart(.other, subviews.map { AskedPiece(self, .other, bounds, in: [$0]) }) : nil }
     var corners: [CGFloat] = [0, 0, 0, 0] { didSet { layer.corners = corners } }
     var safe = UIEdgeInsets.zero { didSet { if safe != oldValue { clearChanged() } } }
     /// The room that it leaves over a bar.
@@ -453,7 +459,7 @@ extension UIViewController {
     /// Asks what becomes of a popover or a sheet where there is little room. The app may have another controller come in its place.
     func adapts(in t: UITraitCollection) -> UIViewController? {
         guard !isStandIn else { return nil }
-        guard [.automatic, .popover, .pageSheet, .formSheet].contains(modalPresentationStyle), !(self is UIAlertController), let how = presentationController, let d = how.delegate else { adapted = nil; return nil }
+        guard [.automatic, .popover, .pageSheet, .formSheet].contains(toldStyle), !(self is UIAlertController), let how = presentationController, let d = how.delegate else { adapted = nil; return nil }
         let said = d.adaptivePresentationStyle(for: how, traitCollection: t), floats = modalPresentationStyle == .popover
         adapted = said == .none ? (floats ? .popover : nil) : said == .automatic || said == .popover ? nil : said
         guard said != .none, let other = d.presentationController(how, viewControllerForAdaptivePresentationStyle: adapted ?? .formSheet), other !== self else { return nil }

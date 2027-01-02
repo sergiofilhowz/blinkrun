@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 import CoreGraphics
 
 // What is picked from wheels: rows of 32 points unless an app says more, the one in the middle picked once they stand.
@@ -374,13 +375,13 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
             guard datePickerMode == .dateAndTime, let time else { return AskedPart(.datePicker, month.asked) }
             // The button of the time is as long as its line, and what opens is at the end of it.
             let r = CGRect(x: month.frame.minX + 29 / 3, y: time.frame.minY, width: month.frame.width - 19, height: 36), f = UIFont.systemFont(ofSize: 17, weight: .semibold)
-            let word = CGRect(x: r.minX, y: r.minY + 8, width: NSAttributedString(string: "Time", attributes: [.font: f]).lines(font: f).size.width, height: 61 / 3)
-            let inside = [AskedPiece(self, .button, words(day: false), r, enabled: isEnabled, point: convert(CGPoint(x: time.frame.midX, y: time.frame.midY), to: nil)), AskedPiece(self, .staticText, "Time", word)]
-            return AskedPart(.datePicker, month.asked + [AskedPiece(self, .other, "Time Picker", CGRect(x: r.minX - 8, y: r.minY, width: r.width + 16, height: 38), in: inside)])
+            let word = CGRect(x: r.minX, y: r.minY + 8, width: NSAttributedString(string: String(system: "Time"), attributes: [.font: f]).lines(font: f).size.width, height: 61 / 3)
+            let inside = [AskedPiece(self, .button, words(day: false), r, enabled: isEnabled, point: convert(CGPoint(x: time.frame.midX, y: time.frame.midY), to: nil)), AskedPiece(self, .staticText, String(system: "Time"), word)]
+            return AskedPart(.datePicker, month.asked + [AskedPiece(self, .other, String(system: "Time Picker"), CGRect(x: r.minX - 8, y: r.minY, width: r.width + 16, height: 38), in: inside)])
         }
         if all.isEmpty || isInline { return AskedPart(.datePicker) }
-        if all.count == 1 { return AskedPart(.datePicker, [AskedPiece(self, .button, all[0] === day ? "Date Picker" : "Time Picker", value: words(day: all[0] === day), all[0].frame, enabled: isEnabled)]) }
-        return AskedPart(.datePicker, [AskedPiece(self, .button, "Date and Time Picker", value: "\(words(day: false)), \(words(day: true))", in: [day!, time!], enabled: isEnabled)])
+        if all.count == 1 { return AskedPart(.datePicker, [AskedPiece(self, .button, all[0] === day ? String(system: "Date Picker") : String(system: "Time Picker"), value: words(day: all[0] === day), all[0].frame, enabled: isEnabled)]) }
+        return AskedPart(.datePicker, [AskedPiece(self, .button, String(system: "Date and Time Picker"), value: "\(words(day: false)), \(words(day: true))", in: [day!, time!], enabled: isEnabled)])
     }
     private func words(_ p: Part, _ r: Int) -> String {
         switch p {
@@ -484,7 +485,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard let month, datePickerMode == .dateAndTime, let time else { return }
-        let f = UIFont.systemFont(ofSize: 17, weight: .semibold), s = NSAttributedString(string: "Time", attributes: [.font: f]), l = s.lines(font: f)
+        let f = UIFont.systemFont(ofSize: 17, weight: .semibold), s = NSAttributedString(string: String(system: "Time"), attributes: [.font: f]), l = s.lines(font: f)
         s.write(l, at: CGPoint(x: month.frame.minX + 29 / 3, y: time.frame.minY + 8), font: f, color: Looks.ink(isEnabled ? .label : .tertiaryLabel, traitCollection), into: list)
     }
     private var parts: DateComponents { datePickerMode == .countDownTimer ? DateComponents(hour: Int(countDownDuration) / 3600, minute: Int(countDownDuration) / 60 % 60) : own.dateComponents([.year, .month, .day, .hour, .minute], from: date) }

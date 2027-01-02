@@ -1,0 +1,552 @@
+import std
+import std::fs
+import std::json
+import std::path
+import std::serde
+
+// Core ML's models (`.mlmodel`, `.mlpackage`): the class that Xcode writes for each. What a model
+// takes and gives stands at the beginning of its file, which is written as protobuf: fields with a
+// number each, one in the other.
+
+// A stretch of the file
+struct Piece {
+    from: usize,
+    to: usize,
+}
+
+struct Field {
+    number: u64,
+    value: u64,
+    inside: Piece,
+}
+
+fn (p: mut Piece)->whole(bytes: []u8) u64 {
+    var v: u64 = 0
+    var by: u32 = 0
+    for p.from < p.to && by < 64 {
+        let b: u8 = bytes[p.from]
+        p.from += 1
+        v = v | (u64(b & 127) << u64(by))
+        by += 7
+        if b < 128 {
+            break
+        }
+    }
+    return v
+}
+
+// The next field of a piece, which begins after it then. Nothing at its end, and nothing when the
+// file isn't what it says.
+fn (p: mut Piece)->next(bytes: []u8) ?Field {
+    if p.from >= p.to {
+        return null
+    }
+    let tag: u64 = p->whole(bytes)
+    var out = Field{ number: tag >> 3, value: 0, inside: Piece{ from: p.from, to: p.from } }
+    match tag & 7 {
+        0 => out.value = p->whole(bytes)
+        1 => p.from += 8
+        5 => p.from += 4
+        2 => {
+            let n: u64 = p->whole(bytes)
+            if n > u64(p.to - p.from) {
+                return null
+            }
+            out.inside = Piece{ from: p.from, to: p.from + usize(n) }
+            p.from += usize(n)
+        }
+        _ => return null
+    }
+    return out
+}
+
+fn (p: Piece).all(number: u64, bytes: []u8) List<Field> {
+    var out = List<Field>.new()
+    var rest = Piece{ from: p.from, to: p.to }
+    for {
+        let f: ?Field = rest->next(bytes)
+        if f == null {
+            return out
+        }
+        if f.number == number {
+            out->push(f)
+        }
+    }
+}
+
+fn (p: Piece).first(number: u64, bytes: []u8) ?Field {
+    let all: List<Field> = p.all(number, bytes)
+    if all.len() == 0 {
+        return null
+    }
+    return all[all.len() - 1]
+}
+
+fn (p: Piece).text(number: u64, bytes: []u8) String {
+    let f: ?Field = p.first(number, bytes)
+    if f == null {
+        return ""
+    }
+    return String.from(List<u8>.from(bytes[f.inside.from..<f.inside.to]))
+}
+
+fn (p: Piece).number(number: u64, bytes: []u8) u64 {
+    let f: ?Field = p.first(number, bytes)
+    if f == null {
+        return 0
+    }
+    return f.value
+}
+
+// What goes into a model or comes out of it
+struct Feature {
+    name: String,
+    // As a name in Swift
+    called: String,
+    about: String,
+    type: String,
+    // How it's taken out of an MLFeatureValue
+    from: String,
+    // What it's called in words
+    words: String,
+    // The numbers of an array, and the size of a picture
+    scalar: String,
+    size: String,
+    optional: bool,
+}
+
+fn (p: Piece).feature(bytes: []u8) Feature {
+    let name: String = p.text(1, bytes)
+    var out = Feature{
+        name: name.clone(),
+        called: swift_name(name),
+        about: p.text(2, bytes),
+        type: "MLMultiArray",
+        from: "multiArrayValue!",
+        words: "",
+        scalar: "",
+        size: "",
+        optional: false,
+    }
+    let type: ?Field = p.first(3, bytes)
+    if type == null {
+        return out
+    }
+    out.optional = type.inside.number(1000, bytes) == 1
+    var rest: Piece = type.inside
+    for {
+        let f: ?Field = rest->next(bytes)
+        if f == null {
+            break
+        }
+        let key: bool = f.inside.first(2, bytes) != null
+        match f.number {
+            1 => out->is("Int64", "int64Value", "integer value")
+            2 => out->is("Double", "doubleValue", "double value")
+            3 => out->is("String", "stringValue", "string value")
+            4 => {
+                let w: u64 = f.inside.number(1, bytes)
+                let h: u64 = f.inside.number(2, bytes)
+                var format = "kCVPixelFormatType_32ARGB"
+                var kind = "color (kCVPixelFormatType_32BGRA)"
+                if f.inside.number(3, bytes) == 10 {
+                    format = "kCVPixelFormatType_OneComponent8"
+                    kind = "grayscale (kCVPixelFormatType_OneComponent8)"
+                }
+                out->is(
+                    "CVPixelBuffer",
+                    "imageBufferValue!",
+                    "${kind} image buffer, ${w} pixels wide by ${h} pixels high",
+                )
+                out.size = "pixelsWide: ${w}, pixelsHigh: ${h}, pixelFormatType: ${format}"
+            }
+            5 => {
+                let kind: u64 = f.inside.number(2, bytes)
+                match kind {
+                    65552 => out.scalar = "Float16"
+                    65568 => out.scalar = "Float"
+                    131104 => out.scalar = "Int32"
+                    131080 => out.scalar = "Int8"
+                    _ => out.scalar = "Double"
+                }
+                out.words = "multiarray of ${out.scalar}s"
+            }
+            6 => {
+                var of = "Int64"
+                if key {
+                    of = "String"
+                }
+                out->is(
+                    "[${of} : Double]",
+                    "dictionaryValue as! [${of} : Double]",
+                    "dictionary of ${of}s to doubles",
+                )
+            }
+            7 => out->is("MLSequence", "sequenceValue!", "sequence")
+            _ => {}
+        }
+    }
+    return out
+}
+
+fn (f: mut Feature)->is(type: String, from: String, words: String) {
+    f.type = type.clone()
+    f.from = from.clone()
+    f.words = words.clone()
+}
+
+// A name for Swift: what can't stand in one is a `_`.
+fn swift_name(name: String) String {
+    var out = ""
+    for i in 0..<name.len() {
+        let b: u8 = name.bytes()[i]
+        let digit: bool = b >= '0' && b <= '9'
+        if i == 0 && digit {
+            out->append("_")
+        }
+        if digit || b == '_' || b >= 128 || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') {
+            out->append(name[i..<(i + 1)])
+        } else {
+            out->append("_")
+        }
+    }
+    return as_name(out)
+}
+
+fn (f: Feature).swift_type() String {
+    if f.optional {
+        return "${f.type}?"
+    }
+    return f.type.clone()
+}
+
+// How the class makes an MLFeatureValue of it
+fn (f: Feature).value(name: String) String {
+    match f.type {
+        "Int64" => return "MLFeatureValue(int64: ${name})"
+        "Double" => return "MLFeatureValue(double: ${name})"
+        "String" => return "MLFeatureValue(string: ${name})"
+        "CVPixelBuffer" => return "MLFeatureValue(pixelBuffer: ${name})"
+        "MLMultiArray" => return "MLFeatureValue(multiArray: ${name})"
+        "MLSequence" => return "MLFeatureValue(sequence: ${name})"
+        _ => return "try! MLFeatureValue(dictionary: ${name} as [AnyHashable : NSNumber])"
+    }
+}
+
+// As an argument, which may be left out if the model can do without it
+fn (f: Feature).argument() String {
+    if f.optional {
+        return "${f.called}: ${f.type}? = nil"
+    }
+    return "${f.called}: ${f.type}"
+}
+
+// What the model says of it, or else its name
+fn (f: Feature).comment() String {
+    var about: String = f.about.clone()
+    if about == "" {
+        about = f.name.clone()
+    }
+    return "    /// ${about.replace_all("\n", " ")} as ${f.words}\n"
+}
+
+// What makes an MLFeatureValue of a variable that is called like the feature
+fn (f: Feature).boxed() String {
+    if f.optional {
+        return "${f.called}.map { ${f.value("$0")} }"
+    }
+    return f.value(f.called)
+}
+
+fn as_arguments(all: List<Feature>) String {
+    var out = List<String>.new()
+    for f in all {
+        out->push(f.argument())
+    }
+    return out.join(", ")
+}
+
+fn passed(all: List<Feature>) String {
+    var out = List<String>.new()
+    for f in all {
+        out->push("${f.called}: ${f.called}")
+    }
+    return out.join(", ")
+}
+
+// The same with a picture or an array given in another way, where there is any
+struct Other {
+    given: String,
+    passed: String,
+    // " throws", or nothing
+    throws: String,
+}
+
+fn ways_to_give(all: List<Feature>) List<Other> {
+    var out = List<Other>.new()
+    var arrays = false
+    var pictures = false
+    for f in all {
+        arrays = arrays || f.scalar != ""
+        pictures = pictures || f.size != ""
+    }
+    if arrays {
+        var g = List<String>.new()
+        var p = List<String>.new()
+        for f in all {
+            if f.scalar == "" {
+                g->push(f.argument())
+                p->push("${f.called}: ${f.called}")
+            } else if f.optional {
+                g->push("${f.called}: MLShapedArray<${f.scalar}>?")
+                p->push("${f.called}: ${f.called}.map { MLMultiArray($0) }")
+            } else {
+                g->push("${f.called}: MLShapedArray<${f.scalar}>")
+                p->push("${f.called}: MLMultiArray(${f.called})")
+            }
+        }
+        out->push(Other{ given: g.join(", "), passed: p.join(", "), throws: "" })
+    }
+    if pictures {
+        out->push(from_pictures(all, "With", "CGImage", "cgImage"))
+        out->push(from_pictures(all, "At", "URL", "imageAt"))
+    }
+    return out
+}
+
+fn from_pictures(all: List<Feature>, way: String, type: String, label: String) Other {
+    var g = List<String>.new()
+    var p = List<String>.new()
+    for f in all {
+        if f.size == "" {
+            g->push(f.argument())
+            p->push("${f.called}: ${f.called}")
+            continue
+        }
+        g->push("${f.called}${way} ${f.called}: ${type}")
+        p->push("${f.called}: ${f.picture(label)}")
+    }
+    return Other{ given: g.join(", "), passed: p.join(", "), throws: " throws" }
+}
+
+fn (f: Feature).picture(label: String) String {
+    let size = "${f.size}, options: nil"
+    return "try MLFeatureValue(${label}: ${f.called}, ${size}).imageBufferValue!"
+}
+
+fn names_of(all: List<Feature>) String {
+    var out = List<String>.new()
+    for f in all {
+        out->push("\"${f.name}\"")
+    }
+    return out.join(", ")
+}
+
+// What Xcode writes for a model that is called so
+fn model_text(file: String, takes: List<Feature>, gives: List<Feature>) String {
+    let class: String = swift_name(file)
+    var o = "class ${class}Input : MLFeatureProvider {\n"
+    for f in takes {
+        o->append(f.comment())
+        o->append("    var ${f.called}: ${f.swift_type()}\n")
+    }
+    o->append("    var featureNames: Set<String> { [${names_of(takes)}] }\n")
+    o->append("    func featureValue(for featureName: String) -> MLFeatureValue? {\n")
+    for f in takes {
+        o->append("        if featureName == \"${f.name}\" { return ${f.boxed()} }\n")
+    }
+    o->append("        return nil\n    }\n    init(${as_arguments(takes)}) {")
+    for f in takes {
+        o->append(" self.${f.called} = ${f.called};")
+    }
+    o->append(" }\n")
+    let more: List<Other> = ways_to_give(takes)
+    for m in more {
+        o->append("    convenience init(${m.given})${m.throws} { self.init(${m.passed}) }\n")
+    }
+    for f in takes {
+        if f.size != "" {
+            let set = "    func set${upper_ascii(f.called)}(with ${f.called}"
+            o->append("${set}: CGImage) throws { self.${f.called} = ${f.picture("cgImage")} }\n")
+            o->append("${set}: URL) throws { self.${f.called} = ${f.picture("imageAt")} }\n")
+        }
+    }
+    o->append(
+        "}\nclass ${class}Output : MLFeatureProvider {\n    private let provider : MLFeatureProvider\n",
+    )
+    for f in gives {
+        let found = "self.provider.featureValue(for: \"${f.name}\")"
+        o->append(f.comment())
+        if f.optional {
+            o->append("    var ${f.called}: ${f.type}? { ${found}.map { $0.${f.from} } }\n")
+            continue
+        }
+        o->append("    var ${f.called}: ${f.type} { ${found}!.${f.from} }\n")
+        if f.scalar != "" {
+            o->append(
+                "    var ${f.called}ShapedArray: MLShapedArray<${f.scalar}> { MLShapedArray<${f.scalar}>(self.${f.called}) }\n",
+            )
+        }
+    }
+    o->append("    var featureNames: Set<String> { self.provider.featureNames }\n")
+    o->append(
+        "    func featureValue(for featureName: String) -> MLFeatureValue? { self.provider.featureValue(for: featureName) }\n",
+    )
+    o->append("    init(${as_arguments(gives)}) {\n        var all: [String : Any] = [:]\n")
+    for f in gives {
+        o->append("        all[\"${f.name}\"] = ${f.boxed()}\n")
+    }
+    o->append("        self.provider = try! MLDictionaryFeatureProvider(dictionary: all)\n    }\n")
+    o->append("    init(features: MLFeatureProvider) { self.provider = features }\n}\n")
+    o->append("class ${class} {\n    let model: MLModel\n")
+    o->append(
+        "    class var urlOfModelInThisBundle : URL { Bundle(for: self).url(forResource: \"${file}\", withExtension: \"mlmodelc\")! }\n",
+    )
+    o->append("    init(model: MLModel) { self.model = model }\n")
+    o->append(
+        "    @available(*, deprecated, message: \"Use init(configuration:) instead and handle errors appropriately.\")\n",
+    )
+    o->append(
+        "    convenience init() { try! self.init(contentsOf: type(of: self).urlOfModelInThisBundle) }\n",
+    )
+    let c = "configuration: MLModelConfiguration = MLModelConfiguration()"
+    o->append(
+        "    convenience init(${c}) throws { try self.init(contentsOf: type(of: self).urlOfModelInThisBundle, configuration: configuration) }\n",
+    )
+    o->append(
+        "    convenience init(contentsOf modelURL: URL) throws { try self.init(model: MLModel(contentsOf: modelURL)) }\n",
+    )
+    o->append(
+        "    convenience init(contentsOf modelURL: URL, configuration: MLModelConfiguration) throws { try self.init(model: MLModel(contentsOf: modelURL, configuration: configuration)) }\n",
+    )
+    let done = "completionHandler handler: @escaping (Swift.Result<${class}, Error>) -> Void"
+    o->append(
+        "    class func load(${c}, ${done}) { load(contentsOf: self.urlOfModelInThisBundle, configuration: configuration, completionHandler: handler) }\n",
+    )
+    o->append(
+        "    class func load(${c}) async throws -> ${class} { try await load(contentsOf: self.urlOfModelInThisBundle, configuration: configuration) }\n",
+    )
+    o->append(
+        "    class func load(contentsOf modelURL: URL, ${c}, ${done}) { MLModel.load(contentsOf: modelURL, configuration: configuration) { handler($0.map { ${class}(model: $0) }) } }\n",
+    )
+    o->append(
+        "    class func load(contentsOf modelURL: URL, ${c}) async throws -> ${class} { ${class}(model: try await MLModel.load(contentsOf: modelURL, configuration: configuration)) }\n",
+    )
+    let input = "input: ${class}Input"
+    let output = "${class}Output"
+    o->append(
+        "    func prediction(${input}) throws -> ${output} { try prediction(input: input, options: MLPredictionOptions()) }\n",
+    )
+    o->append(
+        "    func prediction(${input}, options: MLPredictionOptions) throws -> ${output} { ${output}(features: try model.prediction(from: input, options: options)) }\n",
+    )
+    o->append(
+        "    func prediction(${input}, options: MLPredictionOptions = MLPredictionOptions()) async throws -> ${output} { ${output}(features: try await model.prediction(from: input, options: options)) }\n",
+    )
+    o->append(
+        "    func prediction(${as_arguments(takes)}) throws -> ${output} { try prediction(input: ${class}Input(${passed(takes)})) }\n",
+    )
+    for m in more {
+        o->append(
+            "    func prediction(${m.given}) throws -> ${output} { try prediction(input: ${class}Input(${m.passed})) }\n",
+        )
+    }
+    o->append(
+        "    func predictions(inputs: [${class}Input], options: MLPredictionOptions = MLPredictionOptions()) throws -> [${output}] {\n",
+    )
+    o->append(
+        "        let all = try model.predictions(from: MLArrayBatchProvider(array: inputs), options: options)\n",
+    )
+    o->append(
+        "        return (0..<all.count).map { ${output}(features: all.features(at: $0)) }\n    }\n}\n",
+    )
+    return o
+}
+
+// The file that a model is in: a `.mlpackage` names it in its `Manifest.json`.
+pub fn model_file(at: String, io: std::Io) ?String {
+    if !at.ends_with(".mlpackage") {
+        return at.clone()
+    }
+    let text: String!ProjectError = read_text("${at}/Manifest.json", io)
+    if text.error != null {
+        return null
+    }
+    let all: json::Value!serde::DocumentError = json::deserialize<json::Value>(text.clone())
+    if all.error != null {
+        return null
+    }
+    let root: ?json::Value = all.get("rootModelIdentifier")
+    let items: ?json::Value = all.get("itemInfoEntries")
+    if root == null || items == null {
+        return null
+    }
+    let item: ?json::Value = items.get(root.text() ?? "")
+    if item == null {
+        return null
+    }
+    return "${at}/Data/${text_at(item, "path")}"
+}
+
+// As much of a model's file as says what it takes and gives: its numbers, which may be many, come
+// after that.
+fn beginning(file: String, io: std::Io) ?List<u8> {
+    var input: fs::FileReader!std::IoError = fs::FileReader.open(file, io)
+    if input.error != null {
+        return null
+    }
+    var bytes = List<u8>.new()
+    var room: List<u8> = List<u8>.filled(65536, 0)
+    for {
+        let more: ?[]u8!std::IoError = input->read(mut room, io)
+        if more.error != null {
+            return null
+        }
+        if more != null {
+            bytes->append(more)
+        }
+        let whole = Piece{ from: 0, to: bytes.len() }
+        if more == null || whole.first(2, bytes) != null {
+            return bytes
+        }
+    }
+}
+
+// The Swift for a module's models, nothing when it has none
+pub fn (m: Module).learned_classes(io: std::Io) ?String {
+    var out = ""
+    for one in m.resources {
+        if !one.from.ends_with(".mlmodel") && !one.from.ends_with(".mlpackage") {
+            continue
+        }
+        let file: ?String = model_file(one.from, io)
+        if file == null {
+            continue
+        }
+        let bytes: ?List<u8> = beginning(file, io)
+        if bytes == null {
+            continue
+        }
+        let whole = Piece{ from: 0, to: bytes.len() }
+        let about: ?Field = whole.first(2, bytes)
+        if about == null {
+            continue
+        }
+        var takes = List<Feature>.new()
+        var gives = List<Feature>.new()
+        for f in about.inside.all(1, bytes) {
+            takes->push(f.inside.feature(bytes))
+        }
+        for f in about.inside.all(10, bytes) {
+            gives->push(f.inside.feature(bytes))
+        }
+        let name: String = path::basename(one.from)
+        out->append(
+            model_text(name.trim_suffix(".mlmodel").trim_suffix(".mlpackage"), takes, gives),
+        )
+    }
+    if out == "" {
+        return null
+    }
+    return "import CoreML\n${out}"
+}

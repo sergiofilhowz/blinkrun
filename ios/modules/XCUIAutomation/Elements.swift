@@ -101,7 +101,7 @@ final class Seen: NSObject, XCUIElementSnapshot {
             if !title.isEmpty { s += ", title: '\(title)'" }
             if !label.isEmpty { s += ", label: '\(label)'" }
             if let p = placeholderValue, !p.isEmpty { s += ", placeholderValue: '\(p)'" }
-            if let value, hollow || !isHollow { s += ", value: \(value)" }
+            if let value, hollow || !isHollow { let all = "\(value)"; s += ", value: " + (all.count > 21 ? all.prefix(18) + "..." : all) }
         }
         if !isEnabled { s += ", Disabled" }
         if isSelected { s += ", Selected" }

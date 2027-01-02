@@ -204,6 +204,7 @@ func _blockCast<T, U>(_ value: T, _ type: U.Type) -> U {
     _trap("Fatal error: Can't unsafeBitCast between types of different sizes")
 }
 @inline(__always) func unsafeDowncast<T: AnyObject>(_ value: AnyObject, to type: T.Type) -> T { return _bits(value, T.self) }
+@inline(__always) func _unsafeUncheckedDowncast<T: AnyObject>(_ value: AnyObject, to type: T.Type) -> T { return _bits(value, T.self) }
 
 func fatalError(_ message: @autoclosure () -> String = String(), file: StaticString = #file, line: UInt = #line) -> Never {
     _trap("Fatal error: " + message())

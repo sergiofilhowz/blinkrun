@@ -29,7 +29,9 @@ import CoreGraphics
     public convenience init(view: UIView, parameters: UIPreviewParameters) { self.init(view: view, parameters: parameters, target: UIPreviewTarget(container: view.superview ?? view, center: view.center)) }
     public convenience init(view: UIView) { self.init(view: view, parameters: UIPreviewParameters()) }
     open var size: CGSize { parameters.visiblePath?.bounds.size ?? view.bounds.size }
-    open func retargetedPreview(with t: UIPreviewTarget) -> Self { unready("a picture of a drag that goes to another place") }
+    open func retargetedPreview(with t: UIPreviewTarget) -> Self {
+        (self is UITargetedDragPreview ? UITargetedDragPreview(view: view, parameters: parameters, target: t) : UITargetedPreview(view: view, parameters: parameters, target: t)) as! Self
+    }
 }
 @MainActor @preconcurrency open class UITargetedDragPreview: UITargetedPreview {}
 

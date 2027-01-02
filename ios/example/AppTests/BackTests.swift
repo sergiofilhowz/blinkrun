@@ -5,6 +5,7 @@ import XCTest
 /// A finger that draws the upper screen of a stack away.
 @MainActor final class BackTests: XCTestCase {
     private var window: UIWindow!
+    override func tearDown() async throws { window?.isHidden = true }
     private func show(_ c: UIViewController) { window = .ofThePhone(); window.rootViewController = c; window.makeKeyAndVisible(); window.layoutIfNeeded() }
     private func pull(from a: CGPoint, by d: CGPoint, slow: Bool = true, wait: Int = 700, then: () -> Void = {}) async throws {
         let f = Finger(a, in: window)

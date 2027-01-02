@@ -127,6 +127,70 @@ final class PageTests: XCTestCase {
         XCTAssertTrue(page.staticTexts["day input day change 2027-03-12 day blur"].waitForExistence(timeout: 2))
     }
 
+    func testALinkThatIsHeldHasAMenu() {
+        open("holds", "said")
+        page.links["Theirs"].press(forDuration: 1)
+        XCTAssertTrue(app.buttons["Copy"].waitForExistence(timeout: 2))
+        app.buttons["Open"].tap()
+        XCTAssertTrue(page.staticTexts["Another page"].waitForExistence(timeout: 2))
+    }
+    func testAnAppMakesTheMenuOfALink() {
+        open("holds", "said")
+        page.links["Ours"].press(forDuration: 1)
+        XCTAssertTrue(app.buttons["Ours of true"].waitForExistence(timeout: 2))
+        app.buttons["Ours of true"].tap()
+        let said = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'said' AND label CONTAINS 'comes' AND label CONTAINS 'ours' AND label CONTAINS 'ends'")).firstMatch
+        XCTAssertTrue(said.waitForExistence(timeout: 2))
+        XCTAssertFalse(page.staticTexts["The last page"].exists)
+        // One that doesn't want a menu is a link like any other.
+        page.links["Kept"].press(forDuration: 1)
+        XCTAssertTrue(page.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'kept'")).firstMatch.waitForExistence(timeout: 2))
+    }
+    func testAWordIsChosenAndCopied() {
+        open("holds", "said")
+        page.staticTexts["word"].press(forDuration: 1)
+        XCTAssertTrue(app.menuItems["Copy"].waitForExistence(timeout: 2))
+        app.menuItems["Copy"].tap()
+        XCTAssertTrue(page.staticTexts["said copy"].waitForExistence(timeout: 2))
+        page.textFields["Field"].press(forDuration: 1)
+        XCTAssertTrue(app.menuItems["Paste"].waitForExistence(timeout: 2))
+        app.menuItems["Paste"].tap()
+        XCTAssertEqual(page.textFields["Field"].value as? String, "word")
+    }
+    func testWhatIsWrittenInAPageIsChosenAndCut() {
+        open("holds", "said")
+        let field = page.textFields["Field"]
+        field.tap()
+        // A text begins with a large letter, and only that.
+        XCTAssertTrue(app.keyboards.keys["Q"].waitForExistence(timeout: 5))
+        field.typeText("ab cd")
+        XCTAssertTrue(app.keyboards.keys["q"].waitForExistence(timeout: 2))
+        // A tap within a word goes to the end of it that is nearer.
+        field.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 13, dy: 10)).tap()
+        app.typeText("x")
+        XCTAssertEqual(field.value as? String, "abx cd")
+        field.press(forDuration: 1)
+        XCTAssertTrue(app.menuItems["Select All"].waitForExistence(timeout: 2))
+        app.menuItems["Select All"].tap()
+        XCTAssertTrue(app.menuItems["Cut"].waitForExistence(timeout: 2))
+        app.menuItems["Cut"].tap()
+        XCTAssertEqual(field.value as? String ?? "", "")
+        field.press(forDuration: 1)
+        XCTAssertTrue(app.menuItems["Paste"].waitForExistence(timeout: 2))
+        XCTAssertFalse(app.menuItems["Select All"].exists)
+    }
+    func testAScriptWritesToThePasteboard() {
+        open("holds", "said")
+        page.links["Theirs"].tap()
+        XCTAssertTrue(page.buttons["Write"].waitForExistence(timeout: 2))
+        page.buttons["Write"].tap()
+        XCTAssertTrue(page.staticTexts["written"].waitForExistence(timeout: 2))
+        page.textFields["Field"].press(forDuration: 1)
+        XCTAssertTrue(app.menuItems["Paste"].waitForExistence(timeout: 2))
+        app.menuItems["Paste"].tap()
+        XCTAssertEqual(page.textFields["Field"].value as? String, "from a script")
+    }
+
     private func browses(_ button: String) {
         app.launchArguments = ["-screen", "browsing"]
         app.launch()

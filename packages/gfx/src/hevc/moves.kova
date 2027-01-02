@@ -1,0 +1,729 @@
+import std::math
+
+// Blocks of H.265 that come from other pictures: how far they moved, which most of them have from
+// blocks beside them, and the px in between.
+
+// Where a block comes from, in quarters of a px: at most from two pictures, each told by its number
+// in the list of the slice (-1 for none), its place in the order of showing, and whether it is one
+// that is kept for long.
+struct Move {
+    x: [2]i32,
+    y: [2]i32,
+    from: [2]i8,
+    order: [2]i32,
+    far: [2]bool,
+}
+
+fn Move.none() Move {
+    return Move{ x: [0, 0], y: [0, 0], from: [-1, -1], order: [0, 0], far: [false, false] }
+}
+
+fn (m: Move).is_none() bool {
+    return m.from[0] < 0 && m.from[1] < 0
+}
+
+fn (m: Move).is(other: Move) bool {
+    for i in 0..<2 {
+        if m.from[i] != other.from[i] {
+            return false
+        }
+        if m.from[i] >= 0 && (m.x[i] != other.x[i] || m.y[i] != other.y[i]) {
+            return false
+        }
+    }
+    return true
+}
+
+fn (m: Move).is_far_from(other: Move, mine: usize, its: usize) bool {
+    return math::abs(m.x[mine] - other.x[its]) >= 4 || math::abs(m.y[mine] - other.y[its]) >= 4
+}
+
+// Whether two blocks beside each other come from so different places that the edge shows.
+fn (m: Move).is_apart(o: Move) bool {
+    let two: bool = m.from[0] >= 0 && m.from[1] >= 0
+    if two != (o.from[0] >= 0 && o.from[1] >= 0) {
+        return true
+    }
+    if !two {
+        let a: usize = usize(one_if(m.from[0] < 0))
+        let b: usize = usize(one_if(o.from[0] < 0))
+        return m.order[a] != o.order[b] || m.is_far_from(o, a, b)
+    }
+    let straight: bool = m.order[0] == o.order[0] && m.order[1] == o.order[1]
+    let crossed: bool = m.order[0] == o.order[1] && m.order[1] == o.order[0]
+    let straight_apart: bool = m.is_far_from(o, 0, 0) || m.is_far_from(o, 1, 1)
+    let crossed_apart: bool = m.is_far_from(o, 0, 1) || m.is_far_from(o, 1, 0)
+    if straight && crossed {
+        return straight_apart && crossed_apart
+    }
+    if straight {
+        return straight_apart
+    }
+    return !crossed || crossed_apart
+}
+
+// A part of a block that moves by itself.
+struct Part {
+    x: usize,
+    y: usize,
+    wide: usize,
+    high: usize,
+    // Which one of its block, and how that is cut.
+    place: usize,
+    cut: Cut,
+}
+
+// Gives whether its first part moves as one beside it.
+fn (h: mut Hevc)->move_block(
+    x: usize,
+    y: usize,
+    side: usize,
+    cut: Cut,
+    flags: u8,
+    skipped: bool,
+) bool {
+    let half: usize = side / 2
+    let quarter: usize = side / 4
+    var parts: List<[4]usize> = List<[4]usize>.new()
+    match cut {
+        Cut.Whole => parts->push([0, 0, side, side])
+        Cut.Rows => {
+            parts->push([0, 0, side, half])
+            parts->push([0, half, side, half])
+        }
+        Cut.Columns => {
+            parts->push([0, 0, half, side])
+            parts->push([half, 0, half, side])
+        }
+        Cut.Four => {
+            for i in 0..<4 {
+                parts->push([(i & 1) * half, (i >> 1) * half, half, half])
+            }
+        }
+        Cut.HighRow => {
+            parts->push([0, 0, side, quarter])
+            parts->push([0, quarter, side, side - quarter])
+        }
+        Cut.LowRow => {
+            parts->push([0, 0, side, side - quarter])
+            parts->push([0, side - quarter, side, quarter])
+        }
+        Cut.LeftColumn => {
+            parts->push([0, 0, quarter, side])
+            parts->push([quarter, 0, side - quarter, side])
+        }
+        Cut.RightColumn => {
+            parts->push([0, 0, side - quarter, side])
+            parts->push([side - quarter, 0, quarter, side])
+        }
+    }
+    var first_merged: bool = false
+    for i in 0..<parts.len() {
+        let p: Part = Part{
+            x: x + parts[i][0],
+            y: y + parts[i][1],
+            wide: parts[i][2],
+            high: parts[i][3],
+            place: i,
+            cut: cut,
+        }
+        let merged: bool = skipped || h->bit(MERGES)
+        let move: Move
+        if merged {
+            var at: usize = 0
+            let most: usize = usize(h.slices[h.slice].merges)
+            if most > 1 && h->bit(MERGE_PLACES) {
+                at = 1
+                for at < most - 1 && h->even() {
+                    at += 1
+                }
+            }
+            move = h.merged_move(p, x, y, side, at)
+        } else {
+            move = h->read_move(p, side)
+        }
+        if i == 0 {
+            first_merged = merged
+        }
+        let first: usize = h.unit(p.x, p.y)
+        for row in 0..<(p.high / 4) {
+            for k in (first + row * h.units)..<(first + row * h.units + p.wide / 4) {
+                h.moves[k] = move
+            }
+        }
+        h->mark(p.x, p.y, p.wide, p.high, flags)
+        if i > 0 {
+            h->mark_edges(p.x, p.y, p.wide, p.high, PART_LEFT, PART_TOP)
+        }
+        h->bring(p, move)
+    }
+    return first_merged
+}
+
+// The move of a unit beside a part, if it is there and has one.
+fn (h: Hevc).beside(x: i32, y: i32) ?Move {
+    if x < 0 || y < 0 || !h.is_there(usize(x), usize(y)) {
+        return null
+    }
+    let m: Move = h.moves[h.unit(usize(x), usize(y))]
+    if (h.flags[h.unit(usize(x), usize(y))] & IS_ALONE) != 0 || m.is_none() {
+        return null
+    }
+    return m
+}
+
+// The place in the order of showing of a picture in a list of this slice, and whether it is kept
+// for long.
+fn (h: Hevc).order_from(list: usize, at: i8) i32 {
+    return h.lists[list][usize(at)].order
+}
+
+fn (h: Hevc).is_far(list: usize, at: i8) bool {
+    return h.lists[list][usize(at)].far
+}
+
+// A picture that a slice leans on: which of those that are kept.
+struct Source {
+    picture: usize,
+    order: i32,
+    far: bool,
+}
+
+fn (h: Hevc).merged_move(given: Part, x: usize, y: usize, side: usize, wanted: usize) Move {
+    let slice: Slice = h.slices[h.slice]
+    var p: Part = given
+    let level: u32 = h.look.merges_apart
+    if level > 2 && side == 8 {
+        p = Part{ x: x, y: y, wide: side, high: side, place: 0, cut: Cut.Whole }
+    }
+    let left: i32 = i32(p.x)
+    let top: i32 = i32(p.y)
+    let wide: i32 = i32(p.wide)
+    let high: i32 = i32(p.high)
+    var all: List<Move> = List<Move>.new()
+    // Blocks that are read at the same time don't know of each other.
+    let beside: [5][2]i32 = [
+        [left - 1, top + high - 1],
+        [left + wide - 1, top - 1],
+        [left + wide, top - 1],
+        [left - 1, top + high],
+        [left - 1, top - 1],
+    ]
+    var near: [5]?Move = [null, null, null, null, null]
+    for i in 0..<5 {
+        let at: [2]i32 = beside[i]
+        if (
+            (at[0] >> i32(level)) == (left >> i32(level))
+            && (at[1] >> i32(level)) == (top >> i32(level))
+        ) {
+            continue
+        }
+        // The second half isn't moved as the first one: both would be one.
+        if (
+            p.place == 1
+            && (
+                (
+                    i == 0
+                    && (p.cut == Cut.Columns || p.cut == Cut.LeftColumn || p.cut == Cut.RightColumn)
+                )
+                || (i == 1 && (p.cut == Cut.Rows || p.cut == Cut.HighRow || p.cut == Cut.LowRow))
+            )
+        ) {
+            continue
+        }
+        if i == 4 && all.len() == 4 {
+            continue
+        }
+        let m: ?Move = h.beside(at[0], at[1])
+        if m == null {
+            continue
+        }
+        near[i] = m
+        let same: [2]usize = [_][2]usize([[5, 5], [0, 5], [1, 5], [0, 5], [0, 1]])[i]
+        var known: bool = false
+        for k in same {
+            if k < 5 {
+                let other: ?Move = near[k]
+                if other != null && other.is(m) {
+                    known = true
+                }
+            }
+        }
+        if !known {
+            all->push(m)
+        }
+    }
+    let most: usize = usize(slice.merges)
+    if all.len() < most && all.len() <= wanted && slice.old_moves {
+        var old: Move = Move.none()
+        for list in 0..<(2 - usize(slice.kind)) {
+            let m: ?[2]i32 = h.old_move(p, list, 0)
+            if m != null {
+                old.x[list] = m[0]
+                old.y[list] = m[1]
+                old.from[list] = 0
+                old.order[list] = h.order_from(list, 0)
+                old.far[list] = h.is_far(list, 0)
+            }
+        }
+        if !old.is_none() {
+            all->push(old)
+        }
+    }
+    if slice.kind == 0 && all.len() > 1 && all.len() < most && all.len() <= wanted {
+        // One side of one and the other side of another.
+        let count: usize = all.len()
+        let pairs: [12][2]usize = [
+            [0, 1],
+            [1, 0],
+            [0, 2],
+            [2, 0],
+            [1, 2],
+            [2, 1],
+            [0, 3],
+            [3, 0],
+            [1, 3],
+            [3, 1],
+            [2, 3],
+            [3, 2],
+        ]
+        for i in 0..<(count * (count - 1)) {
+            if all.len() == most {
+                break
+            }
+            let a: Move = all[pairs[i][0]]
+            let b: Move = all[pairs[i][1]]
+            if a.from[0] < 0 || b.from[1] < 0 {
+                continue
+            }
+            if a.order[0] != b.order[1] || a.x[0] != b.x[1] || a.y[0] != b.y[1] {
+                all->push(
+                    Move{
+                        x: [a.x[0], b.x[1]],
+                        y: [a.y[0], b.y[1]],
+                        from: [a.from[0], b.from[1]],
+                        order: [a.order[0], b.order[1]],
+                        far: [a.far[0], b.far[1]],
+                    },
+                )
+            }
+        }
+    }
+    var count: u32 = slice.references[0]
+    if slice.kind == 0 {
+        count = math::min(count, slice.references[1])
+    }
+    var next: u32 = 0
+    for all.len() <= wanted {
+        var at: i8 = 0
+        if next < count {
+            at = i8(next)
+        }
+        next += 1
+        var still: Move = Move.none()
+        for list in 0..<(2 - usize(slice.kind)) {
+            still.from[list] = at
+            still.order[list] = h.order_from(list, at)
+            still.far[list] = h.is_far(list, at)
+        }
+        all->push(still)
+    }
+    var out: Move = all[wanted]
+    if out.from[0] >= 0 && out.from[1] >= 0 && given.wide + given.high == 12 {
+        out.from[1] = -1
+    }
+    return out
+}
+
+// How far something moved in the time between two pictures, told for another time.
+fn scaled(v: i32, time: i32, known: i32) i32 {
+    let td: i32 = math::clamp(known, -128, 127)
+    let tb: i32 = math::clamp(time, -128, 127)
+    if td == 0 {
+        return v
+    }
+    let tx: i32 = (16384 + (math::abs(td) >> 1)) / td
+    let by: i32 = math::clamp((tb * tx + 32) >> 6, -4096, 4095)
+    let out: i32 = (math::abs(by * v) + 127) >> 8
+    if (by < 0) != (v < 0) {
+        return math::max(-out, -32768)
+    }
+    return math::min(out, 32767)
+}
+
+// How the same place moved in a picture before this one.
+fn (h: Hevc).old_move(p: Part, list: usize, at: i8) ?[2]i32 {
+    let size: usize = usize(h.film.square)
+    let right: usize = p.x + p.wide
+    let low: usize = p.y + p.high
+    if (p.y >> size) == (low >> size) && low < h.film.height && right < h.film.width {
+        let m: ?[2]i32 = h.old_move_at(right, low, list, at)
+        if m != null {
+            return m
+        }
+    }
+    return h.old_move_at(p.x + p.wide / 2, p.y + p.high / 2, list, at)
+}
+
+fn (h: Hevc).old_move_at(x: usize, y: usize, list: usize, at: i8) ?[2]i32 {
+    let slice: Slice = h.slices[h.slice]
+    let side: usize = usize(one_if(!slice.old_from_first))
+    let source: Source = h.lists[side][usize(slice.old_place)]
+    let old: Drawn = h.pictures[source.picture]
+    if old.moves.len() == 0 {
+        return null
+    }
+    let m: Move = old.moves[h.unit((x >> 4) << 4, (y >> 4) << 4)]
+    if m.is_none() {
+        return null
+    }
+    let from: usize
+    if m.from[0] < 0 {
+        from = 1
+    } else if m.from[1] < 0 {
+        from = 0
+    } else if h.only_back {
+        from = list
+    } else {
+        from = usize(one_if(slice.old_from_first))
+    }
+    if m.far[from] != h.is_far(list, at) {
+        return null
+    }
+    let known: i32 = old.order - m.order[from]
+    let time: i32 = h.order - h.order_from(list, at)
+    if m.far[from] || known == time {
+        return [m.x[from], m.y[from]]
+    }
+    return [scaled(m.x[from], time, known), scaled(m.y[from], time, known)]
+}
+
+// How far a block moved, told by how that differs from a guess.
+fn (h: mut Hevc)->read_move(p: Part, side: usize) Move {
+    let kind: u32 = h.slices[h.slice].kind
+    var uses: [2]bool = [true, false]
+    if kind == 0 {
+        var depth: usize = 0
+        for (side << depth) < (1 << usize(h.film.square)) {
+            depth += 1
+        }
+        if p.wide + p.high != 12 && h->bit(SIDES + depth) {
+            uses = [true, true]
+        } else if h->bit(SIDES + 4) {
+            uses = [false, true]
+        }
+    }
+    var out: Move = Move.none()
+    for list in 0..<2 {
+        if !uses[list] {
+            continue
+        }
+        let most: u32 = h.slices[h.slice].references[list] - 1
+        var at: u32 = 0
+        for at < most {
+            let more: bool
+            if at < 2 {
+                more = h->bit(REFERENCES + usize(at))
+            } else {
+                more = h->even()
+            }
+            if !more {
+                break
+            }
+            at += 1
+        }
+        var by: [2]i32 = [0, 0]
+        if !(list == 1 && uses[0] && h.slices[h.slice].only_first_moves) {
+            by = h->read_distance()
+        }
+        let second: bool = h->bit(GUESS_PLACES)
+        let guess: [2]i32 = h.guess_move(p, list, i8(at), usize(one_if(second)))
+        out.x[list] = i32(i16.wrap(guess[0] + by[0]))
+        out.y[list] = i32(i16.wrap(guess[1] + by[1]))
+        out.from[list] = i8(at)
+        out.order[list] = h.order_from(list, i8(at))
+        out.far[list] = h.is_far(list, i8(at))
+    }
+    return out
+}
+
+fn (h: mut Hevc)->read_distance() [2]i32 {
+    var out: [2]i32 = [0, 0]
+    out[0] = one_if(h->bit(MOVES))
+    out[1] = one_if(h->bit(MOVES))
+    for i in 0..<2 {
+        if out[i] != 0 && h->bit(MOVES_FAR) {
+            out[i] = 2
+        }
+    }
+    for i in 0..<2 {
+        if out[i] == 2 {
+            out[i] += i32(h.guesses->growing(h.data, 1))
+        }
+        if out[i] != 0 && h->even() {
+            out[i] = -out[i]
+        }
+    }
+    return out
+}
+
+// One of two guesses of how a part moved: as what is to its left and above it did, or as the same
+// place did before.
+fn (h: Hevc).guess_move(p: Part, list: usize, at: i8, wanted: usize) [2]i32 {
+    let left: i32 = i32(p.x)
+    let top: i32 = i32(p.y)
+    let wide: i32 = i32(p.wide)
+    let high: i32 = i32(p.high)
+    let order: i32 = h.order_from(list, at)
+    let far: bool = h.is_far(list, at)
+    let beside: [2]?Move = [h.beside(left - 1, top + high), h.beside(left - 1, top + high - 1)]
+    let above: [3]?Move = [
+        h.beside(left + wide, top - 1),
+        h.beside(left + wide - 1, top - 1),
+        h.beside(left - 1, top - 1),
+    ]
+    let any: bool = beside[0] != null || beside[1] != null
+    var a: ?[2]i32 = same_source(beside, list, order)
+    if a == null {
+        a = h.other_source(beside, list, order, far)
+    }
+    var b: ?[2]i32 = same_source(above, list, order)
+    if !any {
+        if b != null {
+            a = b
+        }
+        b = h.other_source(above, list, order, far)
+    }
+    var all: List<[2]i32> = List<[2]i32>.new()
+    if a != null {
+        all->push(a)
+    }
+    if b != null && !(a != null && a[0] == b[0] && a[1] == b[1]) {
+        all->push(b)
+    }
+    if all.len() < 2 && all.len() <= wanted && h.slices[h.slice].old_moves {
+        let old: ?[2]i32 = h.old_move(p, list, at)
+        if old != null {
+            all->push(old)
+        }
+    }
+    if wanted < all.len() {
+        return all[wanted]
+    }
+    return [0, 0]
+}
+
+// The first of some moves that comes from the picture that is asked for.
+fn same_source(all: []?Move, list: usize, order: i32) ?[2]i32 {
+    for m in all {
+        if m == null {
+            continue
+        }
+        for side in [list, 1 - list] {
+            if m.from[side] >= 0 && m.order[side] == order {
+                return [m.x[side], m.y[side]]
+            }
+        }
+    }
+    return null
+}
+
+// The first that comes from any, as far as it would have moved in that time.
+fn (h: Hevc).other_source(all: []?Move, list: usize, order: i32, far: bool) ?[2]i32 {
+    for m in all {
+        if m == null {
+            continue
+        }
+        for side in [list, 1 - list] {
+            if m.from[side] >= 0 && m.far[side] == far {
+                if far {
+                    return [m.x[side], m.y[side]]
+                }
+                let known: i32 = h.order - m.order[side]
+                let time: i32 = h.order - order
+                return [scaled(m.x[side], time, known), scaled(m.y[side], time, known)]
+            }
+        }
+    }
+    return null
+}
+
+// What px between px are made of, by quarters of light and eighths of colour.
+const BETWEEN: [4][8]i32 = [
+    [0, 0, 0, 64, 0, 0, 0, 0],
+    [-1, 4, -10, 58, 17, -5, 1, 0],
+    [-1, 4, -11, 40, 40, -11, 4, -1],
+    [0, 1, -5, 17, 58, -10, 4, -1],
+]
+const COLOR_BETWEEN: [8][4]i32 = [
+    [0, 64, 0, 0],
+    [-2, 58, 10, -2],
+    [-4, 54, 16, -2],
+    [-6, 46, 28, -4],
+    [-4, 36, 36, -4],
+    [-4, 28, 46, -6],
+    [-2, 16, 54, -4],
+    [-2, 10, 58, -2],
+]
+
+// Brings the px of a part from where it was.
+fn (h: mut Hevc)->bring(p: Part, move: Move) {
+    let kind: usize = usize(h.slices[h.slice].kind)
+    for plane in 0..<h.layers.len() {
+        let right: usize = h.layers[plane].right
+        let down: usize = h.layers[plane].down
+        let depth: u32 = h.film.bits[math::min(plane, 1)]
+        let wide: usize = p.wide >> right
+        let high: usize = p.high >> down
+        for list in 0..<2 {
+            if move.from[list] < 0 {
+                continue
+            }
+            let from: usize = h.lists[list][usize(move.from[list])].picture
+            var fine: [2]i32 = [move.x[list], move.y[list]]
+            var shift: u32 = 2
+            if plane > 0 {
+                // In eighths of their own px.
+                shift = 3
+                if right == 0 {
+                    fine[0] *= 2
+                }
+                if down == 0 {
+                    fine[1] *= 2
+                }
+            }
+            let mask: i32 = (1 << i32(shift)) - 1
+            let across: [8]i32
+            let under: [8]i32
+            if plane == 0 {
+                across = BETWEEN[usize(fine[0] & mask)]
+                under = BETWEEN[usize(fine[1] & mask)]
+            } else {
+                across = wider(COLOR_BETWEEN[usize(fine[0] & mask)])
+                under = wider(COLOR_BETWEEN[usize(fine[1] & mask)])
+            }
+            h.pictures[from].layers[plane].between(
+                i32(p.x >> right) + (fine[0] >> i32(shift)),
+                i32(p.y >> down) + (fine[1] >> i32(shift)),
+                wide,
+                high,
+                [(fine[0] & mask) != 0, (fine[1] & mask) != 0],
+                across,
+                under,
+                depth,
+                mut h.brought[list],
+            )
+        }
+        let stride: usize = h.layers[plane].stride
+        let first: usize = (p.y >> down) * stride + (p.x >> right)
+        let most: i32 = (1 << i32(depth)) - 1
+        let less: i32 = i32(14 - depth)
+        let two: bool = move.from[0] >= 0 && move.from[1] >= 0
+        let one: usize = usize(one_if(move.from[0] < 0))
+        let weighed: bool = kind < 2 && h.look.weighed[1 - kind]
+        var w: [2]i32 = [1, 1]
+        var add: i32 = 0
+        var last: i32 = less
+        if weighed {
+            last = less + i32(h.slices[h.slice].weigh_bits[math::min(plane, 1)])
+            for list in 0..<2 {
+                if move.from[list] >= 0 {
+                    let by: Weighing = h.slices[h.slice].weighings[list][usize(move.from[list])]
+                    w[list] = by.weight[plane]
+                    add += by.add[plane] << i32(depth - 8)
+                }
+            }
+        }
+        for row in 0..<high {
+            let to: usize = first + row * stride
+            for i in 0..<wide {
+                let at: usize = row * 64 + i
+                var v: i32 = 0
+                if two && weighed {
+                    v = h.brought[0][at] * w[0] + h.brought[1][at] * w[1] + ((add + 1) << i32(last))
+                    v = v >> (last + 1)
+                } else if two {
+                    v = (h.brought[0][at] + h.brought[1][at] + (1 << less)) >> (less + 1)
+                } else if weighed {
+                    v = ((h.brought[one][at] * w[one] + (1 << (last - 1))) >> last) + add
+                } else {
+                    v = (h.brought[one][at] + (1 << (less - 1))) >> less
+                }
+                h.layers[plane].data[to + i] = u16(math::clamp(v, 0, most))
+            }
+        }
+    }
+}
+
+fn wider(v: [4]i32) [8]i32 {
+    return [0, 0, v[0], v[1], v[2], v[3], 0, 0]
+}
+
+// Px of a picture from a place on that may lie between its own, each 64 times as large as eight
+// bits would have it. What lies outside is as the nearest one inside.
+fn (from: Layer).between(
+    x: i32,
+    y: i32,
+    wide: usize,
+    high: usize,
+    parts: [2]bool,
+    across: [8]i32,
+    down: [8]i32,
+    depth: u32,
+    out: mut List<i32>,
+) {
+    let right: i32 = i32(from.width) - 1
+    let low: i32 = i32(from.height) - 1
+    var rows: [4544]i32 = [4544]i32.filled(0)
+    let extra: i32
+    if parts[1] {
+        extra = 3
+    } else {
+        extra = 0
+    }
+    let count: usize = high + usize(extra) * 2 + usize(one_if(parts[1]))
+    for row in 0..<count {
+        let line: usize = usize(math::clamp(y + i32(row) - extra, 0, low)) * from.stride
+        var near: [72]i32 = [72]i32.filled(0)
+        if x >= 3 && x + i32(wide) + 4 <= right {
+            let start: usize = line + usize(x - 3)
+            for i in 0..<(wide + 7) {
+                near[i] = i32(from.data[start + i])
+            }
+        } else {
+            for i in 0..<(wide + 7) {
+                near[i] = i32(from.data[line + usize(math::clamp(x - 3 + i32(i), 0, right))])
+            }
+        }
+        for i in 0..<wide {
+            if parts[0] {
+                var sum: i32 = 0
+                for k in 0..<8 {
+                    sum += near[i + k] * across[k]
+                }
+                rows[row * 64 + i] = sum >> i32(depth - 8)
+            } else if parts[1] {
+                rows[row * 64 + i] = near[i + 3]
+            } else {
+                rows[row * 64 + i] = near[i + 3] << (14 - i32(depth))
+            }
+        }
+    }
+    var shift: u32 = depth - 8
+    if parts[0] {
+        shift = 6
+    }
+    for row in 0..<high {
+        for i in 0..<wide {
+            if parts[1] {
+                var sum: i32 = 0
+                for k in 0..<8 {
+                    sum += rows[(row + k) * 64 + i] * down[k]
+                }
+                out[row * 64 + i] = sum >> i32(shift)
+            } else {
+                out[row * 64 + i] = rows[row * 64 + i]
+            }
+        }
+    }
+}

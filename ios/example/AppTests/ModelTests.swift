@@ -37,10 +37,15 @@ private struct Weather: Tool {
         XCTAssertEqual(part.steps?.first?.text, "Bo")
         XCTAssertNil(part.steps?.first?.minutes)
         XCTAssertNil(part.kind)
+        XCTAssertThrowsError(try Recipe(c)) { XCTAssertEqual("\($0)", "GeneratedContent does not contain a property 'minutes'.\nContent: {\"text\": \"Bo\"}") }
     }
     func testADescription() throws {
         let said = try JSONSerialization.jsonObject(with: JSONEncoder().encode(Recipe.generationSchema)) as? [String: Any]
-        XCTAssertNotNil(said)
+        XCTAssertEqual(said?["title"] as? String, "Recipe")
+        XCTAssertEqual(said?["x-order"] as? [String], ["name", "level", "steps", "note", "kind"])
+        // A choice of texts stands where it is used, and a thing with names of its own among the others.
+        XCTAssertEqual((said?["properties"] as? [String: [String: Any]])?["kind"]?["enum"] as? [String], ["sweet", "salty"])
+        XCTAssertEqual((said?["$defs"] as? [String: Any])?.keys.sorted(), ["Step"])
         let schema = DynamicGenerationSchema(name: "Menu", properties: [.init(name: "dish", schema: DynamicGenerationSchema(type: String.self))])
         XCTAssertNoThrow(try GenerationSchema(root: schema, dependencies: []))
         XCTAssertThrowsError(try GenerationSchema(root: DynamicGenerationSchema(arrayOf: DynamicGenerationSchema(referenceTo: "Nobody")), dependencies: []))

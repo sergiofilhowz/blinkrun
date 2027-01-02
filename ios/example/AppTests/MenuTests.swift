@@ -150,4 +150,109 @@ import XCTest
         XCTAssertNotNil(find(.button, "Star"))
         XCTAssertNotNil(find(.button, "Second"))
     }
+    /// What opens in the middle of a screen has more room above. The order turns around, but each title stays over what it is the title of.
+    private func middle(_ v: some View, _ named: String = "Open", hold: Bool = false) async throws {
+        window.rootViewController = UIHostingController(rootView: v)
+        window.layoutIfNeeded()
+        let r = try XCTUnwrap(find(.button, named)), f = Finger(CGPoint(x: r.midX, y: r.midY), in: window)
+        f.down()
+        if hold { try await Task.sleep(for: .milliseconds(900)) }
+        f.up()
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(600))
+    }
+    private func tops(_ k: Kind, _ all: [String]) -> [CGFloat?] { all.map { find(k, $0)?.minY } }
+    func testOneThatGoesUp() async throws {
+        struct Parts: View {
+            @State var pick = 1
+            var body: some View {
+                Menu("Open") {
+                    Section("Header") { Button("One") {}; Button("Two") {} }
+                    Picker("Inside", selection: $pick) { Text("Three").tag(3); Text("Four").tag(4) }.pickerStyle(.menu)
+                    Button("Last") {}
+                }
+            }
+        }
+        try await middle(Parts())
+        let y = tops(.button, ["Last", "Inside", "Two", "One"]).compactMap { $0 }, title = try XCTUnwrap(find(.staticText, "Header")?.minY)
+        XCTAssertEqual(y.count, 4)
+        XCTAssertEqual(y, y.sorted())
+        XCTAssertLessThan(title, y[2]); XCTAssertGreaterThan(title, y[1])
+        // A picker that looks like a menu is one inside this one, which goes up too.
+        tap(CGPoint(x: 200, y: y[1] + 21))
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertNil(find(.button, "Last"))
+        let inside = tops(.button, ["Inside", "Four", "Three"]).compactMap { $0 }
+        XCTAssertEqual(inside.count, 3)
+        XCTAssertEqual(inside, inside.sorted())
+    }
+    /// What says that the menu is to stay does so, and the menu shows what came of it.
+    func testWhatStays() async throws {
+        final class Seen { var said: [String] = [] }
+        struct Parts: View {
+            let seen: Seen
+            @State var on = true
+            @State var n = 0
+            var body: some View {
+                Menu("Open") {
+                    Button("First") { seen.said.append("first") }.menuActionDismissBehavior(.disabled)
+                    Toggle("Third", isOn: $on).menuActionDismissBehavior(.disabled)
+                    Stepper("Steps \(n)", value: $n)
+                    Button("Second") { seen.said.append("second \(on) \(n)") }
+                }
+            }
+        }
+        let seen = Seen()
+        try await middle(Parts(seen: seen))
+        func press(_ n: String) async throws { let r = try XCTUnwrap(find(.button, n), n); tap(CGPoint(x: r.midX, y: r.midY)); try await Task.sleep(for: .milliseconds(300)) }
+        XCTAssertNotNil(find(.image, "selected"))
+        try await press("First"); try await press("Third")
+        XCTAssertNil(find(.image, "selected"))
+        try await press("Increment"); try await press("Increment")
+        XCTAssertNotNil(find(.staticText, "Steps 2"))
+        try await press("Second")
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(seen.said, ["first", "second false 2"])
+        XCTAssertNil(find(.button, "First"))
+    }
+    /// What changes while it is open is seen in it, also in the menu that was opened out of it, which stays.
+    func testOneThatChangesWhileItIsOpen() async throws {
+        @Observable final class Model { var n = 1; var more = false }
+        struct Parts: View {
+            let model: Model
+            var body: some View {
+                Menu("Open") {
+                    Button("Count \(model.n)") {}
+                    Menu("Inside") { Button("Deep \(model.n)") {}; if model.more { Button("Another") {} } }
+                }
+            }
+        }
+        let model = Model()
+        try await middle(Parts(model: model))
+        XCTAssertNotNil(find(.button, "Count 1"))
+        model.n = 2
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertNotNil(find(.button, "Count 2"))
+        XCTAssertNil(find(.button, "Count 1"))
+        let r = try XCTUnwrap(find(.button, "Inside"))
+        tap(CGPoint(x: r.midX, y: r.midY))
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertNotNil(find(.button, "Deep 2"))
+        (model.n, model.more) = (3, true)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertNotNil(find(.button, "Deep 3"))
+        XCTAssertNotNil(find(.button, "Another"))
+    }
+    /// A tap does the one thing, a hold opens the menu.
+    func testOneWithAnActionOfItsOwn() async throws {
+        final class Seen { var said: [String] = [] }
+        struct Parts: View { let seen: Seen; var body: some View { Menu("Open") { Button("One") {} } primaryAction: { seen.said.append("primary") } } }
+        let seen = Seen()
+        try await middle(Parts(seen: seen))
+        XCTAssertEqual(seen.said, ["primary"])
+        XCTAssertNil(find(.button, "One"))
+        try await middle(Parts(seen: seen), hold: true)
+        XCTAssertEqual(seen.said, ["primary"])
+        XCTAssertNotNil(find(.button, "One"))
+    }
 }

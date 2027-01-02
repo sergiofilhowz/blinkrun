@@ -16,10 +16,10 @@ extension EnvironmentValues {
     public var labelIconToTitleSpacing: CGFloat? { get { told("labelSpacing") } set { self[told: "labelSpacing"] = newValue.map { [$0] } } }
     public var labelReservedIconWidth: CGFloat? { get { told("labelRoom") } set { self[told: "labelRoom"] = newValue.map { [$0] } } }
 }
-/// A picture and the words beside it.
+/// A picture and the words beside it, whose lines start together in a button too.
 struct Pair: Made {
     let icon: LabelStyleConfiguration.Icon, title: LabelStyleConfiguration.Title
-    func made(_ n: Node) -> some View { HStack(alignment: VerticalAlignment(FirstMiddle.self), spacing: n.env.labelIconToTitleSpacing) { if let w = n.env.labelReservedIconWidth { icon.frame(width: w) } else { icon }; title } }
+    func made(_ n: Node) -> some View { HStack(alignment: VerticalAlignment(FirstMiddle.self), spacing: n.env.labelIconToTitleSpacing) { if let w = n.env.labelReservedIconWidth { icon.frame(width: w) } else { icon }; title.multilineTextAlignment(.leading) } }
 }
 
 // MARK: Menus and rows
@@ -103,3 +103,32 @@ public struct PreviewModifierContent: View { public var body: some View { EmptyV
 }
 extension PreviewModifier where Context == Void { public static func makeSharedContext() async throws {} }
 extension PreviewTrait where T == Preview.ViewTraits { @MainActor @preconcurrency public static func modifier(_ m: some PreviewModifier) -> PreviewTrait { PreviewTrait() } }
+
+// MARK: Said of a dialog, a field or a text, and seen elsewhere only
+
+/// How words are chosen that are the last of a line or the first of the next: an iPhone has no caret that would say so.
+public enum TextSelectionAffinity: Equatable, Hashable, Sendable { case automatic, upstream, downstream }
+extension EnvironmentValues { public var textSelectionAffinity: TextSelectionAffinity { get { told("textSelectionAffinity") ?? .automatic } set { self[told: "textSelectionAffinity"] = [newValue] } } }
+extension View {
+    /// A Mac's and a watch's alerts have a picture and a box to tick "don't ask again"; an iPhone's have neither.
+    public nonisolated func dialogIcon(_ i: Image?) -> some View { self }
+    public nonisolated func dialogSuppressionToggle(_ k: LocalizedStringKey, isSuppressed: Binding<Bool>) -> some View { self }
+    @_disfavoredOverload public nonisolated func dialogSuppressionToggle<S: StringProtocol>(_ s: S, isSuppressed: Binding<Bool>) -> some View { self }
+    public nonisolated func dialogSuppressionToggle(_ t: Text, isSuppressed: Binding<Bool>) -> some View { self }
+    public nonisolated func dialogSuppressionToggle(isSuppressed: Binding<Bool>) -> some View { self }
+    public nonisolated func textSelectionAffinity(_ a: TextSelectionAffinity) -> some View { kept("textSelectionAffinity", a) }
+    /// The button over chosen words that leads to Writing Tools, which no simulator has
+    public nonisolated func writingToolsAffordanceVisibility(_ v: Visibility) -> some View { self }
+    /// The bar that finds words in an editor. Until somebody asks for it there is nothing to see.
+    public nonisolated func findNavigator(isPresented: Binding<Bool>) -> some View { onChange(of: isPresented.wrappedValue, initial: true) { _, on in if on { unready("the bar that finds words in a text") } } }
+    public nonisolated func findDisabled(_ d: Bool = true) -> some View { self }
+    public nonisolated func replaceDisabled(_ d: Bool = true) -> some View { self }
+}
+
+// MARK: Glass that comes and goes
+
+/// How a piece of glass joins the others of its container, and leaves them
+public struct GlassEffectTransition: Sendable { let own: Int; public static let identity = Self(own: 0), matchedGeometry = Self(own: 1), materialize = Self(own: 2) }
+extension View {
+    public nonisolated func glassEffectTransition(_ t: GlassEffectTransition) -> some View { kept("glassTransition", t) }
+}

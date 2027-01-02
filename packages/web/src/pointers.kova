@@ -462,6 +462,7 @@ fn (p: Page).around(node: u32) List<u32> {
 }
 
 fn (p: mut Page)->mark(node: u32, state: u32, on: bool) {
+    p.input.looks +%= 1
     p.node_states->set(node, state, on)
     // A label passes it on to its control.
     if p.dom.is_html(node, TAG_LABEL) {

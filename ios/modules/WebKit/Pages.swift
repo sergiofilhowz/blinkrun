@@ -25,11 +25,11 @@ import Observation
     }
     public struct NavigationPreferences: Sendable {
         public enum ContentMode: Hashable, Sendable { case recommended, mobile, desktop }
-        public enum UpgradeToHTTPSPolicy: Hashable, Sendable { case keepAsRequested, automaticFallbackToHTTP, userMediatedFallbackToHTTP, errorOnFailure }
+        public typealias UpgradeToHTTPSPolicy = WKWebpagePreferences.UpgradeToHTTPSPolicy
         public var preferredContentMode = ContentMode.recommended, preferredHTTPSNavigationPolicy = UpgradeToHTTPSPolicy.keepAsRequested, allowsContentJavaScript = true, isLockdownModeEnabled = false
         public init() {}
-        @MainActor var own: WKWebpagePreferences { let p = WKWebpagePreferences(); p.allowsContentJavaScript = allowsContentJavaScript; p.preferredContentMode = preferredContentMode == .mobile ? .mobile : preferredContentMode == .desktop ? .desktop : .recommended; p.isLockdownModeEnabled = isLockdownModeEnabled; return p }
-        @MainActor init(_ p: WKWebpagePreferences) { allowsContentJavaScript = p.allowsContentJavaScript; preferredContentMode = p.preferredContentMode == .mobile ? .mobile : p.preferredContentMode == .desktop ? .desktop : .recommended; isLockdownModeEnabled = p.isLockdownModeEnabled }
+        @MainActor var own: WKWebpagePreferences { let p = WKWebpagePreferences(); p.allowsContentJavaScript = allowsContentJavaScript; p.preferredContentMode = preferredContentMode == .mobile ? .mobile : preferredContentMode == .desktop ? .desktop : .recommended; p.isLockdownModeEnabled = isLockdownModeEnabled; p.preferredHTTPSNavigationPolicy = preferredHTTPSNavigationPolicy; return p }
+        @MainActor init(_ p: WKWebpagePreferences) { allowsContentJavaScript = p.allowsContentJavaScript; preferredContentMode = p.preferredContentMode == .mobile ? .mobile : p.preferredContentMode == .desktop ? .desktop : .recommended; isLockdownModeEnabled = p.isLockdownModeEnabled; preferredHTTPSNavigationPolicy = p.preferredHTTPSNavigationPolicy }
     }
     @MainActor public struct FrameInfo { public let isMainFrame: Bool, request: URLRequest, securityOrigin: WKSecurityOrigin; let own: WKFrameInfo; init(_ f: WKFrameInfo) { (own, isMainFrame, request, securityOrigin) = (f, f.isMainFrame, f.request, f.securityOrigin) } }
     @MainActor public struct NavigationAction { public let source: FrameInfo, target: FrameInfo?, navigationType: WKNavigationType, request: URLRequest, shouldPerformDownload: Bool }
@@ -248,7 +248,7 @@ private final class Answers: NSObject, WKURLSchemeHandler {
 /// How a page is used, as the modifiers say it
 struct WebViewRules: EnvironmentKey {
     static var defaultValue: WebViewRules { WebViewRules() }
-    var goesBack: Bool?, zooms: Bool?, previews: Bool?, hasGround = true, selects = true, spot: Binding<ScrollPosition>?, watches: [(ScrollGeometry) -> Void] = []
+    var goesBack: Bool?, zooms: Bool?, previews: Bool?, fills: Bool?, hasGround = true, selects = true, spot: Binding<ScrollPosition>?, watches: [(ScrollGeometry) -> Void] = []
 }
 extension EnvironmentValues { var webViewRules: WebViewRules { get { self[WebViewRules.self] } set { self[WebViewRules.self] = newValue } } }
 
@@ -282,6 +282,8 @@ public struct WebView: View {
             w.watches = r.watches
             v.allowsBackForwardNavigationGestures = r.goesBack ?? true
             v.allowsLinkPreview = r.previews ?? true
+            v.allowsChoice = r.selects
+            if let f = r.fills, f != v.configuration.preferences.isElementFullscreenEnabled { v.configuration.preferences.isElementFullscreenEnabled = f }
             s.isScrollEnabled = c.environment.isScrollEnabled
             s.pinchGestureRecognizer?.isEnabled = r.zooms ?? true
             if v.isOpaque != r.hasGround { v.isOpaque = r.hasGround; if !r.hasGround { v.backgroundColor = .clear } }
@@ -313,12 +315,12 @@ extension View {
     public nonisolated func webViewBackForwardNavigationGestures(_ b: WebView.BackForwardNavigationGesturesBehavior) -> some View { webViews { $0.goesBack = b.on } }
     public nonisolated func webViewMagnificationGestures(_ b: WebView.MagnificationGesturesBehavior) -> some View { webViews { $0.zooms = b.on } }
     public nonisolated func webViewLinkPreviews(_ b: WebView.LinkPreviewBehavior) -> some View { webViews { $0.previews = b.on } }
-    public nonisolated func webViewElementFullscreenBehavior(_ b: WebView.ElementFullscreenBehavior) -> some View { self }
+    public nonisolated func webViewElementFullscreenBehavior(_ b: WebView.ElementFullscreenBehavior) -> some View { webViews { $0.fills = b.on } }
     public nonisolated func webViewTextSelection<S: TextSelectability>(_ s: S) -> some View { webViews { $0.selects = S.allowsSelection } }
     public nonisolated func webViewContentBackground(_ v: Visibility) -> some View { webViews { $0.hasGround = v != .hidden } }
     public nonisolated func webViewScrollPosition(_ p: Binding<ScrollPosition>) -> some View { webViews { $0.spot = p } }
     public nonisolated func webViewOnScrollGeometryChange<T: Hashable>(for t: T.Type, of f: @escaping (ScrollGeometry) -> T, action: @escaping (T, T) -> Void) -> some View { modifier(WebViewWatch(of: f, action: action)) }
-    public nonisolated func webViewContextMenu<M: View>(@ViewBuilder menu: @MainActor @escaping (WebView.ActivatedElementInfo) -> M) -> some View { self }
+    public nonisolated func webViewContextMenu<M: View>(@ViewBuilder menu: @MainActor @escaping (WebView.ActivatedElementInfo) -> M) -> some View { unready("an own menu for what a finger holds in a WebView") as Self }
 }
 private struct WebViewWatch<T: Hashable>: ViewModifier {
     let of: (ScrollGeometry) -> T, action: (T, T) -> Void

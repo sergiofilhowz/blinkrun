@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) @_exported import EventKit
 import SwiftUI
 @_exported import UIKit
@@ -31,26 +32,26 @@ private struct Edited: View {
     }
     private var changed: Bool { title != event.title ?? "" || place != event.location ?? "" || notes != event.notes ?? "" || allDay != event.isAllDay || from != event.startDate || to != event.endDate }
     private func save() {
-        (event.title, event.location, event.notes, event.url, event.isAllDay, event.startDate, event.endDate) = (title.isEmpty ? "New Event" : title, place.isEmpty ? nil : place, notes.isEmpty ? nil : notes, URL(string: link), allDay, from, max(from, to))
+        (event.title, event.location, event.notes, event.url, event.isAllDay, event.startDate, event.endDate) = (title.isEmpty ? String(system: "New Event") : title, place.isEmpty ? nil : place, notes.isEmpty ? nil : notes, URL(string: link), allDay, from, max(from, to))
         event.calendar = store.calendar(withIdentifier: calendar)
         do { try store.save(event, span: .thisEvent); end(.saved) } catch { _noted("EventKitUI: the event isn't saved: \(error.localizedDescription)") }
     }
     var body: some View {
         NavigationStack {
             Form {
-                Section { TextField("Title", text: $title); TextField("Location or Video Call", text: $place) }
+                Section { TextField(String(system: "Title"), text: $title); TextField(String(system: "Location or Video Call"), text: $place) }
                 Section {
-                    Toggle("All-day", isOn: $allDay)
-                    DatePicker("Starts", selection: $from, displayedComponents: allDay ? .date : [.date, .hourAndMinute])
-                    DatePicker("Ends", selection: $to, displayedComponents: allDay ? .date : [.date, .hourAndMinute])
+                    Toggle(String(system: "All-day"), isOn: $allDay)
+                    DatePicker(String(system: "Starts"), selection: $from, displayedComponents: allDay ? .date : [.date, .hourAndMinute])
+                    DatePicker(String(system: "Ends"), selection: $to, displayedComponents: allDay ? .date : [.date, .hourAndMinute])
                 }
-                Section { Picker("Calendar", selection: $calendar) { ForEach(store.calendars(for: .event).filter(\.allowsContentModifications), id: \.calendarIdentifier) { Text($0.title).tag($0.calendarIdentifier) } } }
-                Section { TextField("URL", text: $link).textInputAutocapitalization(.never); TextField("Notes", text: $notes, axis: .vertical).lineLimit(4...) }
-                if !isNew { Section { Button("Delete Event", role: .destructive) { try? store.remove(event, span: .thisEvent); end(.deleted) }.frame(maxWidth: .infinity) } }
+                Section { Picker(String(system: "Calendar"), selection: $calendar) { ForEach(store.calendars(for: .event).filter(\.allowsContentModifications), id: \.calendarIdentifier) { Text($0.title).tag($0.calendarIdentifier) } } }
+                Section { TextField("URL", text: $link).textInputAutocapitalization(.never); TextField(String(system: "Notes"), text: $notes, axis: .vertical).lineLimit(4...) }
+                if !isNew { Section { Button(String(system: "Delete Event"), role: .destructive) { try? store.remove(event, span: .thisEvent); end(.deleted) }.frame(maxWidth: .infinity) } }
             }
             .onChange(of: from) { old, new in to = new.addingTimeInterval(max(0, to.timeIntervalSince(old))) }
-            .navigationTitle(isNew ? "New Event" : "Edit Event").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { event.rollback(); end(.canceled) } }; ToolbarItem(placement: .confirmationAction) { Button(isNew ? "Add" : "Done", action: save).disabled(isNew ? title.isEmpty && place.isEmpty : !changed) } }
+            .navigationTitle(isNew ? String(system: "New Event") : String(system: "Edit Event")).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(String(system: "Cancel")) { event.rollback(); end(.canceled) } }; ToolbarItem(placement: .confirmationAction) { Button(isNew ? String(system: "Add") : String(system: "Done"), action: save).disabled(isNew ? title.isEmpty && place.isEmpty : !changed) } }
         }
     }
 }
@@ -76,8 +77,8 @@ private struct Shown: View {
     var body: some View {
         List {
             Section { VStack(alignment: .leading, spacing: 4) { Text(event.title ?? "").font(.title2.bold()); if let l = event.location { Text(l).foregroundStyle(.secondary) }; Text("from \(when(event.startDate))"); Text("to \(when(event.endDate))") } }
-            if let c = event.calendar { LabeledContent("Calendar", value: c.title) }
-            if let n = event.notes { Section("Notes") { Text(n) } }
+            if let c = event.calendar { LabeledContent(String(system: "Calendar"), value: c.title) }
+            if let n = event.notes { Section(String(system: "Notes")) { Text(n) } }
             if let u = event.url { Section("URL") { Link(u.absoluteString, destination: u) } }
         }
     }
@@ -87,7 +88,7 @@ private struct Shown: View {
     open var event: EKEvent!, allowsEditing = false, allowsCalendarPreview = false
     open override func viewDidLoad() {
         super.viewDidLoad()
-        title = "Event Details"
+        title = String(system: "Event Details")
         let c = UIHostingController(rootView: Shown(event: event))
         addChild(c); c.view.frame = view.bounds; c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]; view.addSubview(c.view); c.didMove(toParent: self)
         if allowsEditing, event.calendar?.allowsContentModifications == true { navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .edit, primaryAction: UIAction { [weak self] _ in self?.edit() }) }
@@ -122,7 +123,7 @@ private struct Chooser: View {
     open var showsCancelButton = false { didSet { buttons() } }
     open var selectedCalendars: Set<EKCalendar> { get { choice.all } set { choice.all = newValue } }
     public convenience init(selectionStyle: EKCalendarChooserSelectionStyle, displayStyle: EKCalendarChooserDisplayStyle, eventStore: EKEventStore) { self.init(selectionStyle: selectionStyle, displayStyle: displayStyle, entityType: .event, eventStore: eventStore) }
-    public init(selectionStyle: EKCalendarChooserSelectionStyle, displayStyle: EKCalendarChooserDisplayStyle, entityType: EKEntityType, eventStore: EKEventStore) { (self.selectionStyle, self.displayStyle, kind, store) = (selectionStyle, displayStyle, entityType, eventStore); super.init(nibName: nil, bundle: nil); title = "Calendars" }
+    public init(selectionStyle: EKCalendarChooserSelectionStyle, displayStyle: EKCalendarChooserDisplayStyle, entityType: EKEntityType, eventStore: EKEventStore) { (self.selectionStyle, self.displayStyle, kind, store) = (selectionStyle, displayStyle, entityType, eventStore); super.init(nibName: nil, bundle: nil); title = String(system: "Calendars") }
     public required init?(coder: NSCoder) { unready("a chooser of calendars out of a nib") }
     private func buttons() {
         navigationItem.leftBarButtonItem = showsCancelButton ? UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [weak self] _ in guard let self else { return }; self.delegate?.calendarChooserDidCancel?(self) }) : nil

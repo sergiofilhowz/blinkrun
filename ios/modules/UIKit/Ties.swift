@@ -69,7 +69,7 @@ struct Side {
     /// How wide each came out the first time, where that is asked for before it is known
     private var wides: [Double]?
     /// What of it goes by where something has scrolled to, and by the edges that the system says.
-    private(set) var scrolled: [(view: UIScrollView, at: CGPoint)] = [], edges: [(guide: UILayoutGuide, was: UIEdgeInsets)] = []
+    private(set) var scrolled: [(view: UIScrollView, at: CGPoint)] = [], edges: [(guide: UILayoutGuide, was: UIEdgeInsets)] = [], margins: [(view: UIView, was: UIEdgeInsets)] = []
 
     init(_ v: UIView, fit f: (size: CGSize, across: Float, down: Float)? = nil) { (root, fit) = (v, f); solve(); if f != nil { done() } }
     private func done() { for o in others { (o.tied.counted, o.tied.number) = (o.by, o.number) }; others = [] }
@@ -89,7 +89,7 @@ struct Side {
     private func open(in up: Int? = nil) -> (at: [Sum], long: [Sum]) {
         var at = [Sum(), Sum()]
         for a in 0...1 { let v = solvers[a].unknown(free: true); if let up, up >= 0 { at[a] = items[up].at[a] }; at[a].add(v, 1) }
-        return (at, [Sum(solvers[0].unknown(free: false)), Sum(solvers[1].unknown(free: false))])
+        return (at, [Sum(solvers[0].unknown(free: false, length: true)), Sum(solvers[1].unknown(free: false, length: true))])
     }
     /// Something with no view: a guide, or the room between two views.
     func gap(_ guide: UILayoutGuide? = nil, in space: Int, of up: Int? = nil) -> Int { let o = open(in: up); items.append(Item(guide: guide, at: o.at, long: o.long, space: space)); return items.count - 1 }
@@ -146,7 +146,7 @@ struct Side {
     private func add(_ i: Int, _ s: Side, _ g: UILayoutGuide?, _ k: Double, into sum: inout Sum) {
         let a = s.axis, one = items[i]
         var before = 0.0, after = 0.0
-        if s.inMargins, let m = one.view?.layoutMargins { (before, after) = a == 0 ? (m.left, m.right) : (m.top, m.bottom) }
+        if s.inMargins, let m = one.view?.layoutMargins { (before, after) = a == 0 ? (m.left, m.right) : (m.top, m.bottom); if let v = one.view, v.preservesSuperviewLayoutMargins, !margins.contains(where: { $0.view === v }) { margins.append((v, m)) } }
         if let g, let v = one.view, let e = g.edges?(v) { (before, after) = a == 0 ? (e.left, e.right) : (e.top, e.bottom); if !edges.contains(where: { $0.guide === g }) { edges.append((g, e)) } }
         switch s.kind {
         case .none: break
@@ -258,7 +258,7 @@ struct Side {
         // Something that is as high as it is wide has both directions in one.
         let b = root.bounds
         func begin(_ one: Bool) {
-            (items, spaces, rules, list, scrolled, edges) = ([], [], [], [], [], [])
+            (items, spaces, rules, list, scrolled, edges, margins) = ([], [], [], [], [], [], [])
             let s = Simplex()
             solvers = [s, one ? s : Simplex()]
             if fit != nil { let o = open(); visit(root, count(root, Item(view: root, at: [Sum(), Sum()], long: o.long, space: -1))) }
@@ -295,7 +295,7 @@ struct Side {
         func size(_ i: Int) -> CGSize { CGSize(width: snap(solvers[0].value(items[i].long[0])), height: snap(solvers[1].value(items[i].long[1]))) }
         func rect(_ i: Int, in up: UIView, _ e: UIEdgeInsets) -> CGRect {
             let x = edges(i, 0, e.left, e.right), y = edges(i, 1, e.top, e.bottom), b = up.bounds
-            var r = CGRect(x: x.0, y: y.0, width: x.1 - x.0, height: y.1 - y.0)
+            var r = CGRect(x: x.0, y: y.0, width: snap(x.1 - x.0), height: snap(y.1 - y.0))
             if !(up is UIScrollView), let n = number(up), n > 0 { r.origin.x += b.minX - edges(n, 0).0; r.origin.y += b.minY - edges(n, 1).0 }
             return r
         }
@@ -313,7 +313,7 @@ struct Side {
         }
     }
     /// What was true when it was worked out isn't any more.
-    var isStale: Bool { size != root.bounds.size || scrolled.contains { $0.view.bounds.origin != $0.at } || edges.contains { one in one.guide.owningView.map { one.guide.edges!($0) != one.was } ?? false } }
+    var isStale: Bool { size != root.bounds.size || scrolled.contains { $0.view.bounds.origin != $0.at } || margins.contains { $0.view.layoutMargins != $0.was } || edges.contains { one in one.guide.owningView.map { one.guide.edges!($0) != one.was } ?? false } }
     private static func broken(_ c: NSLayoutConstraint, in v: UIView) {
         func name(_ o: AnyObject?) -> String { o.map { "\(type(of: $0))" } ?? "nil" }
         FileHandle.standardError.write(Data("[LayoutConstraints] Unable to simultaneously satisfy constraints. Will attempt to recover by breaking constraint \(c.identifier ?? "") \(name(c.firstItem)).\(c.firstAttribute) \(c.relation == .equal ? "==" : c.relation == .lessThanOrEqual ? "<=" : ">=") \(name(c.secondItem)).\(c.secondAttribute) * \(c.multiplier) + \(c.constant)\n".utf8))
