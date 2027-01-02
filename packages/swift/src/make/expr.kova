@@ -2108,13 +2108,18 @@ fn (m: mut Maker)->operator(node: u32, x: Names, nodes: []u32, type: u32) Val {
     }
     let chaining: bool = m.chaining
     m.chaining = false
+    // What an operator that assigns asks for only where it needs it
+    var later: u32 = 0
+    if nodes.len() == 2 {
+        later = m.w.types.param_flags(of, 1) & lang::ARG_AUTOCLOSURE
+    }
     if first_place && nodes.len() == 2 && chaining {
         let place: Val = m->argument(nodes[0], m.w.types.param(of, 0), lang::ARG_INOUT)
         args->push(place)
-        args->push(m->steady(m->argument(nodes[1], m.w.types.param(of, 1), 0)))
+        args->push(m->steady(m->argument(nodes[1], m.w.types.param(of, 1), later)))
     } else if first_place && nodes.len() == 2 {
         // What it is changed by comes first, then its place.
-        let by: Val = m->steady(m->argument(nodes[1], m.w.types.param(of, 1), 0))
+        let by: Val = m->steady(m->argument(nodes[1], m.w.types.param(of, 1), later))
         args->push(m->argument(nodes[0], m.w.types.param(of, 0), lang::ARG_INOUT))
         args->push(by)
     } else {
