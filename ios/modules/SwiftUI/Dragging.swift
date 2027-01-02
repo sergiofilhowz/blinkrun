@@ -15,7 +15,7 @@ public struct DropInfo {
     public func itemProviders(for types: [UTType]) -> [NSItemProvider] { providers.filter { p in types.contains { p.hasItemConforming(to: $0) } } }
 }
 public enum DropOperation: Hashable, Sendable { case cancel, forbidden, copy, move }
-extension DropProposal: CustomDebugStringConvertible { public var debugDescription: String { "DropProposal(operation: \(operation)" + (operationOutsideApplication.map { ", operationOutsideApplication: \($0)" } ?? "") + ")" } }
+extension DropProposal: CustomDebugStringConvertible { public var debugDescription: String { "DropProposal:(operationWithinApplication: \(operation), operationOutsideApplication: \(operationOutsideApplication.map { "\($0)" } ?? "nil"))" } }
 public struct DropProposal: Sendable {
     public let operation: DropOperation, operationOutsideApplication: DropOperation?
     public init(operation: DropOperation) { (self.operation, operationOutsideApplication) = (operation, nil) }

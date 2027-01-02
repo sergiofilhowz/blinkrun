@@ -36,6 +36,7 @@ final class ButtonNode<L: View>: OneNode, Pressed {
         let was = byStyle
         var inner = env
         inner[told: "buttonStyle"] = nil
+        if env.told["inList"] != nil, !view.isApart, env.told["linkSign"] == nil { inner[told: "linkSign"] = [Visibility.visible] }
         let label = Given(view.label)
         byStyle = false
         // Its lines are centred, whatever was said outside; not where a row of a list is the button.

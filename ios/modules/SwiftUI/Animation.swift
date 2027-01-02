@@ -276,7 +276,7 @@ public struct AnyTransition: @unchecked Sendable {
     public func combined(with o: Self) -> Self { Self(own: .both(self, o)) }
     public func animation(_ a: Animation?) -> Self { Self(own: .timed(self, a)) }
 }
-public struct ContentTransition: Equatable, Sendable { let own: Int; var down = false, value: Double?, symbol: SymbolCall?; public static let identity = Self(own: 0), interpolate = Self(own: 1), opacity = Self(own: 2), numericText = Self(own: 3); public static func numericText(countsDown: Bool = false) -> Self { var t = numericText; t.down = countsDown; return t }; public static func numericText(value: Double) -> Self { var t = numericText; t.value = value; return t } }
+public struct ContentTransition: Equatable, Sendable { let own: Int; var down = false, value: Double?, symbol: SymbolCall?; public static let identity = Self(own: 0), interpolate = Self(own: 1), opacity = Self(own: 2), numericText = Self(own: 3); /* what nobody said: none of the others */ static let usual = Self(own: 4); public static func numericText(countsDown: Bool = false) -> Self { var t = numericText; t.down = countsDown; return t }; public static func numericText(value: Double) -> Self { var t = numericText; t.value = value; return t } }
 
 // MARK: Views of the time
 

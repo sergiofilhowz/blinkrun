@@ -200,6 +200,12 @@ extension Marked {
         n.kids.forEach { look($0, &all) }
         // One of several: the others have room somewhere else.
         if let t = n as? any Told, t.toldName == "spilled", let k = t.toldValues[0] as? Int { let own = Array(all[first...]); all.removeSubrange(first...); if own.indices.contains(k) { all.append(own[k]) }; return }
+        // What a bar has in its menu has no lines between its parts, and goes by no picture.
+        if let t = n as? any Told, t.toldName == "ofBar" {
+            all = all.filter { if case .line = $0 { false } else { true } }
+            for case .one(let e) in all where e.accessibilityIdentifier == e.image?.symbolName { e.accessibilityIdentifier = nil }
+            return
+        }
         // What an app calls something is said of what it is a part of.
         if let t = n as? any Told, t.toldName.hasPrefix("accessibility"), let said = t.toldValues.first {
             for case .one(let e) in all[first...] {

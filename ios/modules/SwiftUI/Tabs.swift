@@ -93,7 +93,7 @@ extension TabView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env
 
 /// What the row shows of a tab.
 struct TabFace: Equatable {
-    var words = "", picture: String?, own: Image?, badge: String?, isSearch = false, isPinned = false
+    var words = "", picture: String?, own: Image?, badge: String?, isSearch = false, isPinned = false, /* stands apart from the others */ isProminent = false
     /// What is carried opens a tab that it rests over, if the app says so.
     var springs = SpringLoadingBehavior.automatic
     var drops: TabDrop?
@@ -177,7 +177,8 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
     private func tag(_ i: Int) -> S? { tag(tabs[i], i) }
     // MARK: A tab to search in
     /// Which one it is, if the app ties it to the search. It stands apart from the others then, a circle at the end of the row.
-    private var apart: Int? { env.told["tabViewSearchActivation"] == nil ? nil : faces.firstIndex { $0.isSearch } }
+    private var apart: Int? { faces.firstIndex { $0.isProminent } ?? searches }
+    private var searches: Int? { env.told["tabViewSearchActivation"] == nil ? nil : faces.firstIndex { $0.isSearch } }
     func hasApart(_ n: Node) -> Bool { env.told["tabViewSearchActivation"] != nil && n.ups().prefix { $0 !== self }.contains { n in (n as? any Told).map { $0.toldName == "tabRole" && $0.toldValues.first as? TabRole == .search } == true } }
     private weak var showing: Node?
     func hasShown(_ n: Node) -> Bool { showing.map { s in n.ups().contains { $0 === s } } == true }
@@ -188,7 +189,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
     }
     /// The search in that tab, while there is one: the row is small then, with the tab before it, and the field is beside that.
     private var sought: Seek? {
-        guard let i = apart, i == seen, tabs.indices.contains(i) else { return nil }
+        guard let i = searches, i == seen, tabs.indices.contains(i) else { return nil }
         func look(_ n: Node) -> Seek? {
             if let t = n as? any Told, t.toldName == "searchable" { return t.toldValues[1] as? Seek }
             for k in n.kids where (n as? any Covers)?.covers(k) != true { if let s = look(k) { return s } }
@@ -219,7 +220,8 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
         if let v = said(b, "badge")?.values.first { f.badge = (v as? Int).map { $0 == 0 ? nil : Text("\($0)").words } ?? (v as? Text)?.words ?? (v as? LocalizedStringKey)?.words(Whereabouts()) }
         f.springs = b.env.springLoadingBehavior
         if let m = said(b, "tabDrop") { f.drops = TabDrop(types: m.values[0] as! [UTType]) { [weak m] in m.flatMap { Reached(box: $0, at: .zero).now.values[1] as? any DropDelegate } } }
-        f.isSearch = (said(b, "tabRole")?.values.first as? TabRole) == .search
+        let role = said(b, "tabRole")?.values.first as? TabRole
+        (f.isSearch, f.isProminent) = (role == .search, role == .prominent)
         f.isPinned = (said(b, "tabPlacement")?.values.first as? TabPlacement) == .pinned
         return f
     }
