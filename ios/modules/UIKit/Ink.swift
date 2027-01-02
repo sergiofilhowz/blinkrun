@@ -30,7 +30,8 @@ extension UIColor {
 // MARK: Fonts
 
 extension CTFont {
-    @_foreign("UIFontWidth") public nonisolated struct Width: Hashable, Sendable, RawRepresentable {
+    @_foreign("UIFontWidth") public nonisolated struct Width: Hashable, Comparable, Sendable, RawRepresentable {
+        public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
         public let rawValue: CGFloat
         public init(rawValue: CGFloat) { self.rawValue = rawValue }
         public init(_ rawValue: CGFloat) { self.rawValue = rawValue }

@@ -118,6 +118,8 @@ import CoreGraphics
     public private(set) var bare: CGFloat = 0
     /// What stands before the items of lists, by where they begin: 25 points before their words.
     public fileprivate(set) var marks: [Int: String] = [:]
+    /// The room that each attachment wants around its place on the baseline, by where it is.
+    public fileprivate(set) var rooms: [Int: CGRect] = [:]
     /// Where each UTF-16 unit starts, from the start of its line; and one more, for the end. What goes to the left has its left end there.
     public private(set) var pens: [CGFloat] = []
     public private(set) var advances: [CGFloat]
@@ -765,12 +767,15 @@ extension NSAttributedString {
         (way.width, way.lines) = (width, atMost)
         way.pitch = held.first?.one?.pitch
         more(&way)
-        for s in stands {
-            var r = s.one.room(s.looks, s.at, width.isFinite ? width : 1e7, in: way.container)
+        var rooms: [Int: CGRect] = [:]
+        func take(_ s: (run: Int, at: Int, one: NSTextAttachment, looks: [NSAttributedString.Key: Any]), _ x: CGFloat, _ top: CGFloat) {
+            var r = s.one.room(s.looks, s.at, width, in: way.container, font: runs[s.run].font, x: x, top: way.isOlder ? top : nil)
+            rooms[s.at] = r
             // The room that it asks for at both sides it has where there is a container, and not in a label.
             if way.container != nil { r.size.width += 2 * s.one.lineLayoutPadding }
             runs[s.run].room = r
         }
+        for s in stands { take(s, 0, 0) }
         if way.isLabel || way.usualHyphens > 0 { way = way.of(styles.first?.style) } else { way.indent(styles.first?.style) }
         if !way.isNewer, styles.contains(where: { $0.style?.cells.isEmpty == false }) {
             let ways = Ways(units, ways: { i in way.of(styles.first { $0.end > i }?.style).start }, turned: styles.contains { $0.style?.baseWritingDirection == .rightToLeft })
@@ -786,6 +791,19 @@ extension NSAttributedString {
             }
         }
         var all = TextLines(units, runs, way, hidden: hidden, styles: ways)
+        // Where an app's own attachment stands is known once there are lines: it is asked again then, and if it wants another room there, lines are made once more.
+        let own = stands.filter { $0.one.isAsked }
+        for _ in own.isEmpty ? 0..<0 : 0..<2 {
+            let was = rooms
+            for s in own {
+                guard let l = all.lines.first(where: { $0.range.contains(s.at) }) else { continue }
+                let p = styles.first { $0.end > s.at }?.style, from = l.range.lowerBound
+                take(s, (all.ways == nil ? all.pens[s.at] : 0) + ((from == 0 || [10, 13, 0x2029].contains(units[from - 1]) ? p?.firstLineHeadIndent : p?.headIndent) ?? 0), l.top)
+            }
+            if rooms == was { break }
+            all = TextLines(units, runs, way, hidden: hidden, styles: ways)
+        }
+        all.rooms = rooms
         if held.contains(where: { $0.one?.side != nil }) { all.sides = held.map { ($0.end, $0.one?.side) } }
         if !way.isOlder, !way.isLabel, styles.contains(where: { $0.style?.textLists.isEmpty == false }) { all.marks = Self.marks(units, styles) }
         return all

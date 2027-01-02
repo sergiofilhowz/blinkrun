@@ -224,9 +224,9 @@ import XCTest
         XCTAssertEqual(m.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil).height, 37.287, accuracy: 0.01)
         XCTAssertEqual(m.lineFragmentRect(forGlyphAt: 12, effectiveRange: nil).height, 30.287, accuracy: 0.01)
         // Each part with its own attributes has its line, and the blank at the end of a line has none.
+        m.delegate = nil
         s.addAttribute(.underlineStyle, value: 1, range: NSRange(location: 4, length: 12))
         s.addAttribute(.underlineColor, value: UIColor.red, range: NSRange(location: 4, length: 8))
-        m.delegate = nil
         m.said = []
         _ = UIGraphicsImageRenderer(size: CGSize(width: 130, height: 200)).image { _ in m.drawGlyphs(forGlyphRange: m.glyphRange(for: c), at: .zero) }
         XCTAssertEqual(m.said, ["under 4 5 41.0", "under 10 2 41.0", "under 12 4 41.0"])
@@ -1206,7 +1206,31 @@ private struct Seen: TextRenderer {
         return told.runs
     }
 }
-private func XCTAssertEqual(_ a: [CGFloat], _ b: [CGFloat], accuracy: CGFloat, line: UInt = #line) { XCTAssertEqual(a.count, b.count, line: line); for (x, y) in zip(a, b) { XCTAssertEqual(x, y, accuracy: accuracy, "\(a)", line: line) }}
+private func XCTAssertEqual(_ a: [CGFloat], _ b: [CGFloat], accuracy: CGFloat, line: UInt = #line) { XCTAssertEqual(a.count, b.count, line: line); for (x, y) in zip(a, b) { XCTAssertEqual(x, y, accuracy: accuracy, "\(a)", line: line) }    /// An app's own attachment is asked for its room as soon as it is in a text, with the line that it stands in and its place there; if it wants another one there, that is what it gets.
+    func testAnAttachmentHearsWhereItStands() {
+        final class Rest: NSTextAttachment {
+            var heard: [String] = []
+            override func attachmentBounds(for c: NSTextContainer?, proposedLineFragment l: CGRect, glyphPosition p: CGPoint, characterIndex i: Int) -> CGRect {
+                heard.append("\(i): \(Int(l.minY)) \(Int(l.width)) \(String(format: "%.1f", l.height)) at \(Int(p.x)) \(Int(p.y))")
+                // What is left of the line
+                return CGRect(x: 0, y: 0, width: l.width - p.x - 10, height: 20)
+            }
+        }
+        func words(_ a: NSTextAttachment) -> NSAttributedString {
+            let t = NSMutableAttributedString(string: "one\ntwo "); t.append(NSAttributedString(attachment: a)); t.append(NSAttributedString(string: " three"))
+            t.addAttribute(.font, value: UIFont(name: "Helvetica", size: 16)!, range: NSRange(location: 0, length: t.length))
+            return t
+        }
+        let a = Rest(), b = Rest(), newer = UITextView(usingTextLayoutManager: true), older = UITextView(usingTextLayoutManager: false)
+        for (v, one) in [(newer, a), (older, b)] { v.frame = CGRect(x: 0, y: 0, width: 200, height: 200); v.attributedText = words(one) }
+        XCTAssertEqual(a.heard.last, "8: 0 190 18.4 at 31 14")
+        XCTAssertEqual(b.heard.last, "8: 18 200 18.4 at 31 18")
+        XCTAssertEqual(older.layoutManager.attachmentSize(forGlyphAt: 8).width, 200 - 31.13 - 10, accuracy: 0.1)
+        let count = a.heard.count
+        newer.textStorage.append(NSAttributedString(string: "!"))
+        XCTAssertEqual(a.heard.count, count)
+    }
+}
 
 /// Names of TextKit and of the help with writing that few apps use.
 @MainActor final class TextNameTests: XCTestCase {
@@ -1216,6 +1240,46 @@ private func XCTAssertEqual(_ a: [CGFloat], _ b: [CGFloat], accuracy: CGFloat, l
         override func textViewportLayoutControllerWillLayout(_ c: NSTextViewportLayoutController) { said.append("will"); super.textViewportLayoutControllerWillLayout(c) }
         override func textViewportLayoutController(_ c: NSTextViewportLayoutController, configureRenderingSurfaceFor f: NSTextLayoutFragment) { said.append("\(f.rangeInElement.location)"); super.textViewportLayoutController(c, configureRenderingSurfaceFor: f) }
         override func textViewportLayoutControllerDidLayout(_ c: NSTextViewportLayoutController) { said.append("did"); super.textViewportLayoutControllerDidLayout(c) }
+    }
+    /// What lays out a text goes into an archive with its containers, and with the text where that is there too; a line is one by itself when it comes back.
+    func testLayoutsComeBackOutOfAnArchive() throws {
+        func again<T: NSObject & NSSecureCoding>(_ x: T) throws -> T { try XCTUnwrap(NSKeyedUnarchiver.unarchivedObject(ofClass: T.self, from: NSKeyedArchiver.archivedData(withRootObject: x, requiringSecureCoding: true))) }
+        let m = NSLayoutManager(), c = NSTextContainer(size: CGSize(width: 120, height: 400))
+        (c.lineFragmentPadding, c.maximumNumberOfLines, c.lineBreakMode, c.widthTracksTextView) = (3, 2, .byTruncatingTail, true)
+        c.exclusionPaths = [UIBezierPath(rect: CGRect(x: 0, y: 0, width: 20, height: 20))]
+        (m.usesFontLeading, m.allowsNonContiguousLayout) = (false, true)
+        m.addTextContainer(c)
+        let n = try again(m), d = try XCTUnwrap(n.textContainers.first)
+        XCTAssertEqual([n.usesFontLeading, n.allowsNonContiguousLayout, d.widthTracksTextView, d.heightTracksTextView, d.layoutManager === n], [false, true, true, false, true])
+        XCTAssertEqual(d.size, c.size)
+        XCTAssertEqual([d.lineFragmentPadding, CGFloat(d.maximumNumberOfLines), CGFloat(d.lineBreakMode.rawValue), d.exclusionPaths[0].bounds.width], [3, 2, 4, 20])
+        let s = NSTextContentStorage(), l = NSTextLayoutManager()
+        s.attributedString = NSAttributedString(string: "words and words", attributes: [.font: UIFont(name: "Helvetica", size: 16)!])
+        s.addTextLayoutManager(l)
+        l.textContainer = NSTextContainer(size: CGSize(width: 60, height: 0))
+        let t = try again(s), k = try XCTUnwrap(t.textLayoutManagers.first)
+        k.ensureLayout(for: k.documentRange); l.ensureLayout(for: l.documentRange)
+        XCTAssertEqual(t.attributedString?.string, "words and words")
+        XCTAssertEqual(k.usageBoundsForTextContainer, l.usageBoundsForTextContainer)
+        let line = try again(NSTextLineFragment(string: "a line of words", range: NSRange(location: 2, length: 4)))
+        XCTAssertEqual(line.characterRange, NSRange(location: 2, length: 4))
+        XCTAssertEqual(line.attributedString.string, "a line of words")
+    }
+    /// Things of Core Text are the same when they are made of the same; of a line and its runs there is only each by itself.
+    func testThingsOfCoreTextCompare() {
+        let f = CTFontCreateWithName("Helvetica" as CFString, 12, nil)
+        func tab(_ at: Double) -> CTTextTab { CTTextTabCreate(.right, at, nil) }
+        XCTAssertEqual(tab(4), tab(4))
+        XCTAssertNotEqual(tab(4), tab(5))
+        XCTAssertEqual(Set([tab(1), tab(1), tab(2)]).count, 2)
+        XCTAssertEqual(CTGlyphInfoCreateWithGlyph(5, f, "a" as CFString), CTGlyphInfoCreateWithGlyph(5, f, "a" as CFString))
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: "a", attributes: [.font: f]))
+        XCTAssertEqual(line, line)
+        XCTAssertNotEqual(line, CTLineCreateWithAttributedString(NSAttributedString(string: "a", attributes: [.font: f])))
+        XCTAssertTrue(UIFont.Weight.light < .bold)
+        let t = UTType.png as NSObject as? UTTypeReference
+        XCTAssertEqual(t?.preferredFilenameExtension, "png")
+        XCTAssertEqual(t.map { $0 as UTType }, .png)
     }
     /// An app's kind of text view hears of what is laid out of what is seen, and of no more.
     func testATextViewHearsOfItsViewport() throws {
