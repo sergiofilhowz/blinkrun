@@ -62,19 +62,19 @@ import XCTest
         let all = h.top, first = try XCTUnwrap(find("Row 0")).minY
         XCTAssertLessThan(first, all + 20)
         XCTAssertNotNil(find("Title"))
-        // With the finger, point by point; and back if it was less than half.
+        // With the finger, point by point; and back if what is under it would leave its room.
         drag(-30) { XCTAssertLessThan(h.top, all - 10); XCTAssertGreaterThan(h.top, all - 30) }
         XCTAssertEqual(h.top, all)
         XCTAssertNotNil(find("Title"))
         drag(-200)
         XCTAssertEqual(h.top, all - 54)
         XCTAssertNil(find("Title"))
-        // What is in it stays where it is as that changes.
+        // What is in it stays where it is as that changes. Less than a quarter isn't enough, and more is.
         let y = h.y
-        drag(30)
+        drag(18)
         XCTAssertEqual(h.top, all - 54)
         XCTAssertLessThan(h.y, y)
-        drag(80)
+        drag(32)
         XCTAssertEqual(h.top, all)
         XCTAssertNotNil(find("Title"))
     }

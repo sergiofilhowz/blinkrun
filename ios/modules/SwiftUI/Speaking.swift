@@ -250,7 +250,7 @@ extension Marked {
         }
     }
 }
-@MainActor protocol Sided: Node { var beside: [Box] { get }; var sides: [Node] { get }; var inner: Node? { get } }
+@MainActor protocol Sided: Node { func lends(to n: Node); var beside: [Box] { get }; var sides: [Node] { get }; var inner: Node? { get } }
 extension Text {
     /// Words said in place of the ones written.
     var spoken: String? { looks.last { $0.name == "accessibilityLabel" }.flatMap { ($0.value as? Text)?.words } }

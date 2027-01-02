@@ -19,7 +19,7 @@ public struct SearchFieldPlacement: Sendable {
 private nonisolated(unsafe) let keys = (searching: OwnKey(false), dismiss: OwnKey(DismissSearchAction()), completes: OwnKey(((Any) -> Void)?.none), link: OwnKey(SearchLink?.none))
 /// Ties the tab to search in to the search itself: who chooses the one begins the other, and who ends that is back in the tab that they came from.
 struct SearchLink: Equatable {
-    @MainActor final class Turn { var now = 0, done = 0, leave: () -> Void = {} }
+    @MainActor final class Turn { /* that tab shows */ var isIn = false, now = 0, done = 0, leave: () -> Void = {}; nonisolated init() {} }
     let own: Turn, turn: Int
     static func == (a: Self, b: Self) -> Bool { a.own === b.own && a.turn == b.turn }
     /// Whether the tab was chosen since this was asked the last time.
@@ -130,7 +130,7 @@ public struct TextInputDictationBehavior: Hashable, Sendable {
     public static func inline(activation: TextInputDictationActivation) -> Self { Self(own: activation) }
 }
 extension View {
-    @ViewBuilder public nonisolated func searchToolbarBehavior(_ b: SearchToolbarBehavior) -> some View { if b.own == 0 { self } else { kept("searchToolbarBehavior") } }
+    @ViewBuilder public nonisolated func searchToolbarBehavior(_ b: SearchToolbarBehavior) -> some View { if b.own == 0 { self } else { kept("searchToolbarBehavior", true) } }
     @ViewBuilder public nonisolated func tabViewSearchActivation(_ a: TabSearchActivation) -> some View { if a.own == 0 { self } else { kept("tabViewSearchActivation") } }
     public nonisolated func searchSelection(_ b: Binding<TextSelection?>) -> some View { kept("searchSelection", b) }
     /// A phone that nobody speaks to writes nothing down either way.
@@ -160,6 +160,8 @@ struct Seek: Equatable {
     let isOffered: Bool
     /// Asked for under the title.
     var isUp: Bool { if case .drawer = place { true } else { false } }
+    /// What a row of tabs around it says or hears, where the field is for all of them
+    let turn: SearchLink.Turn, begins: () -> Void, ends: () -> Void
     /// The place doesn't change.
     static func == (a: Seek, b: Seek) -> Bool { a.on == b.on }
 }
@@ -173,27 +175,40 @@ struct Tokens {
         add = { one in if let one = one as? C.Element { b.wrappedValue.append(one) } }
     }
 }
+/// The tab that it is in was chosen: the search begins once that one shows, and has heard so.
+final class SearchBegins: Doing {
+    private let begins: () -> Void
+    init(_ begins: @escaping () -> Void) { self.begins = begins }
+    override var acts: Bool { true }
+    override func settle(_ h: Host) { if let node, h.appears(node) { begins() } }
+}
 struct Searched<Content: View>: View {
     let content: Content, text: Binding<String>, shown: Binding<Bool>?, place: SearchFieldPlacement, prompt: Text?, tokens: Tokens?
     nonisolated init(content: Content, text: Binding<String>, shown: Binding<Bool>?, place: SearchFieldPlacement, prompt: Text?, tokens: Tokens? = nil) { (self.content, self.text, self.shown, self.place, self.prompt, self.tokens) = (content, text, shown, place, prompt, tokens) }
     @State private var own = false
+    @State private var turn = SearchLink.Turn()
     @Environment(\.searchLink) private var link
-    private func ends() { withAnimation(.keys) { (shown ?? $own).wrappedValue = false; if !text.wrappedValue.isEmpty { text.wrappedValue = "" }; if tokens?.all().isEmpty == false { tokens?.drop(nil) } }; link?.own.leave() }
+    /// What the field or its tab made of it, until the app's own value has followed: the screen hears of it first.
+    @State private var now: Bool?
+    private var on: Binding<Bool> { guard let shown else { return $own }; return Binding(get: { now ?? shown.wrappedValue }, set: { now = $0 }) }
+    private func begins() { if !on.wrappedValue { withAnimation(.keys) { on.wrappedValue = true } } }
+    private func ends() { withAnimation(.keys) { (link?.own ?? turn).leave(); on.wrappedValue = false; if !text.wrappedValue.isEmpty { text.wrappedValue = "" }; if tokens?.all().isEmpty == false { tokens?.drop(nil) } } }
     var body: some View {
-        let on = shown ?? $own
+        let on = on, isUp = place.isUp || place.own == .middle
         content
             .modifier(Suggesting(text: text, tokens: tokens, isOn: on.wrappedValue))
             .environment(\.isSearching, on.wrappedValue)
             .environment(\.dismissSearch, DismissSearchAction(run: ends))
-            .kept("searchable", SearchField(text: text, on: on, prompt: prompt, tokens: tokens, isUp: place.isUp || place.own == .middle, ends: ends), Seek(on: on.wrappedValue, place: place.own, isOffered: shown != nil))
-            .onChange(of: link?.turn, initial: true) { if let link, link.begins, !on.wrappedValue { withAnimation(.keys) { on.wrappedValue = true } } }
+            .kept("searchable", SearchField(text: text, on: on, prompt: prompt, tokens: tokens, isUp: isUp, isNamed: isUp || (link?.own ?? turn).isIn, ends: ends), Seek(on: on.wrappedValue, place: place.own, isOffered: shown != nil, turn: turn, begins: begins, ends: ends))
+            .kept("searchBegins", SearchBegins { if let link, link.begins { begins() } })
+            .onChange(of: now) { if let now { shown?.wrappedValue = now; self.now = nil } }
     }
 }
 /// The field without its glass, and while it is used the button that ends that, and the scopes under it.
 struct SearchField: View {
     let text: Binding<String>, on: Binding<Bool>, prompt: Text?, tokens: Tokens?
     /// Asked for under the title: what is in it is a little otherwise there.
-    let isUp: Bool, ends: () -> Void
+    let isUp: Bool, isNamed: Bool, ends: () -> Void
     @FocusState private var typing: Bool
     /// The last token is picked: what goes before the first letter takes it away.
     @State private var picked = false
@@ -209,7 +224,7 @@ struct SearchField: View {
         HStack(spacing: 0) {
             Image(systemName: "magnifyingglass").fontWeight(.medium).imageScale(.medium).frame(width: 20.667).padding(.leading, 12).padding(.trailing, 8).accessibilityHidden(true)
             ForEach(all) { one in TokenView(own: one.view, isPicked: picked && one.id == all.last?.id) }
-            Looking(hasTokens: !all.isEmpty, field: TextField(text: text, prompt: !all.isEmpty ? Text("") : prompt ?? Text(verbatim: String(system: "Search"))) { prompt ?? Text(verbatim: String(system: "Search")) }.focused($typing)).kept("wipes", wipes)
+            Looking(hasTokens: !all.isEmpty, field: TextField(text: text, picks: env.told("searchSelection"), prompt: !all.isEmpty ? Text("") : prompt ?? Text(verbatim: String(system: "Search"))) { prompt ?? Text(verbatim: String(system: "Search")) }.focused($typing)).kept("wipes", wipes)
             if hasAny {
                 Button { text.wrappedValue = ""; if !all.isEmpty { picked = false; tokens?.drop(nil) } } label: { Image(systemName: "xmark.circle.fill").imageScale(.medium).frame(width: 20, height: 20).padding(.leading, 6).padding(.trailing, isUp ? 14.333 : 13.333).frame(maxHeight: .infinity) }
                     .buttonStyle(QuietButtonStyle()).accessibilityLabel(String(system: "Clear text")).accessibilityIdentifier("")
@@ -222,7 +237,9 @@ struct SearchField: View {
         .onChange(of: typing) { _, now in if !now { picked = false }; if now, !on.wrappedValue { withAnimation(.keys) { on.wrappedValue = true } } }
         .onChange(of: on.wrappedValue, initial: true) { _, now in if now != typing { typing = now } }
         .onChange(of: text.wrappedValue) { if picked { picked = false; tokens?.drop(all.count - 1) } }
-        if on.wrappedValue { Button(action: ends) { Image(systemName: "xmark") }.accessibilityLabel(isUp ? String(system: "Close") : "close").accessibilityIdentifier("") }
+        if on.wrappedValue { Button(action: ends) { Image(systemName: "xmark") }.accessibilityLabel(isNamed ? String(system: "Close") : "close").accessibilityIdentifier("") }
+        // As a button, where the screen has it at the bottom
+        if !on.wrappedValue, !isUp, env.told("searchToolbarBehavior", 0) == true { Button { withAnimation(.keys) { on.wrappedValue = true } } label: { Label(String(system: "Search"), systemImage: "magnifyingglass").labelStyle(.iconOnly) }.accessibilityIdentifier("").kept("smallSeek") }
         if on.wrappedValue, let bar: AnyView = env.told("searchScopes"), let when: SearchScopeActivation = env.told("searchScopes", 1), when.own == 2 || hasAny { bar }
     }
 }

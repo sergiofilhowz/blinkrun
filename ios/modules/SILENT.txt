@@ -30,9 +30,15 @@ UIKit UIViewController.restoresFocusAfterTransition: a keyboard's focus
 # What only VoiceOver and other helpers hear: a test finds nothing of it.
 SwiftUI View.accessibilityCustomContent: read aloud only
 SwiftUI View.accessibilityDirectTouch: for VoiceOver's gestures
+SwiftUI View.accessibilityDragPoint(): where VoiceOver lifts it
+SwiftUI View.accessibilityDropPoint(): where VoiceOver drops on it
+SwiftUI View.accessibilityFocused: what VoiceOver stands on; without it, it is never on any
 SwiftUI View.accessibilityIgnoresInvertColors: with Smart Invert on, which nobody can turn on here
 SwiftUI View.accessibilityLinkedGroup: for VoiceOver's way from one to the other
+SwiftUI View.accessibilityRotor(): VoiceOver's rotor
+SwiftUI View.accessibilityRotorEntry(): VoiceOver's rotor
 SwiftUI View.accessibilityScrollAction: a swipe of three fingers in VoiceOver
+SwiftUI View.accessibilityScrollStatus(): read aloud only
 SwiftUI View.accessibilityTextContentType: how VoiceOver reads
 SwiftUI View.accessibilityZoomAction: VoiceOver's zoom
 SwiftUI View.speechAdjustedPitch: read aloud only
@@ -79,12 +85,38 @@ UIKit UITabGroup.allowsReordering: by its user in a sidebar
 UIKit UITabGroup.sidebarActions: in a sidebar
 UIKit UITabGroup.sidebarAppearance: in a sidebar
 UIKit UITextInputAssistantItem.*: the row of buttons over an iPad's keyboard
+SwiftUI View.dialogIcon(): a Mac's dialogs have one
+SwiftUI View.dialogSuppressionToggle(): of a Mac's dialogs; Apple says that it is unused elsewhere
+SwiftUI View.fileDialogConfirmationLabel(): a Mac's panel has such a button
+SwiftUI View.fileDialogCustomizationID(): of a Mac's panel
+SwiftUI View.fileDialogImportsUnresolvedAliases(): of a Mac's panel
+SwiftUI View.fileDialogMessage(): a Mac's panel shows it
+SwiftUI View.fileExporterFilenameLabel(): a Mac's panel shows it
+SwiftUI View.materialActiveAppearance(): for windows that others lie in front of; a phone's is always active
+SwiftUI View.tabViewCustomization(): what somebody moved in an iPad's sidebar
+SwiftUI View.tabViewSidebarBottomBar(): an iPad's sidebar
+SwiftUI View.tabViewSidebarFooter(): an iPad's sidebar
+SwiftUI View.tabViewSidebarHeader(): an iPad's sidebar
+SwiftUI TabContent.customizationBehavior(): in an iPad's sidebar
+SwiftUI TabContent.customizationID(): in an iPad's sidebar
+SwiftUI TabContent.sectionActions(): beside a section's title in an iPad's sidebar
+SwiftUI TabViewCustomization.resetTabOrder(): what somebody moved in an iPad's sidebar
+SwiftUI CustomizableToolbarContent.customizationBehavior(): only an iPad lets people choose the buttons of a bar
+SwiftUI TableColumnContent.customizationID(): a phone shows the first column only
+SwiftUI TableColumnContent.disabledCustomizationBehavior(): a phone shows the first column only
+SwiftUI TableColumnCustomization.resetOrder(): a phone shows the first column only
 
 # Outside of the app's picture.
+SwiftUI View.invalidatableContent(): in a widget
+SwiftUI View.onContinueUserActivity: from another device, or a search outside of the app
+SwiftUI View.previewDevice(): for Xcode's canvas
+SwiftUI View.previewInterfaceOrientation(): for Xcode's canvas
+SwiftUI View.previewLayout(): for Xcode's canvas
 SwiftUI View.previewDisplayName: for Xcode's canvas
 SwiftUI View.sensoryFeedback: felt, not seen; a simulator does nothing
 SwiftUI View.userActivity: for Handoff and Spotlight on other devices
 SwiftUI View.writingToolsBehavior: a simulator has no Apple Intelligence
+SwiftUI View.writingToolsAffordanceVisibility(): a simulator has no Apple Intelligence
 
 # An activity is for other devices, the system's search and Siri: one phone by itself has nobody who takes it up.
 Foundation NSUserActivity.isEligibleForHandoff: another device goes on with it

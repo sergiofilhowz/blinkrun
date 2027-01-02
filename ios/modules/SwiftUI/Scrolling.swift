@@ -55,6 +55,8 @@ final class HostingScrollView: UIScrollView {
     /// As the screen says that it is under.
     var isUnderFree = false
     override var isBarFree: Bool { isUnderFree }
+    var isFieldFree = false
+    override var highOfFree: CGFloat { isFieldFree ? 2 * ScreenBox.high : ScreenBox.high }
     override func fading(at e: UIRectEdge) -> Bool? { switch node?.env.edges[e == .top ? .top : .bottom] { case .hard: true; case .hidden: false; default: nil } }
     override var contentTop: CGFloat { -contentOffset.y - aside.top }
     override var isAcross: Bool { (node as? any Scrolls)?.axes_ == .horizontal }
@@ -243,7 +245,7 @@ class ScrollNode: OneNode, Scrolls {
         box.surround(view, g)
         g.canvas.add(view, room, g)
         let drawer: CGFloat = env.told("drawer") == Seek.At.pulled && axes.contains(.vertical) && room.minY < frame.minY ? ScreenBox.high : 0
-        let had = tall, went = view.contentOffset.y + view.contentInset.top - view.drawer
+        let had = (tall: tall, drawer: view.drawer), went = view.contentOffset.y + view.contentInset.top - view.drawer
         view.drawer = drawer
         let title: CGFloat = env.told("largeTitle") == true ? env.told("largeTitle", 1) ?? ScreenBox.tall(env) : 0
         tall = axes.contains(.vertical) && frame.minY - room.minY > title ? title : 0
@@ -306,7 +308,11 @@ class ScrollNode: OneNode, Scrolls {
             else {
                 var to = CGPoint(x: view.contentOffset.x + was.inset.left - under.left, y: view.contentOffset.y + was.inset.top + slid - under.top - g.slid)
                 // How much of a title that is no more had gone counts no more, and one that comes is gone unless all is at its start.
-                if tall != had, went > 0 { to.y += tall > had ? tall - had : -min(had - tall, went) }
+                if tall != had.tall, went > 0 { to.y += tall > had.tall ? tall - had.tall : -min(had.tall - tall, went) }
+                // A drawer that nobody has seen yet begins closed, also where it is known of only now.
+                if isNew, drawer > had.drawer { to.y += drawer - had.drawer }
+                // One that goes takes with it what of it was closed.
+                if drawer < had.drawer { to.y -= min(had.drawer - drawer, max(0, went + had.drawer)) }
                 let most = end(size, room.size, under, .bottomTrailing)
                 // Past all that a lazy stack has left it stays, and shows nothing, as on an iPhone.
                 let past = (to.y > most.y && to.y + under.top >= s.height && axes.contains(.vertical) || to.x > most.x && to.x + under.left >= s.width && axes.contains(.horizontal)) && isLazy
