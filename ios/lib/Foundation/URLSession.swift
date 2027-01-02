@@ -199,7 +199,8 @@ open class URLSession: NSObject, @unchecked Sendable {
         public typealias Element = UInt8
         public let task: URLSessionDataTask
         let feed: Feed
-        public struct AsyncIterator: AsyncIteratorProtocol {
+        public typealias AsyncIterator = Iterator
+        public struct Iterator: AsyncIteratorProtocol {
             public typealias Element = UInt8
             let feed: Feed
             var piece: [UInt8] = [], at = 0

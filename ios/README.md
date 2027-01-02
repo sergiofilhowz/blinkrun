@@ -86,6 +86,7 @@ The machines aren't the same: a Ryzen 7 of 8 cores here, a Mac mini with an M5 P
 - **Apple's private functions and the Objective-C runtime** (`class_getInstanceMethod`, `IOHIDEventCreate…`). Code that uses them has to be changed or left out.
 - **Read a store that Apple's Core Data made**, as an app brings along that is filled in advance. `loadPersistentStores` gives an error that says so; a database that is opened with SQLite is read.
 - **Say an error of Foundation's in the app's language.** `localizedDescription` and its like, and what a `Progress` says of itself, are in English whatever the language is: the other languages' texts are Apple's, and nothing of Apple's is in here.
+- **Find every day in a text.** `NSDataDetector` reads days and times in English, Portuguese, German, French, Spanish, Italian, Arabic, Japanese and Chinese, which of them by the region that the device is set to, as an iPhone does; in other languages it finds only dates written in numbers.
 - **Run an app that comes compiled**, or a package that is a binary of Apple's. It wants the sources.
 - **Be the judge.** What passes here and fails on an iPhone is a bug here.
 

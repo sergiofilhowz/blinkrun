@@ -4,7 +4,9 @@
 @_foreign public protocol NSMachPortDelegate: PortDelegate { func handleMachMessage(_ m: UnsafeMutableRawPointer) }
 extension NSMachPortDelegate { public func handleMachMessage(_ m: UnsafeMutableRawPointer) {} }
 
-open class Port: NSObject, NSCopying, @unchecked Sendable {
+open class Port: NSObject, NSCopying, NSCoding, @unchecked Sendable {
+    public required init?(coder c: NSCoder) { unready("a port from an archive") }
+    open func encode(with c: NSCoder) { unready("a port in an archive") as Void }
     public static let didBecomeInvalidNotification = NSNotification.Name("NSPortDidBecomeInvalidNotification")
     private weak var listener: (any PortDelegate)?
     open private(set) var isValid = true
@@ -26,6 +28,7 @@ open class NSMachPort: Port, @unchecked Sendable {
     open private(set) var machPort: UInt32 = 0
     open class func port(withMachPort n: UInt32) -> Port { NSMachPort(machPort: n) }
     open class func port(withMachPort n: UInt32, options: Options = []) -> Port { NSMachPort(machPort: n) }
+    public required init?(coder c: NSCoder) { unready("a port from an archive") }
     public override init() { super.init() }
     public convenience init(machPort n: UInt32) { self.init(); machPort = n }
     public convenience init(machPort n: UInt32, options: Options = []) { self.init(machPort: n) }

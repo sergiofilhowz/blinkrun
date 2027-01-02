@@ -84,7 +84,7 @@ extension NSTimeZone {
 
 // MARK: Collections
 
-extension NSIndexSet {
+extension NSIndexSet: Sequence {
     public func makeIterator() -> NSIndexSetIterator { NSIndexSetIterator(held) }
     public var underestimatedCount: Int { held.underestimatedCount }
 }
@@ -134,7 +134,7 @@ extension Locale.Region {
     public var category: Category? {
         if identifier == "001" { return .world }
         if ["002", "009", "019", "142", "150"].contains(identifier) { return .continent }
-        if identifier.utf8.first.map({ $0 < 58 }) == true { return subRegions.isEmpty ? nil : containingRegion == nil ? .grouping : .subcontinent }
+        if identifier.utf8.first.map({ $0 < 58 }) == true || identifier == "QO" { return subRegions.isEmpty ? nil : containingRegion == nil ? .grouping : .subcontinent }
         return !subRegions.isEmpty ? .grouping : isISORegion ? .territory : nil
     }
     /// All that are of one kind

@@ -78,7 +78,7 @@ extension MeasurementFormatUnitUsage where UnitType == UnitPressure { public sta
 
 extension Locale.Subdivision {
     /// All of a region, as if it were a part of itself
-    public static func subdivision(for r: Locale.Region) -> Self { Self(r.identifier.lowercased() + "zzzz") }
+    public static func subdivision(for r: Locale.Region) -> Self { Self(r.identifier + "zzzz") }
 }
 
 @_foreign public struct NSDeviceCertification: NamedText, Hashable, Sendable {
@@ -90,7 +90,8 @@ extension Locale.Subdivision {
 extension ProcessInfo {
     public var isiOSAppOnVision: Bool { false }
     /// A simulator is none of the phones that Apple has measured.
-    public func isDeviceCertified(for: NSDeviceCertification) -> Bool { false }
+    /// (What a simulator says)
+    public func isDeviceCertified(for: NSDeviceCertification) -> Bool { true }
     public func hasPerformanceProfile(_ p: NSProcessPerformanceProfile) -> Bool { p == .default }
     /// The app is never stopped here while it works, so the block isn't called a second time.
     public func performExpiringActivity(withReason reason: String, using f: @escaping @Sendable (Bool) -> Void) {
@@ -135,7 +136,7 @@ extension Bundle {
     public var executableArchitectures: [NSNumber]? { executableURL == nil ? nil : [NSNumber(value: NSBundleExecutableArchitectureARM64)] }
     public func preflight() throws { if executableURL == nil { throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: bundlePath]) } }
     public func loadAndReturnError() throws { try preflight() }
-    public func unload() -> Bool { false }
+    public func unload() -> Bool { isLoaded }
 }
 public let NSLoadedClasses = "NSLoadedClasses"
 public let NSBundleExecutableArchitectureARM64 = 0x0100000c, NSBundleExecutableArchitectureI386 = 7, NSBundleExecutableArchitectureX86_64 = 0x01000007, NSBundleExecutableArchitecturePPC = 18, NSBundleExecutableArchitecturePPC64 = 0x01000012
@@ -262,12 +263,4 @@ extension NSString {
         if only || o[.allowLossyKey] as? Bool == false && !hints.isEmpty { to?.pointee = nil; return 0 }
         unready("which encoding a text is in that isn't UTF-8, nor in one that was suggested: NSString.stringEncoding(for:)")
     }
-}
-extension Locale {
-    public static func windowsLocaleCode(fromIdentifier i: String) -> Int? { unready("Windows' numbers of languages: Locale.windowsLocaleCode(fromIdentifier:)") }
-    public static func identifier(fromWindowsLocaleCode n: Int) -> String? { unready("Windows' numbers of languages: Locale.identifier(fromWindowsLocaleCode:)") }
-}
-extension NSLocale {
-    public class func windowsLocaleCode(fromLocaleIdentifier i: String) -> UInt32 { unready("Windows' numbers of languages: NSLocale.windowsLocaleCode(fromLocaleIdentifier:)") }
-    public class func localeIdentifier(fromWindowsLocaleCode n: UInt32) -> String? { unready("Windows' numbers of languages: NSLocale.localeIdentifier(fromWindowsLocaleCode:)") }
 }

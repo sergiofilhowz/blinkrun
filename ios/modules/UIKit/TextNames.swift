@@ -90,8 +90,10 @@ extension NSAttributedString {
     }
 }
 extension AttributedString {
-    public struct AdaptiveImageGlyph: Hashable, Sendable {
+    public struct AdaptiveImageGlyph: Hashable, Codable, Sendable {
         let own: NSAdaptiveImageGlyph
+        public init(from d: any Decoder) throws { unready("an AdaptiveImageGlyph from an archive or JSON") }
+        public func encode(to e: any Encoder) throws { unready("an AdaptiveImageGlyph in an archive or JSON") }
         public init(_ g: NSAdaptiveImageGlyph) { own = g }
         public init(imageContent: Data) { own = NSAdaptiveImageGlyph(imageContent: imageContent) }
         public var imageContent: Data { own.imageContent }

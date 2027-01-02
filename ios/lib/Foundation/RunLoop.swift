@@ -354,7 +354,9 @@ public func CFRunLoopCopyCurrentMode(_ loop: CFRunLoop!) -> CFRunLoopMode? { loo
 /// A timer of Core Foundation's is Foundation's: each can be given where the other is asked for.
 public typealias CFRunLoopTimer = Timer
 public func CFRunLoopTimerCreateWithHandler(_ allocator: CFAllocator!, _ fireDate: CFAbsoluteTime, _ interval: CFTimeInterval, _ flags: CFOptionFlags, _ order: CFIndex, _ block: ((CFRunLoopTimer?) -> Void)!) -> CFRunLoopTimer! {
-    Timer(Date(timeIntervalSinceReferenceDate: fireDate), interval, interval > 0, nil) { block($0) }
+    let t = Timer(Date(timeIntervalSinceReferenceDate: fireDate), interval, interval > 0, nil) { block($0) }
+    t.given = _CFGiven(nil, order)
+    return t
 }
 public func CFRunLoopAddTimer(_ loop: CFRunLoop!, _ timer: CFRunLoopTimer!, _ mode: CFRunLoopMode!) { loop.own.add(timer, forMode: mode.own) }
 public func CFRunLoopRemoveTimer(_ loop: CFRunLoop!, _ timer: CFRunLoopTimer!, _ mode: CFRunLoopMode!) { loop.own.remove(timer, mode.own) }

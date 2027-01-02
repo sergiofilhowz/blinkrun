@@ -194,7 +194,7 @@ extension LocalizedStringKey: CustomReflectable {
             case .own: nil
             case .text(let t): FormatArgument(storage: .text(t))
             case .formed(let f): FormatArgument(storage: .value(f.said, nil))
-            case .value(_, .words(let s)), .value(_, .styled(let s, _)): FormatArgument(storage: .value(s, nil))
+            case .value(_, .words(let s)), .value(_, .styled(let s, _)), .value(_, .told(let s, _)): FormatArgument(storage: .value(s, nil))
             case .value(_, .text(let t, _)): FormatArgument(storage: .value(String(t.characters), nil))
             case .value(_, .whole(let n)): FormatArgument(storage: .value(Int(n), nil))
             case .value(_, .natural(let n)): FormatArgument(storage: .value(UInt(n), nil))
@@ -360,36 +360,46 @@ extension TextSelectability where Self == DisabledTextSelectability { public sta
 
 extension AttributeScopes {
     public struct SwiftUIAttributes: AttributeScope {
-        public enum FontAttribute: AttributedStringKey { public typealias Value = Font; public static let name = "SwiftUI.Font" }
-        public enum ForegroundColorAttribute: AttributedStringKey { public typealias Value = Color; public static let name = "SwiftUI.ForegroundColor" }
-        public enum BackgroundColorAttribute: AttributedStringKey { public typealias Value = Color; public static let name = "SwiftUI.BackgroundColor" }
-        public enum StrikethroughStyleAttribute: AttributedStringKey { public typealias Value = Text.LineStyle; public static let name = "SwiftUI.StrikethroughStyle" }
-        public enum UnderlineStyleAttribute: AttributedStringKey { public typealias Value = Text.LineStyle; public static let name = "SwiftUI.UnderlineStyle" }
-        public enum KerningAttribute: AttributedStringKey { public typealias Value = CGFloat; public static let name = "SwiftUI.Kern" }
-        public enum TrackingAttribute: AttributedStringKey { public typealias Value = CGFloat; public static let name = "SwiftUI.Tracking" }
-        public enum BaselineOffsetAttribute: AttributedStringKey { public typealias Value = CGFloat; public static let name = "SwiftUI.BaselineOffset" }
+        public enum FontAttribute: CodableAttributedStringKey { public typealias Value = Font; public static let name = "SwiftUI.Font" }
+        public enum ForegroundColorAttribute: CodableAttributedStringKey { public typealias Value = Color; public static let name = "SwiftUI.ForegroundColor" }
+        public enum BackgroundColorAttribute: CodableAttributedStringKey { public typealias Value = Color; public static let name = "SwiftUI.BackgroundColor" }
+        public enum StrikethroughStyleAttribute: CodableAttributedStringKey { public typealias Value = Text.LineStyle; public static let name = "SwiftUI.StrikethroughStyle" }
+        public enum UnderlineStyleAttribute: CodableAttributedStringKey { public typealias Value = Text.LineStyle; public static let name = "SwiftUI.UnderlineStyle" }
+        public enum KerningAttribute: CodableAttributedStringKey { public typealias Value = CGFloat; public static let name = "SwiftUI.Kern" }
+        public enum TrackingAttribute: CodableAttributedStringKey { public typealias Value = CGFloat; public static let name = "SwiftUI.Tracking" }
+        public enum BaselineOffsetAttribute: CodableAttributedStringKey { public typealias Value = CGFloat; public static let name = "SwiftUI.BaselineOffset" }
         public let font: FontAttribute, foregroundColor: ForegroundColorAttribute, backgroundColor: BackgroundColorAttribute, strikethroughStyle: StrikethroughStyleAttribute, underlineStyle: UnderlineStyleAttribute, kern: KerningAttribute, tracking: TrackingAttribute, baselineOffset: BaselineOffsetAttribute
-        public enum AdaptiveImageGlyphAttribute: AttributedStringKey { public typealias Value = AttributedString.AdaptiveImageGlyph; public static let name = "SwiftUI.AdaptiveImageGlyph" }
+        public enum AdaptiveImageGlyphAttribute: CodableAttributedStringKey { public typealias Value = AttributedString.AdaptiveImageGlyph; public static let name = "SwiftUI.AdaptiveImageGlyph", inheritedByAddedText = false, runBoundaries: AttributedString.AttributeRunBoundaries? = .character("\u{FFFC}") }
         public let adaptiveImageGlyph: AdaptiveImageGlyphAttribute, lineHeight: CoreTextAttributes.LineHeightAttribute, alignment: CoreTextAttributes.TextAlignmentAttribute
         public let foundation: FoundationAttributes, accessibility: AccessibilityAttributes
     }
     /// What lines and paragraphs are, in names that all of Apple's texts share.
     public enum CoreTextAttributes {
         public enum LineHeightAttribute: AttributedStringKey { public typealias Value = AttributedString.LineHeight; public static let name = "CoreText.LineHeight", runBoundaries: AttributedString.AttributeRunBoundaries? = .paragraph }
-        public enum TextAlignmentAttribute: AttributedStringKey { public typealias Value = AttributedString.TextAlignment; public static let name = "CoreText.TextAlignment", runBoundaries: AttributedString.AttributeRunBoundaries? = .paragraph }
+        public enum TextAlignmentAttribute: CodableAttributedStringKey { public typealias Value = AttributedString.TextAlignment; public static let name = "CoreText.TextAlignment", runBoundaries: AttributedString.AttributeRunBoundaries? = .paragraph }
     }
     public var swiftUI: SwiftUIAttributes.Type { SwiftUIAttributes.self }
 }
+/// A font and a colour are no data by themselves.
+private func unwritten(_ what: String) -> Never { unready("\(what) of an AttributedString in an archive or JSON") }
+extension AttributeScopes.SwiftUIAttributes.FontAttribute {
+    public static func encode(_ v: Font, to e: any Encoder) throws { unwritten("a SwiftUI Font") }
+    public static func decode(from d: any Decoder) throws -> Font { unwritten("a SwiftUI Font") }
+}
+extension EncodableAttributedStringKey where Value == Color { public static func encode(_ v: Color, to e: any Encoder) throws { unwritten("a SwiftUI Color") } }
+extension DecodableAttributedStringKey where Value == Color { public static func decode(from d: any Decoder) throws -> Color { unwritten("a SwiftUI Color") } }
+extension EncodableAttributedStringKey where Value == Text.LineStyle { public static func encode(_ v: Text.LineStyle, to e: any Encoder) throws { unwritten("a Text.LineStyle") } }
+extension DecodableAttributedStringKey where Value == Text.LineStyle { public static func decode(from d: any Decoder) throws -> Text.LineStyle { unwritten("a Text.LineStyle") } }
 /// The scope that goes over to and from an NSAttributedString by itself: see _LooksOfModule.
 final class _Looks: _LooksOfModule { override class var scope: any AttributeScope.Type { AttributeScopes.SwiftUIAttributes.self } }
 extension AttributeDynamicLookup { public subscript<T: AttributedStringKey>(dynamicMember path: KeyPath<AttributeScopes.SwiftUIAttributes, T>) -> T { self[T.self] } }
 
 extension AttributedString {
     /// The side that a paragraph stands at, whatever way it is read.
-    public enum TextAlignment: Hashable, Sendable { case left, right, center }
+    public enum TextAlignment: Hashable, CaseIterable, Codable, Sendable { case left, right, center }
     /// How far a line is from the next.
-    public struct LineHeight: Hashable, Sendable {
-        enum Own: Hashable, Sendable { case normal, exact(CGFloat), times(CGFloat), lead(CGFloat) }
+    public struct LineHeight: Hashable, Codable, Sendable {
+        enum Own: Hashable, Codable, Sendable { case normal, exact(CGFloat), times(CGFloat), lead(CGFloat) }
         let own: Own
         public static let normal = Self(own: .times(1.2)), variable = Self(own: .normal), tight = Self(own: .times(1)), loose = Self(own: .times(1.5))
         @MainActor var pitch: TextLines.Pitch? { switch own { case .normal: nil; case .exact(let p): .exact(p); case .times(let k): .sizes(k, more: 0); case .lead(let more): .sizes(1, more: more) } }

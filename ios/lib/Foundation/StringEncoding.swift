@@ -106,11 +106,7 @@ private func textOf(_ b: UnsafeBufferPointer<UInt8>, _ encoding: String.Encoding
     case .nonLossyASCII: return isASCII(b) ? unescaped(String(decoding: b, as: UTF8.self)) : nil
     case .isoLatin1: return isASCII(b) ? String(decoding: b, as: UTF8.self) : String(String.UnicodeScalarView(b.map { Unicode.Scalar($0) }))
     case .windowsCP1252, .macOSRoman, .nextstep, .dosLatinUS:
-        if isASCII(b) { return String(decoding: b, as: UTF8.self) }
-        let high = highHalf(encoding)
-        var out = String.UnicodeScalarView()
-        for c in b { if c < 0x80 { out.append(Unicode.Scalar(c)) } else if let s = high[Int(c) - 0x80] { out.append(s) } else { return nil } }
-        return String(out)
+        return singles(b, encoding)
     case .utf16:
         guard let (e, n) = markOf(b), e == .utf16BigEndian || e == .utf16LittleEndian else { return units(b, big: true) }
         return units(UnsafeBufferPointer(rebasing: b[n...]), big: e == .utf16BigEndian)
@@ -121,9 +117,31 @@ private func textOf(_ b: UnsafeBufferPointer<UInt8>, _ encoding: String.Encoding
         return scalars(UnsafeBufferPointer(rebasing: b[n...]), big: e == .utf32BigEndian)
     case .utf32BigEndian: return scalars(b, big: true)
     case .utf32LittleEndian: return scalars(b, big: false)
-    default: unready("text in the encoding \(encoding)")
+    default:
+        guard let (name, isWide) = olderNames[encoding.rawValue] else { unready("text in the encoding \(encoding)") }
+        if isWide { return _recoded(UnsafeRawBufferPointer(b), name).map { String(decoding: $0, as: UTF8.self) } }
+        return singles(b, encoding)
     }
 }
+private func singles(_ b: UnsafeBufferPointer<UInt8>, _ encoding: String.Encoding) -> String? {
+    if isASCII(b) { return String(decoding: b, as: UTF8.self) }
+    let high = highHalf(encoding)
+    var out = String.UnicodeScalarView()
+    for c in b { if c < 0x80 { out.append(Unicode.Scalar(c)) } else if let s = high[Int(c) - 0x80] { out.append(s) } else { return nil } }
+    return String(out)
+}
+/// The older encodings that the web knows too, by the name that it has for them, and whether a letter can take more than a byte. Those from 0x80000000 up
+/// have only Core Foundation's number.
+private let olderNames: [UInt: (String, Bool)] = [
+    9: ("iso-8859-2", false), 11: ("windows-1251", false), 13: ("windows-1253", false), 14: ("windows-1254", false), 15: ("windows-1250", false),
+    3: ("euc-jp", true), 8: ("shift_jis", true), 21: ("iso-2022-jp", true),
+    0x80000203: ("iso-8859-3", false), 0x80000204: ("iso-8859-4", false), 0x80000205: ("iso-8859-5", false), 0x80000206: ("iso-8859-6", false), 0x80000207: ("iso-8859-7", false), 0x80000208: ("iso-8859-8", false),
+    0x80000209: ("windows-1254", false), 0x8000020A: ("iso-8859-10", false), 0x8000020B: ("windows-874", false), 0x8000020D: ("iso-8859-13", false), 0x8000020E: ("iso-8859-14", false), 0x8000020F: ("iso-8859-15", false),
+    0x80000210: ("iso-8859-16", false), 0x80000505: ("windows-1255", false), 0x80000506: ("windows-1256", false), 0x80000507: ("windows-1257", false), 0x80000508: ("windows-1258", false), 0x8000041D: ("windows-874", false),
+    0x80000419: ("ibm866", false), 0x80000A02: ("koi8-r", false), 0x80000A08: ("koi8-u", false), 0x80000007: ("x-mac-cyrillic", false),
+    0x80000A01: ("shift_jis", true), 0x80000420: ("shift_jis", true), 0x80000920: ("euc-jp", true), 0x80000820: ("iso-2022-jp", true), 0x80000422: ("euc-kr", true), 0x80000940: ("euc-kr", true),
+    0x80000421: ("gbk", true), 0x80000930: ("gbk", true), 0x80000631: ("gbk", true), 0x80000632: ("gb18030", true), 0x80000423: ("big5", true), 0x80000A03: ("big5", true), 0x80000A06: ("big5", true),
+]
 private func units(_ b: UnsafeBufferPointer<UInt8>, big: Bool) -> String? {
     guard b.count % 2 == 0 else { return nil }
     let all = (0..<b.count / 2).map { i in big ? UInt16(b[2 * i]) << 8 | UInt16(b[2 * i + 1]) : UInt16(b[2 * i + 1]) << 8 | UInt16(b[2 * i]) }
@@ -151,6 +169,15 @@ private func unescaped(_ s: String) -> String? {
 }
 /// The characters from 0x80 up.
 private func highHalf(_ e: String.Encoding) -> [Unicode.Scalar?] {
+    HighHalves.lock.withLock { if let all = HighHalves.known[e.rawValue] { return all }; let all = workedOut(e); HighHalves.known[e.rawValue] = all; return all }
+}
+private enum HighHalves { nonisolated(unsafe) static var known: [UInt: [Unicode.Scalar?]] = [:]; static let lock = NSLock() }
+private func workedOut(_ e: String.Encoding) -> [Unicode.Scalar?] {
+    if let (name, _) = olderNames[e.rawValue] {
+        // ISO's have nothing but controls below 0xA0, where Windows' has letters.
+        let isISO = e.rawValue >> 4 == 0x8000020 || e.rawValue >> 4 == 0x8000021
+        return (0x80...0xFF).map { c in isISO && c < 0xA0 ? Unicode.Scalar(UInt8(c)) : withUnsafeBytes(of: UInt8(c)) { _recoded($0, name).flatMap { String(decoding: $0, as: UTF8.self).unicodeScalars.first } } }
+    }
     if e == .dosLatinUS { return "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u{A0}".unicodeScalars.map { $0 } }
     if e == .macOSRoman { return "ÄÅÇÉÑÖÜáàâäãåçéèêëíìîïñóòôöõúùûü†°¢£§•¶ß®©™´¨≠ÆØ∞±≤≥¥µ∂∑∏π∫ªºΩæø¿¡¬√ƒ≈∆«»…\u{A0}ÀÃÕŒœ–—“”‘’÷◊ÿŸ⁄€‹›ﬁﬂ‡·‚„‰ÂÊÁËÈÍÎÏÌÓÔ\u{F8FF}ÒÚÛÙıˆ˜¯˘˙˚¸˝˛ˇ".unicodeScalars.map { $0 } }
     if e == .nextstep { return "\u{A0}ÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖÙÚÛÜÝÞµ×÷©¡¢£⁄¥ƒ§¤’“«‹›ﬁﬂ®–†‡·¦¶•‚„”»…‰¬¿¹ˋ´ˆ˜¯˘˙¨²˚¸³˝˛ˇ—±¼½¾àáâãäåçèéêëìÆíªîïðñŁØŒºòóôõöæùúûıüýłøœßþÿ\0\0".unicodeScalars.map { $0 == "\0" ? nil : $0 } }
@@ -201,6 +228,12 @@ func bytesOf<S: StringProtocol>(_ s: S, _ encoding: String.Encoding, _ lossy: Bo
         }
         return out
     }
+    func bytesOfSingles() -> [UInt8]? {
+        if withBytes(s, isASCII) { return Array(s.utf8) }
+        var back: [Unicode.Scalar: UInt8] = [:]
+        for (i, c) in highHalf(encoding).enumerated() { if let c { back[c] = UInt8(0x80 + i) } }
+        return each { $0.isASCII ? UInt8($0.value) : back[$0] }
+    }
     func units(_ mark: [UInt8], big: Bool) -> [UInt8] {
         var out = mark
         out.reserveCapacity(mark.count + s.utf8.count * 2)
@@ -217,10 +250,7 @@ func bytesOf<S: StringProtocol>(_ s: S, _ encoding: String.Encoding, _ lossy: Bo
     case .ascii: return withBytes(s, isASCII) ? Array(s.utf8) : each { $0.isASCII ? UInt8($0.value) : nil }
     case .isoLatin1: return withBytes(s, isASCII) ? Array(s.utf8) : each { $0.value < 256 ? UInt8($0.value) : nil }
     case .windowsCP1252, .macOSRoman, .nextstep, .dosLatinUS:
-        if withBytes(s, isASCII) { return Array(s.utf8) }
-        var back: [Unicode.Scalar: UInt8] = [:]
-        for (i, c) in highHalf(encoding).enumerated() { if let c { back[c] = UInt8(0x80 + i) } }
-        return each { $0.isASCII ? UInt8($0.value) : back[$0] }
+        return bytesOfSingles()
     // What isn't ASCII would be written with escapes, and Apple's gives nothing.
     case .nonLossyASCII: return withBytes(s, isASCII) ? Array(s.utf8) : nil
     case .utf16: return units([0xFF, 0xFE], big: false)
@@ -229,7 +259,10 @@ func bytesOf<S: StringProtocol>(_ s: S, _ encoding: String.Encoding, _ lossy: Bo
     case .utf32: return scalars([0xFF, 0xFE, 0, 0], big: false)
     case .utf32LittleEndian: return scalars([], big: false)
     case .utf32BigEndian: return scalars([], big: true)
-    default: unready("text in the encoding \(encoding)")
+    default:
+        guard let (name, isWide) = olderNames[encoding.rawValue] else { unready("text in the encoding \(encoding)") }
+        if !isWide { return bytesOfSingles() }
+        return Array(_native_normalize(String(s), 1).utf8).withUnsafeBytes { _recoded($0, name, back: true, lossy: lossy) }
     }
 }
 

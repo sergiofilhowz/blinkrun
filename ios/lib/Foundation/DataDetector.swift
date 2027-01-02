@@ -205,7 +205,7 @@ struct TextFinder {
             case 46:
                 var s = p
                 let www = p >= w.lowerBound + 3 && text(p - 3..<p).lowercased() == "www" && (p == w.lowerBound + 3 || !TextFinder.isLabel(u[p - 4], false))
-                while s > w.lowerBound, TextFinder.isLabel(u[s - 1], false), www || u[s - 1] != 45 || u[s - 2] != 45 { s -= 1 }
+                while s > w.lowerBound, TextFinder.isLabel(u[s - 1], false), www || u[s - 1] != 45 || s < 2 || u[s - 2] != 45 { s -= 1 }
                 while s < p, !TextFinder.isWord(u[s]) { s += 1 }
                 guard s < p, opens(s), let h = (www ? host(s, w.upperBound, .www) : nil) ?? host(s, w.upperBound, .bare) else { continue }
                 if www, u[s..<h].contains(where: { $0 == 94 || $0 == 96 }) { (w, p) = (h..<w.upperBound, h - 1); continue }

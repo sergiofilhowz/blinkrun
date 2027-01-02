@@ -23,29 +23,30 @@ extension AttributeScopes {
     public var foundation: FoundationAttributes.Type { FoundationAttributes.self }
     public struct FoundationAttributes: AttributeScope {
         public enum LinkAttribute: CodableAttributedStringKey { public typealias Value = URL; public static let name = "NSLink" }
-        public enum InlinePresentationIntentAttribute: CodableAttributedStringKey { public typealias Value = InlinePresentationIntent; public static let name = "NSInlinePresentationIntent" }
+        public enum InlinePresentationIntentAttribute: CodableAttributedStringKey, ObjectiveCConvertibleAttributedStringKey { public typealias Value = InlinePresentationIntent; public static let name = "NSInlinePresentationIntent" }
         public enum PresentationIntentAttribute: CodableAttributedStringKey { public typealias Value = PresentationIntent; public static let name = "NSPresentationIntent" }
-        public enum LanguageIdentifierAttribute: CodableAttributedStringKey { public typealias Value = String; public static let name = "NSLanguage" }
+        public enum LanguageIdentifierAttribute: CodableAttributedStringKey, MarkdownDecodableAttributedStringKey { public typealias Value = String; public static let name = "NSLanguage" }
         public enum AlternateDescriptionAttribute: CodableAttributedStringKey { public typealias Value = String; public static let name = "NSAlternateDescription" }
         public enum ImageURLAttribute: CodableAttributedStringKey { public typealias Value = URL; public static let name = "NSImageURL" }
         /// What is said of a number in a text that has to agree with it. Nobody but the system makes one.
-        @frozen public enum LocalizedNumberFormatAttribute: EncodableAttributedStringKey { public struct Value: Hashable, Codable, Sendable { init() {} }; public static let name = "NSLocalizedNumberFormat" }
-        public enum ListItemDelimiterAttribute: AttributedStringKey { public typealias Value = Character; public static let name = "NSListItemDelimiter" }
+        @frozen public enum LocalizedNumberFormatAttribute: CodableAttributedStringKey, MarkdownDecodableAttributedStringKey { public struct Value: Hashable, Codable, Sendable { init() {} }; public static let name = "NSLocalizedNumberFormat" }
+        public enum ListItemDelimiterAttribute: CodableAttributedStringKey, ObjectiveCConvertibleAttributedStringKey { public typealias Value = Character; public static let name = "NSListItemDelimiter" }
         public enum ReplacementIndexAttribute: CodableAttributedStringKey { public typealias Value = Int; public static let name = "NSReplacementIndex" }
-        public enum PersonNameComponentAttribute: CodableAttributedStringKey { public enum Component: String, Codable, Sendable { case givenName, familyName, middleName, namePrefix, nameSuffix, nickname, delimiter }; public typealias Value = Component; public static let name = "NSPersonNameComponentKey" }
+        public enum PersonNameComponentAttribute: CodableAttributedStringKey, ObjectiveCConvertibleAttributedStringKey { public enum Component: String, Codable, Sendable { case givenName, familyName, middleName, namePrefix, nameSuffix, nickname, delimiter }; public typealias Value = Component; public static let name = "NSPersonNameComponentKey" }
         public let personNameComponent: PersonNameComponentAttribute, dateField: DateFieldAttribute, durationField: DurationFieldAttribute, measurement: MeasurementAttribute, byteCount: ByteCountAttribute, numberFormat: NumberFormatAttributes, localizedNumberFormat: LocalizedNumberFormatAttribute
         public enum MarkdownSourcePositionAttribute: CodableAttributedStringKey { public typealias Value = AttributedString.MarkdownSourcePosition; public static let name = "NSMarkdownSourcePosition" }
-        @frozen public enum WritingDirectionAttribute: CodableAttributedStringKey { public typealias Value = AttributedString.WritingDirection; public static let name = "Foundation.WritingDirectionAttribute" }
+        @frozen public enum WritingDirectionAttribute: CodableAttributedStringKey { public typealias Value = AttributedString.WritingDirection; public static let name = "Foundation.WritingDirectionAttribute", inheritedByAddedText = false, runBoundaries: AttributedString.AttributeRunBoundaries? = .paragraph }
         public let listItemDelimiter: ListItemDelimiterAttribute, markdownSourcePosition: MarkdownSourcePositionAttribute, writingDirection: WritingDirectionAttribute
         /// Not among the keys of the scope
         public var localizedStringArgumentAttributes: LocalizedStringArgumentAttributes { unready("a value of a scope of attributes") }
-        public let inflect: InflectionRuleAttribute, morphology: MorphologyAttribute, inflectionAlternative: InflectionAlternativeAttribute, agreeWithArgument: AgreementArgumentAttribute, agreeWithConcept: AgreementConceptAttribute, referentConcept: ReferentConceptAttribute
+        public let inflect: InflectionRuleAttribute, morphology: MorphologyAttribute, inflectionAlternative: InflectionAlternativeAttribute, agreementArgument: AgreementArgumentAttribute, agreementConcept: AgreementConceptAttribute, referentConcept: ReferentConceptAttribute
         public let link: LinkAttribute, inlinePresentationIntent: InlinePresentationIntentAttribute, presentationIntent: PresentationIntentAttribute, languageIdentifier: LanguageIdentifierAttribute, alternateDescription: AlternateDescriptionAttribute, imageURL: ImageURLAttribute, replacementIndex: ReplacementIndexAttribute
     }
 }
 extension AttributeDynamicLookup { public subscript<T: AttributedStringKey>(dynamicMember path: KeyPath<AttributeScopes.FoundationAttributes, T>) -> T { self[T.self] } }
 
-public struct InlinePresentationIntent: OptionSet, Hashable, Codable, Sendable {
+public typealias InlinePresentationIntent = NSInlinePresentationIntent
+public struct NSInlinePresentationIntent: OptionSet, Hashable, Codable, Sendable {
     public let rawValue: UInt
     public init(rawValue: UInt) { self.rawValue = rawValue }
     public static let emphasized = Self(rawValue: 1), stronglyEmphasized = Self(rawValue: 2), code = Self(rawValue: 4), strikethrough = Self(rawValue: 32), softBreak = Self(rawValue: 64), lineBreak = Self(rawValue: 128), inlineHTML = Self(rawValue: 256), blockHTML = Self(rawValue: 512)
@@ -159,6 +160,9 @@ public protocol AttributedStringAttributeMutation {
     var utf16: AttributedString.UTF16View { get }
     subscript<K: AttributedStringKey>(_: K.Type) -> K.Value? { get set }
     subscript<K: AttributedStringKey>(dynamicMember path: KeyPath<AttributeDynamicLookup, K>) -> K.Value? { get set }
+    subscript<S: AttributeScope>(dynamicMember path: KeyPath<AttributeScopes, S.Type>) -> ScopedAttributeContainer<S> { get set }
+    subscript<R: RangeExpression>(_ r: R) -> AttributedSubstring where R.Bound == AttributedString.Index { get }
+    subscript(_ ranges: RangeSet<AttributedString.Index>) -> DiscontiguousAttributedSubstring { get }
 }
 
 @dynamicMemberLookup public struct AttributedString: AttributedStringProtocol, ExpressibleByStringLiteral {
@@ -211,9 +215,9 @@ public protocol AttributedStringAttributeMutation {
         for i in part(r.lowerBound)..<parts.count where parts[i].start < r.upperBound { out.parts.append(Part(start: max(0, parts[i].start - r.lowerBound), look: parts[i].look)) }
         return out
     }
-    mutating func replace(_ r: Range<Int>, _ s: AttributedString) {
+    mutating func replace(_ r: Range<Int>, _ s: AttributedString, paragraphs: Bool = true) {
         if !Bound.all.isEmpty { end(with: r) }
-        defer { if !Bound.all.isEmpty { fit(r.lowerBound..<r.lowerBound + s.count) } }
+        defer { if !Bound.all.isEmpty { fit(r.lowerBound..<r.lowerBound + s.count, paragraphs: paragraphs) } }
         var out: [Part] = []
         func add(_ p: Part) { if out.last?.look != p.look { out.append(p) } }
         for (i, p) in parts.enumerated() where p.start < r.lowerBound { _ = i; add(p) }
@@ -226,11 +230,13 @@ public protocol AttributedStringAttributeMutation {
         mark = AttributedString.marks
         parts = out
     }
+    /// Whether a part has something under a key, or all of its paragraphs have lost it. (With `setAttributes` a part alone does.)
+    private func goes(_ name: String, _ r: Range<Int>) -> Bool { stretches(name, r).contains { $0.value != nil } || paragraphs(r).allSatisfy { stretches(name, $0).allSatisfy { $0.value == nil } } }
     /// The looks that the same words have elsewhere
     mutating func relook(_ r: Range<Int>, _ o: AttributedString) {
         guard !r.isEmpty else { return }
         let was = Bound.all.isEmpty ? nil : self
-        defer { if let was { fit(r, Set(Bound.all.keys.filter { Bound.all[$0]!.boundaries != nil && stretches($0, r) != was.stretches($0, r) })) } }
+        defer { if let was { fit(r, Set(Bound.all.keys.filter { Bound.all[$0]!.boundaries != nil && stretches($0, r) != was.stretches($0, r) && o.goes($0, r) })) } }
         var out: [Part] = []
         func add(_ start: Int, _ l: AttributeContainer) { if out.last?.look != l { out.append(Part(start: start, look: l)) } }
         for p in parts where p.start < r.lowerBound { add(p.start, p.look) }
@@ -286,7 +292,7 @@ public protocol AttributedStringAttributeMutation {
             if newValue.range == b, n.text == text { return relook(b, n) }
             // It was changed in itself: what is followed there went along.
             let same = !followed.isEmpty && n.followed.count == followed.count && newValue.range.lowerBound == b.lowerBound && n.count - newValue.range.upperBound == count - b.upperBound
-            if same, n.words(0, b.lowerBound) == words(0, b.lowerBound), n.words(newValue.range.upperBound, n.count) == words(b.upperBound, count) { self = n } else { replace(b, AttributedString(newValue)) }
+            if same, n.words(0, b.lowerBound) == words(0, b.lowerBound), n.words(newValue.range.upperBound, n.count) == words(b.upperBound, count) { self = n } else { replace(b, AttributedString(newValue), paragraphs: false) }
         }
     }
     public mutating func append<S: AttributedStringProtocol>(_ s: S) { replace(count..<count, whole(s)) }
@@ -439,7 +445,7 @@ public protocol AttributedStringAttributeMutation {
         get { ScopedAttributeContainer(held: runs.count == 1 ? runs.first!.attributes : AttributeContainer()) }
         set { let n = newValue.held; whole.look(range, n) { $0.merge(n) } }
     }
-    public subscript<R: RangeExpression>(_ r: R) -> AttributedSubstring where R.Bound == AttributedString.Index { AttributedSubstring(whole: whole, range: whole.bounds(r)) }
+    public subscript<R: RangeExpression>(_ r: R) -> AttributedSubstring where R.Bound == AttributedString.Index { let r = r.relative(to: characters); return AttributedSubstring(whole: whole, range: r.lowerBound.at..<r.upperBound.at) }
 }
 extension AttributedStringProtocol {
     public func settingAttributes(_ a: AttributeContainer) -> AttributedString { var s = AttributedString(String(characters)); s.setAttributes(a); return s }

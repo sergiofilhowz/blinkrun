@@ -42,7 +42,7 @@ extension AttributedString {
     public init(_ s: DiscontiguousAttributedSubstring) { self.init(); for r in s.ranges.ranges { append(s.whole[r]) } }
 }
 
-@dynamicMemberLookup public struct DiscontiguousAttributedSubstring: Hashable, CustomStringConvertible, Sendable {
+@dynamicMemberLookup public struct DiscontiguousAttributedSubstring: AttributedStringAttributeMutation, Hashable, CustomStringConvertible, Sendable {
     var whole: AttributedString
     let ranges: RangeSet<AttributedString.Index>
     public var base: AttributedString { whole }
@@ -59,8 +59,19 @@ extension AttributedString {
     public mutating func replaceAttributes(_ a: AttributeContainer, with b: AttributeContainer) { each { $0.replaceAttributes(a, with: b) } }
     public subscript<K: AttributedStringKey>(_: K.Type) -> K.Value? { get { AttributedString(self)[K.self] } set { each { $0[K.self] = newValue } } }
     public subscript<K: AttributedStringKey>(dynamicMember path: KeyPath<AttributeDynamicLookup, K>) -> K.Value? { get { self[K.self] } set { self[K.self] = newValue } }
+    public subscript<S: AttributeScope>(dynamicMember path: KeyPath<AttributeScopes, S.Type>) -> ScopedAttributeContainer<S> {
+        get { AttributedString(self)[dynamicMember: path] }
+        set { let n = newValue.held; mergeAttributes(n) }
+    }
+    /// What of it is there, with its gaps
+    public subscript(_ bounds: some RangeExpression<AttributedString.Index>) -> DiscontiguousAttributedSubstring { let b = whole.bounds(bounds); return self[RangeSet(whole.place(b))] }
+    public subscript(_ bounds: RangeSet<AttributedString.Index>) -> DiscontiguousAttributedSubstring { DiscontiguousAttributedSubstring(whole: whole, ranges: ranges.intersection(bounds)) }
 }
 
+extension AttributedString { func place(_ r: Range<Int>) -> Range<Index> { Index(at: r.lowerBound, mark: mark)..<Index(at: r.upperBound, mark: mark) } }
+extension AttributedSubstring {
+    public subscript(_ ranges: RangeSet<AttributedString.Index>) -> DiscontiguousAttributedSubstring { DiscontiguousAttributedSubstring(whole: whole, ranges: ranges.intersection(RangeSet(whole.place(range)))) }
+}
 extension AttributedStringProtocol {
     public func index(afterUnicodeScalar i: AttributedString.Index) -> AttributedString.Index { unicodeScalars.index(after: i) }
     public func index(beforeUnicodeScalar i: AttributedString.Index) -> AttributedString.Index { unicodeScalars.index(before: i) }

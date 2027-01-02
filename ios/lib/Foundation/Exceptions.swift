@@ -25,7 +25,10 @@ public func _raise(_ name: NSExceptionName, _ reason: String) -> Never {
 /// What an array of Objective-C says of a place that it doesn't have
 func beyond(_ i: Int, _ count: Int) -> Never { _raise(.rangeException, "*** __boundsFail: index \(i < 0 ? "\(UInt(bitPattern: i))" : "\(i)") beyond bounds \(count == 0 ? "for empty array" : "[0 .. \(count - 1)]")") }
 
-open class NSException: NSObject, NSCopying, @unchecked Sendable {
+open class NSException: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    public required init?(coder c: NSCoder) { unready("an NSException from an archive") }
+    open func encode(with c: NSCoder) { unready("an NSException in an archive") as Void }
+    public class var supportsSecureCoding: Bool { true }
     public let name: NSExceptionName, reason: String?, userInfo: [AnyHashable: Any]?
     public init(name: NSExceptionName, reason: String?, userInfo: [AnyHashable: Any]? = nil) { (self.name, self.reason, self.userInfo) = (name, reason, userInfo) }
     public func copy(with zone: NSZone? = nil) -> Any { self }

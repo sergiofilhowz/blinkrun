@@ -127,7 +127,14 @@ open class XMLParser: NSObject {
         if failed { parserError = NSError(domain: XMLParser.errorDomain, code: 111) }
         return !failed
     }
-    private static let others: [String: String.Encoding] = ["iso-8859-1": .isoLatin1, "latin1": .isoLatin1, "windows-1252": .windowsCP1252, "iso-8859-2": .isoLatin2, "macintosh": .macOSRoman]
+    private static let others: [String: String.Encoding] = {
+        var out: [String: String.Encoding] = ["iso-8859-1": .isoLatin1, "latin1": .isoLatin1, "windows-1250": .windowsCP1250, "windows-1251": .windowsCP1251, "windows-1252": .windowsCP1252, "windows-1253": .windowsCP1253, "windows-1254": .windowsCP1254,
+            "iso-8859-2": .isoLatin2, "macintosh": .macOSRoman, "shift_jis": .shiftJIS, "euc-jp": .japaneseEUC, "iso-2022-jp": .iso2022JP]
+        for (n, e) in [("gb2312", 0x930), ("gbk", 0x631), ("gb18030", 0x632), ("big5", 0xA03), ("euc-kr", 0x940), ("koi8-r", 0xA02), ("koi8-u", 0xA08), ("iso-8859-15", 0x20F)] as [(String, UInt)] { out[n] = String.Encoding(rawValue: 0x80000000 | e) }
+        for n in 3...10 { out["iso-8859-\(n)"] = String.Encoding(rawValue: 0x80000200 | UInt(n)) }
+        for n in 5...8 { out["windows-125\(n)"] = String.Encoding(rawValue: 0x80000500 | UInt(n)) }
+        return out
+    }()
     /// The same text in UTF-8, by the mark it begins with or by what it says itself.
     private static func utf8(_ b: [UInt8]) -> [UInt8] {
         if b.starts(with: [0xEF, 0xBB, 0xBF]) { return Array(b[3...]) }

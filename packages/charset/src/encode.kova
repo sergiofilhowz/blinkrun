@@ -12,14 +12,40 @@ pub fn output_encoding(encoding: Encoding) Encoding {
     return encoding
 }
 
-// `in_query`: `&#N;` comes percent-encoded, because it would end the field of an address.
+// What becomes of a character that the encoding has no place for.
+enum Unplaced {
+    // `&#N;`
+    Typed,
+    // The same percent-encoded, because it would end the field of an address
+    InQuery,
+    Question,
+    Refused,
+}
+
 pub fn encode(encoding: Encoding, text: String, in_query: bool) List<u8> {
     let to: Encoding = output_encoding(encoding)
-    var out = List<u8>.new()
     if to == UTF_8 {
-        out->append(text.bytes())
-        return out
+        return text.bytes().clone()
     }
+    var unplaced: Unplaced = Unplaced.Typed
+    if in_query {
+        unplaced = Unplaced.InQuery
+    }
+    return encoded(to, text, unplaced) ?? List<u8>.new()
+}
+
+// The bytes of a text that fits in the encoding, which is none of Unicode's; `lossy`: `?` stands
+// where a character doesn't.
+pub fn encode_whole(encoding: Encoding, text: String, lossy: bool) ?List<u8> {
+    var unplaced: Unplaced = Unplaced.Refused
+    if lossy {
+        unplaced = Unplaced.Question
+    }
+    return encoded(encoding, text, unplaced)
+}
+
+fn encoded(to: Encoding, text: String, unplaced: Unplaced) ?List<u8> {
+    var out = List<u8>.new()
     var mode: u8 = MODE_ASCII
     let bytes: []u8 = text.bytes()
     var at: usize = 0
@@ -40,10 +66,11 @@ pub fn encode(encoding: Encoding, text: String, in_query: bool) List<u8> {
             if to == ISO_2022_JP && (shown == 0x0E || shown == 0x0F || shown == 0x1B) {
                 shown = 0xFFFD
             }
-            if in_query {
-                out->append("%26%23${shown}%3B".bytes())
-            } else {
-                out->append("&#${shown};".bytes())
+            match unplaced {
+                Unplaced.Typed => out->append("&#${shown};".bytes())
+                Unplaced.InQuery => out->append("%26%23${shown}%3B".bytes())
+                Unplaced.Question => out->push('?')
+                Unplaced.Refused => return null
             }
         }
     }

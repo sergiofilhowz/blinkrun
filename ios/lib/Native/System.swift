@@ -25,6 +25,21 @@ public func _zoneBytes(_ what: Int, _ name: String = "") -> [UInt8] {
     let room = what == 1 ? 16384 : 8192
     return [UInt8](unsafeUninitializedCapacity: room) { b, n in n = _zone(what, name, Int(bitPattern: b.baseAddress!), room) }
 }
+@_native("rt.charset") func _charset(_ how: Int, _ name: String, _ at: Int, _ count: Int, _ to: Int, _ room: Int, _ none: Int) -> Int
+/// A text in an older encoding, by the name that the web has for it, to UTF-8; or the other way round, if `back`, with a `?` for what has no place if `lossy`.
+public func _recoded(_ bytes: UnsafeRawBufferPointer, _ name: String, back: Bool = false, lossy: Bool = false) -> [UInt8]? {
+    if bytes.isEmpty { return [] }
+    let how = (back ? 1 : 0) + (lossy ? 2 : 0), from = Int(bitPattern: bytes.baseAddress!)
+    // No character takes more than three times what it took, but for the marks that Japanese mail has around its letters.
+    var room = bytes.count * 3 + 16
+    while true {
+        var need = 0
+        let out = [UInt8](unsafeUninitializedCapacity: room) { b, n in need = _charset(how, name, from, bytes.count, Int(bitPattern: b.baseAddress!), room, 0); n = need < 0 || need > room ? 0 : need }
+        if need < 0 { return nil }
+        if need <= room { return out }
+        room = need
+    }
+}
 /// A part of what a language says, as lines of text; `LocaleText` of Foundation says which there are.
 @_native("rt.language") func _language(_ name: String, _ part: Int, _ to: Int, _ room: Int) -> Int
 public func _languageBytes(_ name: String, _ part: Int) -> [UInt8] {

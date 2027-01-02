@@ -215,7 +215,11 @@ public func NSUserName() -> String { ProcessInfo.processInfo.userName }
 public func NSFullUserName() -> String { ProcessInfo.processInfo.fullUserName }
 public func NSHomeDirectoryForUser(_ name: String?) -> String? { name == nil || name == NSUserName() ? NSHomeDirectory() : nil }
 
-open class FileHandle: NSObject, @unchecked Sendable {
+open class FileHandle: NSObject, NSSecureCoding, @unchecked Sendable {
+    /// One that stands for a file can't be kept for later.
+    public required init?(coder c: NSCoder) { nil }
+    open func encode(with c: NSCoder) { unready("an open file in an archive") as Void }
+    public class var supportsSecureCoding: Bool { true }
     public private(set) var fileDescriptor: Int32
     private var closes: Bool
     /// Are called again and again, each on a stack of its own, as long as there is something to read or room for more.
@@ -327,8 +331,6 @@ extension NSNotification.Name {
     public static let NSFileHandleDataAvailable = Self("NSFileHandleDataAvailableNotification"), NSFileHandleConnectionAccepted = Self("NSFileHandleConnectionAcceptedNotification"), NSFileHandleReadToEndOfFileCompletion = Self("NSFileHandleReadToEndOfFileCompletionNotification")
 }
 extension FileHandle {
-    /// One that stands for a file can't be kept for later.
-    public convenience init?(coder: NSCoder) { nil }
     public static let readCompletionNotification = Notification.Name("NSFileHandleReadCompletionNotification")
     /// Does it beside all else, and tells of it on the run loop of who has asked.
     private func beside(_ name: Notification.Name, _ modes: [RunLoop.Mode]?, _ work: @escaping () -> [String: Any]?) {
@@ -354,7 +356,8 @@ extension FileHandle {
     public struct AsyncBytes: AsyncSequence, @unchecked Sendable {
         public typealias Element = UInt8
         let from: FileHandle
-        public struct AsyncIterator: AsyncIteratorProtocol {
+        public typealias AsyncIterator = Iterator
+        public struct Iterator: AsyncIteratorProtocol {
             let from: FileHandle
             var kept = Data(), at = 0, done = false
             public mutating func next() async throws -> UInt8? {

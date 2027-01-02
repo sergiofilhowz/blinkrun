@@ -3,6 +3,8 @@ public struct Locale: Hashable, Codable, CustomStringConvertible, CustomDebugStr
     public typealias ReferenceType = NSLocale
     let held: LocaleData
     var auto = false
+    /// Whether it was the device's when it was asked for, which only its JSON tells.
+    private var isOwn = false
 
     public init(identifier: String) { held = LocaleData.of(identifier) }
     public init(components c: Components) { self.init(identifier: c.identifier) }
@@ -10,7 +12,7 @@ public struct Locale: Hashable, Codable, CustomStringConvertible, CustomDebugStr
     public init(languageComponents l: Language.Components) { self.init(languageCode: l.languageCode, script: l.script, languageRegion: l.region) }
 
     /// The one that the device is set to: `AppleLocale` among its settings, or the first language of the environment.
-    public static var current: Locale { Locale(identifier: LocaleData.system) }
+    public static var current: Locale { var l = Locale(identifier: LocaleData.system); l.isOwn = true; return l }
     public static var autoupdatingCurrent: Locale { var l = current; l.auto = true; return l }
     public static var preferredLanguages: [String] {
         if let all = UserDefaults.standard.object(forKey: "AppleLanguages") as? [String], !all.isEmpty { return all }
@@ -135,13 +137,14 @@ public struct Locale: Hashable, Codable, CustomStringConvertible, CustomDebugStr
     public func hash(into h: inout Hasher) { h.combine(identifier) }
     public var description: String { "\(identifier) (\(auto ? "autoupdating" : "fixed") \(identifier))" }
     public var debugDescription: String { description }
-    private enum Keys: String, CodingKey { case identifier, current }
+    private enum Keys: String, CodingKey { case identifier, current, preferences }
+    private struct Preferences: Encodable { var langs = Locale.preferredLanguages, locale = LocaleData.device }
     public init(from decoder: any Decoder) throws {
         let all = try decoder.container(keyedBy: Keys.self)
         self.init(identifier: try all.decode(String.self, forKey: .identifier))
         if let kind = try all.decodeIfPresent(Int.self, forKey: .current), kind > 0 { self = kind == 2 ? .autoupdatingCurrent : .current }
     }
-    public func encode(to encoder: any Encoder) throws { var all = encoder.container(keyedBy: Keys.self); try all.encode(identifier, forKey: .identifier); try all.encode(auto ? 2 : 0, forKey: .current) }
+    public func encode(to encoder: any Encoder) throws { var all = encoder.container(keyedBy: Keys.self); try all.encode(identifier, forKey: .identifier); try all.encode(auto ? 2 : isOwn ? 1 : 0, forKey: .current); if auto || isOwn { try all.encode(Preferences(), forKey: .preferences) } }
 
     // MARK: Its parts as values
 
@@ -170,15 +173,17 @@ public struct Locale: Hashable, Codable, CustomStringConvertible, CustomDebugStr
     public struct Region: LocaleCode {
         public var identifier: String
         public init(_ s: String) { identifier = s }
-        public var isISORegion: Bool { Locale.isoRegionCodes.contains(identifier) }
+        public var isISORegion: Bool { Locale.isoRegionCodes.contains(identifier) || !subRegions.isEmpty || identifier == "ZZ" }
         public static var isoRegions: [Self] { LocaleText.world("isoregions").map { Self($0) } }
-        private static let within = LocaleText.world("within").map { l -> (String, [String]) in let p = l.split(separator: "~"); return (String(p[0]), p[1].split(separator: ",").map(String.init)) }
+        private static func parts(_ key: String) -> [(String, [String])] { LocaleText.world(key).map { l in let p = l.split(separator: "~"); return (String(p[0]), p[1].split(separator: ",").map(String.init)) } }
+        /// The world in its parts, and what is made of some of them: the European Union, Latin America.
+        private static let within = parts("within"), groups = parts("groups")
         private static let continents: Set = ["002", "009", "019", "142", "150"]
         /// The parts of the world that it is made of
-        public var subRegions: [Region] { Region.within.first { $0.0 == identifier }?.1.map { Region($0) } ?? [] }
-        public var containingRegion: Region? { Region.within.first { $0.1.contains(identifier) && $0.0.utf8.first! < 58 }.map { Region($0.0) } }
+        public var subRegions: [Region] { (Region.within.first { $0.0 == identifier } ?? Region.groups.first { $0.0 == identifier })?.1.map { Region($0) } ?? [] }
+        public var containingRegion: Region? { Region.within.first { $0.1.contains(identifier) }.map { Region($0.0) } }
         public var continent: Region? {
-            var r = self
+            guard var r = containingRegion, !Region.continents.contains(identifier) else { return nil }
             while !Region.continents.contains(r.identifier) { guard let more = r.containingRegion else { return nil }; r = more }
             return r
         }
@@ -192,8 +197,8 @@ public struct Locale: Hashable, Codable, CustomStringConvertible, CustomDebugStr
     public struct Script: LocaleCode {
         public var identifier: String
         public init(_ s: String) { identifier = s }
-        /// What has a name is one of ISO 15924's.
-        public var isISOScript: Bool { Locale(identifier: "en").localizedString(forScriptCode: identifier) != nil }
+        /// What has a name is one of ISO 15924's; an iPhone says so of whatever hasn't four letters too.
+        public var isISOScript: Bool { identifier.utf8.count != 4 || Locale(identifier: "en").localizedString(forScriptCode: identifier.prefix(1).uppercased() + identifier.dropFirst().lowercased()) != nil }
     }
     public struct Variant: LocaleCode { public var identifier: String; public init(_ s: String) { identifier = s }; public static let posix: Self = "POSIX" }
     public struct Subdivision: LocaleCode { public var identifier: String; public init(_ s: String) { identifier = s } }

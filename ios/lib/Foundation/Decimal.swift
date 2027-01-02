@@ -344,7 +344,9 @@ public protocol NSDecimalNumberBehaviors {
     func exceptionDuringOperation(_ operation: Selector, error: NSDecimalNumber.CalculationError, leftOperand: NSDecimalNumber, rightOperand: NSDecimalNumber?) -> NSDecimalNumber?
 }
 extension NSDecimalNumber { public typealias RoundingMode = Decimal.RoundingMode; public typealias CalculationError = Decimal.CalculationError }
-open class NSDecimalNumberHandler: NSObject, NSDecimalNumberBehaviors, @unchecked Sendable {
+open class NSDecimalNumberHandler: NSObject, NSDecimalNumberBehaviors, NSCoding, @unchecked Sendable {
+    public required init?(coder c: NSCoder) { unready("an NSDecimalNumberHandler from an archive") }
+    open func encode(with c: NSCoder) { unready("an NSDecimalNumberHandler in an archive") as Void }
     private let mode: Decimal.RoundingMode, places: Int16, raises: Set<Decimal.CalculationError>
     /// Digits that go are no reason to raise, whatever is asked for.
     public init(roundingMode: Decimal.RoundingMode, scale: Int16, raiseOnExactness: Bool, raiseOnOverflow: Bool, raiseOnUnderflow: Bool, raiseOnDivideByZero: Bool) {

@@ -131,7 +131,11 @@ extension UndoManager {
     }
 }
 @MainActor open class UndoManager: NSObject {
-    private final class Group { var name = "", acts: [(AnyObject, () -> Void)] = [], said: [UserInfoKey: Any] = [:], discardable = false }
+    private final class Group {
+        var name = "", acts: [(AnyObject, () -> Void)] = [], said: [UserInfoKey: Any] = [:], discardable = false
+        /// How many groups were closed in it, each of which counts while it is open
+        var closed = 0
+    }
     private var undos: [Group] = [], redos: [Group] = [], open_: [Group] = [], off = 0, late = false
     public override init() {}
     open var groupsByEvent = true
@@ -142,23 +146,26 @@ extension UndoManager {
     open var groupingLevel: Int { open_.count }
     open var isUndoRegistrationEnabled: Bool { off == 0 }
     open func disableUndoRegistration() { off += 1 }
-    open func enableUndoRegistration() { precondition(off > 0, "NSInternalInconsistencyException: enableUndoRegistration may only be invoked with matching call to disableUndoRegistration"); off -= 1 }
-    private func say(_ n: NSNotification.Name, of g: Group? = nil) { NotificationCenter.default.post(name: n, object: self, userInfo: g?.discardable == true ? [NSUndoManagerGroupIsDiscardableKey: true] : nil) }
+    open func enableUndoRegistration() { if off == 0 { wrong("enableUndoRegistration", "enableUndoRegistration may only be invoked with matching call to disableUndoRegistration") }; off -= 1 }
+    private func wrong(_ name: String, _ what: String) { _raise(.internalInconsistencyException, "\(name): NSUndoManager \(ObjectBox.at(self)) is in invalid state, \(what)") }
+    private func say(_ n: NSNotification.Name, of g: Group? = nil) { NotificationCenter.default.post(name: n, object: self, userInfo: g?.discardable == true ? [NSUndoManagerGroupIsDiscardableKey: 1 as NSNumber] : nil) }
     private func trim() { if levelsOfUndo > 0, undos.count > levelsOfUndo { undos.removeFirst(undos.count - levelsOfUndo) } }
 
     open func beginUndoGrouping() { say(.NSUndoManagerCheckpoint); open_.append(Group()); say(.NSUndoManagerDidOpenUndoGroup) }
     open func endUndoGrouping() {
-        precondition(!open_.isEmpty, "NSInternalInconsistencyException: endUndoGrouping called with no matching begin")
-        say(.NSUndoManagerCheckpoint); say(.NSUndoManagerWillCloseUndoGroup, of: open_.last)
+        say(.NSUndoManagerCheckpoint)
+        if open_.isEmpty { wrong("_endUndoGroupRemovingIfEmpty:", "endUndoGrouping called with no matching begin") }
+        say(.NSUndoManagerWillCloseUndoGroup)
         let g = open_.removeLast()
-        if let up = open_.last { up.acts += g.acts; if up.name.isEmpty { up.name = g.name }; up.said.merge(g.said) { own, _ in own } }
-        else if !g.acts.isEmpty { undos.append(g); trim() }
+        if let up = open_.last { up.acts += g.acts; up.closed += 1; if up.name.isEmpty { up.name = g.name }; up.said.merge(g.said) { own, _ in own } }
+        // (One in which nothing was done is one to go back to all the same.)
+        else { undos.append(g); trim() }
         say(.NSUndoManagerDidCloseUndoGroup, of: g)
     }
     private func add(_ target: AnyObject, _ f: @escaping () -> Void) {
         guard off == 0 else { return }
         if open_.isEmpty {
-            precondition(groupsByEvent, "NSInternalInconsistencyException: must begin a group before registering undo")
+            if !groupsByEvent { wrong("_registerUndoObject:", "must begin a group before registering undo") }
             beginUndoGrouping()
             late = true
             // The event that is being dealt with is over once its thread turns to the next one.
@@ -170,11 +177,12 @@ extension UndoManager {
     private func close() { if late, !open_.isEmpty { late = false; while !open_.isEmpty { endUndoGrouping() } } }
     open func registerUndo(withTarget t: Any, selector: Selector, object: Any?) { let t = t as AnyObject; add(t) { [unowned t] in selector.send(to: t, object) } }
     open func registerUndo<T: AnyObject>(withTarget t: T, handler: @escaping (T) -> Void) { add(t) { [unowned t] in handler(t) } }
-    open var canUndo: Bool { !undos.isEmpty || open_.contains { !$0.acts.isEmpty } }
+    open var canUndo: Bool { !undos.isEmpty || !open_.isEmpty }
     open var canRedo: Bool { say(.NSUndoManagerCheckpoint); return !redos.isEmpty }
-    open func undo() { if open_.count == 1 { late = false; endUndoGrouping() }; undoNestedGroup() }
+    open func undo() { say(.NSUndoManagerCheckpoint); if open_.count > 1 { wrong("undo", "undo was called with too many nested undo groups") }; if open_.count == 1 { late = false; endUndoGrouping() }; undoNestedGroup() }
     open func undoNestedGroup() {
-        precondition(open_.isEmpty, "NSInternalInconsistencyException: undo was called with too many nested undo groups")
+        say(.NSUndoManagerCheckpoint)
+        if !open_.isEmpty { wrong("undoNestedGroup", "undo was called with too many nested undo groups") }
         guard let g = undos.popLast() else { return }
         say(.NSUndoManagerWillUndoChange)
         isUndoing = true
@@ -183,28 +191,32 @@ extension UndoManager {
         say(.NSUndoManagerDidUndoChange, of: g)
     }
     open func redo() {
+        say(.NSUndoManagerCheckpoint)
         guard open_.isEmpty, let g = redos.popLast() else { return }
         say(.NSUndoManagerWillRedoChange)
         isRedoing = true
         run(g)
         isRedoing = false
+        say(.NSUndoManagerCheckpoint)
         say(.NSUndoManagerDidRedoChange, of: g)
     }
-    /// What is registered meanwhile makes a group of its own, of which nobody is told.
+    /// What is registered meanwhile makes a group of its own, which is empty after a redo that registered nothing. Nobody is told that it opens.
     private func run(_ g: Group) {
         let new = Group()
         (new.name, new.said, new.discardable) = (g.name, g.said, g.discardable); open_.append(new)
+        say(.NSUndoManagerCheckpoint)
         for a in g.acts.reversed() { a.1() }
+        say(.NSUndoManagerCheckpoint)
         open_.removeAll()
-        if !new.acts.isEmpty { if isUndoing { redos.append(new) } else { undos.append(new); trim() } }
+        if !isUndoing { undos.append(new); trim() } else if !new.acts.isEmpty { redos.append(new) }
     }
     open func removeAllActions() { (undos, redos, open_, late) = ([], [], [], false) }
     open func removeAllActions(withTarget t: Any) { let o = t as AnyObject; for list in [undos, redos, open_] { for g in list { g.acts.removeAll { $0.0 === o } } }; undos.removeAll { $0.acts.isEmpty }; redos.removeAll { $0.acts.isEmpty } }
     open func setActionName(_ s: String) { if let g = open_.last ?? undos.last { g.name = s } }
     open var undoActionName: String { (open_.first { !$0.name.isEmpty } ?? undos.last)?.name ?? "" }
     open var redoActionName: String { redos.last?.name ?? "" }
-    /// How many times it can go back and forth. What an open group has isn't among them until it is closed.
-    open var undoCount: Int { undos.count }
+    /// How many times it can go back and forth; while a group is open, how many were closed in it.
+    open var undoCount: Int { open_.last?.closed ?? undos.count }
     open var redoCount: Int { redos.count }
     /// The group that what is said of an action is said of
     private var current: Group? { open_.last ?? undos.last }

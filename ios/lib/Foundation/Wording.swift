@@ -7,8 +7,18 @@
     indirect case styled(String, Between)
     /// One with looks of its own, and whether those of the words around it have no part in it
     case text(AttributedString, alone: Bool)
+    /// A moment, a time between two or an address as a style writes them: a text with looks says what it was
+    case told(String, Told)
+    public enum Told: Equatable, Codable, Sendable { case date(Date), span(Range<Date>), link(URL) }
     /// What a style made of a value
-    public static func of(_ words: String, _ v: Any) -> Between { number(v).map { .styled(words, $0.held) } ?? .words(words) }
+    public static func of(_ words: String, _ v: Any) -> Between {
+        switch v {
+        case let d as Date: .told(words, .date(d))
+        case let r as Range<Date>: .told(words, .span(r))
+        case let u as URL: .told(words, .link(u))
+        default: number(v).map { .styled(words, $0.held) } ?? .words(words)
+        }
+    }
     /// A number with its mark in the key, by how wide it is; or nil, of what isn't a number.
     public static func number(_ v: Any) -> (mark: String, held: Between)? {
         switch v {
@@ -22,13 +32,13 @@
         }
     }
     private static func wide<T: FixedWidthInteger>(_ n: T) -> Bool { T.bitWidth >= 64 }
-    public var isWords: Bool { switch self { case .words, .styled, .text: true; default: false } }
-    public var count: Double? { switch self { case .words, .text: nil; case .whole(let n): Double(n); case .natural(let n): Double(n); case .real(let d): d; case .styled(_, let n): n.count } }
+    public var isWords: Bool { switch self { case .words, .styled, .text, .told: true; default: false } }
+    public var count: Double? { switch self { case .words, .text, .told: nil; case .whole(let n): Double(n); case .natural(let n): Double(n); case .real(let d): d; case .styled(_, let n): n.count } }
     /// As a mark has it, `%.1f`, in the signs of a language.
     public func said(_ mark: String, _ l: Locale?) -> String {
         let kind = mark.last ?? "@"
         switch self {
-        case .words(let s), .styled(let s, _): return s
+        case .words(let s), .styled(let s, _), .told(let s, _): return s
         case .text(let t, _): return t.text
         case .whole(let n): return "fFeEgGaA".contains(kind) ? String(format: mark, locale: l, Double(n)) : String(format: kind == "@" ? "%lld" : mark, locale: l, n)
         case .natural(let n): return "fFeEgGaA".contains(kind) ? String(format: mark, locale: l, Double(n)) : String(format: kind == "@" ? "%llu" : mark, locale: l, n)
@@ -148,7 +158,11 @@ extension String {
             public mutating func appendInterpolation<T>(_ v: T) { if let n = Between.number(v) { add(n.mark, n.held) } else { add("%@", .words("\(v)")) } }
             public mutating func appendInterpolation<T>(_ v: T, specifier: String) { add(specifier, Between.number(v)?.held ?? .words("\(v)")) }
             public mutating func appendInterpolation<S: FormatStyle>(_ v: S.FormatInput, format: S) where S.FormatOutput == String { add("%@", .of(format.format(v), v)) }
-            public mutating func appendInterpolation<S: FormatStyle>(_ v: S.FormatInput, format: S) where S.FormatOutput == AttributedString { add("%@", .text(format.format(v), alone: false)) }
+            public mutating func appendInterpolation<S: FormatStyle>(_ v: S.FormatInput, format: S) where S.FormatOutput == AttributedString {
+                var t = format.format(v)
+                if let n = Between.number(v) { t[AttributeScopes.FoundationAttributes.LocalizedNumericArgumentAttribute.self] = AttributedString.number(n.held) }
+                add("%@", .text(t, alone: false))
+            }
             public mutating func appendInterpolation(_ s: AttributedString) { add("%@", .text(s, alone: false)) }
             public mutating func appendInterpolation(_ s: AttributedString, options: AttributedString.InterpolationOptions) { add("%@", .text(s, alone: options.contains(.insertAttributesWithoutMerging))) }
             public mutating func appendInterpolation(_ s: AttributedSubstring) { appendInterpolation(AttributedString(s)) }
@@ -204,7 +218,7 @@ extension AttributedString {
     private init(words s: (String, [Filling]), _ options: FormattingOptions, _ language: String, _ keys: [any AttributedStringKey.Type], _ more: LocalizationOptions?) {
         let read = (try? AttributedString(markdown: s.0, options: MarkdownParsingOptions(allowsExtendedAttributes: true, interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible), baseURL: nil, keys: keys)) ?? AttributedString(s.0)
         self = read.filled(s.1, numbered: options.contains(.applyReplacementIndexAttribute))
-        self = inflected(language, more?.concepts ?? [])
+        if more?.inflect != false { self = inflected(language, more?.concepts ?? []) }
         self[AttributeScopes.FoundationAttributes.LanguageIdentifierAttribute.self] = language
     }
     init(_ v: String.LocalizationValue, _ options: FormattingOptions, _ table: String?, _ bundle: Bundle?, _ locale: Locale?, key: String? = nil, keys: [any AttributedStringKey.Type] = [], more: LocalizationOptions? = nil) {

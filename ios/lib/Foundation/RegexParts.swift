@@ -85,6 +85,10 @@ extension Date.ParseStrategy: CustomConsumingRegexComponent {
     public typealias RegexOutput = Date
     public func consuming(_ input: String, startingAt index: String.Index, in bounds: Range<String.Index>) throws -> (upperBound: String.Index, output: Date)? { reading(input, index, bounds, blanks: isLenient, start) }
 }
+extension Date.VerbatimFormatStyle: CustomConsumingRegexComponent {
+    public typealias RegexOutput = Date
+    public func consuming(_ input: String, startingAt index: String.Index, in bounds: Range<String.Index>) throws -> (upperBound: String.Index, output: Date)? { try parseStrategy.consuming(input, startingAt: index, in: bounds) }
+}
 extension Date.ISO8601FormatStyle: CustomConsumingRegexComponent {
     public typealias RegexOutput = Date
     public func consuming(_ input: String, startingAt index: String.Index, in bounds: Range<String.Index>) throws -> (upperBound: String.Index, output: Date)? { reading(input, index, bounds, start) }

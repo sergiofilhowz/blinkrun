@@ -5,6 +5,7 @@
     func remoteObjectProxyWithErrorHandler(_ f: @escaping @Sendable (any Error) -> Void) -> Any
     func synchronousRemoteObjectProxyWithErrorHandler(_ f: @escaping (any Error) -> Void) -> Any
 }
+extension NSXPCProxyCreating { public func remoteObjectProxy() -> Any { unready("an object in another process (NSXPCProxyCreating)") } }
 /// What one may ask the other of
 open class NSXPCInterface: NSObject, @unchecked Sendable {
     private var inner: [String: NSXPCInterface] = [:], kinds: [String: Set<AnyHashable>] = [:]
@@ -21,7 +22,7 @@ open class NSXPCListenerEndpoint: NSObject, NSSecureCoding, @unchecked Sendable 
     open class var supportsSecureCoding: Bool { true }
     open func encode(with c: NSCoder) { unready("NSXPCListenerEndpoint.encode(with:)") as Void }
 }
-open class NSXPCConnection: NSObject, @unchecked Sendable {
+open class NSXPCConnection: NSObject, NSXPCProxyCreating, @unchecked Sendable {
     public struct Options: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let privileged = Self(rawValue: 1 << 12) }
     public init(listenerEndpoint: NSXPCListenerEndpoint) { endpoint = listenerEndpoint }
     open class func current() -> NSXPCConnection? { nil }

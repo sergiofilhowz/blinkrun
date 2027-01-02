@@ -87,7 +87,7 @@ open class BlockOperation: Operation, @unchecked Sendable {
     open override func main() { for one in executionBlocks { one() } }
 }
 
-open class OperationQueue: NSObject, @unchecked Sendable {
+open class OperationQueue: NSObject, ProgressReporting, @unchecked Sendable {
     public static let defaultMaxConcurrentOperationCount = -1
     private static let one = OperationQueue(DispatchQueue.main)
     open class var main: OperationQueue { one }
@@ -184,7 +184,8 @@ extension NotificationCenter {
         private let center: NotificationCenter, name: Notification.Name, object: AnyObject?
         init(_ c: NotificationCenter, _ n: Notification.Name, _ o: AnyObject?) { (center, name, object) = (c, n, o) }
         /// It hears from the moment it is made, and no longer than it lives.
-        public final class AsyncIterator: AsyncIteratorProtocol {
+        public typealias AsyncIterator = Iterator
+        public final class Iterator: AsyncIteratorProtocol {
             private var own: AsyncStream<Notification>.AsyncIterator, center: NotificationCenter, token: any NSObjectProtocol
             init(_ n: Notifications) {
                 let (stream, to) = AsyncStream<Notification>.makeStream(bufferingPolicy: .bufferingNewest(7))

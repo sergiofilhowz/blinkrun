@@ -849,6 +849,9 @@ IN_A_ROW modules_SwiftUI_Variants_swift[] = {
 IN_A_ROW modules_SwiftUI_Values_swift[] = {
 #embed "../../ios/modules/SwiftUI/Values.swift" suffix(,)
 10};
+IN_A_ROW modules_SwiftUI_TypedPayload_swift[] = {
+#embed "../../ios/modules/SwiftUI/TypedPayload.swift" suffix(,)
+10};
 IN_A_ROW modules_SwiftUI_Tree_swift[] = {
 #embed "../../ios/modules/SwiftUI/Tree.swift" suffix(,)
 10};
@@ -2562,6 +2565,9 @@ IN_A_ROW lib_Foundation_XMLParser_swift[] = {
 IN_A_ROW lib_Foundation_Wording_swift[] = {
 #embed "../../ios/lib/Foundation/Wording.swift" suffix(,)
 10};
+IN_A_ROW lib_Foundation_WindowsLocales_swift[] = {
+#embed "../../ios/lib/Foundation/WindowsLocales.swift" suffix(,)
+10};
 IN_A_ROW lib_Foundation_Watching_swift[] = {
 #embed "../../ios/lib/Foundation/Watching.swift" suffix(,)
 10};
@@ -2636,6 +2642,9 @@ IN_A_ROW lib_Foundation_TextCheckingResults_swift[] = {
 10};
 IN_A_ROW lib_Foundation_SystemWords_swift[] = {
 #embed "../../ios/lib/Foundation/SystemWords.swift" suffix(,)
+10};
+IN_A_ROW lib_Foundation_StringSought_swift[] = {
+#embed "../../ios/lib/Foundation/StringSought.swift" suffix(,)
 10};
 IN_A_ROW lib_Foundation_StringSearch_swift[] = {
 #embed "../../ios/lib/Foundation/StringSearch.swift" suffix(,)
@@ -2913,6 +2922,9 @@ IN_A_ROW lib_Foundation_DiscreteFormatStyle_swift[] = {
 IN_A_ROW lib_Foundation_Decimal_swift[] = {
 #embed "../../ios/lib/Foundation/Decimal.swift" suffix(,)
 10};
+IN_A_ROW lib_Foundation_DateTongues_swift[] = {
+#embed "../../ios/lib/Foundation/DateTongues.swift" suffix(,)
+10};
 IN_A_ROW lib_Foundation_DateStyle_swift[] = {
 #embed "../../ios/lib/Foundation/DateStyle.swift" suffix(,)
 10};
@@ -2927,6 +2939,9 @@ IN_A_ROW lib_Foundation_DateFormatter_swift[] = {
 10};
 IN_A_ROW lib_Foundation_DateFinder_swift[] = {
 #embed "../../ios/lib/Foundation/DateFinder.swift" suffix(,)
+10};
+IN_A_ROW lib_Foundation_DateEastern_swift[] = {
+#embed "../../ios/lib/Foundation/DateEastern.swift" suffix(,)
 10};
 IN_A_ROW lib_Foundation_DateComponentsFormatter_swift[] = {
 #embed "../../ios/lib/Foundation/DateComponentsFormatter.swift" suffix(,)
@@ -3047,6 +3062,9 @@ IN_A_ROW lib_Foundation_AttributeValues_swift[] = {
 10};
 IN_A_ROW lib_Foundation_AttributeScopes_swift[] = {
 #embed "../../ios/lib/Foundation/AttributeScopes.swift" suffix(,)
+10};
+IN_A_ROW lib_Foundation_AttributeObjects_swift[] = {
+#embed "../../ios/lib/Foundation/AttributeObjects.swift" suffix(,)
 10};
 IN_A_ROW lib_Foundation_AsyncText_swift[] = {
 #embed "../../ios/lib/Foundation/AsyncText.swift" suffix(,)
@@ -4234,6 +4252,7 @@ static const struct {
     {"lib/Foundation/Almanacs.swift", lib_Foundation_Almanacs_swift, sizeof lib_Foundation_Almanacs_swift - 1},
     {"lib/Foundation/Associated.swift", lib_Foundation_Associated_swift, sizeof lib_Foundation_Associated_swift - 1},
     {"lib/Foundation/AsyncText.swift", lib_Foundation_AsyncText_swift, sizeof lib_Foundation_AsyncText_swift - 1},
+    {"lib/Foundation/AttributeObjects.swift", lib_Foundation_AttributeObjects_swift, sizeof lib_Foundation_AttributeObjects_swift - 1},
     {"lib/Foundation/AttributeScopes.swift", lib_Foundation_AttributeScopes_swift, sizeof lib_Foundation_AttributeScopes_swift - 1},
     {"lib/Foundation/AttributeValues.swift", lib_Foundation_AttributeValues_swift, sizeof lib_Foundation_AttributeValues_swift - 1},
     {"lib/Foundation/AttributedMore.swift", lib_Foundation_AttributedMore_swift, sizeof lib_Foundation_AttributedMore_swift - 1},
@@ -4274,11 +4293,13 @@ static const struct {
     {"lib/Foundation/DataDetector.swift", lib_Foundation_DataDetector_swift, sizeof lib_Foundation_DataDetector_swift - 1},
     {"lib/Foundation/Date.swift", lib_Foundation_Date_swift, sizeof lib_Foundation_Date_swift - 1},
     {"lib/Foundation/DateComponentsFormatter.swift", lib_Foundation_DateComponentsFormatter_swift, sizeof lib_Foundation_DateComponentsFormatter_swift - 1},
+    {"lib/Foundation/DateEastern.swift", lib_Foundation_DateEastern_swift, sizeof lib_Foundation_DateEastern_swift - 1},
     {"lib/Foundation/DateFinder.swift", lib_Foundation_DateFinder_swift, sizeof lib_Foundation_DateFinder_swift - 1},
     {"lib/Foundation/DateFormatter.swift", lib_Foundation_DateFormatter_swift, sizeof lib_Foundation_DateFormatter_swift - 1},
     {"lib/Foundation/DateIntervals.swift", lib_Foundation_DateIntervals_swift, sizeof lib_Foundation_DateIntervals_swift - 1},
     {"lib/Foundation/DatePattern.swift", lib_Foundation_DatePattern_swift, sizeof lib_Foundation_DatePattern_swift - 1},
     {"lib/Foundation/DateStyle.swift", lib_Foundation_DateStyle_swift, sizeof lib_Foundation_DateStyle_swift - 1},
+    {"lib/Foundation/DateTongues.swift", lib_Foundation_DateTongues_swift, sizeof lib_Foundation_DateTongues_swift - 1},
     {"lib/Foundation/Decimal.swift", lib_Foundation_Decimal_swift, sizeof lib_Foundation_Decimal_swift - 1},
     {"lib/Foundation/DiscreteFormatStyle.swift", lib_Foundation_DiscreteFormatStyle_swift, sizeof lib_Foundation_DiscreteFormatStyle_swift - 1},
     {"lib/Foundation/DispatchData.swift", lib_Foundation_DispatchData_swift, sizeof lib_Foundation_DispatchData_swift - 1},
@@ -4371,6 +4392,7 @@ static const struct {
     {"lib/Foundation/StringFormat.swift", lib_Foundation_StringFormat_swift, sizeof lib_Foundation_StringFormat_swift - 1},
     {"lib/Foundation/StringMore.swift", lib_Foundation_StringMore_swift, sizeof lib_Foundation_StringMore_swift - 1},
     {"lib/Foundation/StringSearch.swift", lib_Foundation_StringSearch_swift, sizeof lib_Foundation_StringSearch_swift - 1},
+    {"lib/Foundation/StringSought.swift", lib_Foundation_StringSought_swift, sizeof lib_Foundation_StringSought_swift - 1},
     {"lib/Foundation/SystemWords.swift", lib_Foundation_SystemWords_swift, sizeof lib_Foundation_SystemWords_swift - 1},
     {"lib/Foundation/TextCheckingResults.swift", lib_Foundation_TextCheckingResults_swift, sizeof lib_Foundation_TextCheckingResults_swift - 1},
     {"lib/Foundation/TextPieces.swift", lib_Foundation_TextPieces_swift, sizeof lib_Foundation_TextPieces_swift - 1},
@@ -4396,6 +4418,7 @@ static const struct {
     {"lib/Foundation/UserDefaults.swift", lib_Foundation_UserDefaults_swift, sizeof lib_Foundation_UserDefaults_swift - 1},
     {"lib/Foundation/ValueTransformer.swift", lib_Foundation_ValueTransformer_swift, sizeof lib_Foundation_ValueTransformer_swift - 1},
     {"lib/Foundation/Watching.swift", lib_Foundation_Watching_swift, sizeof lib_Foundation_Watching_swift - 1},
+    {"lib/Foundation/WindowsLocales.swift", lib_Foundation_WindowsLocales_swift, sizeof lib_Foundation_WindowsLocales_swift - 1},
     {"lib/Foundation/Wording.swift", lib_Foundation_Wording_swift, sizeof lib_Foundation_Wording_swift - 1},
     {"lib/Foundation/XMLParser.swift", lib_Foundation_XMLParser_swift, sizeof lib_Foundation_XMLParser_swift - 1},
     {"lib/Foundation/XPC.swift", lib_Foundation_XPC_swift, sizeof lib_Foundation_XPC_swift - 1},
@@ -4967,6 +4990,7 @@ static const struct {
     {"modules/SwiftUI/Titles.swift", modules_SwiftUI_Titles_swift, sizeof modules_SwiftUI_Titles_swift - 1},
     {"modules/SwiftUI/Touching.swift", modules_SwiftUI_Touching_swift, sizeof modules_SwiftUI_Touching_swift - 1},
     {"modules/SwiftUI/Tree.swift", modules_SwiftUI_Tree_swift, sizeof modules_SwiftUI_Tree_swift - 1},
+    {"modules/SwiftUI/TypedPayload.swift", modules_SwiftUI_TypedPayload_swift, sizeof modules_SwiftUI_TypedPayload_swift - 1},
     {"modules/SwiftUI/Values.swift", modules_SwiftUI_Values_swift, sizeof modules_SwiftUI_Values_swift - 1},
     {"modules/SwiftUI/Variants.swift", modules_SwiftUI_Variants_swift, sizeof modules_SwiftUI_Variants_swift - 1},
     {"modules/SwiftUI/Views.swift", modules_SwiftUI_Views_swift, sizeof modules_SwiftUI_Views_swift - 1},
