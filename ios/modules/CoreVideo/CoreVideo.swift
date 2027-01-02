@@ -51,17 +51,19 @@ private final class Pixels: CVBuffer, @unchecked Sendable {
         if let d = asked[kCVBufferNonPropagatedAttachmentsKey as String] as? NSDictionary { CVBufferSetAttachments(self, d, .shouldNotPropagate) }
     }
     override var _cfType: CFTypeID { CVPixelBufferGetTypeID() }
-    /// How much a picture of that kind takes, and where its planes begin in it
+    /// How much a picture of that kind takes, and where its planes begin in it: rows of sixteen px and more, eight rows at least, and room for what is known of the planes before them
     static func room(_ w: Int, _ h: Int, _ look: PixelLook, _ asked: [String: Any]) -> (planes: [(Int, Int, Int, Int)], size: Int, more: (Int, Int, Int, Int)) {
         func n(_ k: CFString) -> Int { (asked[k as String] as? NSNumber)?.intValue ?? 0 }
-        let more = (n(kCVPixelBufferExtendedPixelsLeftKey), n(kCVPixelBufferExtendedPixelsRightKey), n(kCVPixelBufferExtendedPixelsTopKey), n(kCVPixelBufferExtendedPixelsBottomKey)), step = max(look.rows, n(kCVPixelBufferBytesPerRowAlignmentKey)), gap = max(1, n(kCVPixelBufferPlaneAlignmentKey))
-        var planes: [(Int, Int, Int, Int)] = [], at = 0
+        func up(_ n: Int, _ by: Int) -> Int { (n + by - 1) / by * by }
+        func both(_ a: Int, _ b: Int) -> Int { var (x, y) = (a, b); while y != 0 { (x, y) = (y, x % y) }; return a / x * b }
+        let more = (n(kCVPixelBufferExtendedPixelsLeftKey), n(kCVPixelBufferExtendedPixelsRightKey), n(kCVPixelBufferExtendedPixelsTopKey), n(kCVPixelBufferExtendedPixelsBottomKey)), planar = look.planes.count > 1
+        let gap = max(512, n(kCVPixelBufferPlaneAlignmentKey)), wide = up(more.0 + w + more.1, both(16, look.planes[0].wide)), high = more.2 + h + more.3
+        var planes: [(Int, Int, Int, Int)] = [], at = planar ? 512 : 0
         for p in look.planes {
-            func part(_ n: Int, _ by: Int) -> Int { (n + by - 1) / by }
-            let pw = part(w, p.across), ph = part(h, p.down), row = (part(part(more.0, p.across) + pw + part(more.1, p.across), p.wide) * p.bytes + step - 1) / step * step
-            at = (at + gap - 1) / gap * gap
-            planes.append((at + part(more.2, p.down) * row + part(more.0, p.across) / p.wide * p.bytes, pw, ph, row))
-            at += row * (part(more.2, p.down) + ph + part(more.3, p.down))
+            let row = both(both(64, p.bytes), max(1, n(kCVPixelBufferBytesPerRowAlignmentKey))), stride = up((wide / p.across + p.wide - 1) / p.wide * p.bytes, row)
+            if planar { at = up(at, gap) }
+            planes.append((at + more.2 / p.down * stride + more.0 / p.across / p.wide * p.bytes, (w + p.across - 1) / p.across, (h + p.down - 1) / p.down, stride))
+            at += stride * (planar ? (up(high, 8) + p.down - 1) / p.down : high / p.tall)
         }
         return (planes, at, more)
     }
@@ -75,9 +77,10 @@ private func of(_ b: CVPixelBuffer) -> Pixels { guard let p = b as? Pixels else 
 private func wanted(_ d: CFDictionary?) -> [String: Any] { d as? [String: Any] ?? [:] }
 public func CVPixelBufferGetTypeID() -> CFTypeID { 291 }
 public func CVPixelBufferCreate(_ allocator: CFAllocator?, _ w: Int, _ h: Int, _ format: OSType, _ attributes: CFDictionary?, _ out: UnsafeMutablePointer<CVPixelBuffer?>) -> CVReturn {
-    guard w > 0, h > 0 else { return kCVReturnInvalidSize }
+    guard w > 0, h > 0 else { return w < 0 || h < 0 ? kCVReturnAllocationFailed : kCVReturnInvalidArgument }
     guard w.multipliedReportingOverflow(by: h).overflow == false, w * h < 1 << 32 else { return kCVReturnAllocationFailed }
-    guard let made = Pixels.make(w, h, format, wanted(attributes)) else { return kCVReturnInvalidPixelFormat }
+    guard let look = PixelLook.of(format) else { return kCVReturnInvalidPixelFormat }
+    guard !look.whole || w % max(2, look.planes[0].wide) == 0 && h % 2 == 0, let made = Pixels.make(w, h, format, wanted(attributes)) else { return kCVReturnAllocationFailed }
     out.pointee = made
     return kCVReturnSuccess
 }
@@ -114,8 +117,13 @@ public func CVPixelBufferGetWidth(_ b: CVPixelBuffer) -> Int { of(b).width }
 public func CVPixelBufferGetHeight(_ b: CVPixelBuffer) -> Int { of(b).height }
 public func CVPixelBufferGetPixelFormatType(_ b: CVPixelBuffer) -> OSType { of(b).format }
 public func CVPixelBufferGetBaseAddress(_ b: CVPixelBuffer) -> UnsafeMutableRawPointer? { of(b).isPlanar ? of(b).memory.at : of(b).planes[0].at }
-public func CVPixelBufferGetBytesPerRow(_ b: CVPixelBuffer) -> Int { of(b).planes[0].stride }
-public func CVPixelBufferGetDataSize(_ b: CVPixelBuffer) -> Int { of(b).memory.size }
+/// Of planes it's as if all of it lay in the picture's rows.
+public func CVPixelBufferGetBytesPerRow(_ b: CVPixelBuffer) -> Int { let p = of(b); return p.isPlanar ? ((p.memory.size + p.height - 1) / p.height + 3) / 4 * 4 : p.planes[0].stride }
+/// What lies around the picture doesn't count, but for the px at the end of its rows.
+public func CVPixelBufferGetDataSize(_ b: CVPixelBuffer) -> Int {
+    let p = of(b), look = PixelLook.of(p.format)!.planes[0]
+    return p.isPlanar ? CVPixelBufferGetBytesPerRow(b) * p.height : p.planes[0].stride * (p.height / look.tall) - p.more.left / look.wide * look.bytes
+}
 public func CVPixelBufferIsPlanar(_ b: CVPixelBuffer) -> Bool { of(b).isPlanar }
 public func CVPixelBufferGetPlaneCount(_ b: CVPixelBuffer) -> Int { of(b).isPlanar ? of(b).planes.count : 0 }
 private func plane(_ b: CVPixelBuffer, _ i: Int) -> Plane? { let p = of(b).planes; return p.indices.contains(i) ? p[i] : nil }

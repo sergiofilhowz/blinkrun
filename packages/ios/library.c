@@ -1092,6 +1092,9 @@ IN_A_ROW modules_QuickLookThumbnailing_QuickLookThumbnailing_swift[] = {
 IN_A_ROW modules_QuickLook_QuickLook_swift[] = {
 #embed "../../ios/modules/QuickLook/QuickLook.swift" suffix(,)
 10};
+IN_A_ROW modules_QuartzCore_Names_swift[] = {
+#embed "../../ios/modules/QuartzCore/Names.swift" suffix(,)
+10};
 IN_A_ROW modules_QuartzCore_Movement_swift[] = {
 #embed "../../ios/modules/QuartzCore/Movement.swift" suffix(,)
 10};
@@ -1112,6 +1115,9 @@ IN_A_ROW modules_QuartzCore_Drawing_swift[] = {
 10};
 IN_A_ROW modules_QuartzCore_Curl_swift[] = {
 #embed "../../ios/modules/QuartzCore/Curl.swift" suffix(,)
+10};
+IN_A_ROW modules_QuartzCore_Archive_swift[] = {
+#embed "../../ios/modules/QuartzCore/Archive.swift" suffix(,)
 10};
 IN_A_ROW modules_QuartzCore_Animations_swift[] = {
 #embed "../../ios/modules/QuartzCore/Animations.swift" suffix(,)
@@ -1169,6 +1175,9 @@ IN_A_ROW modules_PDFKit_Page_swift[] = {
 10};
 IN_A_ROW modules_PDFKit_Outline_swift[] = {
 #embed "../../ios/modules/PDFKit/Outline.swift" suffix(,)
+10};
+IN_A_ROW modules_PDFKit_Names_swift[] = {
+#embed "../../ios/modules/PDFKit/Names.swift" suffix(,)
 10};
 IN_A_ROW modules_PDFKit_Document_swift[] = {
 #embed "../../ios/modules/PDFKit/Document.swift" suffix(,)
@@ -1443,8 +1452,20 @@ IN_A_ROW modules_DeveloperToolsSupport_Resources_swift[] = {
 IN_A_ROW modules_DataDetection_DataDetection_swift[] = {
 #embed "../../ios/modules/DataDetection/DataDetection.swift" suffix(,)
 10};
+IN_A_ROW modules_CoreVideo_Times_swift[] = {
+#embed "../../ios/modules/CoreVideo/Times.swift" suffix(,)
+10};
+IN_A_ROW modules_CoreVideo_Textures_swift[] = {
+#embed "../../ios/modules/CoreVideo/Textures.swift" suffix(,)
+10};
+IN_A_ROW modules_CoreVideo_Formats_swift[] = {
+#embed "../../ios/modules/CoreVideo/Formats.swift" suffix(,)
+10};
 IN_A_ROW modules_CoreVideo_CoreVideo_swift[] = {
 #embed "../../ios/modules/CoreVideo/CoreVideo.swift" suffix(,)
+10};
+IN_A_ROW modules_CoreVideo_Constants_swift[] = {
+#embed "../../ios/modules/CoreVideo/Constants.swift" suffix(,)
 10};
 IN_A_ROW modules_CoreTransferable_CoreTransferable_swift[] = {
 #embed "../../ios/modules/CoreTransferable/CoreTransferable.swift" suffix(,)
@@ -1530,8 +1551,32 @@ IN_A_ROW modules_CoreNFC_CoreNFC_swift[] = {
 IN_A_ROW modules_CoreMotion_CoreMotion_swift[] = {
 #embed "../../ios/modules/CoreMotion/CoreMotion.swift" suffix(,)
 10};
-IN_A_ROW modules_CoreMedia_CoreMedia_swift[] = {
-#embed "../../ios/modules/CoreMedia/CoreMedia.swift" suffix(,)
+IN_A_ROW modules_CoreMedia_Times_swift[] = {
+#embed "../../ios/modules/CoreMedia/Times.swift" suffix(,)
+10};
+IN_A_ROW modules_CoreMedia_Tags_swift[] = {
+#embed "../../ios/modules/CoreMedia/Tags.swift" suffix(,)
+10};
+IN_A_ROW modules_CoreMedia_Samples_swift[] = {
+#embed "../../ios/modules/CoreMedia/Samples.swift" suffix(,)
+10};
+IN_A_ROW modules_CoreMedia_Queues_swift[] = {
+#embed "../../ios/modules/CoreMedia/Queues.swift" suffix(,)
+10};
+IN_A_ROW modules_CoreMedia_Metadata_swift[] = {
+#embed "../../ios/modules/CoreMedia/Metadata.swift" suffix(,)
+10};
+IN_A_ROW modules_CoreMedia_Formats_swift[] = {
+#embed "../../ios/modules/CoreMedia/Formats.swift" suffix(,)
+10};
+IN_A_ROW modules_CoreMedia_Constants_swift[] = {
+#embed "../../ios/modules/CoreMedia/Constants.swift" suffix(,)
+10};
+IN_A_ROW modules_CoreMedia_Clocks_swift[] = {
+#embed "../../ios/modules/CoreMedia/Clocks.swift" suffix(,)
+10};
+IN_A_ROW modules_CoreMedia_Blocks_swift[] = {
+#embed "../../ios/modules/CoreMedia/Blocks.swift" suffix(,)
 10};
 IN_A_ROW modules_CoreML_Values_swift[] = {
 #embed "../../ios/modules/CoreML/Values.swift" suffix(,)
@@ -1577,6 +1622,9 @@ IN_A_ROW modules_CoreImage_Shapes_swift[] = {
 10};
 IN_A_ROW modules_CoreImage_Pieces_swift[] = {
 #embed "../../ios/modules/CoreImage/Pieces.swift" suffix(,)
+10};
+IN_A_ROW modules_CoreImage_Names_swift[] = {
+#embed "../../ios/modules/CoreImage/Names.swift" suffix(,)
 10};
 IN_A_ROW modules_CoreImage_Makers_swift[] = {
 #embed "../../ios/modules/CoreImage/Makers.swift" suffix(,)
@@ -1665,6 +1713,9 @@ IN_A_ROW modules_CoreGraphics_PDFColor_swift[] = {
 IN_A_ROW modules_CoreGraphics_OldFont_swift[] = {
 #embed "../../ios/modules/CoreGraphics/OldFont.swift" suffix(,)
 10};
+IN_A_ROW modules_CoreGraphics_Names_swift[] = {
+#embed "../../ios/modules/CoreGraphics/Names.swift" suffix(,)
+10};
 IN_A_ROW modules_CoreGraphics_Layer_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Layer.swift" suffix(,)
 10};
@@ -1679,6 +1730,9 @@ IN_A_ROW modules_CoreGraphics_Image_swift[] = {
 10};
 IN_A_ROW modules_CoreGraphics_Heic_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Heic.swift" suffix(,)
+10};
+IN_A_ROW modules_CoreGraphics_Fonts_swift[] = {
+#embed "../../ios/modules/CoreGraphics/Fonts.swift" suffix(,)
 10};
 IN_A_ROW modules_CoreGraphics_Fax_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Fax.swift" suffix(,)
@@ -3958,11 +4012,13 @@ static const struct {
     {"modules/CoreGraphics/Corners.swift", modules_CoreGraphics_Corners_swift, sizeof modules_CoreGraphics_Corners_swift - 1},
     {"modules/CoreGraphics/DisplayList.swift", modules_CoreGraphics_DisplayList_swift, sizeof modules_CoreGraphics_DisplayList_swift - 1},
     {"modules/CoreGraphics/Fax.swift", modules_CoreGraphics_Fax_swift, sizeof modules_CoreGraphics_Fax_swift - 1},
+    {"modules/CoreGraphics/Fonts.swift", modules_CoreGraphics_Fonts_swift, sizeof modules_CoreGraphics_Fonts_swift - 1},
     {"modules/CoreGraphics/Heic.swift", modules_CoreGraphics_Heic_swift, sizeof modules_CoreGraphics_Heic_swift - 1},
     {"modules/CoreGraphics/Image.swift", modules_CoreGraphics_Image_swift, sizeof modules_CoreGraphics_Image_swift - 1},
     {"modules/CoreGraphics/Inks.swift", modules_CoreGraphics_Inks_swift, sizeof modules_CoreGraphics_Inks_swift - 1},
     {"modules/CoreGraphics/Kinds.swift", modules_CoreGraphics_Kinds_swift, sizeof modules_CoreGraphics_Kinds_swift - 1},
     {"modules/CoreGraphics/Layer.swift", modules_CoreGraphics_Layer_swift, sizeof modules_CoreGraphics_Layer_swift - 1},
+    {"modules/CoreGraphics/Names.swift", modules_CoreGraphics_Names_swift, sizeof modules_CoreGraphics_Names_swift - 1},
     {"modules/CoreGraphics/OldFont.swift", modules_CoreGraphics_OldFont_swift, sizeof modules_CoreGraphics_OldFont_swift - 1},
     {"modules/CoreGraphics/PDFColor.swift", modules_CoreGraphics_PDFColor_swift, sizeof modules_CoreGraphics_PDFColor_swift - 1},
     {"modules/CoreGraphics/PDFDrawing.swift", modules_CoreGraphics_PDFDrawing_swift, sizeof modules_CoreGraphics_PDFDrawing_swift - 1},
@@ -3992,6 +4048,7 @@ static const struct {
     {"modules/CoreImage/Kit.swift", modules_CoreImage_Kit_swift, sizeof modules_CoreImage_Kit_swift - 1},
     {"modules/CoreImage/Looks.swift", modules_CoreImage_Looks_swift, sizeof modules_CoreImage_Looks_swift - 1},
     {"modules/CoreImage/Makers.swift", modules_CoreImage_Makers_swift, sizeof modules_CoreImage_Makers_swift - 1},
+    {"modules/CoreImage/Names.swift", modules_CoreImage_Names_swift, sizeof modules_CoreImage_Names_swift - 1},
     {"modules/CoreImage/Pieces.swift", modules_CoreImage_Pieces_swift, sizeof modules_CoreImage_Pieces_swift - 1},
     {"modules/CoreImage/Shapes.swift", modules_CoreImage_Shapes_swift, sizeof modules_CoreImage_Shapes_swift - 1},
     {"modules/CoreImage/Table.swift", modules_CoreImage_Table_swift, sizeof modules_CoreImage_Table_swift - 1},
@@ -4007,7 +4064,15 @@ static const struct {
     {"modules/CoreML/Network.swift", modules_CoreML_Network_swift, sizeof modules_CoreML_Network_swift - 1},
     {"modules/CoreML/Runs.swift", modules_CoreML_Runs_swift, sizeof modules_CoreML_Runs_swift - 1},
     {"modules/CoreML/Values.swift", modules_CoreML_Values_swift, sizeof modules_CoreML_Values_swift - 1},
-    {"modules/CoreMedia/CoreMedia.swift", modules_CoreMedia_CoreMedia_swift, sizeof modules_CoreMedia_CoreMedia_swift - 1},
+    {"modules/CoreMedia/Blocks.swift", modules_CoreMedia_Blocks_swift, sizeof modules_CoreMedia_Blocks_swift - 1},
+    {"modules/CoreMedia/Clocks.swift", modules_CoreMedia_Clocks_swift, sizeof modules_CoreMedia_Clocks_swift - 1},
+    {"modules/CoreMedia/Constants.swift", modules_CoreMedia_Constants_swift, sizeof modules_CoreMedia_Constants_swift - 1},
+    {"modules/CoreMedia/Formats.swift", modules_CoreMedia_Formats_swift, sizeof modules_CoreMedia_Formats_swift - 1},
+    {"modules/CoreMedia/Metadata.swift", modules_CoreMedia_Metadata_swift, sizeof modules_CoreMedia_Metadata_swift - 1},
+    {"modules/CoreMedia/Queues.swift", modules_CoreMedia_Queues_swift, sizeof modules_CoreMedia_Queues_swift - 1},
+    {"modules/CoreMedia/Samples.swift", modules_CoreMedia_Samples_swift, sizeof modules_CoreMedia_Samples_swift - 1},
+    {"modules/CoreMedia/Tags.swift", modules_CoreMedia_Tags_swift, sizeof modules_CoreMedia_Tags_swift - 1},
+    {"modules/CoreMedia/Times.swift", modules_CoreMedia_Times_swift, sizeof modules_CoreMedia_Times_swift - 1},
     {"modules/CoreMotion/CoreMotion.swift", modules_CoreMotion_CoreMotion_swift, sizeof modules_CoreMotion_CoreMotion_swift - 1},
     {"modules/CoreNFC/CoreNFC.swift", modules_CoreNFC_CoreNFC_swift, sizeof modules_CoreNFC_CoreNFC_swift - 1},
     {"modules/CoreServices/CoreServices.swift", modules_CoreServices_CoreServices_swift, sizeof modules_CoreServices_CoreServices_swift - 1},
@@ -4036,7 +4101,11 @@ static const struct {
     {"modules/CoreText/Widths.swift", modules_CoreText_Widths_swift, sizeof modules_CoreText_Widths_swift - 1},
     {"modules/CoreText/Writers.swift", modules_CoreText_Writers_swift, sizeof modules_CoreText_Writers_swift - 1},
     {"modules/CoreTransferable/CoreTransferable.swift", modules_CoreTransferable_CoreTransferable_swift, sizeof modules_CoreTransferable_CoreTransferable_swift - 1},
+    {"modules/CoreVideo/Constants.swift", modules_CoreVideo_Constants_swift, sizeof modules_CoreVideo_Constants_swift - 1},
     {"modules/CoreVideo/CoreVideo.swift", modules_CoreVideo_CoreVideo_swift, sizeof modules_CoreVideo_CoreVideo_swift - 1},
+    {"modules/CoreVideo/Formats.swift", modules_CoreVideo_Formats_swift, sizeof modules_CoreVideo_Formats_swift - 1},
+    {"modules/CoreVideo/Textures.swift", modules_CoreVideo_Textures_swift, sizeof modules_CoreVideo_Textures_swift - 1},
+    {"modules/CoreVideo/Times.swift", modules_CoreVideo_Times_swift, sizeof modules_CoreVideo_Times_swift - 1},
     {"modules/DataDetection/DataDetection.swift", modules_DataDetection_DataDetection_swift, sizeof modules_DataDetection_DataDetection_swift - 1},
     {"modules/DeveloperToolsSupport/Resources.swift", modules_DeveloperToolsSupport_Resources_swift, sizeof modules_DeveloperToolsSupport_Resources_swift - 1},
     {"modules/DeviceActivity/DeviceActivity.swift", modules_DeviceActivity_DeviceActivity_swift, sizeof modules_DeviceActivity_DeviceActivity_swift - 1},
@@ -4128,6 +4197,7 @@ static const struct {
     {"modules/NotificationCenter/NotificationCenter.swift", modules_NotificationCenter_NotificationCenter_swift, sizeof modules_NotificationCenter_NotificationCenter_swift - 1},
     {"modules/PDFKit/Annotation.swift", modules_PDFKit_Annotation_swift, sizeof modules_PDFKit_Annotation_swift - 1},
     {"modules/PDFKit/Document.swift", modules_PDFKit_Document_swift, sizeof modules_PDFKit_Document_swift - 1},
+    {"modules/PDFKit/Names.swift", modules_PDFKit_Names_swift, sizeof modules_PDFKit_Names_swift - 1},
     {"modules/PDFKit/Outline.swift", modules_PDFKit_Outline_swift, sizeof modules_PDFKit_Outline_swift - 1},
     {"modules/PDFKit/Page.swift", modules_PDFKit_Page_swift, sizeof modules_PDFKit_Page_swift - 1},
     {"modules/PDFKit/Selection.swift", modules_PDFKit_Selection_swift, sizeof modules_PDFKit_Selection_swift - 1},
@@ -4147,6 +4217,7 @@ static const struct {
     {"modules/PushKit/PushKit.swift", modules_PushKit_PushKit_swift, sizeof modules_PushKit_PushKit_swift - 1},
     {"modules/PushToTalk/PushToTalk.swift", modules_PushToTalk_PushToTalk_swift, sizeof modules_PushToTalk_PushToTalk_swift - 1},
     {"modules/QuartzCore/Animations.swift", modules_QuartzCore_Animations_swift, sizeof modules_QuartzCore_Animations_swift - 1},
+    {"modules/QuartzCore/Archive.swift", modules_QuartzCore_Archive_swift, sizeof modules_QuartzCore_Archive_swift - 1},
     {"modules/QuartzCore/Curl.swift", modules_QuartzCore_Curl_swift, sizeof modules_QuartzCore_Curl_swift - 1},
     {"modules/QuartzCore/Drawing.swift", modules_QuartzCore_Drawing_swift, sizeof modules_QuartzCore_Drawing_swift - 1},
     {"modules/QuartzCore/Emitters.swift", modules_QuartzCore_Emitters_swift, sizeof modules_QuartzCore_Emitters_swift - 1},
@@ -4154,6 +4225,7 @@ static const struct {
     {"modules/QuartzCore/Layers.swift", modules_QuartzCore_Layers_swift, sizeof modules_QuartzCore_Layers_swift - 1},
     {"modules/QuartzCore/Metal.swift", modules_QuartzCore_Metal_swift, sizeof modules_QuartzCore_Metal_swift - 1},
     {"modules/QuartzCore/Movement.swift", modules_QuartzCore_Movement_swift, sizeof modules_QuartzCore_Movement_swift - 1},
+    {"modules/QuartzCore/Names.swift", modules_QuartzCore_Names_swift, sizeof modules_QuartzCore_Names_swift - 1},
     {"modules/QuickLook/QuickLook.swift", modules_QuickLook_QuickLook_swift, sizeof modules_QuickLook_QuickLook_swift - 1},
     {"modules/QuickLookThumbnailing/QuickLookThumbnailing.swift", modules_QuickLookThumbnailing_QuickLookThumbnailing_swift, sizeof modules_QuickLookThumbnailing_QuickLookThumbnailing_swift - 1},
     {"modules/RealityKit/Animation.swift", modules_RealityKit_Animation_swift, sizeof modules_RealityKit_Animation_swift - 1},

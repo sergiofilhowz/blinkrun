@@ -25,6 +25,9 @@ public var kCMTimeMaxTimescale: Int { 0x7fff_ffff }
     public static let `default` = roundHalfAwayFromZero
 }
 
+/// What is counted in where the scales of two times have no other in common
+private let billion: CMTimeScale = 1_000_000_000
+
 @_foreign public struct CMTime: Hashable, Comparable, Sendable {
     public var value: CMTimeValue, timescale: CMTimeScale, flags: CMTimeFlags, epoch: CMTimeEpoch
     public init() { (value, timescale, flags, epoch) = (0, 0, [], 0) }
@@ -32,17 +35,19 @@ public var kCMTimeMaxTimescale: Int { 0x7fff_ffff }
     /// A scale that isn't above nothing makes no time.
     public init(value: CMTimeValue, timescale: CMTimeScale) { self = timescale > 0 ? Self(value: value, timescale: timescale, flags: .valid, epoch: 0) : .invalid }
     public init(seconds s: Double, preferredTimescale t: CMTimeScale) {
-        guard !s.isNaN, t > 0 else { self = .invalid; return }
+        guard t > 0 else { self = .invalid; return }
+        // What is no number is none of the scale's pieces, and what lies between two pieces is cut off.
+        guard !s.isNaN else { self.init(value: 0, timescale: t, flags: [.valid, .hasBeenRounded], epoch: 0); return }
         var scale = t
         while scale > 1, abs(s * Double(scale)) >= 0x1p63 { scale /= 2 }
-        let v = (s * Double(scale)).rounded(.toNearestOrAwayFromZero)
+        let all = s * Double(scale), v = all.rounded(.towardZero)
         guard abs(v) < 0x1p63 else { self = s > 0 ? .positiveInfinity : .negativeInfinity; return }
         self.init(value: CMTimeValue(v), timescale: scale)
-        if seconds != s { flags.insert(.hasBeenRounded) }
+        if v != all { flags.insert(.hasBeenRounded) }
     }
     /// A fraction as well as it can be written: with a smaller scale if its value is too large, and far away if that doesn't help.
     fileprivate init(_ v: Int128, _ scale: Int128, rounded: Bool = false, epoch: CMTimeEpoch = 0) {
-        var at = min(scale, 0x7fff_ffff), (own, inexact) = Self.to(v, scale, at, .default)
+        var at = scale > 0x7fff_ffff ? Int128(billion) : scale, (own, inexact) = Self.to(v, scale, at, .default)
         while Int64(exactly: own) == nil, at > 1 { at /= 2; (own, inexact) = Self.to(v, scale, at, .default) }
         guard let fits = Int64(exactly: own) else { self = v > 0 ? .positiveInfinity : .negativeInfinity; return }
         self.init(value: fits, timescale: CMTimeScale(at), flags: rounded || inexact ? [.valid, .hasBeenRounded] : .valid, epoch: epoch)
@@ -56,8 +61,8 @@ public var kCMTimeMaxTimescale: Int { 0x7fff_ffff }
         case .roundHalfAwayFromZero: abs(r) * 2 >= from
         case .roundTowardZero: false
         case .roundAwayFromZero: true
-        // To a coarser scale it cuts off, to a finer one it goes away from zero.
-        case .quickTime: to > from
+        // To a coarser scale it goes down, to a finer one away from zero.
+        case .quickTime: to > from || v < 0
         case .roundTowardPositiveInfinity: v > 0
         case .roundTowardNegativeInfinity: v < 0
         }
@@ -102,8 +107,16 @@ public var kCMTimeMaxTimescale: Int { 0x7fff_ffff }
         guard a.epoch == b.epoch || a.epoch == 0 || b.epoch == 0 else { return .invalid }
         var (m, n) = (Int128(a.timescale), Int128(b.timescale))
         while n != 0 { (m, n) = (n, m % n) }
-        let scale = Int128(a.timescale) / m * Int128(b.timescale)
-        return Self(Int128(a.value) * (scale / Int128(a.timescale)) + k * Int128(b.value) * (scale / Int128(b.timescale)), scale, rounded: a.hasBeenRounded || b.hasBeenRounded, epoch: a.epoch == b.epoch ? 0 : a.epoch + b.epoch)
+        let both = Int128(a.timescale) / m * Int128(b.timescale)
+        var at: CMTimeScale = both > 0x7fff_ffff ? billion : CMTimeScale(both)
+        while true {
+            let (x, y) = (Self.to(Int128(a.value), Int128(a.timescale), Int128(at), .default), Self.to(Int128(b.value), Int128(b.timescale), Int128(at), .default)), all = x.0 + k * y.0
+            if let fits = Int64(exactly: all), Int64(exactly: x.0) != nil, Int64(exactly: y.0) != nil {
+                return Self(value: fits, timescale: at, flags: a.hasBeenRounded || b.hasBeenRounded || x.1 || y.1 ? [.valid, .hasBeenRounded] : .valid, epoch: a.epoch == b.epoch ? 0 : a.epoch + b.epoch)
+            }
+            guard at > 1 else { return all > 0 ? .positiveInfinity : .negativeInfinity }
+            at /= 2
+        }
     }
     public static func + (a: Self, b: Self) -> Self { sum(a, b, 1) }
     public static func - (a: Self, b: Self) -> Self { sum(a, b, -1) }
@@ -117,20 +130,24 @@ public var kCMTimeMaxTimescale: Int { 0x7fff_ffff }
     }
     fileprivate func times(_ m: Double) -> CMTime {
         scaled(m < 0 ? -1 : 1) {
-            var scale = timescale
-            while scale < 65536 { scale *= 2 }
-            while true {
-                let v = Double(value) * Double(scale) / Double(timescale) * m, whole = v.rounded(.toNearestOrAwayFromZero)
-                if abs(whole) < 0x1p63 { return Self(value: Int64(whole), timescale: scale, flags: hasBeenRounded || whole != v ? [.valid, .hasBeenRounded] : .valid, epoch: epoch) }
-                guard scale > 1 else { return v > 0 ? .positiveInfinity : .negativeInfinity }
-                scale /= 2
-            }
+            let n = inBillionths, v = Double(n.value) * m, whole = v.rounded(.toNearestOrAwayFromZero)
+            guard abs(whole) < 0x1p63 else { return v > 0 ? .positiveInfinity : .negativeInfinity }
+            return Self(value: Int64(whole), timescale: n.timescale, flags: n.hasBeenRounded || Int64(exactly: Double(n.value)) != n.value ? [.valid, .hasBeenRounded] : .valid, epoch: epoch)
+        }
+    }
+    /// In the scale that is taken where the times' own don't do, or as near to it as its value allows
+    fileprivate var inBillionths: CMTime {
+        var at = max(billion, timescale)
+        while true {
+            let n = convertScale(at, method: .default)
+            if n.isNumeric || at == 1 { return n }
+            at /= 2
         }
     }
     fileprivate var said: String {
         if !isValid { return "{INVALID}" }
         if !isNumeric { return isPositiveInfinity ? "{+INFINITY}" : isNegativeInfinity ? "{-INFINITY}" : "{INDEFINITE}" }
-        return "{\(value)/\(timescale) = \(String(format: "%.3f", seconds))\(hasBeenRounded ? ", rounded" : "")\(epoch != 0 ? ", epoch = \(epoch)" : "")}"
+        return "{\(value)/\(timescale) = \(String(format: "%.3f", seconds))\(hasBeenRounded ? ", rounded" : "")\(epoch != 0 ? ", epoch=\(epoch)" : "")}"
     }
 }
 
@@ -150,13 +167,13 @@ public func CMTimeSubtract(_ a: CMTime, _ b: CMTime) -> CMTime { a - b }
 public func CMTimeMultiply(_ t: CMTime, multiplier m: Int32) -> CMTime { t.times(Int128(m), over: 1) }
 public func CMTimeMultiplyByFloat64(_ t: CMTime, multiplier m: Float64) -> CMTime { t.times(m) }
 public func CMTimeMultiplyByRatio(_ t: CMTime, multiplier m: Int32, divisor d: Int32) -> CMTime {
-    guard d == 0 else { return t.times(Int128(m), over: Int128(d)) }
+    guard d == 0 else { return t.isNumeric && t.value == 0 ? t : t.times(Int128(m), over: Int128(d)) }
     return t.scaled(m < 0 ? -1 : 1) { m == 0 || t.value == 0 ? .invalid : (m > 0) == (t.value > 0) ? .positiveInfinity : .negativeInfinity }
 }
 public func CMTimeConvertScale(_ t: CMTime, timescale s: Int32, method: CMTimeRoundingMethod) -> CMTime { t.convertScale(s, method: method) }
 public func CMTimeCompare(_ a: CMTime, _ b: CMTime) -> Int32 { CMTime.compare(a, b) }
 public func CMTimeMaximum(_ a: CMTime, _ b: CMTime) -> CMTime { a < b ? b : a }
-public func CMTimeMinimum(_ a: CMTime, _ b: CMTime) -> CMTime { b < a ? b : a }
+public func CMTimeMinimum(_ a: CMTime, _ b: CMTime) -> CMTime { a < b ? a : b }
 public func CMTimeAbsoluteValue(_ t: CMTime) -> CMTime { t.isNegativeInfinity ? .positiveInfinity : t.isNumeric && t.value < 0 ? t.times(-1, over: 1) : t }
 public func CMTimeShow(_ t: CMTime) { FileHandle.standardError.write(Data((t.said + "\n").utf8)) }
 public func CMTimeCopyDescription(allocator: CFAllocator?, time t: CMTime) -> CFString? { t.said as CFString }
@@ -176,7 +193,10 @@ public func CMTimeMakeFromDictionary(_ d: CFDictionary?) -> CMTime {
     public var start: CMTime, duration: CMTime
     public init() { (start, duration) = (.invalid, .invalid) }
     public init(start: CMTime, duration: CMTime) { (self.start, self.duration) = (start, duration) }
-    public init(start: CMTime, end: CMTime) { self.init(start: start, duration: end - start) }
+    public init(start: CMTime, end: CMTime) {
+        let d = end - start
+        self = d.isValid && d < .zero ? .invalid : Self(start: start, duration: d)
+    }
     public static let zero = Self(start: .zero, duration: .zero), invalid = Self()
     public var end: CMTime { start + duration }
     public var isValid: Bool { start.isValid && duration.isValid && duration.epoch == 0 && duration.value >= 0 }
@@ -185,17 +205,13 @@ public func CMTimeMakeFromDictionary(_ d: CFDictionary?) -> CMTime {
     public static func == (a: Self, b: Self) -> Bool { a.start == b.start && a.duration == b.duration }
     /// The end doesn't belong to it.
     public func containsTime(_ t: CMTime) -> Bool { isValid && !isEmpty && t.isValid && t >= start && t < end }
-    public func containsTimeRange(_ r: CMTimeRange) -> Bool { isValid && !isEmpty && r.isValid && r.start >= start && r.end <= end }
+    public func containsTimeRange(_ r: CMTimeRange) -> Bool { isValid && !isEmpty && r.start >= start && r.end >= start && r.end <= end }
     public func intersection(_ r: CMTimeRange) -> CMTimeRange {
-        guard isValid, r.isValid else { return .invalid }
-        let (a, b) = (max(start, r.start), min(end, r.end))
+        let (a, b) = (CMTimeMaximum(start, r.start), CMTimeMinimum(end, r.end))
         return a < b ? Self(start: a, end: b) : .zero
     }
-    public func union(_ r: CMTimeRange) -> CMTimeRange {
-        guard isValid, r.isValid else { return .invalid }
-        return isEmpty ? r : r.isEmpty ? self : Self(start: min(start, r.start), end: max(end, r.end))
-    }
-    fileprivate var said: String { isValid ? "{\(start.said), \(duration.said)}" : "{INVALID}" }
+    public func union(_ r: CMTimeRange) -> CMTimeRange { Self(start: CMTimeMinimum(start, r.start), end: CMTimeMaximum(end, r.end)) }
+    fileprivate var said: String { "{\(start.said), \(duration.said)}" }
 }
 public func CMTimeRangeMake(start: CMTime, duration: CMTime) -> CMTimeRange { CMTimeRange(start: start, duration: duration) }
 public func CMTimeRangeFromTimeToTime(start: CMTime, end: CMTime) -> CMTimeRange { CMTimeRange(start: start, end: end) }
@@ -211,34 +227,26 @@ public func CMTimeRangeGetIntersection(_ r: CMTimeRange, otherRange: CMTimeRange
 public func CMTimeRangeGetUnion(_ r: CMTimeRange, otherRange: CMTimeRange) -> CMTimeRange { r.union(otherRange) }
 public func CMTimeClampToRange(_ t: CMTime, range r: CMTimeRange) -> CMTime { !t.isValid || !r.isValid || r.isEmpty ? .invalid : min(max(t, r.start), r.end) }
 public func CMTimeFoldIntoRange(_ t: CMTime, foldRange r: CMTimeRange) -> CMTime {
-    guard t.isNumeric, r.isValid, !r.isEmpty, r.start.isNumeric, r.duration.isNumeric else { return .invalid }
+    guard t.isNumeric, r.start.isNumeric, r.duration.isNumeric, r.duration.value != 0 else { return .invalid }
     let far = t - r.start, scale = Int128(far.timescale) * Int128(r.duration.timescale), length = Int128(r.duration.value) * Int128(far.timescale)
     guard far.isNumeric else { return .invalid }
-    let rest = Int128(far.value) * Int128(r.duration.timescale) % length, back = CMTime(rest < 0 ? rest + length : rest, scale)
+    let rest = Int128(far.value) * Int128(r.duration.timescale) % length, back = CMTime(rest < 0 && length > 0 ? rest + length : rest, scale)
     return r.start + back.convertScale(max(far.timescale, r.duration.timescale), method: .default)
 }
 /// As much longer as the one range is than the other
 private func stretched(_ t: CMTime, _ from: CMTime, _ to: CMTime) -> CMTime {
     guard from.isNumeric, to.isNumeric, from.value != 0 else { return from.isPositiveInfinity && to.isPositiveInfinity ? t : .invalid }
-    if from == to { return t }
-    return t.isNumeric ? CMTime(Int128(t.value) * Int128(to.value) / 1, Int128(t.timescale) * Int128(to.timescale)).over(from) : t
-}
-extension CMTime {
-    /// Divided by another, exactly if that can be written down.
-    fileprivate func over(_ d: CMTime) -> CMTime {
-        guard isNumeric else { return self }
-        var (a, b) = (Int128(value) * Int128(d.timescale), Int128(timescale) * Int128(d.value)), (m, n) = (abs(a), b)
-        while n != 0 { (m, n) = (n, m % n) }
-        if m > 1 { (a, b) = (a / m, b / m) }
-        return CMTime(a, b, rounded: hasBeenRounded)
-    }
+    guard from != to, t.isNumeric else { return t }
+    var n = CMTimeMultiplyByFloat64(t, multiplier: to.seconds / from.seconds)
+    n.flags.remove(.hasBeenRounded)
+    return n
 }
 public func CMTimeMapDurationFromRangeToRange(_ d: CMTime, fromRange: CMTimeRange, toRange: CMTimeRange) -> CMTime {
     d.isValid && d.epoch == 0 && fromRange.isValid && toRange.isValid && !fromRange.isEmpty && !toRange.isEmpty ? stretched(d, fromRange.duration, toRange.duration) : .invalid
 }
 public func CMTimeMapTimeFromRangeToRange(_ t: CMTime, fromRange: CMTimeRange, toRange: CMTimeRange) -> CMTime {
     guard t.isValid, t.epoch == fromRange.start.epoch, fromRange.isValid, toRange.isValid, !fromRange.isEmpty, !toRange.isEmpty else { return .invalid }
-    return stretched(t - fromRange.start, fromRange.duration, toRange.duration) + toRange.start
+    return t == fromRange.start ? toRange.start : fromRange == toRange ? t : stretched(t - fromRange.start, fromRange.duration, toRange.duration) + toRange.start
 }
 public let kCMTimeRangeStartKey: CFString = "start", kCMTimeRangeDurationKey: CFString = "duration"
 public func CMTimeRangeCopyAsDictionary(_ r: CMTimeRange, allocator: CFAllocator?) -> CFDictionary? {
@@ -255,7 +263,7 @@ public func CMTimeRangeShow(_ r: CMTimeRange) { FileHandle.standardError.write(D
     public init() { (source, target) = (.invalid, .invalid) }
     public init(source: CMTimeRange, target: CMTimeRange) { (self.source, self.target) = (source, target) }
     public static let invalid = Self()
-    fileprivate var said: String { target.isValid ? "{\(source.said), \(target.said)}" : "{INVALID}" }
+    fileprivate var said: String { "{\(source.said), \(target.said)}" }
 }
 public func CMTimeMappingMake(source: CMTimeRange, target: CMTimeRange) -> CMTimeMapping { CMTimeMapping(source: source, target: target) }
 public func CMTimeMappingMakeEmpty(target: CMTimeRange) -> CMTimeMapping { CMTimeMapping(source: .invalid, target: target) }
