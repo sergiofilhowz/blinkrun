@@ -102,7 +102,12 @@ extension UIScrollView {
 
     // MARK: A finger
 
-    func follows(_ d: CGPoint) -> Bool { isScrollEnabled && (abs(d.x) > abs(d.y) ? goes.x : goes.y) && !isOthers(d) && !isSheets(d) }
+    func follows(_ d: CGPoint) -> Bool { isScrollEnabled && (abs(d.x) > abs(d.y) ? goes.x : goes.y) && !isOthers(d) && !isSheets(d) && !isZooms(d) }
+    /// The screen that it is on goes back with the finger into what it grew out of.
+    private func isZooms(_ d: CGPoint) -> Bool {
+        guard d.y > abs(d.x), !(self is Wheel), refreshControl == nil else { return false }
+        return sequence(first: self as UIView, next: \.superview).contains { $0.gestureRecognizers?.contains { ($0 as? ZoomPan)?.wants(d, from: self) == true } == true }
+    }
     /// The sheet that it is in takes the finger: to another height of it, or away from the start of what scrolls.
     private func isSheets(_ d: CGPoint) -> Bool {
         guard abs(d.y) > abs(d.x), !(self is Wheel), d.y < 0 || refreshControl == nil, let s = sheet else { return false }
