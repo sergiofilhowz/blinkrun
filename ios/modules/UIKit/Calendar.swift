@@ -331,7 +331,7 @@ final class PickerPlate: UIView {
         list.save()
         list.transform(CGAffineTransform(translationX: at.x * (1 - share), y: at.y * (1 - share)).scaledBy(x: share, y: share))
         if share < 1 { list.layer(opacity: share) }
-        Looks.glass(into: list, .rounded(plate.frame, 34, smooth: true), as: .balloon, dark: traitCollection.userInterfaceStyle == .dark)
+        Looks.glass(into: list, .rounded(plate.frame, 34, smooth: true), dark: traitCollection.userInterfaceStyle == .dark)
         if share < 1 { list.restore() }
         list.restore()
     }

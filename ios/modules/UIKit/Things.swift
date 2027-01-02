@@ -165,7 +165,7 @@ final class AskedPiece: UIAccessibilityElement {
         t.kind = part?.kind ?? kind(view, traits, reads)
         t.frame = part?.frame ?? (view.map { v in v.window.map { v.convert(v.bounds, to: $0) } ?? ground.map { v.convert(v.bounds, to: $0) } ?? v.frame } ?? inWindow(o))
         t.identifier = (o as? any UIAccessibilityIdentification)?.accessibilityIdentifier ?? part?.symbol ?? ""
-        t.isEnabled = part?.isOn == true || enabled && !traits.contains(.notEnabled) && (o as? UIControl)?.isEnabled != false
+        t.isEnabled = part?.isOn == true || enabled && !traits.contains(.notEnabled) && (o as? UIControl)?.isEnabled != false && !((o as? UITextView)?.isUserInteractionEnabled == false)
         t.isSelected = traits.contains(.selected)
         if reads || part?.kind != nil || t.kind != .other {
             // What only keeps two words together isn't told.
@@ -275,7 +275,7 @@ final class AskedPiece: UIAccessibilityElement {
                 if k.frame.width > 0 { t.kids = [k] }
             } else {
                 // What is smaller than its room is past its end where it begins: nowhere to scroll to is at the other end of the room.
-                let track = max(place.width, place.height) - 6 - short, size = max(7, track - max(0, at - left)), k = Thing(s)
+                let track = max(place.width, place.height) - 6 - short, size = max(7, s is UITextView ? (max(36, track) + left).rounded(.up) : track - max(0, at - left)), k = Thing(s)
                 k.frame = thumb(track - size + 3, size)
                 if k.frame.width > 0 { t.kids = [k] }
             }
@@ -347,7 +347,7 @@ final class AskedPiece: UIAccessibilityElement {
         var seen = frame.intersection(whole)
         // What lies in something that scrolls shows only within that.
         var up = (who as? UIView)?.superview ?? (who as? UIAccessibilityElement)?.accessibilityContainer as? UIView
-        while let v = up { if let s = v as? UIScrollView, s !== who { let i = s.adjustedContentInset, r = s.convert(s.bounds, to: nil).offsetBy(dx: corner.x, dy: corner.y); seen = seen.intersection(CGRect(x: r.minX + i.left, y: r.minY + i.top, width: r.width - i.left - i.right, height: r.height - i.top - i.bottom)) }; up = v.superview }
+        while let v = up { if let s = v as? UIScrollView, s !== who { let i = s.coveredInset, r = s.convert(s.bounds, to: nil).offsetBy(dx: corner.x, dy: corner.y); seen = seen.intersection(CGRect(x: r.minX + i.left, y: r.minY + i.top, width: r.width - i.left - i.right, height: r.height - i.top - i.bottom)) }; up = v.superview }
         guard !seen.isNull, seen.width >= 1, seen.height >= 1 else { return nil }
         // A slider is touched on its thumb.
         if let k = part?.along ?? (who as? UISlider)?.along { let p = CGPoint(x: frame.minX + Thumb.middle(k, frame.width), y: seen.midY); return seen.contains(p) && isUnder(p) ? p : nil }

@@ -83,6 +83,8 @@ extension UIScrollViewDelegate {
     private func stays(_ at: CGPoint) { if contentOffset == at, _isWatched(self) { changed(\UIScrollView.contentOffset, from: at, to: at) } }
     open var contentInsetAdjustmentBehavior = ContentInsetAdjustmentBehavior.automatic { didSet { if contentInsetAdjustmentBehavior != oldValue { setNeedsLayout() } } }
     open var adjustedContentInset: UIEdgeInsets { var i = restingInset; if refreshControl?.isRefreshing == true { i.top += UIRefreshControl.room }; return i }
+    /// What lies over its content now: a large title that has gone takes no room any more.
+    @_spi(Modules) open var coveredInset: UIEdgeInsets { adjustedContentInset }
     /// Without the room that a refresh control takes for as long as it turns.
     /// The way that it is scrolled, however little is in it, where its content says so
     var mainWay: NSLayoutConstraint.Axis? { nil }
@@ -191,7 +193,7 @@ extension UIScrollViewDelegate {
     func marks(_ what: String, _ goes: Bool) { _Signposts.own(goes ? .begin : .end, what, self) }
     private var bars: ScrollBars?
     /// Whether anybody has seen them yet.
-    var hasShownBars: Bool { bars != nil || wasTouched }
+    @_spi(Modules) public final var hasShownBars: Bool { bars != nil || wasTouched }
     /// A finger was on it, or the keys took some of its room: its bars know then how long it is.
     @_spi(Modules) public var wasTouched = false
     /// Where the content would be if it gave way to the finger altogether.
@@ -263,7 +265,7 @@ extension UIScrollViewDelegate {
     }
     var isBelowItsTop: Bool { isScrollEnabled && contentOffset.y > ends.y.lowerBound + 0.5 }
     /// To its top, as for a tap on the clock: fast first, and a second in all.
-    func goesToTop() {
+    @_spi(Modules) public final func goesToTop() {
         guard isBelowItsTop, delegate?.scrollViewShouldScrollToTop(self) != false else { return }
         glide(1, along: { 1 - 0.7915 * exp(-8.9 * $0) - 0.2085 * exp(-15.8 * $0) }, says: false, to: { [weak self] in self.map { CGPoint(x: $0.contentOffset.x, y: $0.ends.y.lowerBound) } }) { [weak self] in if let self { self.delegate?.scrollViewDidScrollToTop(self) } }
     }
@@ -273,7 +275,7 @@ extension UIScrollViewDelegate {
         if going == .coasts { going = .stands }
     }
     open func scrollRectToVisible(_ r: CGRect, animated: Bool) {
-        let i = adjustedContentInset, seen = bounds.inset(by: i)
+        let i = coveredInset, seen = bounds.inset(by: i)
         var to = contentOffset
         if r.maxX > seen.maxX { to.x += r.maxX - seen.maxX }
         if r.minX < to.x + i.left { to.x = r.minX - i.left }

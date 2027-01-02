@@ -149,9 +149,10 @@ import XCTest
         try tap("Mine")
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(said.log, ["2"])
+        // They stay once they are there, also when nothing is written any more.
         f.deleteBackward()
         try await Task.sleep(for: .milliseconds(500))
-        XCTAssertNil(find("Mine"))
+        XCTAssertNotNil(find("Mine"))
     }
     func testScopesComeWithTheSearch() async throws {
         show(Finds(said: Said(), when: .onSearchPresentation))

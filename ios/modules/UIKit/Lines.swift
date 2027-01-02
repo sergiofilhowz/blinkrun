@@ -147,6 +147,8 @@ import CoreGraphics
         advances = way.wide ?? Self.advances(units, runs, ways, second: way.isOlder || way.isNewer || way.isLabel)
         if way.wide == nil { for (i, w) in way.widened where i < advances.count { advances[i] += w } }
         var units = units
+        // The end of a page is the end of a line in a text view.
+        if way.isOlder || way.isNewer { for i in units.indices where units[i] == 12 { units[i] = 0x2028 } }
         if let hidden { for i in units.indices { if let w = hidden[i] { if w.isNaN { units[i] = 9 } else { advances[i] = w } } } }
         pens = [CGFloat](repeating: 0, count: units.count + 1)
         var fonts: [(end: Int, ascent: CGFloat, descent: CGFloat, leading: CGFloat, isSystem: Bool, size: CGFloat)] = [], end = 0

@@ -19,13 +19,13 @@ final class HostedBox: Box {
         if g.canvas.isAway(view) { return g.canvas.add(view, frame, g) }
         surround(view, g)
         if bleeds, let s = view as? UIScrollView {
-            let room = bled(frame, g, env.told("largeTitle") == true ? .bottom : .vertical), k = max(1, env.displayScale)
-            let top = (room.minY * k).rounded() / k, i = UIEdgeInsets(top: room.minY < frame.minY ? frame.minY - top : 0, left: 0, bottom: max(0, room.maxY - frame.maxY), right: 0), was = s.contentInset
-            s.contentInsetAdjustmentBehavior = .never
-            if was != i {
-                s.contentInset = i
-                if s.contentOffset.y <= -was.top + 0.01 { s.contentOffset.y = -i.top }
-            }
+            // Over the keys it ends.
+            let room = bled(frame, g, env.told("largeTitle") == true ? .bottom : .vertical, .container), k = max(1, env.displayScale)
+            let top = (room.minY * k).rounded() / k, was = s.adjustedContentInset
+            s.contentInsetAdjustmentBehavior = .always
+            s.keepsClear(of: UIEdgeInsets(top: room.minY < frame.minY ? frame.minY - top : 0, left: 0, bottom: max(0, room.maxY - frame.maxY), right: 0))
+            let now = s.adjustedContentInset
+            if was != now, s.contentOffset.y <= -was.top + 0.01 { s.contentOffset.y = -now.top }
             return g.canvas.add(s, CGRect(x: (room.minX * k).rounded() / k, y: top, width: room.width, height: room.maxY - top), g)
         }
         if let bare = g.bare {
@@ -228,7 +228,7 @@ final class FieldNode: Node, UITextFieldDelegate_ {
             let words = NSAttributedString(string: field.text?.isEmpty ?? true ? field.placeholder ?? "" : field.text!, attributes: [.font: f]).size().width
             // No lower than a line of its style, and than UIKit's field
             let h = field.text?.isEmpty ?? true ? field.empty : given.secret ? up(f.lineHeight) : max(up(f.lineHeight + max(0, f.leading)), up(f.lineHeight) + 5 / 3)
-            return CGSize(width: p.width ?? (words == 0 ? NSAttributedString(string: " ", attributes: [.font: f]).size().width.rounded(.up) : up(words)) + 28 * more, height: max(34 * more, h + 8 * more))
+            return CGSize(width: p.width ?? (words == 0 ? NSAttributedString(string: " ", attributes: [.font: f]).size().width.rounded(.up) : up(words)) + 28 * more, height: max(34 * more, h + (field.text?.isEmpty ?? true || given.secret ? 8 : 25 / 3) * more))
         }]
     }
     override func ended() { if field.isFirstResponder { field.resignFirstResponder() }; field.removeFromSuperview() }
@@ -260,7 +260,8 @@ final class AreaNode: Node {
         let isBare = given.grows || inList || (env.told("scrollContentBackground") as Visibility?) == .hidden || env.told["textEditorStyle"]?.first is PlainTextEditorStyle
         area.backgroundColor = isBare ? .clear : .systemBackground
         (area.isAccessibilityElement, area.accessibilityLabel, area.accessibilityValue, area.isField) = (true, asks?.words, text, given.grows)
-        if given.grows { area.textContainerInset = .zero; area.textContainer.lineFragmentPadding = 0; area.isScrollEnabled = false }
+        // Nothing of it is seen outside of it, the ends of its caret neither.
+        if given.grows { area.textContainerInset = .zero; area.textContainer.lineFragmentPadding = 0; area.isScrollEnabled = false; area.clipsToBounds = true }
         area.showsHorizontalScrollIndicator = given.grows
         let f = env.words
         if !same(area.font, f) { area.font = f; resize() }

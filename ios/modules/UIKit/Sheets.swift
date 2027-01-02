@@ -68,14 +68,23 @@ final class Stage: UIView {
             if Asked.isDeep {
                 // Under one that leaves the rest to be used it is there only with all else that is under it.
                 if all.isEmpty, hidesBelow || Asked.seesBelow { all = [box(wide, [])] }
-                let r = plate.frame, grip = grab.map { AskedPiece(plate, .button, String(system: "Sheet Grabber"), value: s.now?.identifier == .large ? String(system: "Expanded") : String(system: "Half screen"), $0) }
+                let r = plate.frame, grip = grab.map { AskedPiece(plate, .button, String(system: "Sheet Grabber"), value: stands?.identifier == .large ? String(system: "Expanded") : String(system: "Half screen"), $0) }
                 return AskedPart(.other, all + [box(r, (grip.map { [$0] } ?? []) + [box(r, [view])] + (isGlass ? [!isBare ? Shells.glass(r, box) : box(r, [])] : []))])
             }
-            if let r = grab { all.append(AskedPiece(plate, .button, String(system: "Sheet Grabber"), value: s.now?.identifier == .large ? String(system: "Expanded") : String(system: "Half screen"), r)) }
+            if let r = grab { all.append(AskedPiece(plate, .button, String(system: "Sheet Grabber"), value: stands?.identifier == .large ? String(system: "Expanded") : String(system: "Half screen"), r)) }
             return AskedPart(.other, all + [view])
         }
     }
-    override func keyboardMoved() { super.keyboardMoved(); setNeedsLayout() }
+    override func keyboardMoved() {
+        super.keyboardMoved()
+        setNeedsLayout()
+        guard way == .sheet, !goes, let c = shown else { return }
+        let writes = Keyboard.isThere && Keyboard.at === hall && (Keyboard.at?.first as? UIView)?.isDescendant(of: c.view) == true, up = writes && panel == nil && !fills && heights.count > 1
+        if up != isLifted { isLifted = up; resized() }
+    }
+    /// While somebody writes in it, it stands as high as it gets, whatever was chosen.
+    private var isLifted = false
+    private var stands: UISheetPresentationController.Detent? { isLifted ? heights.last?.at : shown?.sheet.now }
     /// What shares is a sheet of its own kind: as high as its rows, off all edges, and nothing under it gets darker.
     private var panel: UIActivityViewController? { shown as? UIActivityViewController }
     private func placePanel(_ safe: UIEdgeInsets) {
@@ -117,7 +126,7 @@ final class Stage: UIView {
         switch way {
         case .sheet where panel != nil: placePanel(safe)
         case .sheet:
-            let s = c.sheet, most = bounds.height - safe.top - safe.bottom, own = fills ? most : s.height(most), r = fills ? 0 : s.preferredCornerRadius, all = heights, low = all[0].high
+            let s = c.sheet, most = bounds.height - safe.top - safe.bottom, own = fills ? most : isLifted ? stands?.height(most, in: hall?.traitCollection) ?? most : s.height(most), r = fills ? 0 : s.preferredCornerRadius, all = heights, low = all[0].high
             let high = reach.map { max($0, low) } ?? (own < most && low < full ? own + safe.bottom : full), down = reach.map { max(0, low - $0) } ?? 0
             isGlass = high < full
             if isGlass {
@@ -251,6 +260,7 @@ final class Stage: UIView {
     private func stand(_ d: UISheetPresentationController.Detent, _ speed: CGFloat = 0, says: Bool = false) {
         guard let how = shown?.sheet else { return }
         let was = how.now?.identifier
+        isLifted = false
         how.selectedDetentIdentifier = d.identifier
         if was != d.identifier { how.chose?(d.identifier) }
         if was != d.identifier || says { (how.delegate as? any UISheetPresentationControllerDelegate)?.sheetPresentationControllerDidChangeSelectedDetentIdentifier(how) }
@@ -266,7 +276,7 @@ final class Stage: UIView {
     }
     /// From where it is to where it is to stand.
     private func finds(_ speed: CGFloat) {
-        guard let how = shown?.sheet, let from = reach, let to = heights.first(where: { $0.at.identifier == how.now?.identifier })?.high else { return }
+        guard let from = reach, let at = stands, let to = heights.first(where: { $0.at.identifier == at.identifier })?.high else { return }
         guard goal != to else { return }
         moving?.invalidate()
         guard abs(from - to) > 0.1 || abs(speed) > 1 else { (reach, goal, moving) = (nil, nil, nil); return place() }
@@ -384,7 +394,7 @@ final class Stage: UIView {
     }
     /// The app says that what is below can be used while it is as high as it is.
     private var isOpen: Bool {
-        guard way == .sheet, let c = shown, case let s = c.sheet, panel == nil, let free = s.largestUndimmedDetentIdentifier, let most = s.detents.first(where: { $0.identifier == free }), let now = s.now else { return false }
+        guard way == .sheet, let c = shown, case let s = c.sheet, panel == nil, let free = s.largestUndimmedDetentIdentifier, let most = s.detents.first(where: { $0.identifier == free }), let now = stands else { return false }
         return now.height(1000) <= most.height(1000)
     }
     /// How dark it makes what is below.
@@ -420,7 +430,7 @@ final class Stage: UIView {
         }
         defer { if share < 1, way != .sheet { list.restore() } }
         let r = plate.frame, k = r.width / plate.bounds.width, shape = Outline.rounded(r, plate.corners.map { $0 * k }, smooth: true)
-        Looks.glass(into: list, tip.map { .path(Looks.balloon(r, plate.corners[0] * k, $0)) } ?? shape, as: way == .sheet && panel == nil ? .sheet : way == .popover || panel != nil || (shown?.viewIfLoaded as? QuestionView)?.isBalloon == true ? .balloon : .question, body: shape, dark: dark)
+        Looks.glass(into: list, tip.map { .path(Looks.balloon(r, plate.corners[0] * k, $0)) } ?? shape, sheet: way == .sheet && panel == nil, body: shape, dark: dark)
         if way == .popover, let c = shown?.popoverPresentationController?.backgroundColor { list.fill(tip.map { .path(Looks.balloon(r, plate.corners[0] * k, $0)) } ?? shape, .color(Looks.ink(c, traitCollection))) }
         if let v = shown?.viewIfLoaded, v.isDye, let c = v.backgroundColor { Looks.glass(into: list, shape, tint: Looks.ink(c, traitCollection), small: 0, shade: false, dark: dark) }
     }

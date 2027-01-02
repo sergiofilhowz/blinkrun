@@ -5,8 +5,8 @@ import QuartzCore
 
 /// The pieces that are drawn in one container, kept instead of drawn: what lies on them is drawn after all of them.
 @_spi(Modules) @MainActor public final class GlassPool {
-    struct Look { var clear: Bool, tint: CGColor?, off: Bool, what: Looks.Glazing, dark: Bool
-        func isLike(_ o: Look) -> Bool { clear == o.clear && tint == o.tint && off == o.off && what == o.what && dark == o.dark } }
+    struct Look { var clear: Bool, tint: CGColor?, off: Bool, dark: Bool
+        func isLike(_ o: Look) -> Bool { clear == o.clear && tint == o.tint && off == o.off && dark == o.dark } }
     private struct Piece { var shape: Outline, look: Look, share: CGFloat, union: AnyHashable? }
     private var all: [Piece] = []
     /// How near two have to be for each to know of the other.
@@ -45,7 +45,7 @@ import QuartzCore
     }
     private func write(_ near: [Piece], into list: DisplayList) {
         let first = near[0]
-        func draw(_ s: Outline, _ l: Look, _ small: CGFloat?, _ nth: Int = 0) { Looks.glass(into: list, s, clear: l.clear, tint: l.tint, off: l.off, as: l.what, small: small, melted: nth, dark: l.dark) }
+        func draw(_ s: Outline, _ l: Look, _ small: CGFloat?, _ nth: Int = 0) { Looks.glass(into: list, s, clear: l.clear, tint: l.tint, off: l.off, small: small, melted: nth, dark: l.dark) }
         if near.count == 1 {
             if first.share < 1 { list.layer(opacity: first.share) }
             draw(first.shape, first.look, nil)

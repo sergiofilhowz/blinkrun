@@ -7,21 +7,7 @@ import CoreGraphics
     private var text: NSAttributedString, lines: TextLines
     /// Nothing is chosen any more.
     public var goes: (() -> Void)?
-    /// Whether a tap there is somebody's, as a button's is, which leaves what is chosen.
-    public var stays: (CGPoint) -> Bool = { _ in false }
     private lazy var choosing = Choosing(self)
-    /// A tap elsewhere is the end of it.
-    private lazy var away: UITapGestureRecognizer = {
-        let t = UITapGestureRecognizer(target: nil, action: nil)
-        t.cancelsTouchesInView = false
-        t.ear = { [weak self, weak t] in
-            guard let self, let w = self.window, let p = t?.location(in: w), !self.convert(self.bounds, to: w).contains(p), let hit = w.hitTest(p, with: nil), !(hit is ChoiceEnds || hit is UIControl), !Menus.holds(hit), !self.stays(p) else { return }
-            self.leaves()
-        }
-        return t
-    }()
-    public override func willMove(toWindow w: UIWindow?) { super.willMove(toWindow: w); window?.removeGestureRecognizer(away) }
-    public override func didMoveToWindow() { super.didMoveToWindow(); window?.addGestureRecognizer(away) }
     public init(_ t: NSAttributedString, _ l: TextLines) {
         (text, lines) = (t, l)
         super.init(frame: .zero)
@@ -29,10 +15,10 @@ import CoreGraphics
         accessibilityIdentifier = "_UITextSelectionRangeAdjustmentContainerView"
     }
     public required init?(coder: NSCoder) { unready() }
-    /// The same text, laid out anew. Another one has nothing chosen.
+    /// The text was laid out anew, or is another one: of that the letters at the same places are chosen.
     public func takes(_ t: NSAttributedString, _ l: TextLines) {
-        guard t.string == text.string else { return leaves() }
         (text, lines) = (t, l)
+        if NSMaxRange(chosen) > t.length { chosen = NSIntersectionRange(chosen, NSRange(location: 0, length: t.length)) }
         setNeedsDisplay()
         choosing.shows()
     }
@@ -47,12 +33,17 @@ import CoreGraphics
     }
     /// The finger that began it, which is the text's and not this one's.
     public func finger(_ s: UIGestureRecognizer.State, at p: CGPoint) { choosing.holds(s, at: p) }
+    /// What is chosen is a little larger for a finger than it looks.
+    func covers(_ p: CGPoint) -> Bool { parts(chosen).contains { $0.insetBy(dx: -20, dy: -14).contains(p) } }
     public func twice(at p: CGPoint) { choosing.takes(wordAt: p) }
 
     var field: UIView { self }
     var keeper: UIResponder { self }
     var whole: NSString { text.string as NSString }
-    var chosen = NSRange(location: 0, length: 0) { didSet { setNeedsDisplay(); choosing.shows(); if chosen.length == 0, oldValue.length > 0 { DispatchQueue.main.async { [weak self] in if let self, self.chosen.length == 0 { self.leaves() } } } } }
+    var chosen = NSRange(location: 0, length: 0) { didSet { setNeedsDisplay(); choosing.shows(); if chosen.length == 0, oldValue.length > 0 { ebbs() } } }
+    /// It stays for a second tap, which may choose another word.
+    private func ebbs() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in if let self, self.chosen.length == 0 { self.leaves() } } }
+    public var isChosen: Bool { window != nil && chosen.length > 0 }
     var takesCaret: Bool { false }
     var takesChoice: Bool { true }
     var isSecret: Bool { false }
@@ -63,7 +54,7 @@ import CoreGraphics
         return gone
     }
     func index(_ p: CGPoint) -> Int {
-        guard let line = lines.lines.first(where: { p.y < $0.top + $0.height }) ?? lines.lines.last else { return 0 }
+        guard p.y > -20, let line = lines.lines.first(where: { p.y < $0.top + $0.height }) ?? lines.lines.last else { return 0 }
         var best = (far: CGFloat.infinity, at: line.range.lowerBound), i = line.range.lowerBound
         while i <= line.range.upperBound {
             let far = abs(line.x + lines.caret(i, in: line) - p.x)
@@ -74,13 +65,18 @@ import CoreGraphics
         return best.at
     }
     private func line(_ i: Int) -> TextLines.Line? { lines.lines.last { $0.range.lowerBound <= i } ?? lines.lines.first }
-    /// A line has half of what lies between it and the next one above it, and half below; the first and the last too.
-    private func room(_ l: TextLines.Line) -> (top: CGFloat, height: CGFloat) { ((l.top - l.gap / 2).rounded(), (l.height + l.gap - 0.001).rounded(.up)) }
-    func edge(_ i: Int) -> CGRect { line(i).map { l in let r = room(l); return CGRect(x: l.x + lines.caret(i, in: l) - 1, y: r.top, width: 2, height: r.height) } ?? .zero }
+    /// The ground of the lines from one to another: a point over the first and a little under the last, and what lies between two lines is the lower one's. Measured with the system's font at 13, 17 and 34 pt.
+    private func room(_ l: TextLines.Line, _ all: Range<Int>) -> (top: CGFloat, height: CGFloat) {
+        let before = lines.lines.last { $0.top < l.top && $0.range.upperBound > all.lowerBound }, top = before.map { $0.top + $0.height } ?? l.top - 1
+        let low = l.top + l.height + (l.range.upperBound < all.upperBound && lines.lines.contains { $0.top > l.top } ? 0 : 0.63)
+        let a = px(top), b = px(low)
+        return (a, b - a)
+    }
+    func edge(_ i: Int) -> CGRect { line(i).map { l in let r = room(l, l.range); return CGRect(x: l.x + lines.caret(i, in: l) - 1, y: r.top, width: 2, height: r.height) } ?? .zero }
     func parts(_ r: NSRange) -> [CGRect] {
         guard let all = Range(r), !all.isEmpty else { return [] }
         return lines.lines.flatMap { l -> [CGRect] in
-            let own = l.range.clamped(to: all), at = room(l)
+            let own = l.range.clamped(to: all), at = room(l, all)
             guard !own.isEmpty else { return [] }
             if case let some = lines.parts(own), !some.isEmpty { return some.map { CGRect(x: l.x + $0.from, y: at.top, width: $0.to - $0.from, height: at.height) } }
             let a = lines.pens[own.lowerBound], b = own.upperBound == l.range.upperBound ? lines.pens[own.upperBound - 1] + lines.advances[own.upperBound - 1] : lines.pens[own.upperBound]

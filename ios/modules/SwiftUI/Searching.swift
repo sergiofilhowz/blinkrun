@@ -212,6 +212,9 @@ struct SearchField: View {
     @FocusState private var typing: Bool
     /// The last token is picked: what goes before the first letter takes it away.
     @State private var picked = false
+    /// Whether the search was there when it was last asked, and whether anything was written since it began: what it is narrowed by stays from then on.
+    @State private var began: Bool?
+    @State private var writes = false
     @Environment(\.self) private var env
     /// The one before the first letter is picked first, and goes with the next.
     private func wipes() -> Bool {
@@ -235,12 +238,13 @@ struct SearchField: View {
         .contentShape(Rectangle())
         .onTapGesture { typing = true }
         .onChange(of: typing) { _, now in if !now { picked = false }; if now, !on.wrappedValue { withAnimation(.keys) { on.wrappedValue = true } } }
-        .onChange(of: on.wrappedValue, initial: true) { _, now in if now != typing { typing = now } }
-        .onChange(of: text.wrappedValue) { if picked { picked = false; tokens?.drop(all.count - 1) } }
+        // Somebody who comes back to it finds it without the keys.
+        .onChange(of: on.wrappedValue, initial: true) { _, now in if now != began { began = now; writes = false; if now != typing { typing = now } } }
+        .onChange(of: text.wrappedValue) { _, now in if !now.isEmpty { writes = true }; if picked { picked = false; tokens?.drop(all.count - 1) } }
         if on.wrappedValue { Button(action: ends) { Image(systemName: "xmark") }.accessibilityLabel(isNamed ? String(system: "Close") : "close").accessibilityIdentifier("") }
         // As a button, where the screen has it at the bottom
         if !on.wrappedValue, !isUp, env.told("searchToolbarBehavior", 0) == true { Button { withAnimation(.keys) { on.wrappedValue = true } } label: { Label(String(system: "Search"), systemImage: "magnifyingglass").labelStyle(.iconOnly) }.accessibilityIdentifier("").kept("smallSeek") }
-        if on.wrappedValue, let bar: AnyView = env.told("searchScopes"), let when: SearchScopeActivation = env.told("searchScopes", 1), when.own == 2 || hasAny { bar }
+        if on.wrappedValue, let bar: AnyView = env.told("searchScopes"), let when: SearchScopeActivation = env.told("searchScopes", 1), when.own == 2 || hasAny || writes { bar }
     }
 }
 /// A word, or a picture and a word, on a plate among the letters.
