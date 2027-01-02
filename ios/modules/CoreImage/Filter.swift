@@ -1,4 +1,5 @@
 import CoreGraphics
+import IOSurface
 @_spi(Modules) import Metal
 
 /// What a filter takes, as the table says it.
@@ -194,6 +195,12 @@ public protocol CIImageProcessorInput: AnyObject {
     var bytesPerRow: Int { get }
     var format: CIFormat { get }
     var baseAddress: UnsafeRawPointer { get }
+    var surface: IOSurfaceRef { get }
+    /// The same for the same px.
+    var digest: UInt64 { get }
+    /// Which part this is of those that `roiTileArray` asked for.
+    var roiTileIndex: Int { get }
+    var roiTileCount: Int { get }
     var pixelBuffer: CVPixelBuffer? { get }
     var metalTexture: (any MTLTexture)? { get }
 }
@@ -202,6 +209,8 @@ public protocol CIImageProcessorOutput: AnyObject {
     var bytesPerRow: Int { get }
     var format: CIFormat { get }
     var baseAddress: UnsafeMutableRawPointer { get }
+    var surface: IOSurfaceRef { get }
+    var digest: UInt64 { get }
     var pixelBuffer: CVPixelBuffer? { get }
     var metalTexture: (any MTLTexture)? { get }
     var metalCommandBuffer: (any MTLCommandBuffer)? { get }
@@ -212,6 +221,8 @@ private class Memory {
     deinit { room.deallocate() }
     static func size(_ f: CIFormat) -> Int { switch f { case .RGBAf: 16; case .RGBAh: 8; case .RGBA8, .BGRA8: 4; default: unready("px of the format \(f.rawValue) in a step that an app makes by itself") } }
     var pixelBuffer: CVPixelBuffer? { nil }
+    var surface: IOSurfaceRef { unready("px of Core Image as a surface") }
+    var digest: UInt64 { var n: UInt64 = 0xCBF2_9CE4_8422_2325; for b in UnsafeRawBufferPointer(start: room, count: bytesPerRow * Int(region.height)) { n = (n ^ UInt64(b)) &* 0x100_0000_01B3 }; return n }
     /// The same memory, for who works on it by Metal.
     private(set) lazy var metalTexture: (any MTLTexture)? = MetalPicture(format == .RGBAf ? .rgba32Float : format == .RGBAh ? .rgba16Float : format == .BGRA8 ? .bgra8Unorm : .rgba8Unorm, Int(region.width), Int(region.height), room: room, bytesPerRow: bytesPerRow)
     var count: Int { Int(region.width) * Int(region.height) }
@@ -233,11 +244,16 @@ private class Memory {
         }
     }
 }
-private final class Input: Memory, CIImageProcessorInput { var baseAddress: UnsafeRawPointer { UnsafeRawPointer(room) } }
+private final class Input: Memory, CIImageProcessorInput { let roiTileIndex = 0, roiTileCount = 1; var baseAddress: UnsafeRawPointer { UnsafeRawPointer(room) } }
 private final class Output: Memory, CIImageProcessorOutput { var baseAddress: UnsafeMutableRawPointer { room }; let work = MetalWork(); var metalCommandBuffer: (any MTLCommandBuffer)? { work } }
 open class CIImageProcessorKernel: NSObject {
     open class func process(with inputs: [any CIImageProcessorInput]?, arguments: [String: Any]?, output: any CIImageProcessorOutput) throws {}
     open class func roi(forInput i: Int32, arguments: [String: Any]?, outputRect: CGRect) -> CGRect { outputRect }
+    open class func roiTileArray(forInput i: Int32, arguments: [String: Any]?, outputRect r: CGRect) -> [CIVector] { [CIVector(cgRect: roi(forInput: i, arguments: arguments, outputRect: r))] }
+    open class func outputFormat(at i: Int32, arguments: [String: Any]?) -> CIFormat { outputFormat }
+    open class func process(with inputs: [any CIImageProcessorInput]?, arguments: [String: Any]?, outputs: [any CIImageProcessorOutput]) throws {}
+    open class func apply(withExtents all: [CIVector], inputs: [CIImage]?, arguments: [String: Any]?) throws -> [CIImage] { unready("a step of an app in Core Image that makes several pictures at once") }
+    open class func apply(tiledExtent all: [CIVector], inputs: [CIImage]?, arguments: [String: Any]?) throws -> CIImage { unready("a step of an app in Core Image that is done in parts of its own") }
     open class func formatForInput(at i: Int32) -> CIFormat { .RGBAh }
     open class var outputFormat: CIFormat { .RGBAh }
     open class var outputIsOpaque: Bool { false }
