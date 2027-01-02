@@ -721,7 +721,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         if all.length == 0 { return .zero }
         // What its own shadow falls on is a part of it.
         let more = rich == nil && shadowColor != nil ? CGSize(width: abs(shadowOffset.width), height: abs(shadowOffset.height)) : .zero
-        let room = width > 0 && width < 1e6 ? width : .infinity, t = all.lines(width: room, atMost: numberOfLines, font: font) { $0.isLabel = true; $0.cutting = lineBreakMode }, s = t.whole, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
+        let room = width > 0 && width < 1e6 ? width : .infinity, t = all.lines(width: room, atMost: numberOfLines, font: font) { $0.isLabel = true; $0.cutting = lineBreakMode }, s = t.whole, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : Phone.current.scale
         return CGSize(width: (s.width * px - 0.001).rounded(.up) / px + more.width, height: (s.height * px - 0.001).rounded(.up) / px + more.height)
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { words(numberOfLines == 1 ? 0 : size.width) }

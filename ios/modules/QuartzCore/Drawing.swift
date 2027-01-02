@@ -69,7 +69,8 @@ extension CALayer {
     }
     /// From its own space to its superlayer's, depth and all.
     var toSuper3D: CATransform3D {
-        CATransform3DMakeTranslation(-bounds.minX - anchorPoint.x * bounds.width, -bounds.minY - anchorPoint.y * bounds.height, 0).then(transform).then(CATransform3DMakeTranslation(position.x, position.y, zPosition))
+        let t = CATransform3DMakeTranslation(-bounds.minX - anchorPoint.x * bounds.width, -bounds.minY - anchorPoint.y * bounds.height, 0)
+        return (isGeometryFlipped ? CATransform3D(over).then(t) : t).then(transform).then(CATransform3DMakeTranslation(position.x, position.y, zPosition))
     }
     /// The part of its own space that it and those in it may draw on.
     private var reach: CGRect {
@@ -132,7 +133,6 @@ extension CALayer {
         displayIfNeeded()
         var ends = 0
         if let filters, !filters.isEmpty { unready("the filters of a layer") as Void }
-        if isGeometryFlipped { unready("a layer whose y goes up") as Void }
         // The end of a spring is less than what can be seen, and needs no group of its own.
         let opacity = isWrittenAbove || opacity > 0.998 ? 1 : opacity
         let blend = mixing
@@ -174,6 +174,9 @@ extension CALayer {
     /// The picture that a layer has, as its gravity says.
     func paintContents(into list: DisplayList) {
         guard let contents else { return }
+        // A picture stands on its feet, whichever way y goes.
+        if !contentsAreFlipped() { list.save(); list.transform(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: bounds.minY + bounds.maxY)) }
+        defer { if !contentsAreFlipped() { list.restore() } }
         if let f = contents as? Fade {
             // Both at once, each as much as it is there.
             list.layer()

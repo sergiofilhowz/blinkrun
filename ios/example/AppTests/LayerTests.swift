@@ -19,6 +19,24 @@ import XCTest
     }
     private func plane(_ c: UIColor, _ r: CGRect) -> CALayer { let l = CALayer(); (l.frame, l.backgroundColor) = (r, c.cgColor); return l }
 
+    /// What is in a layer whose y goes up begins at its foot; a picture in it stands on its feet.
+    func testALayerWhoseYGoesUp() {
+        let l = plane(.white, CGRect(x: 10, y: 10, width: 60, height: 40)), low = plane(.red, CGRect(x: 0, y: 0, width: 10, height: 10)), shown = plane(.white, CGRect(x: 30, y: 0, width: 20, height: 20))
+        l.isGeometryFlipped = true
+        l.addSublayer(low)
+        let f = UIGraphicsImageRendererFormat()
+        f.scale = 1
+        shown.contents = UIGraphicsImageRenderer(size: CGSize(width: 20, height: 20), format: f).image { c in UIColor.green.setFill(); c.fill(CGRect(x: 0, y: 0, width: 20, height: 10)); UIColor.blue.setFill(); c.fill(CGRect(x: 0, y: 10, width: 20, height: 10)) }.cgImage
+        l.addSublayer(shown)
+        let p = picture { $0.addSublayer(l) }
+        check(p, 15, 45, [255, 0, 0])
+        check(p, 15, 15, [255, 255, 255])
+        check(p, 50, 35, [0, 255, 0])
+        check(p, 50, 45, [0, 0, 255])
+        XCTAssertEqual(l.frame, CGRect(x: 10, y: 10, width: 60, height: 40))
+        XCTAssertEqual(low.convert(CGPoint.zero, to: l), .zero)
+        XCTAssertNotEqual(CALayer().contentsAreFlipped(), l.contentsAreFlipped())
+    }
     func testAReplicatorShowsWhatItHasManyTimes() {
         let l = CAReplicatorLayer()
         l.frame = CGRect(x: 0, y: 0, width: 100, height: 20)

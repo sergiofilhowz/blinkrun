@@ -162,11 +162,13 @@ extension CALayerDelegate {
     open var sublayerTransform = CATransform3DIdentity { didSet { if sublayerTransform != oldValue { turned("sublayerTransform", oldValue) } } }
     open func affineTransform() -> CGAffineTransform { transform.flat }
     open func setAffineTransform(_ t: CGAffineTransform) { transform = CATransform3D(t) }
-    /// Whether an odd number of the layers from this one up have their y go up.
-    open func contentsAreFlipped() -> Bool { sequence(first: self) { $0.superlayer }.reduce(false) { $0 != $1.isGeometryFlipped } }
+    /// To Core Animation y goes up, and what holds all layers of a phone turns that over: a layer's picture is turned over but where one more does.
+    open func contentsAreFlipped() -> Bool { sequence(first: self) { $0.superlayer }.reduce(true) { $0 != $1.isGeometryFlipped } }
+    /// The y of what is in such a layer goes up; where it lies itself stays as it is.
+    var over: CGAffineTransform { isGeometryFlipped ? CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: bounds.minY + bounds.maxY) : .identity }
     /// From this layer's own space to its superlayer's.
     public var toSuper: CGAffineTransform {
-        CGAffineTransform(translationX: -bounds.minX - anchorPoint.x * bounds.width, y: -bounds.minY - anchorPoint.y * bounds.height).concatenating(transform.flat).concatenating(CGAffineTransform(translationX: position.x, y: position.y))
+        over.concatenating(CGAffineTransform(translationX: -bounds.minX - anchorPoint.x * bounds.width, y: -bounds.minY - anchorPoint.y * bounds.height)).concatenating(transform.flat).concatenating(CGAffineTransform(translationX: position.x, y: position.y))
     }
     open var frame: CGRect {
         get {

@@ -207,6 +207,7 @@ extension CALayer {
     }
     open override func draw(in ctx: CGContext) {
         var y = bounds.minY
+        if !contentsAreFlipped() { ctx.concatenate(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: bounds.minY + bounds.maxY)) }
         ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
         for l in lines(in: bounds.height) {
             let (up, down, lead) = l.room, wide = l.width - CGFloat(CTLineGetTrailingWhitespaceWidth(l))
