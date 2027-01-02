@@ -1,4 +1,4 @@
-module Symbols {
+module Tallies {
     header "symbols.h"
     export *
 }

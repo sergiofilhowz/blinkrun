@@ -1,5 +1,5 @@
 import Foundation
-import Symbols
+import Tallies
 
 // What is in the program is found by its name, also what no header says.
 let whole = dlopen(nil, RTLD_LAZY)

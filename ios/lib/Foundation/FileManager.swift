@@ -152,9 +152,9 @@ open class FileManager: NSObject, @unchecked Sendable {
     open func url(forUbiquityContainerIdentifier id: String?) -> URL? { nil }
     // Nobody is signed in to a cloud: nothing is there.
     open func isUbiquitousItem(at url: URL) -> Bool { false }
-    open func startDownloadingUbiquitousItem(at url: URL) throws { throw CocoaError(.ubiquitousFileUnavailable, userInfo: [NSURLErrorKey: url]) }
-    open func evictUbiquitousItem(at url: URL) throws { throw CocoaError(.ubiquitousFileUnavailable, userInfo: [NSURLErrorKey: url]) }
-    open func setUbiquitous(_ flag: Bool, itemAt url: URL, destinationURL to: URL) throws { throw CocoaError(.ubiquitousFileUnavailable, userInfo: [NSURLErrorKey: url]) }
+    open func startDownloadingUbiquitousItem(at url: URL) throws { throw CocoaError(.fileWriteUnknown, userInfo: [NSURLErrorKey: url]) }
+    open func evictUbiquitousItem(at url: URL) throws { throw CocoaError(.featureUnsupported, userInfo: [NSURLErrorKey: url]) }
+    open func setUbiquitous(_ flag: Bool, itemAt url: URL, destinationURL to: URL) throws { throw CocoaError(fileExists(atPath: to.path) ? .fileWriteFileExists : .ubiquitousFileUnavailable, userInfo: [NSURLErrorKey: url]) }
     open var ubiquityIdentityToken: (any NSCoding & NSCopying & NSObjectProtocol)? { nil }
 
     // MARK: What is there

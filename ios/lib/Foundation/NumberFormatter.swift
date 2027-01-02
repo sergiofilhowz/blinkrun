@@ -149,7 +149,12 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
         let all = s as NSString, part = range.map { all.substring(with: $0.pointee) } ?? s
         var end = part.endIndex
         while true {
-            if let n = number(from: String(part[..<end])) { out?.pointee = n; range?.pointee.length = part[..<end].utf16.count; return }
+            if let n = number(from: String(part[..<end])) { out?.pointee = n; 
+                // Room behind it isn't a part of it, and that before it is.
+                while end > part.startIndex, part[part.index(before: end)].isWhitespace { end = part.index(before: end) }
+                range?.pointee.length = part[..<end].utf16.count
+                return
+            }
             guard end > part.startIndex else { throw CocoaError(.formatting, userInfo: [NSLocalizedDescriptionKey: "The value “\(s)” is invalid."]) }
             end = part.index(before: end)
         }
