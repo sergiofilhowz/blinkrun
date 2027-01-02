@@ -342,7 +342,10 @@ final class FontTests: XCTestCase {
         XCTAssertEqual(["Crates-Heavy", "Crates Café Heavy"].map(found), Array(repeating: "Crates-Heavy", count: 2))
         XCTAssertEqual(["Barrels-Regular", "Barrels-Bold", "Barrels"].map(found), ["Barrels-Regular", "Barrels-Bold", "Barrels-Regular"])
         XCTAssertEqual(["Crates", "Crates.ttf", "Crates Bold", "Nowhere"].map(found), [nil, nil, nil, nil])
-        XCTAssertEqual(UIFont.fontNames(forFamilyName: "Crates Café").sorted(), ["Crates-Heavy", "Crates-Plain"])
+        // The whole name only as it is written.
+        XCTAssertEqual(["crates café", "crates café plain"].map(found), ["Crates-Plain", nil])
+        XCTAssertEqual(UIFont.fontNames(forFamilyName: "crates café"), ["Crates-Plain", "Crates-Heavy"])
+        XCTAssertEqual(CFArrayGetCount(CTFontManagerCopyRegisteredFontDescriptors(.process, true)), 0, "those of UIAppFonts weren't registered")
         XCTAssertTrue(Set(UIFont.familyNames).isSuperset(of: ["Crates Café", "Barrels"]))
         XCTAssertEqual(UIFont(name: "Crates-Plain", size: 12)?.familyName, "Crates Café")
         func of(_ family: String, _ w: UIFont.Weight) -> String { UIFont(descriptor: UIFontDescriptor(fontAttributes: [.family: family, .traits: [UIFontDescriptor.TraitKey.weight: w]]), size: 12).fontName }
