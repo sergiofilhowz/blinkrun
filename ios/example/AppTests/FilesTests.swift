@@ -154,9 +154,8 @@ import XCTest
         c.completionWithItemsHandler = { t, done, _, _ in told.append("\(t?.rawValue ?? "nil") \(done)") }
         window.rootViewController!.present(c, animated: false)
         await rest()
-        func table(_ v: UIView) -> UITableView? { v as? UITableView ?? v.subviews.lazy.compactMap(table).first }
-        let t = try XCTUnwrap(table(c.view)), row = try XCTUnwrap((0..<t.numberOfRows(inSection: 0)).first { t.dataSource?.tableView(t, cellForRowAt: IndexPath(row: $0, section: 0)).accessibilityLabel == "Save to Files" })
-        t.delegate?.tableView?(t, didSelectRowAt: IndexPath(row: row, section: 0))
+        func all(_ v: UIView) -> [UIControl] { (v as? UIControl).map { [$0] } ?? v.subviews.flatMap { all($0) } }
+        try XCTUnwrap(all(c.view).first { $0.accessibilityLabel == "Save to Files" }).sendActions(for: .touchUpInside)
         await rest()
         let p = try XCTUnwrap(c.presentedViewController as? UIDocumentPickerViewController)
         list(p.children[0] as! UINavigationController).navigationItem.rightBarButtonItem!.primaryAction!.performWithSender(nil, target: nil)
