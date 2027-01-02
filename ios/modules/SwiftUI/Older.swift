@@ -9,14 +9,14 @@ extension Section where Parent: View, Content: View, Footer: View {
 extension Section where Parent: View, Content: View, Footer == EmptyView { public nonisolated init(header: Parent, @ViewBuilder content: () -> Content) { self.init(content: content, header: { header }) } }
 extension Section where Parent == EmptyView, Content: View, Footer: View { public nonisolated init(footer: Footer, @ViewBuilder content: () -> Content) { self.init(content: content, footer: { footer }) } }
 extension Picker {
-    public nonisolated init(selection: Binding<Selection>, label: Label, @ViewBuilder content: () -> Content) { self.init(selection: selection, content: content) { label } }
+    public nonisolated init(selection: Binding<SelectionValue>, label: Label, @ViewBuilder content: () -> Content) { self.init(selection: selection, content: content) { label } }
 }
 extension Picker where Label == SwiftUI.Label<Text, Image> {
-    public nonisolated init(_ k: LocalizedStringKey, systemImage: String, selection: Binding<Selection>, @ViewBuilder content: () -> Content) { self.init(selection: selection, content: content) { SwiftUI.Label(k, systemImage: systemImage) } }
-    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, systemImage: String, selection: Binding<Selection>, @ViewBuilder content: () -> Content) { self.init(selection: selection, content: content) { SwiftUI.Label(s, systemImage: systemImage) } }
+    public nonisolated init(_ k: LocalizedStringKey, systemImage: String, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) { self.init(selection: selection, content: content) { SwiftUI.Label(k, systemImage: systemImage) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, systemImage: String, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) { self.init(selection: selection, content: content) { SwiftUI.Label(s, systemImage: systemImage) } }
 }
 extension GroupBox { public nonisolated init(label: Label, @ViewBuilder content: () -> Content) { self.init(content: content) { label } } }
-extension Slider where Marks == EmptyView {
+extension Slider where ValueLabel == EmptyView {
     public nonisolated init<V: BinaryFloatingPoint>(value: Binding<V>, in r: ClosedRange<V> = 0...1, onEditingChanged: @escaping (Bool) -> Void = { _ in }, @ViewBuilder label: () -> Label) where V.Stride: BinaryFloatingPoint { self.init(value: value, in: r, label: label, onEditingChanged: onEditingChanged) }
     public nonisolated init<V: BinaryFloatingPoint>(value: Binding<V>, in r: ClosedRange<V>, step: V.Stride = 1, onEditingChanged: @escaping (Bool) -> Void = { _ in }, @ViewBuilder label: () -> Label) where V.Stride: BinaryFloatingPoint { self.init(value: value, in: r, step: step, label: label, onEditingChanged: onEditingChanged) }
 }

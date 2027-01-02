@@ -1,0 +1,7 @@
+asked for three
+Optional("one") Optional("three")
+asked for four
+Optional(main.Page(title: Optional("four"), seen: false)) nil
+Fault()
+true true
+exit 0

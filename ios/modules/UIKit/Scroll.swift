@@ -195,6 +195,9 @@ extension UIScrollViewDelegate {
     @_spi(Modules) open func went(from: Going, to: Going) {}
     /// Each thing in it is a row by itself.
     @_spi(Modules) open var isRows: Bool { false }
+    @_spi(Modules) open var isOfSwiftUI: Bool { false }
+    /// Something to draw on: its bars are there with nothing in it.
+    @_spi(Modules) open var isPaper: Bool { false }
     /// Where it comes to rest, for one that only rests at some places.
     @_spi(Modules) open func landing(_ to: CGPoint, from: CGPoint, _ speed: CGPoint) -> CGPoint { to }
     /// Goes on without a finger.
@@ -388,6 +391,8 @@ extension UIScrollViewDelegate {
     /// Where its menu comes from
     open func menuAttachmentPoint(for c: UIContextMenuConfiguration) -> CGPoint { CGPoint(x: bounds.midX, y: bounds.minY) }
     open var state: State { var s: State = []; if !isEnabled { s.insert(.disabled) }; if isSelected { s.insert(.selected) }; if isHighlighted { s.insert(.highlighted) }; return s }
+    /// A tap opens a menu and does nothing else, and a finger that rests doesn't have to lift for that.
+    var opensMenu: Bool { showsMenuAsPrimaryAction && (self as? UIButton)?.menu != nil }
     /// The finger that it follows, and whether that is on it: seventy points around count too.
     private weak var finger: UITouch?
     open var isTracking: Bool { finger != nil }
@@ -408,7 +413,7 @@ extension UIScrollViewDelegate {
         for (a, e) in actions { look(a, nil, e, &stop); if stop { return } }
     }
     open func sendAction(_ a: UIAction) { a.from = self; a.handler(a) }
-    open func sendAction(_ action: Selector, to target: Any?, for event: UIEvent?) { if let on = target ?? self.target(forAction: action, withSender: self) { action.send(to: on as AnyObject, self, event) } }
+    @objc(sendAction:to:forEvent:) open func sendAction(_ action: Selector, to target: Any?, for event: UIEvent?) { if let on = target ?? self.target(forAction: action, withSender: self) { action.send(to: on as AnyObject, self, event) } }
     open func sendActions(for events: Event) { tell(events, nil) }
     func tell(_ events: Event, _ event: UIEvent?) {
         for one in told where !one.events.isDisjoint(with: events) { sendAction(one.action, to: one.target, for: event) }
@@ -426,6 +431,7 @@ extension UIScrollViewDelegate {
         (finger, isTouchInside) = (t, true)
         guard beginTracking(t, with: event) else { (finger, isTouchInside) = (nil, false); return }
         isHighlighted = true
+        if opensMenu { Frame.after(Menus.rest) { [weak self, weak t] in guard let self, let t, finger === t, isTouchInside, opensMenu, !Menus.isOpen else { return }; (finger, isTouchInside, isHighlighted) = (nil, false, false); tapped() } }
         tell(t.tapCount > 1 ? [.touchDown, .touchDownRepeat] : .touchDown, event)
     }
     open override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {

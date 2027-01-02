@@ -7,6 +7,8 @@ import CoreGraphics
     public static let required = Self(1000), defaultHigh = Self(750), defaultLow = Self(250), fittingSizeLevel = Self(50), dragThatCanResizeScene = Self(510), sceneSizeStayPut = Self(500), dragThatCannotResizeScene = Self(490)
     public static func + (a: Self, b: Float) -> Self { Self(a.rawValue + b) }
     public static func - (a: Self, b: Float) -> Self { Self(a.rawValue - b) }
+    public static func += (a: inout Self, b: Float) { a = a + b }
+    public static func -= (a: inout Self, b: Float) { a = a - b }
 }
 @_foreign("UILayoutConstraintAxis") public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical }
 @MainActor @preconcurrency public protocol UICoordinateSpace: NSObjectProtocol {
@@ -65,9 +67,9 @@ import CoreGraphics
     }
 
     // MARK: Place
-    open var frame: CGRect { get { layer.frame } set { let old = bounds.size; if CATransform3DIsIdentity(layer.transform), newValue.size != old { resizes(newValue.size) }; layer.frame = newValue; sized(from: old) } }
-    open var bounds: CGRect { get { layer.bounds } set { let old = bounds.size; layer.bounds = newValue; sized(from: old) } }
-    open var center: CGPoint { get { layer.position } set { layer.position = newValue; pulls() } }
+    open var frame: CGRect { get { layer.frame } set { let was = frame, old = bounds.size; if CATransform3DIsIdentity(layer.transform), newValue.size != old { resizes(newValue.size) }; layer.frame = newValue; sized(from: old); changed(\UIView.frame, from: was, to: newValue) } }
+    open var bounds: CGRect { get { layer.bounds } set { let was = bounds; layer.bounds = newValue; sized(from: was.size); changed(\UIView.bounds, from: was, to: newValue) } }
+    open var center: CGPoint { get { layer.position } set { let was = center; layer.position = newValue; pulls(); changed(\UIView.center, from: was, to: newValue) } }
     open var transform: CGAffineTransform { get { layer.affineTransform() } set { layer.setAffineTransform(newValue) } }
     open var transform3D: CATransform3D { get { layer.transform } set { layer.transform = newValue } }
     open var contentScaleFactor: CGFloat { get { layer.contentsScale } set { layer.contentsScale = newValue } }
@@ -140,7 +142,7 @@ import CoreGraphics
         if let above { layer.insertSublayer(view.layer, below: above) } else { layer.addSublayer(view.layer) }
         if !view.translatesAutoresizingMaskIntoConstraints { tiesChanged() }
         if view.wantsRules { needRules() }
-        if !Ties.inUse, type(of: view).requiresConstraintBasedLayout { Ties.inUse = true }
+        if view.usesRules || type(of: view).requiresConstraintBasedLayout { useRules() }
         if new, view.hadRules { view.setNeedsUpdateConstraints(); if hadRules { setNeedsUpdateConstraints() } }
         if new {
             let comes = window != nil && view.inWindow == nil, again = view.wasSeen
@@ -240,6 +242,9 @@ import CoreGraphics
     @discardableResult open func drawHierarchy(in rect: CGRect, afterScreenUpdates: Bool) -> Bool {
         guard let ctx = UIGraphicsGetCurrentContext(), !bounds.isEmpty, !rect.isEmpty else { return false }
         layer.layoutIfNeeded()
+        // It is a picture of the screen. Where the context isn't as sharp as that, it is made larger or smaller as any other picture.
+        let sharp = window?.screen.scale ?? UIScreen.main.scale
+        if abs(hypot(ctx.ctm.a, ctx.ctm.b) * rect.width / bounds.width - sharp) > 0.001 { UIImage(cgImage: picture(scale: sharp), scale: sharp, orientation: .up).draw(in: rect); return true }
         let list = DisplayList(), k = CGSize(width: rect.width / bounds.width, height: rect.height / bounds.height)
         list.transform(CGAffineTransform(a: k.width, b: 0, c: 0, d: k.height, tx: rect.minX - bounds.minX * k.width, ty: rect.minY - bounds.minY * k.height))
         list.clip(.rect(bounds))
@@ -261,7 +266,11 @@ import CoreGraphics
     open func layoutIfNeeded() {
         bringRules()
         // What ties it may be another by now, and then the views around it are to be laid out first.
-        if tied != nil || !translatesAutoresizingMaskIntoConstraints { _ = ground.solved() }
+        if tied != nil || !translatesAutoresizingMaskIntoConstraints {
+            _ = ground.solved()
+            // Alone, what it says of itself is all there is: it gets that size around its middle.
+            if superview == nil, !translatesAutoresizingMaskIntoConstraints, tied?.held.isEmpty == false { let s = systemLayoutSizeFitting(Self.layoutFittingCompressedSize); if bounds.size != s { bounds.size = CGSize(width: max(0, s.width) + 0, height: max(0, s.height) + 0) } }
+        }
         layer.layoutIfNeeded()
         // An edge of the system's that only a place gave asks for places again.
         for _ in 0..<4 where Ties.again { Ties.again = false; layer.layoutIfNeeded() }
@@ -334,8 +343,9 @@ import CoreGraphics
     private var saysRules = true, wantsRules = true
     /// Somebody asked it, or one in it, to do so; whoever isn't asked does it only where there are constraints at all.
     private var asked = false, asksRules = false, hadRules = false
-    /// Whether anybody says any in the tree that this one is at the top of
+    /// Whether anybody says any in it: who is at the top of them all is asked, so another window's are of no matter.
     private var usesRules = false
+    func useRules() { var v: UIView? = self; while let one = v, !one.usesRules { one.usesRules = true; v = one.superview } }
     open func updateConstraints() { saysRules = false }
     /// What lies in it may need another size: for a row of a list, which is as high as its content.
     func grew() {}
@@ -345,7 +355,7 @@ import CoreGraphics
         var top: UIView = self
         while let up = top.superview, !(up is UIWindow) { up.asksRules = true; top = up }
         // It is done as the one around all of them is laid out, and all of them say theirs for a first time.
-        top.usesRules = true
+        top.useRules()
         top.setNeedsLayout()
         needRules()
     }
@@ -354,7 +364,7 @@ import CoreGraphics
     /// Those in it say theirs first.
     func bringRules() {
         guard asksRules || wantsRules else { return }
-        bringRules(Ties.inUse || sequence(first: self, next: { $0.superview }).contains { $0.usesRules })
+        bringRules(sequence(first: self, next: { $0.superview }).contains { $0.usesRules })
     }
     private func bringRules(_ uses: Bool) {
         guard asksRules || wantsRules && uses else { return }
@@ -511,8 +521,8 @@ import CoreGraphics
 
     // MARK: Fingers
     open var isUserInteractionEnabled = true, isMultipleTouchEnabled = false, isExclusiveTouch = false
-    open func point(inside p: CGPoint, with event: UIEvent?) -> Bool { bounds.contains(p) }
-    open func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
+    @objc(pointInside:withEvent:) open func point(inside p: CGPoint, with event: UIEvent?) -> Bool { bounds.contains(p) }
+    @objc(hitTest:withEvent:) open func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
         let reach = layer.reach
         guard isUserInteractionEnabled, !isHidden, alpha >= 0.01 || reach != .going && layer.presentation()!.opacity >= 0.01, point(inside: p, with: event) else { return nil }
         if reach == .alone { return self }
@@ -772,15 +782,19 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard let i = now ?? shown else { return }
         // Symbols keep their proportions unless they are to fill the view.
-        let r = place(i.size)
+        let part = layer.contentsRect, isPart = part != CGRect(x: 0, y: 0, width: 1, height: 1), (smaller, larger) = layer.sampling
+        var r = place(CGSize(width: i.size.width * part.width, height: i.size.height * part.height))
+        // Of a part of it the rest lies outside.
+        if isPart { guard !part.isEmpty else { return }; list.save(); list.clip(.rect(r)); r = CGRect(x: r.minX - part.minX * r.width / part.width, y: r.minY - part.minY * r.height / part.height, width: r.width / part.width, height: r.height / part.height) }
         if swap?.way.isOver == true { swap = nil }
         if let (old, way) = swap { old.write(into: list, in: place(old.size), tint: tintColor.resolvedColor(with: traitCollection).cgColor, moving: way.goes, smooth: layer.isSmooth, beyond: layer.holds(place(old.size))) }
         let turned = turns(i)
         if turned { list.save(); list.mirror(in: r) }
         if let shade { list.layer(filters: [.colors(Looks.darker(shade))]) }
-        seen { i.write(into: list, in: r, tint: tintColor.resolvedColor(with: traitCollection).cgColor, moving: swap?.way.comes ?? moving, smooth: layer.isSmooth, beyond: layer.holds(r)) }
+        seen { i.write(into: list, in: r, tint: tintColor.resolvedColor(with: traitCollection).cgColor, by: smaller, larger: larger, moving: swap?.way.comes ?? moving, smooth: layer.isSmooth, beyond: !isPart && layer.holds(r)) }
         if shade != nil { list.restore() }
         if turned { list.restore() }
+        if isPart { list.restore() }
     }
 }
 @_foreign public nonisolated enum UIBaselineAdjustment: Int, Sendable { case alignBaselines, alignCenters, none }
@@ -835,10 +849,14 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         let room = width > 0 && width < 1e6 ? width : .infinity, t = all.lines(width: room, atMost: numberOfLines, font: font) { $0.isLabel = true; $0.cutting = lineBreakMode }, s = t.whole, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : Phone.current.scale
         return CGSize(width: (min(s.width, room) * px - 0.001).rounded(.up) / px + more.width, height: (s.height * px - 0.001).rounded(.up) / px + more.height)
     }
-    open override func sizeThatFits(_ size: CGSize) -> CGSize {
-        let s = words(numberOfLines == 1 ? 0 : size.width)
-        // The shadow of several lines has no more room than they have.
-        return numberOfLines != 1 && size.width > 0 ? CGSize(width: min(s.width, max(size.width, words(size.width, shaded: false).width)), height: s.height) : s
+    open override func sizeThatFits(_ size: CGSize) -> CGSize { asked(numberOfLines == 1 ? 0 : size.width, .fits) }
+    private enum Asks { case place, own, fits }
+    private var asks = Asks.place
+    /// One of an app's own may want room around its words, which it says for a room without an end as well.
+    private func asked(_ width: CGFloat, _ a: Asks) -> CGSize {
+        asks = a
+        defer { asks = .place }
+        return textRect(forBounds: CGRect(x: 0, y: 0, width: width > 0 ? width : 1e7, height: 1e7), limitedToNumberOfLines: numberOfLines).size
     }
     /// How wide its one line is where there is only so much room
     func cut(to room: CGFloat) -> CGFloat {
@@ -854,7 +872,9 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         let s = words(b.width, most: n), up = min(0, (((b.height - s.height) / 2) * 3).rounded(.down) / 3)
         // The words are in the middle of what they and their shadow take.
         let shade = rich == nil && shadowColor != nil ? (abs(shadowOffset.height) / 2 * 3).rounded(.up) / 3 : 0
-        return CGRect(x: b.minX, y: b.minY + up + shade, width: min(b.width, s.width), height: min(b.height, s.height))
+        // The shadow of several lines has no more room than they have, unless they say by themselves how large they are.
+        let most = asks == .own ? s.width : asks == .fits && n != 1 ? max(b.width, words(b.width, most: n, shaded: false).width) : b.width
+        return CGRect(x: b.minX, y: b.minY + up + shade, width: min(most, s.width), height: min(b.height, s.height))
     }
     open func drawText(in r: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
@@ -923,7 +943,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     open override func draw(_ rect: CGRect) { drawText(in: rect) }
     private var room: CGFloat?
     override var roomGiven: CGFloat? { get { room } set { room = newValue } }
-    open override var intrinsicContentSize: CGSize { words(numberOfLines == 1 ? 0 : preferredMaxLayoutWidth > 0 ? preferredMaxLayoutWidth : room ?? (translatesAutoresizingMaskIntoConstraints ? 0 : bounds.width)) }
+    open override var intrinsicContentSize: CGSize { asked(numberOfLines == 1 ? 0 : preferredMaxLayoutWidth > 0 ? preferredMaxLayoutWidth : room ?? (translatesAutoresizingMaskIntoConstraints ? 0 : bounds.width), .own) }
     override var wrapsWords: Bool { numberOfLines != 1 && preferredMaxLayoutWidth <= 0 }
     override var hasLine: Bool { true }
     override func line(last: Bool, wide: CGFloat?) -> (part: CGFloat, more: CGFloat) {
@@ -943,11 +963,17 @@ extension UIFont {
     }
 }
 @_foreign public nonisolated enum UIBlurEffectStyle: Int, Sendable { case extraLight, light, dark, regular = 4, prominent, systemUltraThinMaterial, systemThinMaterial, systemMaterial, systemThickMaterial, systemChromeMaterial, systemUltraThinMaterialLight, systemThinMaterialLight, systemMaterialLight, systemThickMaterialLight, systemChromeMaterialLight, systemUltraThinMaterialDark, systemThinMaterialDark, systemMaterialDark, systemThickMaterialDark, systemChromeMaterialDark }
-@MainActor @preconcurrency open class UIVisualEffect: NSObject {}
+@MainActor @preconcurrency open class UIVisualEffect: NSObject, NSCopying {
+    public func copy(with zone: NSZone? = nil) -> Any { twin() }
+    func twin() -> UIVisualEffect { self }
+    /// What it makes of all that is under a shape.
+    func draw(into list: DisplayList, _ s: Outline, _ t: UITraitCollection) {}
+}
 /// One colour, and nothing of what is behind it
 @MainActor @preconcurrency open class UIColorEffect: UIVisualEffect {
     let color: UIColor?
     public init(color c: UIColor?) { color = c; super.init() }
+    override func draw(into list: DisplayList, _ s: Outline, _ t: UITraitCollection) { if let color { list.fill(s, .color(Looks.ink(color, t))) } }
 }
 @MainActor @preconcurrency open class UIBlurEffect: UIVisualEffect {
     public typealias Style = UIBlurEffectStyle
@@ -960,6 +986,7 @@ extension UIFont {
         default: { n in ([0, 1, 2, 3, 5][n % 5], n < 5 ? dark : n >= 10) }(style.rawValue - UIBlurEffectStyle.systemUltraThinMaterial.rawValue)
         }
     }
+    override func draw(into list: DisplayList, _ s: Outline, _ t: UITraitCollection) { let (level, dark) = look(dark: t.userInterfaceStyle == .dark); list.backdrop(Looks.material(level, dark: dark), in: s) }
 }
 /// The glass of the system's bars and buttons.
 @MainActor @preconcurrency open class UIGlassEffect: UIVisualEffect {
@@ -967,6 +994,8 @@ extension UIFont {
     public let style: Style
     open var tintColor: UIColor?, isInteractive = false
     public init(style: Style = .regular) { self.style = style; super.init() }
+    override func twin() -> UIVisualEffect { let g = UIGlassEffect(style: style); (g.tintColor, g.isInteractive) = (tintColor, isInteractive); return g }
+    override func draw(into list: DisplayList, _ s: Outline, _ t: UITraitCollection) { Looks.glass(into: list, s, clear: style == .clear, tint: tintColor?.resolvedColor(with: t).cgColor, dark: t.userInterfaceStyle == .dark) }
 }
 @_foreign public nonisolated enum UIVibrancyEffectStyle: Int, Sendable { case label, secondaryLabel, tertiaryLabel, quaternaryLabel, fill, secondaryFill, tertiaryFill, separator }
 /// What is in it has one ink, whatever its own colours are.
@@ -982,9 +1011,10 @@ extension UIFont {
         if isOld { let k: CGFloat = dark ? 2.77 : 1.664, less: CGFloat = dark ? 0 : -0.664; return .below([.colors([k, 0, 0, 0, less, 0, k, 0, 0, less, 0, 0, k, 0, less, 0, 0, 0, 1, 0])], r) }
         return .below(Looks.lit([Looks.Lit.label, .second, .third, .fourth, .fill, .secondFill, .thirdFill, .line][style.rawValue], on: level, dark: dark), r)
     }
+    override func draw(into list: DisplayList, _ s: Outline, _ t: UITraitCollection) { list.fill(s, ink(t, s.bounds)) }
 }
 /// Glasses that lie near each other, as one.
-@MainActor @preconcurrency open class UIGlassContainerEffect: UIVisualEffect { open var spacing: CGFloat = 0; public override init() { super.init() } }
+@MainActor @preconcurrency open class UIGlassContainerEffect: UIVisualEffect { open var spacing: CGFloat = 0; public override init() { super.init() }; override func twin() -> UIVisualEffect { let g = UIGlassContainerEffect(); g.spacing = spacing; return g } }
 @MainActor @preconcurrency open class UIVisualEffectView: UIView {
     open var effect: UIVisualEffect? { didSet { setNeedsDisplay(); tell() } }
     private func tell() {
@@ -1004,13 +1034,11 @@ extension UIFont {
     open override func layoutSubviews() { super.layoutSubviews(); contentView.frame = bounds }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         tell()
-        let dark = traitCollection.userInterfaceStyle == .dark, radii = [UIRectCorner.topLeft, .topRight, .bottomRight, .bottomLeft].map { min(effectiveRadius(corner: $0), bounds.width / 2, bounds.height / 2) }
+        // A vibrancy is for what is in it.
+        guard let effect, !(effect is UIVibrancyEffect) else { return }
+        let radii = [UIRectCorner.topLeft, .topRight, .bottomRight, .bottomLeft].map { min(effectiveRadius(corner: $0), bounds.width / 2, bounds.height / 2) }
         // Glass is made in the shape of its corners. A blur is there in all of the room, and only what cuts the view cuts it too.
         let shape: Outline = effect is UIGlassEffect && radii.contains { $0 > 0 } ? .rounded(bounds, radii, smooth: layer.cornerCurve == .continuous) : .rect(bounds)
-        if let e = effect as? UIBlurEffect {
-            let (level, dark) = e.look(dark: dark)
-            list.backdrop(Looks.material(level, dark: dark), in: shape)
-        } else if let e = effect as? UIColorEffect { if let c = e.color { list.fill(shape, .color(Looks.ink(c, traitCollection))) }
-        } else if let e = effect as? UIGlassEffect { Looks.glass(into: list, shape, clear: e.style == .clear, tint: e.tintColor?.resolvedColor(with: traitCollection).cgColor, dark: dark) }
+        effect.draw(into: list, shape, traitCollection)
     }
 }

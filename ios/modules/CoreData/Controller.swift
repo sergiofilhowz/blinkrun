@@ -13,12 +13,15 @@ public protocol NSFetchedResultsSectionInfo: AnyObject { var name: String { get 
     @objc optional func controller(_ controller: NSFetchedResultsController<any NSFetchRequestResult>, sectionIndexTitleForSectionName sectionName: String) -> String?
 }
 
+/// How often the sections that were kept under a name were given up, and all of them
+enum _Caches { nonisolated(unsafe) static var deleted: [String: Int] = [:], all = 0 }
+
 open class NSFetchedResultsController<ResultType: NSFetchRequestResult>: NSObject, @unchecked Sendable {
     final class Section: NSObject, NSFetchedResultsSectionInfo {
         let name: String, all: [Any]
-        var title: String?
-        init(_ n: String, _ a: [Any]) { (name, all) = (n, a); super.init() }
-        var indexTitle: String? { title }
+        let title: () -> String?
+        init(_ n: String, _ a: [Any], _ t: @escaping () -> String? = { nil }) { (name, all, title) = (n, a, t); super.init() }
+        var indexTitle: String? { title() }
         var numberOfObjects: Int { all.count }
         var objects: [Any]? { all }
     }
@@ -37,9 +40,22 @@ open class NSFetchedResultsController<ResultType: NSFetchRequestResult>: NSObjec
         listener = NotificationCenter.default.addObserver(forName: .NSManagedObjectContextObjectsDidChange, object: c, queue: nil) { [weak self] n in self?.changed(n) }
     }
     deinit { listener.map { NotificationCenter.default.removeObserver($0) } }
-    open class func deleteCache(withName n: String?) {}
+    /// What was asked for when the sections were last kept under this controller's name. Nothing of them is kept but that: an app that changes
+    /// its request and doesn't say so by `deleteCache` is ended.
+    private var kept: (times: Int, asked: String)?
+    open class func deleteCache(withName n: String?) { if let n { _Caches.deleted[n, default: 0] += 1 } else { _Caches.all += 1 } }
+    private func keep() {
+        guard let cacheName else { return }
+        let times = _Caches.all + _Caches.deleted[cacheName, default: 0]
+        let asked = "\(fetchRequest.entityName ?? "") \(fetchRequest.predicate.map { $0.predicateFormat } ?? "") \((fetchRequest.sortDescriptors ?? []).map { "\($0.key ?? "") \($0.ascending)" })"
+        if let kept, kept.times == times, kept.asked != asked {
+            _raise(.internalInconsistencyException, "FATAL ERROR: The persistent cache of section information does not match the current configuration.  You have illegally mutated the NSFetchedResultsController's fetch request, its predicate, or its sort descriptor without either disabling caching or using +deleteCacheWithName:")
+        }
+        kept = (times, asked)
+    }
 
     open func performFetch() throws {
+        keep()
         let new = cut(try managedObjectContext.fetch(fetchRequest))
         parts = new
         if let d = delegate, hearsSnapshots(d) { tell(d, new, []) }
@@ -69,7 +85,7 @@ open class NSFetchedResultsController<ResultType: NSFetchRequestResult>: NSObjec
             let v = (o as? NSObject)?.value(forKeyPath: sectionNameKeyPath), n = v.map { "\($0)" } ?? ""
             if out.last?.0 == n { out[out.count - 1].1.append(o) } else { out.append((n, [o])) }
         }
-        return out.map { Section($0.0, $0.1) }
+        return out.map { n, all in Section(n, all) { [weak self] in self?.sectionIndexTitle(forSectionName: n) } }
     }
     private func changed(_ n: Notification) {
         guard let old = parts else { return }
@@ -108,13 +124,12 @@ open class NSFetchedResultsController<ResultType: NSFetchRequestResult>: NSObjec
         d.controllerWillChangeContent?(me)
         parts = new
         d.controller?(me, didChangeContentWith: CollectionDifference(ids(gone, was, old, come, now, new))!)
-        for (i, n) in names2.enumerated() where !names.contains(n) { d.controller?(me, didChange: new[i], atSectionIndex: i, for: .insert) }
         for o in gone { d.controller?(me, didChange: o, at: was[ObjectIdentifier(o)], for: .delete, newIndexPath: nil) }
+        for (i, n) in names2.enumerated() where !names.contains(n) { d.controller?(me, didChange: new[i], atSectionIndex: i, for: .insert) }
+        for (i, n) in names.enumerated() where !names2.contains(n) { d.controller?(me, didChange: old[i], atSectionIndex: i, for: .delete) }
         for o in come { d.controller?(me, didChange: o, at: nil, for: .insert, newIndexPath: now[ObjectIdentifier(o)]) }
         for o in keptNow where moved.contains(ObjectIdentifier(o)) { d.controller?(me, didChange: o, at: was[ObjectIdentifier(o)], for: .move, newIndexPath: now[ObjectIdentifier(o)]) }
         for o in updated { d.controller?(me, didChange: o, at: was[ObjectIdentifier(o)], for: .update, newIndexPath: now[ObjectIdentifier(o)]) }
-        // A section that goes is told after the objects that were in it.
-        for (i, n) in names.enumerated().reversed() where !names2.contains(n) { d.controller?(me, didChange: old[i], atSectionIndex: i, for: .delete) }
         d.controllerDidChangeContent?(me)
     }
     /// What a snapshot calls the section of a list that has none, as Apple's does
@@ -125,7 +140,7 @@ open class NSFetchedResultsController<ResultType: NSFetchRequestResult>: NSObjec
     }
     private func tell(_ d: any NSFetchedResultsControllerDelegate, _ new: [Section], _ updated: [AnyObject]) {
         let s = NSDiffableDataSourceSnapshotReference()
-        s._sections = new.map { (sectionNameKeyPath == nil ? Self.only : $0.name, $0.all.compactMap { ($0 as? NSManagedObject)?._id ?? $0 as? NSManagedObjectID }) }
+        s._sections = new.map { ((sectionNameKeyPath == nil ? Self.only : $0.name) as NSString, $0.all.compactMap { ($0 as? NSManagedObject)?._id ?? $0 as? NSManagedObjectID }) }
         s._reloaded = updated.compactMap { ($0 as? NSManagedObject)?._id }
         d.controller?(_any, didChangeContentWith: s)
     }

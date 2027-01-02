@@ -75,6 +75,7 @@ extension Binding where Value: MutableCollection {
     public var wrappedValue: Value
     public init(wrappedValue: Value) where Value: AnyObject & Observable { self.wrappedValue = wrappedValue }
     public init(_ v: Value) where Value: AnyObject & Observable { wrappedValue = v }
+    public init(projectedValue: Bindable<Value>) where Value: AnyObject & Observable { self = projectedValue }
     public var projectedValue: Bindable<Value> { self }
     public subscript<T>(dynamicMember path: ReferenceWritableKeyPath<Value, T>) -> Binding<T> where Value: AnyObject { let on = wrappedValue; return Binding(of: on, [path], get: { on[keyPath: path] }, set: { on[keyPath: path] = $0 }) }
 }
@@ -89,6 +90,7 @@ extension Binding where Value: MutableCollection {
     @dynamicMemberLookup public struct Wrapper { let on: ObjectType; public subscript<V>(dynamicMember path: ReferenceWritableKeyPath<ObjectType, V>) -> Binding<V> { let on = on; return Binding(of: on, [path], seen: on[keyPath: path], get: { on[keyPath: path] }, set: { on[keyPath: path] = $0 }) } }
     public var wrappedValue: ObjectType
     public init(wrappedValue: ObjectType) { self.wrappedValue = wrappedValue }
+    public init(initialValue: ObjectType) { wrappedValue = initialValue }
     public var projectedValue: Wrapper { Wrapper(on: wrappedValue) }
 }
 @propertyWrapper public struct EnvironmentObject<ObjectType: ObservableObject>: DynamicProperty { var given: ObjectType?; public init() {}; public var wrappedValue: ObjectType { given ?? { fatalError("No ObservableObject of type \(ObjectType.self) found. A View.environmentObject(_:) for \(ObjectType.self) may be missing as an ancestor of this view.") }() } }
@@ -157,10 +159,10 @@ final class OwnKey<T>: @unchecked Sendable { let usual: T; init(_ u: T) { usual 
 
 public enum ScenePhase: Int, Comparable, Sendable { case background, inactive, active; public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue } }
 public enum ColorScheme: CaseIterable, Sendable { case light, dark; public init?(_ s: UIUserInterfaceStyle) { switch s { case .light: self = .light; case .dark: self = .dark; default: return nil } } }
-public enum ColorSchemeContrast: CaseIterable, Sendable { case standard, increased }
+public enum ColorSchemeContrast: CaseIterable, Sendable { case standard, increased; public init?(_ c: UIAccessibilityContrast) { switch c { case .normal: self = .standard; case .high: self = .increased; default: return nil } } }
 public enum LayoutDirection: CaseIterable, Sendable { case leftToRight, rightToLeft }
 public enum UserInterfaceSizeClass: Sendable { case compact, regular; public init?(_ c: UIUserInterfaceSizeClass) { switch c { case .compact: self = .compact; case .regular: self = .regular; default: return nil } } }
-public enum LegibilityWeight: Sendable { case regular, bold }
+public enum LegibilityWeight: Sendable { case regular, bold; public init?(_ w: UILegibilityWeight) { switch w { case .regular: self = .regular; case .bold: self = .bold; default: return nil } } }
 public enum DynamicTypeSize: Int, CaseIterable, Comparable, Hashable, Sendable {
     case xSmall, small, medium, large, xLarge, xxLarge, xxxLarge, accessibility1, accessibility2, accessibility3, accessibility4, accessibility5
     public var isAccessibilitySize: Bool { self >= .accessibility1 }
@@ -191,11 +193,12 @@ extension UIContentSizeCategory { public init(_ s: DynamicTypeSize?) { self = s.
 }
 public struct RefreshAction { let run: () async -> Void; public func callAsFunction() async { await run() } }
 @MainActor @preconcurrency public struct OpenURLAction {
-    public struct Result: Sendable { enum Own: Sendable { case handled, discarded, system(URL?) }; let own: Own; public static let handled = Self(own: .handled), discarded = Self(own: .discarded), systemAction = Self(own: .system(nil)); public static func systemAction(_ url: URL) -> Self { Self(own: .system(url)) } }
+    public struct Result: Sendable { enum Own: Sendable { case handled, discarded, system(URL?), page(URL?) }; let own: Own; public static let handled = Self(own: .handled), discarded = Self(own: .discarded), systemAction = Self(own: .system(nil)); public static func systemAction(_ url: URL) -> Self { Self(own: .system(url)) }; public static func systemAction(_ url: URL? = nil, prefersInApp: Bool) -> Self { Self(own: prefersInApp ? .page(url) : .system(url)) } }
     let handler: (URL) -> Result
     public nonisolated init(handler: @escaping (URL) -> Result) { self.handler = handler }
     public func callAsFunction(_ url: URL) { callAsFunction(url) { _ in } }
-    public func callAsFunction(_ url: URL, completion: @escaping (Bool) -> Void) { switch handler(url).own { case .handled: completion(true); case .discarded: completion(false); case .system(let other): UIApplication.shared.open(other ?? url, completionHandler: completion) } }
+    public func callAsFunction(_ url: URL, prefersInApp: Bool) { if prefersInApp { OpenURLAction { .systemAction($0, prefersInApp: true) }(url) } else { callAsFunction(url) } }
+    public func callAsFunction(_ url: URL, completion: @escaping (Bool) -> Void) { switch handler(url).own { case .handled: completion(true); case .discarded: completion(false); case .system(let other): UIApplication.shared.open(other ?? url, completionHandler: completion); case .page(let other): if (other ?? url).scheme?.hasPrefix("http") == true { unready("a page of the web that an app opens in itself") as Void }; UIApplication.shared.open(other ?? url, completionHandler: completion) } }
 }
 /// A phone has one window, and asking for another does nothing there.
 @MainActor @preconcurrency public struct OpenWindowAction { public func callAsFunction(id: String) {}; public func callAsFunction<D>(value: D) {}; public func callAsFunction<D>(id: String, value: D) {} }
@@ -208,7 +211,7 @@ private nonisolated(unsafe) let keys = (
     phase: OwnKey(ScenePhase.active), scheme: OwnKey(ColorScheme.light), contrast: OwnKey(ColorSchemeContrast.standard), way: OwnKey(LayoutDirection.leftToRight), across: OwnKey(UserInterfaceSizeClass?.some(.compact)), down: OwnKey(UserInterfaceSizeClass?.some(.regular)),
     type: OwnKey(DynamicTypeSize.large), scale: OwnKey(CGFloat(3)), locale: OwnKey(Locale.current), calendar: OwnKey(Calendar.current), zone: OwnKey(TimeZone.current), weight: OwnKey(LegibilityWeight?.none),
     enabled: OwnKey(true), focused: OwnKey(false), font: OwnKey(Font?.none), limit: OwnKey(Int?.none), spacing: OwnKey(CGFloat(0)), least: OwnKey(CGFloat(1)), align: OwnKey(TextAlignment.leading), truncation: OwnKey(Text.TruncationMode.tail), scrolls: OwnKey(true), dismiss: OwnKey(DismissAction()), refresh: OwnKey(RefreshAction?.none), presented: OwnKey(false),
-    url: OwnKey(OpenURLAction { _ in .systemAction }), window: OwnKey(OpenWindowAction()), close: OwnKey(DismissWindowAction()), focus: OwnKey(ResetFocusAction()), undo: OwnKey(UndoManager?.none), redacted: OwnKey(RedactionReasons()), size: OwnKey(ControlSize.regular), several: OwnKey(false), header: OwnKey(CGFloat?.none), row: OwnKey(CGFloat(52)), bottom: OwnKey(EdgeInsets()), show: OwnKey(PresentationMode()))
+    url: OwnKey(OpenURLAction { _ in .systemAction }), window: OwnKey(OpenWindowAction()), close: OwnKey(DismissWindowAction()), focus: OwnKey(ResetFocusAction()), undo: OwnKey(UndoManager?.none), redacted: OwnKey(RedactionReasons()), size: OwnKey(ControlSize.regular), several: OwnKey(false), header: OwnKey(CGFloat?.none), row: OwnKey(52 + UIFont.room(.body)), bottom: OwnKey(EdgeInsets()), show: OwnKey(PresentationMode()))
 private struct Settings: Equatable { var motion: Bool?, transparency: Bool?, voice: Bool?, differentiate: Bool?, switcher: Bool?, invert: Bool?, animated: Bool? }
 extension EnvironmentValues {
     /// What a view can do, and nothing that it looks like.
@@ -384,15 +387,15 @@ extension View {
 public protocol ContainerValueKey { associatedtype Value; static var defaultValue: Value { get } }
 /// What a view says to the container that it is in, which reads it of a `Subview`.
 public struct ContainerValues { var tagged: Any?, named: AnyHashable?; private var own: [ObjectIdentifier: Any] = [:]; public subscript<K: ContainerValueKey>(key: K.Type) -> K.Value { get { own[ObjectIdentifier(key)] as? K.Value ?? K.defaultValue } set { own[ObjectIdentifier(key)] = newValue } } }
-@MainActor @propertyWrapper public struct UIApplicationDelegateAdaptor<D: NSObject & UIApplicationDelegate>: DynamicProperty { public let wrappedValue: D
-    public init(_ type: D.Type = D.self) { wrappedValue = type.init(); UIApplication.shared.own = wrappedValue } }
-extension UIApplicationDelegateAdaptor where D: ObservableObject { public var projectedValue: ObservedObject<D>.Wrapper { ObservedObject(wrappedValue: wrappedValue).projectedValue } }
+@MainActor @propertyWrapper public struct UIApplicationDelegateAdaptor<DelegateType: NSObject & UIApplicationDelegate>: DynamicProperty { public let wrappedValue: DelegateType
+    public init(_ type: DelegateType.Type = DelegateType.self) { wrappedValue = type.init(); UIApplication.shared.own = wrappedValue } }
+extension UIApplicationDelegateAdaptor where DelegateType: ObservableObject { public var projectedValue: ObservedObject<DelegateType>.Wrapper { ObservedObject(wrappedValue: wrappedValue).projectedValue } }
 
 public protocol PreferenceKey { associatedtype Value; static var defaultValue: Value { get }; static func reduce(value: inout Value, nextValue: () -> Value) }
 extension PreferenceKey where Value: ExpressibleByNilLiteral { public static var defaultValue: Value { nil } }
 public struct _PreferenceValue<K: PreferenceKey> {}
 extension View {
-    public nonisolated func preference<K: PreferenceKey>(key: K.Type = K.self, value: K.Value) -> some View { kept("preference", Prefers(key) { $0 = value }) }
+    public nonisolated func preference<K: PreferenceKey>(key: K.Type = K.self, value: K.Value) -> some View { K.self == PreferredColorSchemeKey.self ? kept("preferredColorScheme", value as Any) : kept("preference", Prefers(key) { $0 = value }) }
     public nonisolated func transformPreference<K: PreferenceKey>(_ key: K.Type = K.self, _ change: @escaping (inout K.Value) -> Void) -> some View { kept("transformPreference", Prefers(key) { var v = $0 ?? K.defaultValue; change(&v); $0 = v }) }
     public nonisolated func anchorPreference<A, K: PreferenceKey>(key: K.Type = K.self, value: Anchor<A>.Source, transform: @escaping (Anchor<A>) -> K.Value) -> some View { kept("anchorPreference", Anchors<A, K>(value) { $0 = transform($1) }) }
     public nonisolated func transformAnchorPreference<A, K: PreferenceKey>(key: K.Type = K.self, value: Anchor<A>.Source, transform: @escaping (inout K.Value, Anchor<A>) -> Void) -> some View { kept("transformAnchorPreference", Anchors<A, K>(value) { var v = $0 ?? K.defaultValue; transform(&v, $1); $0 = v }) }

@@ -151,21 +151,21 @@ import CoreGraphics
     open var inputAccessoryView: UIView? { nil }
     open var inputViewController: UIInputViewController? { nil }
     open var inputAccessoryViewController: UIInputViewController? { nil }
-    open var textInputMode: UITextInputMode? { .english }
+    open var textInputMode: UITextInputMode? { .now }
     open var textInputContextIdentifier: String? { nil }
     open func reloadInputViews() { if isFirstResponder { Keyboard.update(again: true) } }
 
-    open func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { next?.touchesBegan(touches, with: event) }
-    open func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { next?.touchesMoved(touches, with: event) }
-    open func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { next?.touchesEnded(touches, with: event) }
-    open func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { next?.touchesCancelled(touches, with: event) }
+    @objc(touchesBegan:withEvent:) open func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { next?.touchesBegan(touches, with: event) }
+    @objc(touchesMoved:withEvent:) open func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { next?.touchesMoved(touches, with: event) }
+    @objc(touchesEnded:withEvent:) open func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { next?.touchesEnded(touches, with: event) }
+    @objc(touchesCancelled:withEvent:) open func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { next?.touchesCancelled(touches, with: event) }
     open func touchesEstimatedPropertiesUpdated(_ touches: Set<UITouch>) { next?.touchesEstimatedPropertiesUpdated(touches) }
     open func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) { if let next { next.pressesBegan(presses, with: event) } else { event?.left = presses } }
     open func pressesChanged(_ presses: Set<UIPress>, with event: UIPressesEvent?) { next?.pressesChanged(presses, with: event) }
     open func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) { next?.pressesEnded(presses, with: event) }
     open func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) { next?.pressesCancelled(presses, with: event) }
     open func motionBegan(_ motion: UIEvent.EventSubtype, with event: UIEvent?) { next?.motionBegan(motion, with: event) }
-    open func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) { next?.motionEnded(motion, with: event) }
+    @objc(motionEnded:withEvent:) open func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) { next?.motionEnded(motion, with: event) }
     open func motionCancelled(_ motion: UIEvent.EventSubtype, with event: UIEvent?) { next?.motionCancelled(motion, with: event) }
     open func remoteControlReceived(with event: UIEvent?) { next?.remoteControlReceived(with: event) }
     /// Who fills in an element of a menu that is made by whoever has the focus
@@ -181,6 +181,8 @@ import CoreGraphics
         guard let has = action._holder(in: self) else { return false }
         return has != UIResponder.self || !UIResponder.edits.contains(action.name)
     }
+    /// Apple declares those here and writes none of them.
+    open override func responds(to s: Selector!) -> Bool { s != nil && UIResponder.edits.contains(s.name) && s._holder(in: self) == UIResponder.self ? false : super.responds(to: s) }
     open func target(forAction action: Selector, withSender sender: Any?) -> Any? { canPerformAction(action, withSender: sender) ? self : after?.target(forAction: action, withSender: sender) }
     /// Who is asked after it: not the screen under this one, if that doesn't want what others over it leave.
     private var after: UIResponder? { if let c = self as? UIViewController, let under = next as? UIViewController, c.parent !== under, !under.performsActionsWhilePresentingModally { under.next } else { next } }
@@ -291,30 +293,42 @@ import CoreGraphics
 
 /// The names of the actions that the system sends. Every responder has them; only the ones that edit do something.
 @MainActor @preconcurrency public protocol UIResponderStandardEditActions: AnyObject {
-    func cut(_ sender: Any?); func copy(_ sender: Any?); func paste(_ sender: Any?); func pasteAndMatchStyle(_ sender: Any?)
-    func pasteAndGo(_ sender: Any?); func pasteAndSearch(_ sender: Any?); func select(_ sender: Any?); func selectAll(_ sender: Any?)
-    func delete(_ sender: Any?); func find(_ sender: Any?); func findNext(_ sender: Any?); func findPrevious(_ sender: Any?)
-    func findAndReplace(_ sender: Any?); func useSelectionForFind(_ sender: Any?); func duplicate(_ sender: Any?); func export(_ sender: Any?)
-    func move(_ sender: Any?); func rename(_ sender: Any?); func printContent(_ sender: Any?); func toggleBoldface(_ sender: Any?)
-    func toggleItalics(_ sender: Any?); func toggleUnderline(_ sender: Any?); func makeTextWritingDirectionLeftToRight(_ sender: Any?); func makeTextWritingDirectionRightToLeft(_ sender: Any?)
-    func increaseSize(_ sender: Any?); func decreaseSize(_ sender: Any?); func alignCenter(_ sender: Any?); func alignJustified(_ sender: Any?)
-    func alignLeft(_ sender: Any?); func alignRight(_ sender: Any?); func newFromPasteboard(_ sender: Any?); func performClose(_ sender: Any?)
-    func toggleInspector(_ sender: Any?); func toggleSidebar(_ sender: Any?)
-    func showWritingTools(_ sender: Any)
-    func updateTextAttributes(conversionHandler: UITextAttributesConversionHandler)
-}
-extension UIResponderStandardEditActions {
-    public func cut(_ sender: Any?) {}; public func copy(_ sender: Any?) {}; public func paste(_ sender: Any?) {}; public func pasteAndMatchStyle(_ sender: Any?) {}
-    public func pasteAndGo(_ sender: Any?) {}; public func pasteAndSearch(_ sender: Any?) {}; public func select(_ sender: Any?) {}; public func selectAll(_ sender: Any?) {}
-    public func delete(_ sender: Any?) {}; public func find(_ sender: Any?) {}; public func findNext(_ sender: Any?) {}; public func findPrevious(_ sender: Any?) {}
-    public func findAndReplace(_ sender: Any?) {}; public func useSelectionForFind(_ sender: Any?) {}; public func duplicate(_ sender: Any?) {}; public func export(_ sender: Any?) {}
-    public func move(_ sender: Any?) {}; public func rename(_ sender: Any?) {}; public func printContent(_ sender: Any?) {}; public func toggleBoldface(_ sender: Any?) {}
-    public func toggleItalics(_ sender: Any?) {}; public func toggleUnderline(_ sender: Any?) {}; public func makeTextWritingDirectionLeftToRight(_ sender: Any?) {}; public func makeTextWritingDirectionRightToLeft(_ sender: Any?) {}
-    public func increaseSize(_ sender: Any?) {}; public func decreaseSize(_ sender: Any?) {}; public func alignCenter(_ sender: Any?) {}; public func alignJustified(_ sender: Any?) {}
-    public func alignLeft(_ sender: Any?) {}; public func alignRight(_ sender: Any?) {}; public func newFromPasteboard(_ sender: Any?) {}; public func performClose(_ sender: Any?) {}
-    public func toggleInspector(_ sender: Any?) {}; public func toggleSidebar(_ sender: Any?) {}
-    public func showWritingTools(_ sender: Any) {}
-    public func updateTextAttributes(conversionHandler: UITextAttributesConversionHandler) {}
+    @objc optional func cut(_ sender: Any?)
+    @objc optional func copy(_ sender: Any?)
+    @objc optional func paste(_ sender: Any?)
+    @objc optional func pasteAndMatchStyle(_ sender: Any?)
+    @objc optional func pasteAndGo(_ sender: Any?)
+    @objc optional func pasteAndSearch(_ sender: Any?)
+    @objc optional func select(_ sender: Any?)
+    @objc optional func selectAll(_ sender: Any?)
+    @objc optional func delete(_ sender: Any?)
+    @objc optional func find(_ sender: Any?)
+    @objc optional func findNext(_ sender: Any?)
+    @objc optional func findPrevious(_ sender: Any?)
+    @objc optional func findAndReplace(_ sender: Any?)
+    @objc optional func useSelectionForFind(_ sender: Any?)
+    @objc optional func duplicate(_ sender: Any?)
+    @objc optional func export(_ sender: Any?)
+    @objc optional func move(_ sender: Any?)
+    @objc optional func rename(_ sender: Any?)
+    @objc optional func printContent(_ sender: Any?)
+    @objc optional func toggleBoldface(_ sender: Any?)
+    @objc optional func toggleItalics(_ sender: Any?)
+    @objc optional func toggleUnderline(_ sender: Any?)
+    @objc optional func makeTextWritingDirectionLeftToRight(_ sender: Any?)
+    @objc optional func makeTextWritingDirectionRightToLeft(_ sender: Any?)
+    @objc optional func increaseSize(_ sender: Any?)
+    @objc optional func decreaseSize(_ sender: Any?)
+    @objc optional func alignCenter(_ sender: Any?)
+    @objc optional func alignJustified(_ sender: Any?)
+    @objc optional func alignLeft(_ sender: Any?)
+    @objc optional func alignRight(_ sender: Any?)
+    @objc optional func newFromPasteboard(_ sender: Any?)
+    @objc optional func performClose(_ sender: Any?)
+    @objc optional func toggleInspector(_ sender: Any?)
+    @objc optional func toggleSidebar(_ sender: Any?)
+    @objc optional func showWritingTools(_ sender: Any)
+    @objc optional func updateTextAttributes(conversionHandler: UITextAttributesConversionHandler)
 }
 public typealias UITextAttributesConversionHandler = ([NSAttributedString.Key: Any]) -> [NSAttributedString.Key: Any]
 extension UIResponder: UIResponderStandardEditActions {}
@@ -322,7 +336,7 @@ extension UIResponder: UIResponderStandardEditActions {}
 
 // MARK: Commands and menus
 
-@MainActor @preconcurrency open class UIMenuElement: NSObject {
+@MainActor @preconcurrency open class UIMenuElement: NSObject, NSCopying {
     @_foreign public enum ImageVisibility: Int, Sendable { case automatic, visible, hidden }
     @_foreign public enum State: Int, Sendable { case off, on, mixed }
     @_foreign public enum RepeatBehavior: Int, Sendable { case automatic, repeatable, nonRepeatable }
@@ -335,10 +349,13 @@ extension UIResponder: UIResponderStandardEditActions {}
     /// What the menu belongs to, while the element does what it does
     weak var of: AnyObject?
     init(_ title: String, _ image: UIImage?) { (self.title, self.image) = (title, image) }
+    public func copy(with zone: NSZone? = nil) -> Any { let m = twin(); (m.title, m.image, m.subtitle, m.preferredImageVisibility) = (title, image, subtitle, preferredImageVisibility); return m }
+    /// Another one that does the same, whose looks can be changed by themselves
+    func twin() -> UIMenuElement { self }
     public required init?(coder: NSCoder) { unready("an element of a menu out of an archive") }
 }
 @MainActor @preconcurrency open class UIMenu: UIMenuElement {
-    @_foreign public struct Identifier: Hashable, Sendable {
+    @_foreign public struct Identifier: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(_ raw: String) { rawValue = raw }
         public init(rawValue: String) { self.rawValue = rawValue }
@@ -364,10 +381,11 @@ extension UIResponder: UIResponderStandardEditActions {}
         super.init(title, image)
         self.subtitle = subtitle
     }
+    override func twin() -> UIMenuElement { replacingChildren(children) }
     open func replacingChildren(_ all: [UIMenuElement]) -> UIMenu { let m = UIMenu(title: title, subtitle: subtitle, image: image, identifier: identifier, options: options, children: all); (m.preferredElementSize, m.displayPreferences, m.preferredImageVisibility) = (preferredElementSize, displayPreferences, preferredImageVisibility); return m }
 }
 @MainActor @preconcurrency open class UIAction: UIMenuElement, UIMenuLeaf {
-    @_foreign public struct Identifier: Hashable, Sendable {
+    @_foreign public struct Identifier: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(_ raw: String) { rawValue = raw }
         public init(rawValue: String) { self.rawValue = rawValue }
@@ -379,6 +397,7 @@ extension UIResponder: UIResponderStandardEditActions {}
     public internal(set) weak var from: AnyObject?
     public required init?(coder: NSCoder) { unready("an element of a menu out of an archive") }
     public var sender: Any? { from }
+    override func twin() -> UIMenuElement { let a = UIAction(title: title, identifier: identifier, discoverabilityTitle: discoverabilityTitle, attributes: attributes, state: state, handler: handler); (a.selectedImage, a.repeatBehavior) = (selectedImage, repeatBehavior); return a }
     public init(title: String = "", subtitle: String? = nil, image: UIImage? = nil, selectedImage: UIImage? = nil, preferredImageVisibility: ImageVisibility = .automatic, identifier: Identifier? = nil, discoverabilityTitle: String? = nil, attributes: Attributes = [], state: State = .off, handler: @escaping UIActionHandler) {
         self.selectedImage = selectedImage
         (self.handler, self.identifier, self.attributes, self.state, self.discoverabilityTitle) = (handler, identifier ?? Identifier(UUID().uuidString), attributes, state, discoverabilityTitle)
@@ -390,12 +409,20 @@ extension UIResponder: UIResponderStandardEditActions {}
     public let action: Selector!, propertyList: Any?
     open var attributes: Attributes = [], state = State.off, discoverabilityTitle: String?, selectedImage: UIImage?, repeatBehavior = RepeatBehavior.automatic
     open internal(set) var alternates: [UICommandAlternate] = []
+    /// The same command, in a class of its own if it has one
+    func bare(_ a: Selector) -> UICommand { UICommand(title: title, action: a, propertyList: propertyList) }
+    override func twin() -> UIMenuElement { guard let action else { return self }; let c = bare(action); (c.attributes, c.state, c.discoverabilityTitle, c.selectedImage, c.repeatBehavior, c.alternates) = (attributes, state, discoverabilityTitle, selectedImage, repeatBehavior, alternates); return c }
     public required init?(coder: NSCoder) { unready("an element of a menu out of an archive") }
     public init(title: String = "", image: UIImage? = nil, action: Selector, propertyList: Any? = nil) { (self.action, self.propertyList) = (action, propertyList); super.init(title, image) }
 }
 @MainActor @preconcurrency open class UIKeyCommand: UICommand {
     public let input: String?, modifierFlags: UIKeyModifierFlags
     open var wantsPriorityOverSystemBehavior = false, allowsAutomaticLocalization = true, allowsAutomaticMirroring = true
+    override func bare(_ a: Selector) -> UICommand {
+        let c = UIKeyCommand(title: title, action: a, input: input ?? "", modifierFlags: modifierFlags, propertyList: propertyList)
+        (c.wantsPriorityOverSystemBehavior, c.allowsAutomaticLocalization, c.allowsAutomaticMirroring) = (wantsPriorityOverSystemBehavior, allowsAutomaticLocalization, allowsAutomaticMirroring)
+        return c
+    }
     public init(title: String = "", image: UIImage? = nil, action: Selector, input: String, modifierFlags: UIKeyModifierFlags = [], propertyList: Any? = nil, discoverabilityTitle: String? = nil, attributes: Attributes = [], state: State = .off) {
         (self.input, self.modifierFlags) = (input, modifierFlags)
         super.init(title: title, image: image, action: action, propertyList: propertyList)

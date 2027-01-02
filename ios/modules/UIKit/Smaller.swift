@@ -4,8 +4,6 @@ import Foundation
 // Names that an app seldom has, each of a few words: what C calls them, what belongs to a large screen or a Mac, and short ways to what is elsewhere.
 
 public typealias NSDataAssetName = String
-public typealias UIContextMenuContentPreviewProvider = () -> UIViewController?
-public typealias UIContextMenuActionProvider = ([UIMenuElement]) -> UIMenu?
 public func UIDeviceOrientationIsPortrait(_ o: UIDeviceOrientation) -> Bool { o.isPortrait }
 public func UIDeviceOrientationIsLandscape(_ o: UIDeviceOrientation) -> Bool { o.isLandscape }
 public func UIDeviceOrientationIsValidInterfaceOrientation(_ o: UIDeviceOrientation) -> Bool { o.isValidInterfaceOrientation }

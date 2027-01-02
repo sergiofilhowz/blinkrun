@@ -3,7 +3,7 @@ import CoreGraphics
 // What the cells and headers of lists show, said as a value: `UIListContentConfiguration`, `UIBackgroundConfiguration` and the
 // state that they follow. Measured on Apple's simulator (iOS 27.2).
 
-@_foreign public nonisolated struct UIConfigurationStateCustomKey: RawRepresentable, Hashable, Sendable {
+@_foreign public nonisolated struct UIConfigurationStateCustomKey: NamedText, Hashable, Sendable {
     public var rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public init(_ v: String) { rawValue = v }
@@ -353,17 +353,36 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
             && a.edgesAddingLayoutMarginsToBackgroundInsets == b.edgesAddingLayoutMarginsToBackgroundInsets && (a.backgroundColorTransformer == nil) == (b.backgroundColorTransformer == nil) && a.shadowProperties == b.shadowProperties
     }
     public func hash(into h: inout Hasher) { h.combine(cornerRadius); h.combine(strokeWidth) }
-    /// Writes its colour, picture and edge into what a view paints.
-    func write(into list: DisplayList, _ whole: CGRect, _ v: UIView) {
+    /// Where it is behind a view of this size
+    private func room(_ whole: CGRect, _ v: UIView) -> CGRect {
         let m = v.directionalLayoutMargins, add = edgesAddingLayoutMarginsToBackgroundInsets, i = backgroundInsets, flip = v.effectiveUserInterfaceLayoutDirection == .rightToLeft
         let lead = i.leading + (add.contains(.leading) ? m.leading : 0), trail = i.trailing + (add.contains(.trailing) ? m.trailing : 0)
-        let e = UIEdgeInsets(top: i.top + (add.contains(.top) ? m.top : 0), left: flip ? trail : lead, bottom: i.bottom + (add.contains(.bottom) ? m.bottom : 0), right: flip ? lead : trail), r = whole.inset(by: e), n = min(cornerRadius, r.width / 2, r.height / 2), t = v.traitCollection
+        return whole.inset(by: UIEdgeInsets(top: i.top + (add.contains(.top) ? m.top : 0), left: flip ? trail : lead, bottom: i.bottom + (add.contains(.bottom) ? m.bottom : 0), right: flip ? lead : trail))
+    }
+    /// What an app's own view for it stands in, round where it is to be
+    private final class Behind: UIView {}
+    /// Puts the app's own view for it behind all that is in `v`, or takes away the one that was there.
+    static func stand(_ g: Self?, in v: UIView) {
+        var b = v.subviews.first as? Behind
+        guard let g, let own = g.customView else { b?.removeFromSuperview(); return }
+        if b == nil { b = Behind(); b!.isUserInteractionEnabled = false }
+        // It stays there when others are put behind everything later.
+        if v.subviews.first !== b { v.insertSubview(b!, at: 0) }
+        if own.superview !== b { b!.subviews.forEach { $0.removeFromSuperview() }; b!.addSubview(own) }
+        let r = g.room(v.bounds, v)
+        if b!.frame != r { b!.frame = r }
+        if own.frame != b!.bounds { own.frame = b!.bounds }
+        (b!.layer.cornerRadius, b!.layer.cornerCurve, b!.clipsToBounds) = (g.cornerRadius, .continuous, g.cornerRadius > 0)
+    }
+    /// Writes its colour, picture and edge into what a view paints.
+    func write(into list: DisplayList, _ whole: CGRect, _ v: UIView) {
+        let r = room(whole, v), n = min(cornerRadius, r.width / 2, r.height / 2), t = v.traitCollection
         func shape(_ r: CGRect, _ n: CGFloat) -> Outline { n > 0 ? .rounded(r, n, smooth: true) : .rect(r) }
         shadowProperties.write(into: list, shape(r, n), r, t)
-        if let visualEffect { _ = visualEffect; unready("the effect of a background configuration") as Void }
+        visualEffect?.draw(into: list, shape(r, n), t)
         let c = Looks.ink(resolvedBackgroundColor(for: v.tintColor), t)
         if c.alpha > 0 { list.fill(shape(r, n), .color(c)) }
-        if let image { list.save(); list.clip(shape(r, n)); image.write(into: list, in: r, tint: Looks.ink(v.tintColor, t)); list.restore() }
+        if let image { list.save(); list.clip(shape(r, n)); image.write(into: list, in: imageContentMode.place(image.size, in: r), tint: Looks.ink(v.tintColor, t)); list.restore() }
         if strokeWidth > 0 { let o = strokeOutset - strokeWidth / 2, edge = r.insetBy(dx: -o, dy: -o); list.stroke(shape(edge, max(0, n + o)), .color(Looks.ink(resolvedStrokeColor(for: v.tintColor), t)), ListLine(strokeWidth)) }
     }
 }

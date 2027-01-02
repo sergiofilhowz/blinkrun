@@ -88,7 +88,7 @@ open class NSMappingModel: NSObject, @unchecked Sendable {
             (m.attributeMappings, m.relationshipMappings) = (each(false), each(true))
             m.sourceExpression = w.old?.name.map(NSEntityMapping.fetching)
             return m
-        } + a.entities.filter { e in !plan.contains { $0.old === e } }.map { e in
+        }.sorted { $0.destinationEntityName ?? "" < $1.destinationEntityName ?? "" } + a.entities.filter { e in !plan.contains { $0.old === e } }.map { e in
             let m = NSEntityMapping()
             (m.name, m.mappingType, m.sourceEntityName, m.sourceEntityVersionHash) = ("IEM_Remove_\(e.name ?? "")", .removeEntityMappingType, e.name, e.versionHash)
             m.sourceExpression = e.name.map(NSEntityMapping.fetching)

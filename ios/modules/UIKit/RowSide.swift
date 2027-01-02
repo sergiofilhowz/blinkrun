@@ -49,6 +49,9 @@ import CoreGraphics
     private var loose = Chase(0), loud = Chase(0)
     private var sizes: [Chase], shares: [Chase]
     public var held = false, from: CGFloat = 0
+    /// Whether somebody has uncovered it, and who wants to hear that
+    public var isOpen = false { didSet { if isOpen != oldValue { shows?(isOpen) } } }
+    public var shows: ((Bool) -> Void)?
     /// The buttons come out from under the row, and not by themselves.
     public var attached = false
     /// In a table the line over the row isn't theirs.

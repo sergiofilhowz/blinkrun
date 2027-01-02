@@ -78,4 +78,18 @@ final class PathTests: XCTestCase {
         XCTAssertTrue(Path(CGRect.null).isEmpty)
         XCTAssertEqual(Path { $0.move(to: .zero); $0.addLine(to: CGPoint(x: 1.0 / 3, y: 0)) }.boundingRect.width, CGFloat(Float(1.0 / 3)))
     }
+    /// One that was copied or kept goes its own way, and looks the same.
+    func testAPathIsCopiedAndKept() throws {
+        let p = UIBezierPath(ovalIn: CGRect(x: 0, y: 0, width: 10, height: 20))
+        p.move(to: .zero); p.addQuadCurve(to: CGPoint(x: 5, y: 5), controlPoint: CGPoint(x: 1, y: 4)); p.addLine(to: CGPoint(x: 9, y: 1))
+        (p.lineWidth, p.lineCapStyle, p.lineJoinStyle, p.miterLimit, p.usesEvenOddFillRule) = (3, .round, .bevel, 4, true)
+        let twin = p.copy() as! UIBezierPath, kept = try XCTUnwrap(NSKeyedUnarchiver.unarchivedObject(ofClass: UIBezierPath.self, from: NSKeyedArchiver.archivedData(withRootObject: p, requiringSecureCoding: true)))
+        for one in [twin, kept] {
+            XCTAssertEqual(one.cgPath, p.cgPath)
+            XCTAssertEqual([one.lineWidth, one.miterLimit, CGFloat(one.lineCapStyle.rawValue), CGFloat(one.lineJoinStyle.rawValue)], [3, 4, 1, 2])
+            XCTAssertTrue(one.usesEvenOddFillRule)
+        }
+        twin.close()
+        XCTAssertNotEqual(twin.cgPath, p.cgPath)
+    }
 }

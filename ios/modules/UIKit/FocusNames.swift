@@ -56,7 +56,7 @@ extension UIScrollView: UIFocusItemScrollableContainer { public var visibleSize:
     open class func simulateFocusUpdateRequest(from e: any UIFocusEnvironment) -> any UIFocusDebuggerOutput { Words("Nothing on this phone moves a focus.") }
 }
 public protocol UIFocusDebuggerOutput: NSObjectProtocol {}
-@_foreign public nonisolated struct UIFocusSoundIdentifier: Hashable, RawRepresentable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public init(_ raw: String) { rawValue = raw }; public static let none = Self(rawValue: "none"), `default` = Self(rawValue: "default") }
+@_foreign public nonisolated struct UIFocusSoundIdentifier: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public init(_ raw: String) { rawValue = raw }; public static let none = Self(rawValue: "none"), `default` = Self(rawValue: "default") }
 extension UIFocusSystem {
     public class func environment(_ e: any UIFocusEnvironment, contains o: any UIFocusEnvironment) -> Bool { e.contains(o) }
     public class func register(_ sound: URL, forSoundIdentifier: UIFocusSoundIdentifier) {}

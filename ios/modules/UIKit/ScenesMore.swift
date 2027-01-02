@@ -93,8 +93,6 @@ extension UIScene {
     public func open(_ url: URL, options: OpenExternalURLOptions?, completionHandler: ((Bool) -> Void)? = nil) { UIApplication.shared.open(url, options: options?.universalLinksOnly == true ? [.universalLinksOnly: true] : [:], completionHandler: completionHandler) }
 }
 extension UIScene.ConnectionOptions {
-    /// What was tapped for the app to open: here it is opened by nobody but its tests and its window.
-    public var notificationResponse: UNNotificationResponse? { nil }
     public var sceneAccessoryUserInfo: Any? { nil }
 }
 extension UISceneSession.Role {

@@ -41,6 +41,8 @@ import CoreGraphics
         public var around: ((_ top: CGFloat, _ height: CGFloat) -> (top: CGFloat, spaces: [Space]))?
         /// What each space keeps free at both its ends, and whether a row may have the end of a paragraph and the next one.
         public var pad: CGFloat = 0, sharesRows = false
+        /// What a picture or a view in the text is told that it stands in.
+        var container: NSTextContainer?
         /// The containers of a text that goes on in the next one where one is full.
         public var pages: [Page] = []
         mutating func turn(to n: Int) { guard pages.indices.contains(n) else { return }; let p = pages[n]; (width, around, pad, lines, cutting) = (p.width, p.around, p.pad, n == pages.count - 1 ? p.lines : 0, p.cutting) }
@@ -616,7 +618,7 @@ import CoreGraphics
                 if let w = arabic[at] { out[at] = w == 0 ? 0 : w + run.kern; (last, after, flag, picture) = (nil, false, false, false); at += 1; continue }
                 if c & 0xFC00 == 0xD800, at + 1 < units.count, units[at + 1] & 0xFC00 == 0xDC00 {
                     let letter = 0x10000 + (UInt32(c & 0x3FF) << 10 | UInt32(units[at + 1] & 0x3FF)), pair = (0x1F1E6...0x1F1FF).contains(letter)
-                    out[at] = after || pair && flag ? 0 : run.font.advance(letter) + run.kern
+                    out[at] = after || pair && flag ? 0 : run.font.advance(letter, then: at + 2 < units.count ? UInt32(units[at + 2]) : 0) + run.kern
                     flag = pair && !flag; after = false; picture = run.font.isPicture(letter); at += 2; last = nil
                     continue
                 }
@@ -705,13 +707,14 @@ extension NSAttributedString {
     /// The lines of this text in a width, by what its letters say of themselves.
     @_spi(Modules) @MainActor public func lines(width: CGFloat = .infinity, atMost: Int = 0, font usual: CTFont = .bare, hidden: [Bool]? = nil, _ more: (inout TextLines.Way) -> Void = { _ in }) -> TextLines {
         let units = Array(string.utf16)
-        var runs: [TextLines.Run] = [], styles: [(end: Int, style: NSParagraphStyle?)] = [], at = 0, way = TextLines.Way(units.isEmpty ? nil : attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
+        var runs: [TextLines.Run] = [], stands: [(run: Int, at: Int, one: NSTextAttachment, looks: [NSAttributedString.Key: Any])] = [], styles: [(end: Int, style: NSParagraphStyle?)] = [], at = 0, way = TextLines.Way(units.isEmpty ? nil : attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
         while at < units.count {
             var r = NSRange()
             let a = attributes(at: at, effectiveRange: &r), end = max(at + 1, min(units.count, NSMaxRange(r)))
-            let room = (a[.attachment] as? NSTextAttachment).map { $0.room(a, at, width.isFinite ? width : 1e7) }
+            let one = a[.attachment] as? NSTextAttachment
+            if let one { stands.append((runs.count, at, one, a)) }
             let font = NSAttributedString.Key.shaped(a[.font] as? CTFont ?? usual, a)
-            runs.append(.init(count: end - at, font: font, kern: CGFloat(number(a[.tracking]) ?? number(a[.kern]) ?? 0), lift: NSAttributedString.Key.lift(a, font), room: room, tall: a[.tall] as? CTFont, language: a[.language] as? String ?? Self.spoken, hyphenates: font.isOfStyle, typeset: a[.typeset] as? String, follows: a[.tightened] != nil && at > 0 && runs.last?.font == font))
+            runs.append(.init(count: end - at, font: font, kern: CGFloat(number(a[.tracking]) ?? number(a[.kern]) ?? 0), lift: NSAttributedString.Key.lift(a, font), room: one == nil ? nil : .zero, tall: a[.tall] as? CTFont, language: a[.language] as? String ?? Self.spoken, hyphenates: font.isOfStyle, typeset: a[.typeset] as? String, follows: a[.tightened] != nil && at > 0 && runs.last?.font == font))
             if a[.tracking] == nil, let k = number(a[.kern]), k == 0 { runs[runs.count - 1].pairs = false }
             let style = a[.paragraphStyle] as? NSParagraphStyle
             if let last = styles.last, last.style === style || last.style == style { styles[styles.count - 1].end = end } else { styles.append((end, style)) }
@@ -721,6 +724,7 @@ extension NSAttributedString {
         (way.width, way.lines) = (width, atMost)
         way.pitch = units.isEmpty ? nil : (attribute(.pitch, at: 0, effectiveRange: nil) as? HeldPitch)?.pitch
         more(&way)
+        for s in stands { runs[s.run].room = s.one.room(s.looks, s.at, width.isFinite ? width : 1e7, in: way.container) }
         if way.isLabel || way.usualHyphens > 0 { way = way.of(styles.first?.style) } else { way.indent(styles.first?.style) }
         if !way.isNewer, styles.contains(where: { $0.style?.cells.isEmpty == false }) {
             let ways = Ways(units, ways: { i in way.of(styles.first { $0.end > i }?.style).start }, turned: styles.contains { $0.style?.baseWritingDirection == .rightToLeft })

@@ -200,4 +200,66 @@ import XCTest
         XCTAssertEqual(p.at(201, top + 20), red)
         XCTAssertLessThan(p.at(18, top + 50)[0], 20, "what is under the list")
     }
+
+    /// Where the row with these words is, in the window.
+    private func row(_ words: String) throws -> CGPoint {
+        func look(_ v: UIView) -> UIView? { v.accessibilityLabel == words && v is UIControl ? v : v.subviews.lazy.compactMap(look).first }
+        let r = try XCTUnwrap(look(window))
+        return r.convert(CGPoint(x: r.bounds.midX, y: r.bounds.midY), to: nil)
+    }
+    /// The finger that opened a menu goes on to a row, and chooses it where it lifts. One that stays where it was leaves the menu there.
+    func testAFingerGoesOnIntoItsMenu() async throws {
+        var chosen: [String] = []
+        let b = UIButton(configuration: .filled()), rows = ["One", "Two"].map { n in UIAction(title: n) { _ in chosen.append(n) } }
+        (b.frame, b.menu, b.showsMenuAsPrimaryAction) = (CGRect(x: 100, y: 200, width: 200, height: 50), UIMenu(children: rows), true)
+        window.rootViewController!.view.addSubview(b)
+        window.layoutIfNeeded()
+        var f = Finger(CGPoint(x: 200, y: 225), in: window)
+        f.down(); try await wait(0.05)
+        XCTAssertFalse(Menus.isOpen)
+        try await wait(0.3)
+        XCTAssertTrue(Menus.isOpen)
+        f.move(to: CGPoint(x: 203, y: 227)); f.up()
+        XCTAssertTrue(Menus.isOpen && chosen.isEmpty)
+        Menus.close(); try await wait(0.5)
+        f = Finger(CGPoint(x: 200, y: 225), in: window)
+        f.down(); try await wait(0.3)
+        let two = try row("Two")
+        f.move(to: CGPoint(x: two.x, y: two.y - 20)); f.move(to: two); f.up()
+        XCTAssertEqual(chosen, ["Two"])
+        XCTAssertFalse(Menus.isOpen)
+        // Beside all rows it does nothing.
+        try await wait(0.5)
+        f = Finger(CGPoint(x: 200, y: 225), in: window)
+        f.down(); try await wait(0.3); f.move(to: CGPoint(x: 20, y: 800)); f.up()
+        XCTAssertTrue(Menus.isOpen && chosen.count == 1)
+    }
+
+    func testAFingerGoesOnIntoAMenuOfSwiftUI() async throws {
+        final class Said { var all: [String] = [] }
+        let said = Said()
+        window.rootViewController = UIHostingController(rootView: ScrollView {
+            VStack {
+                Menu("Press") { Button("One") { said.all.append("One") }; Button("Two") { said.all.append("Two") } }.frame(height: 100)
+                Text("Hold").frame(width: 200, height: 100).contextMenu { Button("Three") { said.all.append("Three") } }
+                Color.red.frame(height: 2000)
+            }
+        })
+        window.layoutIfNeeded()
+        try await wait(0.1)
+        var f = Finger(CGPoint(x: 201, y: 112), in: window)
+        f.down(); try await wait(0.3)
+        XCTAssertTrue(Menus.isOpen)
+        f.move(to: try row("One")); f.move(to: try row("Two")); f.up()
+        XCTAssertEqual(said.all, ["Two"])
+        try await wait(0.5)
+        f = Finger(CGPoint(x: 201, y: 212), in: window)
+        f.down(); try await wait(0.7)
+        XCTAssertTrue(Menus.isOpen)
+        let three = try row("Three")
+        f.move(to: CGPoint(x: three.x, y: three.y - 20)); f.move(to: three); f.up()
+        XCTAssertEqual(said.all, ["Two", "Three"])
+        func scroll(_ v: UIView) -> UIScrollView? { v as? UIScrollView ?? v.subviews.lazy.compactMap(scroll).first }
+        if let s = scroll(window.rootViewController!.view) { XCTAssertEqual(s.contentOffset.y, -62, "nothing scrolls under a menu") }
+    }
 }

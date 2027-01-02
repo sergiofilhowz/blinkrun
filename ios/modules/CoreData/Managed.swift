@@ -41,7 +41,7 @@ extension NSManagedObject {
     }
     public final func _managed<T: NSManagedObject>(_ p: _Place) -> Set<T>? { Set(_many(p(self)).map { unsafeDowncast($0, to: T.self) }) }
     public final func _managed<T: NSManagedObject>(_ p: _Place) -> Set<T> { Set(_many(p(self)).map { unsafeDowncast($0, to: T.self) }) }
-    public final func _managed(_ p: _Place) -> NSSet? { let i = p(self); return entity._all[i] is NSRelationshipDescription ? NSSet(array: _many(i)) : _plain(i) as? NSSet }
+    public final func _managed(_ p: _Place) -> NSSet? { let i = p(self); return entity._all[i] is NSRelationshipDescription ? _related(i) : _plain(i) as? NSSet }
     public final func _managed(_ p: _Place) -> NSSet { _managed(p) ?? NSSet() }
     public final func _managed(_ p: _Place) -> NSOrderedSet? { NSOrderedSet(array: _many(p(self))) }
     public final func _managed(_ p: _Place) -> NSOrderedSet { NSOrderedSet(array: _many(p(self))) }

@@ -18,9 +18,12 @@ extension UIWindow {
         let new = all.filter { $0.phase == .began }.compactMap { land($0, event) }
         if !new.isEmpty { down(new, event) }
         let moved = those(.moved), up = those(.ended), off = those(.cancelled)
+        let menu = Menus.now.flatMap { $0.window === self ? $0 : nil }
+        if let menu { leave(to: menu, event) }
         if !moved.isEmpty { move(moved, event) }
         if !up.isEmpty { lift(up, event, cancelled: false) }
         if !off.isEmpty { lift(off, event, cancelled: true) }
+        if let menu { for h in moved + up + off { menu.follows(h.touch) } }
     }
     /// Brings what is scrolled on this screen back to its top. Of several it is the uppermost one under the finger that isn't there yet, and one around another goes first.
     /// Whether there was one.
@@ -39,6 +42,17 @@ extension UIWindow {
         guard let one = under.enumerated().min(by: { (place($0.element).minY, $0.offset) < (place($1.element).minY, $1.offset) })?.element else { return false }
         one.goesToTop()
         return true
+    }
+    /// The fingers that are on the glass now
+    var resting: [UITouch] { holds.map(\.touch).filter { $0.phase != .ended && $0.phase != .cancelled } }
+    /// Fingers that are a menu's now are over for the view that they came down on, and nobody finds out any more what they would have been.
+    func leave(to menu: MenuStage, _ event: UIEvent = UIEvent()) {
+        let these = holds.filter { menu.has($0.touch) }
+        for h in these {
+            for g in h.recognizers where g.state == .possible { g.state = .failed }
+            if !h.taken { h.taken = true; if h.landed { lose([h], event) } }
+        }
+        if !these.isEmpty { rests() }
     }
     /// The recognizers of these fingers, each with those that are its own.
     private func each(_ h: [Hold], _ f: (UIGestureRecognizer, [Hold]) -> Void) {
@@ -118,7 +132,9 @@ extension UIWindow {
     /// Who has a finger that lands. What moves by itself and stops for it has it already.
     private func land(_ touch: UITouch, _ event: UIEvent) -> Hold? {
         let p = touch.location(in: self)
-        guard let view = hitTest(p, with: event) else { return nil }
+        let found = hitTest(p, with: event)
+        Menus.landed(p, in: self)
+        guard let view = found else { return nil }
         touch.on = view
         var all: [UIGestureRecognizer] = []
         for v in sequence(first: view, next: \.superview) {
@@ -277,7 +293,7 @@ extension UIWindow {
     /// Whose it is from where it landed until it lifts, wherever it goes. In a window without a scene there is no hour, and no glass around it.
     private let whose: Glass, start: CGPoint
     private var landed = 0.0
-    public init(_ p: CGPoint, in window: UIWindow, taps: Int = 1) { (glass, whose, start) = (window, window.windowScene == nil ? .app : Glass.owner(of: p), p); super.init(); Self.count += 1; let p = window.inside(p); (now, before, self.taps, order) = (p, p, taps, Self.count) }
+    public init(_ p: CGPoint, in window: UIWindow, taps: Int = 1, kind k: UITouch.TouchType = .direct) { (glass, whose, start) = (window, window.windowScene == nil ? .app : Glass.owner(of: p), p); super.init(); kind = k; Self.count += 1; let p = window.inside(p); (now, before, self.taps, order) = (p, p, taps, Self.count) }
     private func go(_ p: CGPoint) { before = now; now = glass?.inside(p) ?? p }
     private func send(_ p: Phase, _ at: TimeInterval?) { Self.send([self], p, at) }
     private static func send(_ these: [Finger], _ p: Phase, _ at: TimeInterval?) {

@@ -10,7 +10,10 @@ import QuartzCore
     let make: (CGRect) -> Ink
     /// It spans all the lines, whichever letters it is for.
     @MainActor static var room = CGRect.zero
-    public init(_ make: @escaping (CGRect) -> Ink) { self.make = make }
+    /// How the letters are laid down when they have been written with it, if not plainly: shadows, and a share of them.
+    let filters: [ListFilter], share: CGFloat, blend: CGBlendMode
+    public init(filters: [ListFilter] = [], share: CGFloat = 1, blend: CGBlendMode = .normal, _ make: @escaping (CGRect) -> Ink) { (self.filters, self.share, self.blend, self.make) = (filters, share, blend, make) }
+    var isLayer: Bool { !filters.isEmpty || share < 1 || blend != .normal }
 }
 extension NSAttributedString.Key { @_spi(Modules) public static let heldInk = NSAttributedString.Key("BlinkrunInk"), dots = NSAttributedString.Key("BlinkrunDots") }
 
@@ -117,13 +120,23 @@ extension NSAttributedString {
         if let back = ink(a[.backgroundColor]) { list.fill(.rect(CGRect(x: x + from, y: y - line.ascent, width: stop - from, height: line.ascent + line.descent)), .color(back)) }
         let shadow = a[.shadow] as? NSShadow, shade = shadow.flatMap { ink($0.shadowColor ?? UIColor(white: 0, alpha: 1 / 3)) }
         if let shadow, let shade { list.layer(filters: [.shadow(shadow.shadowOffset, shadow.shadowBlurRadius / 2, shade)]) }
-        if let one = a[.attachment] as? NSTextAttachment {
-            let b = one.room(a, range.lowerBound, 1e7)
-            one.draws(into: list, in: CGRect(x: x + from + b.minX, y: y - b.maxY, width: b.width, height: b.height), a, at: range.lowerBound, b, tint: ink(a[.foregroundColor]) ?? { if case .color(let c) = color { c } else { .black } }())
-        }
+        let held = a[.heldInk] as? HeldInk
+        if let held, held.isLayer { list.layer(opacity: held.share, blend: held.blend, filters: held.filters) }
+        defer { if held?.isLayer == true { list.restore() }; if shade != nil { list.restore() } }
         // What is below is seen by each part for itself.
         func own(_ i: Ink) -> Ink { if case .below(let all, _) = i { return .below(all, CGRect(x: x + from, y: y - line.ascent, width: stop - from, height: line.ascent + line.descent)) }; return i }
-        let main = (a[.heldInk] as? HeldInk).map { own($0.make(HeldInk.room)) } ?? ink(a[.foregroundColor]).map { .color($0) } ?? (a[.link] != nil ? .color(tint ?? UIColor.tintColor.cgColor) : color)
+        let main = held.map { own($0.make(HeldInk.room)) } ?? ink(a[.foregroundColor]).map { .color($0) } ?? (a[.link] != nil ? .color(tint ?? UIColor.tintColor.cgColor) : color)
+        if let one = a[.attachment] as? NSTextAttachment {
+            let b = one.room(a, range.lowerBound, 1e7), at = CGRect(x: x + from + b.minX, y: y - b.maxY, width: b.width, height: b.height)
+            let plain: CGColor? = ink(a[.foregroundColor]) ?? { if case .color(let c) = held == nil ? color : main { c } else { nil } }()
+            // A sign among words has their ink, whatever it is made of.
+            if plain == nil, let i = one.image(for: b, attributes: a, location: Mark(range.lowerBound), textContainer: nil), i.symbolName != nil || i.renderingMode == .alwaysTemplate {
+                list.layer()
+                i.write(into: list, in: at, tint: .black)
+                list.fill(.rect(at.insetBy(dx: -at.width / 2, dy: -at.height / 2)), main, blend: .sourceIn)
+                list.restore()
+            } else { one.draws(into: list, in: at, a, at: range.lowerBound, b, tint: plain ?? .black) }
+        }
         // Lines under words: as thick as the font says, to whole px, and below the letters.
         func rule(_ style: Int, _ c: Ink, _ middle: CGFloat, _ thick: CGFloat) {
             guard style & 0xF != 0 else { return }
@@ -140,7 +153,6 @@ extension NSAttributedString {
         if width <= 0 { font.write(letters, pens: pens, x: x, y: y, ink: main, spaced: number(.kern) != 0 || number(.tracking) != 0, into: list) }
         if width != 0 { font.write(letters, pens: pens, x: x, y: y, ink: ink(a[.strokeColor]).map { .color($0) } ?? main, line: abs(width) * font.pointSize / 100, into: list) }
         rule(through, ink(a[.strikethroughColor]).map { .color($0) } ?? main, y - font.strike, CTFontGetUnderlineThickness(font))
-        if shade != nil { list.restore() }
     }
     /// Draws them into the context that is drawn in; without one nothing, as on an iPhone.
     @MainActor func drawLines(_ t: TextLines, at p: CGPoint) {
@@ -157,9 +169,9 @@ extension UIImage {
     /// Which way up it is, as files count it.
     nonisolated var exif: Int { switch imageOrientation { case .up: 1; case .upMirrored: 2; case .down: 3; case .downMirrored: 4; case .leftMirrored: 5; case .right: 6; case .rightMirrored: 7; case .left: 8 } }
     /// Writes it into a room, stretched to fill it. `tint` colours what is only a shape. `per` is for how many px to a point edges are cut, where that isn't the picture's own scale.
-    @_spi(Modules) @MainActor public func write(into list: DisplayList, in r: CGRect, tint: CGColor? = nil, blend: CGBlendMode = .normal, opacity: CGFloat = 1, by way: ListSampling = .linear, moving: SymbolMoving? = nil, smooth: Bool = true, beyond: Bool = false, per: CGFloat? = nil) {
+    @_spi(Modules) @MainActor public func write(into list: DisplayList, in r: CGRect, tint: CGColor? = nil, blend: CGBlendMode = .normal, opacity: CGFloat = 1, by way: ListSampling = .linear, larger: ListSampling? = nil, moving: SymbolMoving? = nil, smooth: Bool = true, beyond: Bool = false, per: CGFloat? = nil) {
         guard !r.isEmpty else { return }
-        if looks != nil { return seen(.current).write(into: list, in: r, tint: tint, blend: blend, opacity: opacity, by: way, moving: moving, smooth: smooth, beyond: beyond, per: per) }
+        if looks != nil { return seen(.current).write(into: list, in: r, tint: tint, blend: blend, opacity: opacity, by: way, larger: larger, moving: moving, smooth: smooth, beyond: beyond, per: per) }
         let ink = self.tint?.cgColor ?? tint
         switch own {
         case .none: return
@@ -184,13 +196,13 @@ extension UIImage {
             let shape = renderingMode == .alwaysTemplate || self.tint != nil && renderingMode != .alwaysOriginal
             if let edges, let stretch = edges.pieces(size, r) {
                 let k = per ?? scale
-                for (from, to) in stretch { list.image(image, from: DisplayList.stretched(CGRect(x: from.minX * k, y: from.minY * k, width: from.width * k, height: from.height * k), of: CGRect(x: 0, y: 0, width: size.width * k, height: size.height * k), to: CGSize(width: to.width * k, height: to.height * k)), to: to, by: way, blend: blend, opacity: opacity, tint: shape ? ink : nil, smooth: smooth, beyond: beyond) }
+                for (from, to) in stretch { list.image(image, from: DisplayList.stretched(CGRect(x: from.minX * k, y: from.minY * k, width: from.width * k, height: from.height * k), of: CGRect(x: 0, y: 0, width: size.width * k, height: size.height * k), to: CGSize(width: to.width * k, height: to.height * k)), to: to, by: way, larger: larger, blend: blend, opacity: opacity, tint: shape ? ink : nil, smooth: smooth, beyond: beyond) }
                 return
             }
-            if imageOrientation == .up { return list.image(image, to: r, by: way, blend: blend, opacity: opacity, tint: shape ? ink : nil, smooth: smooth, beyond: beyond) }
+            if imageOrientation == .up { return list.image(image, to: r, by: way, larger: larger, blend: blend, opacity: opacity, tint: shape ? ink : nil, smooth: smooth, beyond: beyond) }
             list.save()
             list.transform(CGImage.upright(exif).concatenating(CGAffineTransform(a: r.width, b: 0, c: 0, d: r.height, tx: r.minX, ty: r.minY)))
-            list.image(image, to: CGRect(x: 0, y: 0, width: 1, height: 1), by: way, blend: blend, opacity: opacity, tint: shape ? ink : nil, smooth: smooth, beyond: beyond)
+            list.image(image, to: CGRect(x: 0, y: 0, width: 1, height: 1), by: way, larger: larger, blend: blend, opacity: opacity, tint: shape ? ink : nil, smooth: smooth, beyond: beyond)
             list.restore()
         }
     }
@@ -258,12 +270,13 @@ extension UIView {
         return list.image(width: max(1, Int((bounds.width * scale).rounded(.up))), height: max(1, Int((bounds.height * scale).rounded(.up))), scale: 1, opaque: opaque)
     }
     /// Where a picture of a size goes, as `contentMode` says.
-    func place(_ s: CGSize) -> CGRect {
-        let r = CALayer.place(s, in: bounds, contentMode.gravity)
-        return CGRect(x: r.minX, y: bounds.minY + bounds.maxY - r.maxY, width: r.width, height: r.height)
-    }
+    func place(_ s: CGSize) -> CGRect { contentMode.place(s, in: bounds) }
 }
 extension UIView.ContentMode {
+    func place(_ s: CGSize, in b: CGRect) -> CGRect {
+        let r = CALayer.place(s, in: b, gravity)
+        return CGRect(x: r.minX, y: b.minY + b.maxY - r.maxY, width: r.width, height: r.height)
+    }
     /// What it is to a layer, to which y goes up: its top is what one sees below.
     nonisolated var gravity: CALayerContentsGravity {
         switch self {

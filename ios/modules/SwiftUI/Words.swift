@@ -149,7 +149,9 @@ extension Text {
     private static func ink(_ s: any ShapeStyle, _ e: EnvironmentValues, _ a: inout [NSAttributedString.Key: Any]) {
         // A level that is said to the words themselves is a paler first, also where several styles were said.
         let d = Deeper.named(s).map { e.dye(e.named($0)) } ?? e.dye(s)
-        if let c = d.color { a[.foregroundColor] = UIColor(cgColor: c) } else { a[.heldInk] = HeldInk { d.ink($0) } }
+        a[.heldInk] = nil
+        if let c = d.color { a[.foregroundColor] = UIColor(cgColor: c) }
+        if d.color == nil || !d.shadows.isEmpty || d.blend != .normal { a[.heldInk] = HeldInk(filters: d.shadows.filters(e), share: d.share, blend: d.blend.core) { d.ink($0) } }
     }
     private func attributed(_ e: EnvironmentValues, _ over: Voice, _ given: [NSAttributedString.Key: Any]) -> NSAttributedString {
         var a = given, voice = Voice(), wordCase: Case? = e.told("textCase")
@@ -212,7 +214,10 @@ extension Text {
                 if let l = run[AttributeScopes.SwiftUIAttributes.UnderlineStyleAttribute.self] { Self.rule([true, l.pattern, l.color as Any], .underlineStyle, e, &b) }
                 if let l = run[AttributeScopes.SwiftUIAttributes.StrikethroughStyleAttribute.self] { Self.rule([true, l.pattern, l.color as Any], .strikethroughStyle, e, &b) }
                 if run.inlinePresentationIntent?.contains(.strikethrough) == true { b[.strikethroughStyle] = NSNumber(value: 1) }
-                if let to = run.link { b[.link] = to; b[.foregroundColor] = e.dye(TintShapeStyle()).color.map { UIColor(cgColor: $0) } }
+                if let to = run.link {
+                    b[.link] = to
+                    if let c = run[AttributeScopes.UIKitAttributes.ForegroundColorAttribute.self], run[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] == nil { b[.foregroundColor] = c }
+                    else if run[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] == nil { b[.foregroundColor] = e.dye(TintShapeStyle()).color.map { UIColor(cgColor: $0) } } }
                 m.append(NSAttributedString(string: String(t[run.range].characters), attributes: b))
             }
             return m
@@ -400,7 +405,7 @@ final class TextBox: Box {
     }
     /// A line that goes on in the next one.
     func isFull(_ i: Int, _ l: TextLines) -> Bool { i < l.lines.count - 1 ? (string.string as NSString).character(at: l.lines[i].range.upperBound - 1) != 10 : l.truncated }
-    override var rims: ViewSpacing { let f = string.length > 0 ? string.attribute(.font, at: 0, effectiveRange: nil) as? UIFont ?? env.words : usual; return ViewSpacing(all: [.words(size: f.pointSize, leading: f.leading)]) }
+    override var rims: ViewSpacing { let f = string.length > 0 ? string.attribute(.font, at: 0, effectiveRange: nil) as? UIFont ?? env.words : usual; let more = f.roomOfApp(); return ViewSpacing(all: [.words(size: f.pointSize, leading: f.leading, more: more.up + more.down)]) }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {
         // The first line stands on a whole px, and the others as far from it as they are.
         if id == VerticalAlignment.firstTextBaseline.id || id == VerticalAlignment.lastTextBaseline.id {

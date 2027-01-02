@@ -405,7 +405,7 @@ fn (r: mut Reader)->filters_spread() ?f32 {
     var far: f32 = 0.0
     for _ in 0..<r->count(1) {
         match r->word() {
-            0 => far += r->number() * 4.0
+            0, 9 => far += r->number() * 4.0
             1 => r.at += 20
             2 => {
                 let dx: f32 = math::abs(r->number())

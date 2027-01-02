@@ -13,7 +13,9 @@ final class IntervalText {
     /// `said` are the letters of the fields; what is in quotes counts too where Apple's looks for a pattern, though not where it finds the one for a single date.
     /// `style` is that of the day when they are those of a style's pattern; 0 when somebody asked for them.
     init(_ said: String, _ l: LocaleData, style: Int) {
-        single = l.pattern(said)
+        // Of years that are told by ours or by a name of sixty there are always both ends in full.
+        let form = l.almanac == "chinese" ? style > 0 && !said.hasPrefix("U/") ? said : l.pattern(said).replacingOccurrences(of: "ddd", with: "d") : "", full = form.utf8.contains(114) || form.utf8.contains(85)
+        single = full ? form : l.pattern(said)
         between = l.list("i*").first ?? "{0} – {1}"
         var letters = Array(said.utf8)
         // An hour as the place has it, which brings its half of the day along.
@@ -40,13 +42,14 @@ final class IntervalText {
         func text(_ b: [UInt8]) -> String { String(decoding: b, as: UTF8.self) }
         // The day of a style is one of its own in some languages.
         let own = style > 2 ? l.list("iday\(style)").first : nil
-        if !date.isEmpty, !clock.isEmpty { day = own ?? l.pattern(text(date)); time = l.pattern(text(clock)); both = l.list("D").dropFirst(8).first ?? both }
+        if !date.isEmpty, !clock.isEmpty { day = own ?? l.pattern(text(date)); time = l.pattern(text(clock)); both = l.usual("D").dropFirst(8).first ?? both }
+        if full, clock.isEmpty { return }
         let found = find(clock.isEmpty ? dateKey : clockKey, l, clock: !clock.isEmpty)
         if clock.isEmpty { return }
         guard date.isEmpty else {
             guard found else { (day, time) = (own ?? l.pattern(text(dateKey)), l.pattern(text(clockKey))); return }
             // What isn't said of the day is when it differs.
-            for (i, c) in [(3, "d"), (2, "M"), (1, "y"), (0, "G")] where !date.contains(c.utf8.first!) { ways[i] = .whole(l.pattern(c + said)) }
+            for (i, c) in [(3, "d"), (2, "M"), (1, "y"), (0, "G")] where !full && !date.contains(c.utf8.first!) { ways[i] = .whole(l.pattern(c + said)) }
             // The day, and then from when to when.
             for i in 4...6 { if case let .parts(a, b, later)? = ways[i] { ways[i] = joined(day!, a, b, later) } }
             return

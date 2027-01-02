@@ -117,7 +117,7 @@ public struct GeometryReader<Content: View>: Basic { public var content: (Geomet
 public struct ScrollView<Content: View>: Basic { public var content: Content, axes: Axis.Set, showsIndicators: Bool; public nonisolated init(_ axes: Axis.Set = .vertical, showsIndicators: Bool = true, @ViewBuilder content: () -> Content) { (self.axes, self.showsIndicators, self.content) = (axes, showsIndicators, content()) } }
 /// A name of which nobody knows the type any more: elements of a `ForEach` are looked for by the type of their names and don't answer to it, only what has it by `id(_:)`.
 struct Untyped: Hashable { let id: AnyHashable }
-public struct ScrollViewProxy { let node: WeakNode; public func scrollTo<ID: Hashable>(_ id: ID, anchor: UnitPoint? = nil) { let node = node, id = (id as? AnyHashable).flatMap { ID.self == AnyHashable.self ? AnyHashable(Untyped(id: $0)) : $0 } ?? AnyHashable(id), a = Moving.now?.animation; Moving.now?.touched = true; if let n = node.node, let h = n.host, let there = n.named(id)?.node, h.isFresh(there), there.ups().contains(where: { $0 is any Lazy && !($0 is any Listing) }) { return }; node.node?.host?.settled { node.node?.scrollTo(id, anchor, with: a) } } }
+public struct ScrollViewProxy { let node: WeakNode; public func scrollTo<ID: Hashable>(_ id: ID, anchor: UnitPoint? = nil) { let node = node, id = (id as? AnyHashable).flatMap { ID.self == AnyHashable.self ? AnyHashable(Untyped(id: $0)) : $0 } ?? AnyHashable(id), a = Moving.now?.animation; Moving.now?.touched = true; if let n = node.node, let h = n.host, let there = n.named(id)?.node, h.isFresh(there), there.ups().contains(where: { $0 is any Lazy && !($0 is any Listing) }), /* with a bar of the app's own it has a size by then */ !there.ups().contains(where: { ($0 as? any Told)?.toldName == "safeAreaBar" }) { return }; node.node?.host?.settled { node.node?.scrollTo(id, anchor, with: a) } } }
 public struct ScrollViewReader<Content: View>: Basic { public var content: (ScrollViewProxy) -> Content; public nonisolated init(@ViewBuilder content: @escaping (ScrollViewProxy) -> Content) { self.content = content } }
 /// Where a scroll view is: at an element, an edge or a point. A finger that scrolls makes it the user's: then it is at no edge and no point any more,
 /// and names the element that is in sight, if its names are of the type it was made for.
@@ -167,7 +167,24 @@ public struct ScrollGeometry: Equatable, Sendable {
 public struct ScrollPhaseChangeContext { public let geometry: ScrollGeometry; public var velocity: CGVector? }
 public struct ScrollTarget: Hashable, Sendable { public var rect: CGRect, anchor: UnitPoint?; public init(rect: CGRect, anchor: UnitPoint? = nil) { (self.rect, self.anchor) = (rect, anchor) }; public func hash(into h: inout Hasher) { h.combine(rect.minX); h.combine(rect.minY); h.combine(anchor) } }
 @dynamicMemberLookup public struct ScrollTargetBehaviorContext { public let originalTarget: ScrollTarget, velocity: CGVector, contentSize: CGSize, containerSize: CGSize, axes: Axis.Set; let env: EnvironmentValues; public subscript<T>(dynamicMember p: KeyPath<EnvironmentValues, T>) -> T { env[keyPath: p] } }
-public protocol ScrollTargetBehavior { typealias TargetContext = ScrollTargetBehaviorContext; func updateTarget(_ t: inout ScrollTarget, context: TargetContext) }
+public protocol ScrollTargetBehavior {
+    typealias TargetContext = ScrollTargetBehaviorContext
+    typealias Properties = ScrollTargetBehaviorProperties
+    typealias PropertiesContext = ScrollTargetBehaviorPropertiesContext
+    func updateTarget(_ t: inout ScrollTarget, context: TargetContext)
+    func properties(context: PropertiesContext) -> Properties
+}
+/// Whether a swipe goes less far than it does elsewhere.
+public struct ScrollTargetBehaviorProperties: Equatable, Sendable { public var limitsScrolls = false; public init() {} }
+public struct ScrollTargetBehaviorPropertiesContext { public let environment: EnvironmentValues, axes: Axis.Set }
+extension ScrollTargetBehavior { public func properties(context: PropertiesContext) -> Properties { Properties() } }
+/// Any of them, for an app that now wants one and now another.
+public struct AnyScrollTargetBehavior: ScrollTargetBehavior {
+    let own: any ScrollTargetBehavior
+    public init(_ base: some ScrollTargetBehavior) { own = (base as? Self)?.own ?? base }
+    public func updateTarget(_ t: inout ScrollTarget, context: TargetContext) { own.updateTarget(&t, context: context) }
+    public func properties(context: PropertiesContext) -> Properties { own.properties(context: context) }
+}
 public struct PagingScrollTargetBehavior: ScrollTargetBehavior {
     public init() {}
     /// The page that it goes towards, which is at most the next one.
@@ -178,6 +195,7 @@ public struct PagingScrollTargetBehavior: ScrollTargetBehavior {
     }
 }
 public struct ViewAlignedScrollTargetBehavior: ScrollTargetBehavior { public struct LimitBehavior: Sendable { let own: Int; public static let automatic = Self(own: 0), always = Self(own: 1), alwaysByOne = Self(own: 2), alwaysByFew = Self(own: 3), never = Self(own: 4) }; let limit: LimitBehavior; public init(limitBehavior: LimitBehavior = .automatic) { limit = limitBehavior }; public init(limitBehavior: LimitBehavior = .automatic, anchor: UnitPoint?) { limit = limitBehavior }
+    public func properties(context: PropertiesContext) -> Properties { var p = Properties(); p.limitsScrolls = true; return p }
     /// The scroll view that asks knows where its targets are.
     @MainActor static var aligns: (() -> [CGPoint])?
     /// To the start of the target that starts nearest to where it would go; if there is a limit, no more targets away than that.

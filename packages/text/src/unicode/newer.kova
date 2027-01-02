@@ -1,0 +1,139 @@
+// An iPhone has Unicode 17, one newer than what the other tables here are of. What is new in it is
+// few: each character that came or changed is taken for an older one that is like it, and the rules
+// for the signs that tie consonants, which now hold for the scripts of South-East Asia too, are
+// here as they are in 17.
+
+import std
+import std::utf8
+import text::utf16
+
+// Which of the stretches `ranges`, of `each` numbers, a character is in: where that stretch begins
+// in `ranges`
+fn stretch_of<T: std::Order>(ranges: []T, each: usize, c: T) ?usize {
+    var low: usize = 0
+    var high: usize = ranges.len() / each
+    for low < high {
+        let middle: usize = (low + high) / 2
+        if c < ranges[middle * each] {
+            high = middle
+        } else if c > ranges[middle * each + 1] {
+            low = middle + 1
+        } else {
+            return middle * each
+        }
+    }
+    return null
+}
+
+// An older character that is like this one; itself when it isn't new.
+pub fn of_older(c: u32) u32 {
+    if (c < 0x5A2 && c != 0x295) || (c > 0x2B96 && c < 0xA7CE) || (c > 0xA7F1 && c < 0xFBC3) {
+        return c
+    }
+    let at: ?usize = stretch_of(NEWER, 3, c)
+    if at == null {
+        return c
+    }
+    return NEWER[at + 2]
+}
+
+pub fn newer_category(c: u32) u8 {
+    return category(of_older(c))
+}
+
+pub fn newer_grapheme_break(c: u32) u8 {
+    return grapheme_break(of_older(c))
+}
+
+pub fn newer_conjunct_break(c: u32) u8 {
+    if c < 0x300 {
+        return INCB_NONE
+    }
+    let old: u8 = conjunct_break(of_older(c))
+    if old == INCB_CONSONANT || old == INCB_LINKER {
+        return old
+    }
+    if stretch_of(NEWER_LINKERS, 2, c) != null {
+        return INCB_LINKER
+    }
+    if old == INCB_NONE && stretch_of(NEWER_CONSONANTS, 2, c) != null {
+        return INCB_CONSONANT
+    }
+    return old
+}
+
+pub fn is_newer_picture(c: u32) bool {
+    return c >= 0xA9 && is_pictographic(c) && stretch_of(NEWER_PICTURES, 2, c) != null
+}
+
+pub fn is_ideograph(c: u32) bool {
+    return c >= 0x3006 && stretch_of(IDEOGRAPHS, 2, c) != null
+}
+
+// Which kind of number a character is (1 decimal, 2 a digit, 3 another one, 0 none), and which one,
+// as a fraction
+pub fn number_of(c: u32) [3]i64 {
+    let at: ?usize = stretch_of(NUMBERS, 6, i32(c))
+    if at == null {
+        return [0, 0, 1]
+    }
+    var n: i64 = i64(NUMBERS[at + 3] + NUMBERS[at + 4] * (i32(c) - NUMBERS[at]))
+    for _ in 0..<(NUMBERS[at + 2] / 10) {
+        n *= 10
+    }
+    return [i64(NUMBERS[at + 2] % 10), n, i64(NUMBERS[at + 5])]
+}
+
+// The other case of a letter that came in 17, or got its capital there; itself for all others. `up`
+// says which way.
+pub fn newer_case(c: u32, up: bool) u32 {
+    if c < 0xA7CE || c > 0x16ED3 || (c > 0xA7D5 && c < 0x16EA0) {
+        return c
+    }
+    match c {
+        0xA7CE, 0xA7D2, 0xA7D4 => {
+            if !up {
+                return c + 1
+            }
+        }
+        0xA7CF, 0xA7D3, 0xA7D5 => {
+            if up {
+                return c - 1
+            }
+        }
+        0x16EA0..=0x16EB8 => {
+            if !up {
+                return c + 0x1B
+            }
+        }
+        0x16EBB..=0x16ED3 => {
+            if up {
+                return c - 0x1B
+            }
+        }
+        _ => {}
+    }
+    return c
+}
+
+// A text whose letters were made small or capital by the older tables, with those of 17 too
+pub fn with_newer_cases(text: String, up: bool) String {
+    let bytes: []u8 = text.bytes()
+    var found: bool = false
+    for i in 1..<bytes.len() {
+        if (
+            (bytes[i] == 0x9F && bytes[i - 1] == 0xEA) || (bytes[i] == 0x96 && bytes[i - 1] == 0xF0)
+        ) {
+            found = true
+            break
+        }
+    }
+    if !found {
+        return text.clone()
+    }
+    var out = ""
+    for c in utf8::code_points(text) {
+        utf16::push_text(mut out, newer_case(c, up))
+    }
+    return out
+}

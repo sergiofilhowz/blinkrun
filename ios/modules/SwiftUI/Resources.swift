@@ -42,7 +42,7 @@ extension Toggle where Label == Text {
     @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, isOn: Binding<Bool>) { self.init(LocalizedStringKey(k), isOn: isOn) }
 }
 extension Picker where Label == Text {
-    @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, selection: Binding<Selection>, @ViewBuilder content: () -> Content) { self.init(LocalizedStringKey(k), selection: selection, content: content) }
+    @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) { self.init(LocalizedStringKey(k), selection: selection, content: content) }
 }
 extension DatePicker where Label == Text {
     @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, selection: Binding<Date>, displayedComponents: Components = [.hourAndMinute, .date]) { self.init(LocalizedStringKey(k), selection: selection, displayedComponents: displayedComponents) }
@@ -84,7 +84,7 @@ extension Menu {
 extension Link where Label == Text {
     @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, destination: URL) { self.init(LocalizedStringKey(k), destination: destination) }
 }
-extension ProgressView where Now == EmptyView {
+extension ProgressView where CurrentValueLabel == EmptyView {
     @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource) where Label == Text { self.init(LocalizedStringKey(k)) }
     @_disfavoredOverload public nonisolated init<V: BinaryFloatingPoint>(_ k: LocalizedStringResource, value: V?, total: V = 1) where Label == Text { self.init(LocalizedStringKey(k), value: value, total: total) }
 }
@@ -109,7 +109,7 @@ extension NavigationLink where Label == Text {
 extension NavigationLink where Label == Text, Destination == Never {
     @_disfavoredOverload public nonisolated init<P: Hashable>(_ k: LocalizedStringResource, value: P?) { self.init(LocalizedStringKey(k), value: value) }
 }
-extension ContentUnavailableView where L == SwiftUI.Label<Text, Image>, D == Text?, A == EmptyView {
+extension ContentUnavailableView where Label == SwiftUI.Label<Text, Image>, Description == Text?, Actions == EmptyView {
     @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, systemImage: String, description: Text? = nil) { self.init(LocalizedStringKey(k), systemImage: systemImage, description: description) }
     @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, image: ImageResource, description: Text? = nil) { self.init(LocalizedStringKey(k), image: image, description: description) }
     @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, image: String, description: Text? = nil) { self.init(LocalizedStringKey(k), image: image, description: description) }
@@ -125,7 +125,7 @@ extension LabeledContent where Label == Text, Content == Text {
     @_disfavoredOverload public nonisolated init<F: FormatStyle>(_ k: LocalizedStringResource, value: F.FormatInput, format: F) where F.FormatInput: Equatable, F.FormatOutput == String { self.init(LocalizedStringKey(k), value: value, format: format) }
 }
 extension Picker where Label == SwiftUI.Label<Text, Image> {
-    @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, systemImage: String, selection: Binding<Selection>, @ViewBuilder content: () -> Content) { self.init(LocalizedStringKey(k), systemImage: systemImage, selection: selection, content: content) }
+    @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, systemImage: String, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) { self.init(LocalizedStringKey(k), systemImage: systemImage, selection: selection, content: content) }
 }
 extension Section where Parent == Text, Content: View, Footer == EmptyView {
     @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, isExpanded: Binding<Bool>, @ViewBuilder content: () -> Content) { self.init(LocalizedStringKey(k), isExpanded: isExpanded, content: content) }

@@ -40,7 +40,8 @@ extension UIToolTipInteractionDelegate { public func toolTipInteraction(_ i: UIT
 @MainActor @preconcurrency public final class UIPointerRegion: NSObject { public let rect: CGRect, identifier: AnyHashable?; public var latchingAxes: UIAxis = []; public init(rect: CGRect, identifier: AnyHashable? = nil) { (self.rect, self.identifier) = (rect, identifier) } }
 @MainActor @preconcurrency public final class UIPointerRegionRequest: NSObject { public let location: CGPoint, modifiers: UIKeyModifierFlags; public init(location: CGPoint, modifiers: UIKeyModifierFlags = []) { (self.location, self.modifiers) = (location, modifiers) } }
 public enum UIPointerShape { case path(UIBezierPath), roundedRect(CGRect, radius: CGFloat = 8), verticalBeam(length: CGFloat), horizontalBeam(length: CGFloat); public static let defaultCornerRadius: CGFloat = 8 }
-@MainActor @preconcurrency public final class UIPointerStyle: NSObject {
+@MainActor @preconcurrency public final class UIPointerStyle: NSObject, NSCopying {
+    public func copy(with zone: NSZone? = nil) -> Any { self }
     public let shape: UIPointerShape?, axes: UIAxis, hides: Bool
     private init(_ s: UIPointerShape?, _ a: UIAxis, _ h: Bool) { (shape, axes, hides) = (s, a, h) }
     public convenience init(shape: UIPointerShape, constrainedAxes: UIAxis = []) { self.init(shape, constrainedAxes, false) }
@@ -162,8 +163,10 @@ extension UIEditMenuInteractionDelegate {
     public init(delegate: (any UIEditMenuInteractionDelegate)?) { self.delegate = delegate; super.init() }
     public func presentEditMenu(with c: UIEditMenuConfiguration) {
         config = c
-        open = delegate?.editMenuInteraction(self, menuFor: c, suggestedActions: [])
-        guard let open, let view, !open.children.isEmpty else { return }
+        guard let view else { return }
+        let usual = Self.usual(view)
+        open = delegate?.editMenuInteraction(self, menuFor: c, suggestedActions: usual) ?? UIMenu(children: usual)
+        guard let open, !open.children.isEmpty else { return }
         let r = delegate?.editMenuInteraction(self, targetRectFor: c) ?? .null, comes = After()
         delegate?.editMenuInteraction(self, willPresentMenuFor: c, animator: comes)
         defer { DispatchQueue.main.async { comes.all.forEach { $0() } } }
@@ -175,6 +178,18 @@ extension UIEditMenuInteractionDelegate {
             a.all.forEach { $0() }
         }
     }
+    /// What the system suggests by itself: all that it knows and that somebody from this view on says to be able to do
+    private static func usual(_ v: UIView) -> [UIMenuElement] {
+        func can(_ all: (String, String, String)...) -> [UIMenuElement] {
+            all.compactMap { title, symbol, name in v.target(forAction: Selector(name), withSender: nil) == nil ? nil : UICommand(title: title, image: UIImage(systemName: symbol), action: Selector(name)) }
+        }
+        let edits = can((String(system: "Cut"), "scissors", "cut:"), (String(system: "Copy"), "doc.on.doc", "copy:"), (String(system: "Paste"), "doc.on.clipboard", "paste:"), (String(system: "Delete"), "trash", "delete:"),
+            (String(system: "Select"), "character.cursor.ibeam", "select:"), (String(system: "Select All"), "character.textbox", "selectAll:"))
+        let styles = can((String(system: "Bold"), "bold", "toggleBoldface:"), (String(system: "Italic"), "italic", "toggleItalics:"), (String(system: "Underline"), "underline", "toggleUnderline:"))
+        // In other languages these aren't known yet.
+        let inside = Bundle.main.preferredLocalizations.first?.hasPrefix("en") != false ? styles : [UIDeferredMenuElement { _ in unready("bold and italic words in a menu, in this language") as Void }]
+        return Menus.inline([edits, styles.isEmpty ? [] : [UIMenu(title: String(system: "Format"), image: UIImage(systemName: "bold.italic.underline"), children: inside)]])
+    }
     private final class After: NSObject, UIEditMenuInteractionAnimating { var all: [() -> Void] = []; func addCompletion(_ c: @escaping () -> Void) { all.append(c) }; func addAnimations(_ a: @escaping () -> Void) { a() } }
     public func dismissMenu() { if open != nil { Menus.close() }; open = nil }
     private var config: UIEditMenuConfiguration?
@@ -182,6 +197,8 @@ extension UIEditMenuInteractionDelegate {
     public func updateVisibleMenuPosition(animated: Bool) { reloadVisibleMenu() }
     public func location(in v: UIView?) -> CGPoint { .zero }
 }
+public typealias UIContextMenuContentPreviewProvider = () -> UIViewController?
+public typealias UIContextMenuActionProvider = ([UIMenuElement]) -> UIMenu?
 @MainActor @preconcurrency public final class UIContextMenuConfiguration: NSObject {
     @_foreign("UIContextMenuConfigurationElementOrder") public nonisolated enum ElementOrder: Int, Sendable { case automatic, priority, fixed }
     public var preferredMenuElementOrder = ElementOrder.automatic

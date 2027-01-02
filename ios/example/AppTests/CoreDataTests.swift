@@ -171,6 +171,42 @@ import XCTest
         XCTAssertEqual(c.fetchedObjects, [a, d])
         XCTAssertEqual(c.indexPath(forObject: d), IndexPath(row: 1, section: 0))
     }
+    /// Whose sections are kept under a name may ask for something else once those were given up.
+    func testAControllerWithACacheAsksForSomethingElse() throws {
+        let x = try container().viewContext
+        work("a", in: x); work("b", in: x)
+        try x.save()
+        let r = Work.fetchRequest()
+        r.sortDescriptors = [NSSortDescriptor(key: "title", ascending: true)]
+        let c = NSFetchedResultsController(fetchRequest: r, managedObjectContext: x, sectionNameKeyPath: nil, cacheName: "works")
+        defer { NSFetchedResultsController<any NSFetchRequestResult>.deleteCache(withName: "works") }
+        try c.performFetch()
+        try c.performFetch()
+        XCTAssertEqual(c.fetchedObjects?.map(\.title), ["a", "b"])
+        NSFetchedResultsController<any NSFetchRequestResult>.deleteCache(withName: "works")
+        c.fetchRequest.predicate = NSPredicate(format: "title == 'b'")
+        try c.performFetch()
+        XCTAssertEqual(c.fetchedObjects?.map(\.title), ["b"])
+        NSFetchedResultsController<any NSFetchRequestResult>.deleteCache(withName: nil)
+        c.fetchRequest.predicate = NSPredicate(format: "title == 'a'")
+        try c.performFetch()
+        XCTAssertEqual(c.fetchedObjects?.map(\.title), ["a"])
+    }
+    func testAnIndexIsCopiedWhole() throws {
+        let e = NSEntityDescription(), a = NSAttributeDescription()
+        (e.name, a.name, a.attributeType) = ("Word", "text", .stringAttributeType)
+        e.properties = [a]
+        let part = NSFetchIndexElementDescription(property: a, collationType: .binary), index = NSFetchIndexDescription(name: "byText", elements: [part])
+        part.isAscending = false
+        index.partialIndexPredicate = NSPredicate(format: "text != nil")
+        e.indexes = [index]
+        XCTAssertTrue(index.entity === e)
+        let copy = (e.copy() as! NSEntityDescription).indexes[0]
+        XCTAssertEqual(copy.name, "byText")
+        XCTAssertEqual(copy.elements.map(\.propertyName), ["text"])
+        XCTAssertEqual(copy.elements.map(\.isAscending), [false])
+        XCTAssertEqual(copy.partialIndexPredicate, NSPredicate(format: "text != nil"))
+    }
     private final class Sections: NSObject, NSFetchedResultsControllerDelegate {
         var log: [String] = []
         func controller(_ c: NSFetchedResultsController<any NSFetchRequestResult>, didChange o: Any, at: IndexPath?, for type: NSFetchedResultsChangeType, newIndexPath: IndexPath?) { log.append("\((o as! Work).title ?? "") \(type.rawValue) \((o as! Work).isDeleted)") }
@@ -241,16 +277,16 @@ import XCTest
         let all = try Data(contentsOf: file)
         XCTAssertGreaterThan(all.count, before + 300)
         func titles(_ c: NSPersistentContainer) throws -> [String] { try c.viewContext.fetch(Work.fetchRequest()).map { String(($0.title ?? "").prefix(6)) }.sorted() }
-        for n in stride(from: before, through: all.count, by: 1) {
+        for n in stride(from: before, through: all.count, by: 1) { try autoreleasepool {
             try all.prefix(n).write(to: folder.appendingPathComponent("Cut.sqlite"))
             let cut = try container("Cut")
             XCTAssertEqual(try titles(cut), n == all.count ? ["First", "Second"] : ["First"], "after \(n) of \(all.count)")
             XCTAssertEqual(try cut.viewContext.count(for: Writer.fetchRequest()), n == all.count ? 1 : 0)
-            guard n % 50 == 0, n < all.count else { continue }
+            guard n % 50 == 0, n < all.count else { return }
             work("Third", in: cut.viewContext)
             try cut.viewContext.save()
             XCTAssertEqual(try titles(container("Cut")), ["First", "Third"])
-        }
+        } }
     }
     func testAClassHasRulesOfItsOwn() throws {
         let x = try container().viewContext, w = work("banned", in: x)
@@ -290,7 +326,7 @@ import XCTest
         let c = NSFetchedResultsController(fetchRequest: r, managedObjectContext: x, sectionNameKeyPath: "title", cacheName: nil)
         c.delegate = shows
         try c.performFetch()
-        XCTAssertEqual(shows.log, ["snapshot [\"b\", \"c\"] 2"])
+        XCTAssertEqual(shows.log, ["snapshot [b, c] 2"])
         XCTAssertEqual(shows.texts, ["b", "c"])
         _ = work("a", in: x)
         try x.save()

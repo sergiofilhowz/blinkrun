@@ -1,0 +1,29 @@
+ints
+strings
+[bool]
+then ints
+then strings
+[bool]
+then ints
+[then ints]
+[then ints]
+init == Int
+== Int | == Int | == Int | == Int | == Int | == Int
+init : Told
+: Told | : Told | : Told | : Told | : Told | : Told
+: Loud | : Loud | : Told | : Told | any | any
+== Int | == Int | any | any
+== [Int] | == [Int] | : Collection | : Collection | : Collection | : Collection
+== [Int] | == [Int] | Element: Told | Element: Told | Element == Int | Element == Int
+Part == Int | Part == Int | Part: Told | Part: Told | any | any
+: Loud
+: Told
+Element == Int
+Element: Told
+Element == Int
+2 2
+[1, 2] Int Bool Int
+Optional("a") Optional("b") Optional("c") nil
+1 Optional(1) Optional(2) [7, 7] 7 21
+2 [1, 2, 3] Optional("a") nil [(1, "a"), (2, "b")]
+exit 0

@@ -113,7 +113,7 @@ import CoreGraphics
     private(set) var ownGround = false
     open var backgroundConfiguration: UIBackgroundConfiguration? {
         get { ownGround ? given : backgroundColor == nil && backgroundView == nil ? usualGround : nil }
-        set { (given, ownGround) = (newValue, true); if newValue != nil { backgroundColor = nil }; setNeedsDisplay() }
+        set { (given, ownGround) = (newValue, true); if newValue != nil { backgroundColor = nil }; setNeedsDisplay(); setNeedsLayout() }
     }
     open func defaultBackgroundConfiguration() -> UIBackgroundConfiguration { usualGround ?? .clear() }
     var usualGround: UIBackgroundConfiguration? { nil }
@@ -149,6 +149,7 @@ import CoreGraphics
         defer { measures = false }
         update()
         arrange(bounds.size)
+        UIBackgroundConfiguration.stand(ownGround ? given : nil, in: self)
         backgroundView?.frame = bounds
         if let v = selectedBackgroundView, v.superview === self { v.frame = bounds }
         shown?.frame = contentView.bounds
@@ -177,13 +178,13 @@ import CoreGraphics
     var rowLine: UIView? { under }
     /// Where its line begins and ends: the same as its words.
     var lineEnds: (CGFloat, CGFloat) { let m = row?.edge ?? 16; return (m, m) }
-    private func put(_ l: inout Hairline?, _ r: CGRect?, _ c: UIColor?) {
+    private func put(_ l: inout Hairline?, _ r: CGRect?, _ c: UIColor?, _ e: UIVisualEffect?) {
         guard let r else { l?.removeFromSuperview(); l = nil; return }
         if l == nil { l = Hairline(); addSubview(l!) }
         if l!.frame != r { l!.frame = r }
-        if l!.color != c { l!.color = c ?? .separator; l!.setNeedsDisplay() }
+        if l!.color != c || l!.effect !== e { (l!.color, l!.effect) = (c ?? .separator, e); l!.setNeedsDisplay() }
     }
-    func lines(over a: CGRect?, under b: CGRect?, _ c: UIColor? = nil) { put(&over, a, c); put(&under, b, c) }
+    func lines(over a: CGRect?, under b: CGRect?, _ c: UIColor? = nil, _ e: UIVisualEffect? = nil) { put(&over, a, c, e); put(&under, b, c, e) }
     /// It is under buttons that a finger uncovered; a finger carries it.
     var isSwiped = false { didSet { if isSwiped != oldValue { setNeedsUpdateConfiguration() } } }
     var swipeGround: CGColor? { ownGround ? nil : usualGround.map { Looks.ink($0.backgroundColor ?? .clear, traitCollection) } }

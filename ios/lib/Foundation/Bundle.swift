@@ -112,7 +112,7 @@ open class Bundle: NSObject, @unchecked Sendable {
     /// Where it may be: with no language, then in each of those that are preferred, then in the one that has them all.
     private func folders(_ sub: String?, _ language: String?, all many: Bool = false) -> [String] {
         let under = sub.map { $0.isEmpty ? "" : "/" + $0 } ?? ""
-        if let language { return [bundlePath + under + "/\(language).lproj"] }
+        if let language { return [bundlePath + under, bundlePath + under + "/\(language).lproj"] }
         // What a language lacks is there in the one that the app was written in, but for who asks for all that there is.
         let all = preferredLocalizations, last = many ? nil : developmentLocalization.flatMap { all.contains($0) ? nil : $0 }
         return [bundlePath + under] + (all + [last, "Base"].compactMap { $0 }).map { bundlePath + under + "/\($0).lproj" }
@@ -160,7 +160,8 @@ open class Bundle: NSObject, @unchecked Sendable {
         tables[k] = out
         return out
     }
-    private(set) lazy var worded = localizations.contains { l in _native_list("\(bundlePath)/\(l).lproj").contains { $0.hasSuffix(".strings") && $0 != "InfoPlist.strings" || $0.hasSuffix(".stringsdict") } }
+    /// Whether it has any words, those without a language among them: a `Localizable.strings` beside the folders of the languages
+    private(set) lazy var worded = ([""] + localizations.map { "/\($0).lproj" }).contains { f in _native_list(bundlePath + f).contains { $0.hasSuffix(".strings") && $0 != "InfoPlist.strings" || $0.hasSuffix(".stringsdict") } }
     func entry(_ k: String, _ name: String?, _ language: String?) -> Wording? {
         switch table(name.map { $0.isEmpty ? "Localizable" : $0 } ?? "Localizable", language)[k] {
         case let s as String: Wording(format: s, forms: [:])

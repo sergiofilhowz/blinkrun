@@ -1,0 +1,12 @@
+kept One
+One
+gone KeptOne
+gone KeptTwo<Int>
+gone KeptOne
+gone KeptTwo<String>
+One Two of Int One One KeptTwo<String>
+held
+Onetrue
+gone KeptOne
+gone KeptOne
+exit 0

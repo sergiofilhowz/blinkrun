@@ -142,6 +142,10 @@ extension Image {
         case .palette: (dye, share) = (.each((0...min(2, last)).map { let d = pen.dye(Deeper(level: $0, of: e.foregrounds), e); return (d.ink(at), d.share) }), 1)
         default: (dye, share) = (.one(ink.ink(at)), ink.share)
         }
-        s.write(into: pen.list, in: room, look: e.symbolLook, dye, value: value.map { CGFloat($0) }, draws: way.map { $0 == .draw }, opacity: share, blend: ink.blend.core, turned: e.isTurned, moving: pen.moving, soft: soft)
+        if !ink.shadows.isEmpty { pen.list.layer(filters: ink.shadows.filters(e)) }
+        defer { if !ink.shadows.isEmpty { pen.list.restore() } }
+        func write() { s.write(into: pen.list, in: room, look: e.symbolLook, dye, value: value.map { CGFloat($0) }, draws: way.map { $0 == .draw }, opacity: share, blend: ink.blend.core, turned: e.isTurned, moving: pen.moving, soft: soft) }
+        // Its own colours are those of what is light or dark around it.
+        if case .own = dye { e.traits.performAsCurrent(write) } else { write() }
     }
 }

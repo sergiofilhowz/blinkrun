@@ -54,7 +54,7 @@ extension UISearchBarDelegate {
         let glass = UIImageView(image: UIImage(systemName: "magnifyingglass")!.with(look: Symbol.Look(size: 17, scale: .medium)).withRenderingMode(.alwaysTemplate))
         glass.tintColor = .label
         glass.frame.size = CGSize(width: 61 / 3.0, height: 58 / 3.0)
-        glass.accessibilityLabel = String(system: "Search")
+        glass.accessibilityLabel = String(system: "Search", as: "image")
         (leftView, leftViewMode, clearButtonMode) = (glass, .always, .whileEditing)
         borderStyle = .roundedRect
         returnKeyType = .search
@@ -179,7 +179,7 @@ final class EndButton: UIControl {
     weak var seeker: UISearchController?
     let end = EndButton()
     private let scopes = UISegmentedControl(), asks = UILabel()
-    private lazy var book = icon("book", "bookmark") { [weak self] in guard let self else { return }; delegate?.searchBarBookmarkButtonClicked(self) }
+    private lazy var book = icon("book", String(system: "bookmark")) { [weak self] in guard let self else { return }; delegate?.searchBarBookmarkButtonClicked(self) }
     private lazy var found = icon("list.bullet.circle", "results list") { [weak self] in guard let self else { return }; delegate?.searchBarResultsListButtonClicked(self) }
 
     public override init(frame: CGRect) { super.init(frame: frame); sets() }

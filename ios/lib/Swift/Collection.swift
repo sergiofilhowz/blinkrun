@@ -79,6 +79,13 @@ extension String.UTF8View: _Iterated {}
 extension String.UTF16View: _Iterated {}
 extension String.UnicodeScalarView: _Iterated {}
 extension Substring: _Iterated {}
+extension Substring {
+    func filter(_ isIncluded: (Character) throws -> Bool) rethrows -> String {
+        var out = ""
+        for one in self where try isIncluded(one) { out.append(one) }
+        return out
+    }
+}
 extension Substring.UTF8View: _Iterated {}
 extension Substring.UTF16View: _Iterated {}
 extension Substring.UnicodeScalarView: _Iterated {}
@@ -813,6 +820,8 @@ struct AnyCollection<Element>: Collection {
     let _items: [Element], _kind: Int
     typealias Index = AnyIndex
     init<C: Collection>(_ base: C) where C.Element == Element { (_items, _kind) = (Array(base), 0) }
+    init<C: BidirectionalCollection>(_ base: C) where C.Element == Element { (_items, _kind) = (Array(base), 1) }
+    init<C: RandomAccessCollection>(_ base: C) where C.Element == Element { (_items, _kind) = (Array(base), 2) }
     init(_ other: AnyBidirectionalCollection<Element>) { (_items, _kind) = (other._items, other._kind) }
     init(_ other: AnyRandomAccessCollection<Element>) { (_items, _kind) = (other._items, 2) }
     var startIndex: AnyIndex { return AnyIndex(0) }
@@ -828,6 +837,7 @@ struct AnyBidirectionalCollection<Element>: BidirectionalCollection {
     let _items: [Element], _kind: Int
     typealias Index = AnyIndex
     init<C: BidirectionalCollection>(_ base: C) where C.Element == Element { (_items, _kind) = (Array(base), 1) }
+    init<C: RandomAccessCollection>(_ base: C) where C.Element == Element { (_items, _kind) = (Array(base), 2) }
     init(_ other: AnyRandomAccessCollection<Element>) { (_items, _kind) = (other._items, 2) }
     init?(_ other: AnyCollection<Element>) { if other._kind < 1 { return nil }; (_items, _kind) = (other._items, other._kind) }
     var startIndex: AnyIndex { return AnyIndex(0) }

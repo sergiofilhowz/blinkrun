@@ -6,7 +6,7 @@ import CoreGraphics
 // whoever picks one is told so.
 
 @MainActor @preconcurrency open class UIActivity: NSObject {
-    @_foreign("UIActivityType") public nonisolated struct ActivityType: Hashable, Sendable {
+    @_foreign("UIActivityType") public nonisolated struct ActivityType: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public init(_ rawValue: String) { self.rawValue = rawValue }
@@ -94,7 +94,7 @@ open class UIActivityItemProvider: Operation, UIActivityItemSource, @unchecked S
     func brings(_ o: Any, at i: Int) {
         late[i] = o
         activityItems = late.sorted { $0.key < $1.key }.map(\.value)
-        // What can be done goes by what is there now: one after the other.
+        // What can be done goes by what is shown.
         shown = placeholders
         all = able
         if isViewLoaded { fill(); stage?.setNeedsLayout() }
@@ -320,7 +320,7 @@ private final class ShareHead: UIView {
         case let e: return UTType(filenameExtension: e)?.localizedDescription?.capitalized ?? e.uppercased()
         }
     }
-    func show(_ face: UIImage) { picture.face = .picture(face) }
+    func show(_ face: UIImage) { picture.face = .picture(face); setNeedsLayout() }
     /// The picture comes when it is loaded.
     func show(_ said: any Introduces) {
         let all = said.introduced

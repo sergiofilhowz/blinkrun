@@ -1,0 +1,4 @@
+["first", "other"] Both<Word, Word>
+["first", "other", "first", "other"] Both<Both<Both<Word, Word>, Plain>, Both<Both<Word, Word>, Plain>>
+5 ["a", "other"]
+exit 0

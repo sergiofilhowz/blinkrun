@@ -295,6 +295,8 @@ private extension UIButton.ButtonType {
 }
 @MainActor @preconcurrency open class UISwitch: UIControl {
     public override init(frame: CGRect) { super.init(frame: CGRect(origin: frame.origin, size: Looks.switchSize)) }
+    /// It is as large as it is, whatever it is told.
+    open override var frame: CGRect { get { super.frame } set { super.frame = CGRect(origin: newValue.origin, size: Looks.switchSize) } }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     open var isOn = false { didSet { if oldValue != isOn { swing = nil }; setNeedsDisplay() } }
     private var swing: Swing?
@@ -322,7 +324,9 @@ private extension UIButton.ButtonType {
 @MainActor @preconcurrency open class UIActivityIndicatorView: UIView {
     @_foreign public nonisolated enum Style: Int, Sendable { case whiteLarge, white, gray, medium = 100, large }
     open var style = Style.medium { didSet { invalidateIntrinsicContentSize() } }
-    open var hidesWhenStopped = true, color: UIColor! = .secondaryLabel
+    open var hidesWhenStopped = true
+    /// None is the usual one.
+    open var color: UIColor! = .secondaryLabel { didSet { if color == nil { color = .secondaryLabel }; setNeedsDisplay() } }
     public private(set) var isAnimating = false
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (isAnimating ? String(system: "In progress") : String(system: "Progress halted"), isAnimating ? "1" : "0", []) }
     public init(style: Style) {

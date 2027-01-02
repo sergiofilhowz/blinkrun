@@ -1,0 +1,8 @@
+Optional([1])
+Array<Int>
+Optional([])
+Array<Int>
+nil
+Array<Int>
+Array<Int> Dictionary<String, Int> Optional([1]) Optional(["a": 2])
+exit 0
