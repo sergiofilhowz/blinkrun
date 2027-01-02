@@ -76,7 +76,7 @@ extension UIDocument {
         open weak var documentTargetView: UIView?
         open var backgroundAccessoryView: UIView?, foregroundAccessoryView: UIView?
         open var primaryAction: UIAction?, secondaryAction: UIAction?
-        open private(set) lazy var browserViewController = UIDocumentBrowserViewController(forOpening: nil)
+        open lazy var browserViewController = UIDocumentBrowserViewController(forOpening: nil)
         public class func createDocumentAction(withIntent i: UIDocument.CreationIntent) -> UIAction {
             UIAction(title: String(system: "Create Document")) { _ in unready("a document made from the first screen of an app") as Void }
         }

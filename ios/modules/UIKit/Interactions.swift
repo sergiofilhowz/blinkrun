@@ -43,7 +43,7 @@ public enum UIPointerShape { case path(UIBezierPath), roundedRect(CGRect, radius
 @MainActor @preconcurrency public final class UIPointerStyle: UIHoverStyle {
     public override func copy(with zone: NSZone? = nil) -> Any { let s = UIPointerStyle(form, axes, hides); (s.own, s.accessories) = (own, accessories); return s }
     private let form: UIPointerShape?, axes: UIAxis, hides: Bool
-    private init(_ s: UIPointerShape?, _ a: UIAxis, _ h: Bool) { (form, axes, hides) = (s, a, h); super.init(effect: nil) }
+    private init(_ s: UIPointerShape?, _ a: UIAxis, _ h: Bool) { (form, axes, hides) = (s, a, h); super.init() }
     public convenience init(shape: UIPointerShape, constrainedAxes: UIAxis = []) { self.init(shape, constrainedAxes, false) }
     private var own: UIPointerEffect?
     public var accessories: [UIPointerAccessory] = []
@@ -55,7 +55,7 @@ public enum UIPointerShape { case path(UIBezierPath), roundedRect(CGRect, radius
     public struct Position: Hashable, Sendable {
         public var offset: CGFloat, angle: CGFloat
         public static let defaultOffset: CGFloat = 14
-        public init(offset: CGFloat, angle: CGFloat) { (self.offset, self.angle) = (offset, angle) }
+        public init(offset: CGFloat = Position.defaultOffset, angle: CGFloat = 0) { (self.offset, self.angle) = (offset, angle) }
         private static func at(_ n: CGFloat) -> Position { Position(offset: defaultOffset, angle: n * .pi / 4) }
         public static let top = at(0), topRight = at(1), right = at(2), bottomRight = at(3), bottom = at(4), bottomLeft = at(5), left = at(6), topLeft = at(7)
     }

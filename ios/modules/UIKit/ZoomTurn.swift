@@ -22,7 +22,7 @@ extension UIViewController {
             public var alignmentRectProvider: ((ZoomAlignmentRectContext) -> CGRect?)?
             /// Whether a finger may begin to lead it back
             public var interactiveDismissShouldBegin: ((ZoomInteractionContext) -> Bool)?
-            public var dimmingColor: UIColor?, dimmingVisualEffect: UIVisualEffect?
+            public var dimmingColor: UIColor?, dimmingVisualEffect: UIBlurEffect?
         }
         @MainActor @preconcurrency public final class ZoomSourceViewProviderContext: NSObject {
             public let sourceViewController: UIViewController, zoomedViewController: UIViewController

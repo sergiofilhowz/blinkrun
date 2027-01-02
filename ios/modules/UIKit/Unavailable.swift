@@ -93,7 +93,7 @@ import CoreGraphics
         addSubview(scroll)
         show()
     }
-    public required init?(coder: NSCoder) { unready("a view out of a nib") }
+    public required init(coder: NSCoder) { unready("a view out of a nib") }
     open var configuration: any UIContentConfiguration { get { own } set { guard let c = newValue as? UIContentUnavailableConfiguration else { return }; if c != own { own = c; show() } } }
     open func supports(_ c: any UIContentConfiguration) -> Bool { c is UIContentUnavailableConfiguration }
     /// Whether it scrolls where there isn't room for it

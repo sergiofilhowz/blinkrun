@@ -22,7 +22,7 @@ extension UIView {
 
     // MARK: Corners
     /// How round its corners are, which may go by what it lies in
-    public var cornerConfiguration: UICornerConfiguration? { get { rare?.corners } set { rarely(\.corners, newValue); layer.cornerCurve = .continuous; if newValue == nil { layer.corners = nil }; rounds() } }
+    public var cornerConfiguration: UICornerConfiguration { get { rare?.corners ?? .corners(radius: .fixed(0)) } set { rarely(\.corners, newValue); layer.cornerCurve = .continuous; rounds() } }
     public func effectiveRadius(corner: UIRectCorner) -> CGFloat {
         let all = layer.corners ?? [CACornerMask.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMaxXMaxYCorner, .layerMinXMaxYCorner].map { layer.maskedCorners.contains($0) ? layer.cornerRadius : 0 }
         return all[corner.contains(.topLeft) ? 0 : corner.contains(.topRight) ? 1 : corner.contains(.bottomRight) ? 2 : 3]
@@ -177,8 +177,8 @@ public nonisolated struct UICornerConfiguration: Hashable, Sendable {
     open override func keyPathsAndRelativeValues(forViewerOffset o: UIOffset) -> [String: Any]? { motionEffects?.reduce(into: [:]) { $0.merge($1.keyPathsAndRelativeValues(forViewerOffset: o) ?? [:]) { a, _ in a } } }
 }
 @MainActor @preconcurrency open class UIHoverStyle: NSObject {
-    public var effect: (any UIHoverEffect)?, shape: UIShape?, isEnabled = true
-    public init(effect e: (any UIHoverEffect)? = UIHoverAutomaticEffect(), shape s: UIShape? = nil) { (effect, shape) = (e, s) }
+    public var effect: any UIHoverEffect, shape: UIShape?, isEnabled = true
+    public init(effect e: any UIHoverEffect = UIHoverAutomaticEffect(), shape s: UIShape? = nil) { (effect, shape) = (e, s) }
     public convenience init(shape s: UIShape?) { self.init(effect: UIHoverAutomaticEffect(), shape: s) }
     public class func automatic() -> UIHoverStyle { UIHoverStyle() }
 }

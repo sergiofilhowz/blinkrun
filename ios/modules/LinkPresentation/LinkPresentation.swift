@@ -25,6 +25,15 @@ open class LPLinkMetadata: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
     public func copy(with: NSZone? = nil) -> Any { let m = LPLinkMetadata(); (m.originalURL, m.url, m.title, m.iconProvider, m.imageProvider, m.videoProvider, m.remoteVideoURL) = (originalURL, url, title, iconProvider, imageProvider, videoProvider, remoteVideoURL); return m }
 }
 extension LPLinkMetadata: Introduces { @_spi(Modules) public var introduced: (title: String?, from: URL?, icon: NSItemProvider?, picture: NSItemProvider?) { (title, originalURL ?? url, iconProvider, imageProvider) } }
+extension UIDocumentProperties {
+    /// Those of a file begin with where it is and what it is called.
+    public var metadata: LPLinkMetadata {
+        get { if let m = said as? LPLinkMetadata { return m }; let m = LPLinkMetadata(); (m.originalURL, m.url, m.title) = (url, url, url?.deletingPathExtension().lastPathComponent); return m }
+        set { said = newValue.copy() as AnyObject }
+    }
+    /// Of a document that is in no file
+    public convenience init(metadata m: LPLinkMetadata) { self.init(said: m) }
+}
 /// Good for one page.
 open class LPMetadataProvider: NSObject, @unchecked Sendable {
     open var shouldFetchSubresources = true, timeout: TimeInterval = 30

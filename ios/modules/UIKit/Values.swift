@@ -441,6 +441,7 @@ extension CTFontDescriptor {
     @_foreign("UIFontDescriptorFeatureKey") public nonisolated struct FeatureKey: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
+        public init(_ r: String) { rawValue = r }
         public static let type = Self(rawValue: "CTFeatureTypeIdentifier"), selector = Self(rawValue: "CTFeatureSelectorIdentifier"), featureIdentifier = type, typeIdentifier = selector
     }
     /// Traits and features may be named by UIKit's own keys: here they are all CoreText's.
@@ -496,7 +497,7 @@ extension CTFontDescriptor {
     }
     public nonisolated func matchingFontDescriptors(withMandatoryKeys keys: Set<AttributeName>?) -> [CTFontDescriptor] { found }
     public nonisolated func withMatrix(_ m: CGAffineTransform) -> CTFontDescriptor { adding([kCTFontMatrixAttribute: NSValue(holding: m)]) }
-    public nonisolated func addingAttributes(_ a: [AttributeName: Any]) -> CTFontDescriptor { adding(Self.plain(a)) }
+    public nonisolated func addingAttributes(_ a: [AttributeName: Any] = [:]) -> CTFontDescriptor { adding(Self.plain(a)) }
 }
 public nonisolated final class UIFontMetrics: NSObject, @unchecked Sendable {
     let style: UIFont.TextStyle

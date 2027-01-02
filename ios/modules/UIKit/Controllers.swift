@@ -669,6 +669,7 @@ extension UIPopoverPresentationControllerDelegate {
 }
 @_foreign public nonisolated struct UIPopoverArrowDirection: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let up = Self(rawValue: 1), down = Self(rawValue: 2), left = Self(rawValue: 4), right = Self(rawValue: 8), any: Self = [.up, .down, .left, .right] }
 @MainActor @preconcurrency open class UIPopoverPresentationController: UIPresentationController {
+    @_nonoverride open weak var delegate: (any UIPopoverPresentationControllerDelegate)? { get { super.delegate as? any UIPopoverPresentationControllerDelegate } set { super.delegate = newValue } }
     /// Where what it comes from is now, if that is known better than the rectangle it was given
     @_spi(Modules) public var follows: (() -> CGRect)?
     open var sourceView: UIView?, sourceRect = CGRect.null, permittedArrowDirections = UIPopoverArrowDirection.any, barButtonItem: UIBarButtonItem?
@@ -693,7 +694,7 @@ extension UIPopoverPresentationControllerDelegate {
     open var backgroundColor: UIColor? { didSet { containerView?.setNeedsDisplay() } }
     /// The sheet that it is where there is too little room for an arrow.
     open var adaptiveSheetPresentationController: UISheetPresentationController { presentedViewController.sheet }
-    open var popoverBackgroundViewClass: AnyClass? { didSet { if popoverBackgroundViewClass != nil { unready("a popover's ground of the app's own") } } }
+    open var popoverBackgroundViewClass: (any UIPopoverBackgroundViewMethods.Type)? { didSet { if popoverBackgroundViewClass != nil { unready("a popover's ground of the app's own") } } }
     open var sourceItem: (any UIPopoverPresentationControllerSourceItem)? { didSet { if let v = sourceItem as? UIView { sourceView = v } else if let b = sourceItem as? UIBarButtonItem { barButtonItem = b } } }
 }
 @MainActor @preconcurrency public protocol UIPopoverPresentationControllerSourceItem: NSObjectProtocol { func frame(in v: UIView) -> CGRect? }
@@ -706,6 +707,7 @@ extension UISheetPresentationControllerDelegate { public func sheetPresentationC
 /// What a height of a sheet may go by: the most that there is, and what the place that it comes up in is like
 @MainActor @preconcurrency public protocol UISheetPresentationControllerDetentResolutionContext: NSObjectProtocol { var containerTraitCollection: UITraitCollection { get }; var maximumDetentValue: CGFloat { get } }
 @MainActor @preconcurrency open class UISheetPresentationController: UIPresentationController {
+    @_nonoverride open weak var delegate: (any UISheetPresentationControllerDelegate)? { get { super.delegate as? any UISheetPresentationControllerDelegate } set { super.delegate = newValue } }
     /// Told of the height that a finger left it at.
     @_spi(Modules) public var chose: ((Detent.Identifier) -> Void)?
     private final class Most: NSObject, UISheetPresentationControllerDetentResolutionContext { let maximumDetentValue: CGFloat, containerTraitCollection: UITraitCollection; init(_ m: CGFloat, _ t: UITraitCollection) { (maximumDetentValue, containerTraitCollection) = (m, t) } }

@@ -29,10 +29,10 @@ extension UIActivityItemsConfigurationReading {
     public var applicationActivitiesForActivityItemsConfiguration: [UIActivity]? { nil }
 }
 @MainActor @preconcurrency open class UIActivityItemsConfiguration: NSObject, UIActivityItemsConfigurationReading {
-    open weak var localObject: AnyObject?
+    open var localObject: Any?
     open var supportedInteractions = [UIActivityItemsConfigurationInteraction.share]
     open var metadataProvider: ((UIActivityItemsConfigurationMetadataKey) -> Any?)?, perItemMetadataProvider: ((Int, UIActivityItemsConfigurationMetadataKey) -> Any?)?
-    open var previewProvider: ((Int, UIActivityItemsConfigurationPreviewIntent, CGSize) -> NSItemProvider?)?, applicationActivitiesProvider: (() -> [UIActivity]?)?
+    open var previewProvider: ((Int, UIActivityItemsConfigurationPreviewIntent, CGSize) -> NSItemProvider?)?, applicationActivitiesProvider: (() -> [UIActivity])?
     public let itemProvidersForActivityItemsConfiguration: [NSItemProvider]
     public init(itemProviders: [NSItemProvider]) { itemProvidersForActivityItemsConfiguration = itemProviders; super.init() }
     public convenience init(objects: [any NSItemProviderWriting]) { self.init(itemProviders: objects.map { NSItemProvider(object: $0) }) }

@@ -235,9 +235,17 @@ extension UICollectionViewCell: Face {}
 
 // MARK: What is at the ends of a cell in a list
 
+/// What is as usual until an app says something: `$` is what it said.
+@propertyWrapper public struct _Usual<V> {
+    private let usual: V
+    public var said: V?
+    public init(_ u: V) { usual = u }
+    public var wrappedValue: V { get { said ?? usual } set { said = newValue } }
+    public var projectedValue: V? { said }
+}
 public struct UICellAccessory {
     public nonisolated enum DisplayedState: Sendable { case always, whenEditing, whenNotEditing }
-    public nonisolated enum AccessoryType: Sendable { case disclosureIndicator, outlineDisclosure, checkmark, delete, insert, reorder, multiselect, label, detail, popUpMenu, customView }
+    public nonisolated enum AccessoryType: Hashable, Sendable { case disclosureIndicator, outlineDisclosure, checkmark, delete, insert, reorder, multiselect, label, detail, popUpMenu, customView(UIView) }
     public nonisolated enum LayoutDimension: Hashable, Sendable { case actual, standard, custom(CGFloat) }
     public enum Placement {
         public typealias Position = ([UICellAccessory]) -> Int
@@ -250,53 +258,79 @@ public struct UICellAccessory {
 
     /// What may be said of all of them
     private struct Said { var hidden: Bool?, wide: LayoutDimension?, tint: UIColor? }
-    public struct DisclosureIndicatorOptions { public var isHidden: Bool?, reservedLayoutWidth: LayoutDimension?, tintColor: UIColor?; public init(isHidden: Bool? = nil, reservedLayoutWidth: LayoutDimension? = nil, tintColor: UIColor? = nil) { (self.isHidden, self.reservedLayoutWidth, self.tintColor) = (isHidden, reservedLayoutWidth, tintColor) } }
+    public struct DisclosureIndicatorOptions {
+        @_Usual(false) public var isHidden: Bool; @_Usual(.standard) public var reservedLayoutWidth: LayoutDimension; public var tintColor: UIColor?
+        public init(isHidden h: Bool? = nil, reservedLayoutWidth w: LayoutDimension? = nil, tintColor: UIColor? = nil) { (_isHidden.said, _reservedLayoutWidth.said, self.tintColor) = (h, w, tintColor) }
+    }
     public struct OutlineDisclosureOptions {
         public nonisolated enum Style: Sendable { case automatic, header, cell }
-        public var style: Style?, isHidden: Bool?, reservedLayoutWidth: LayoutDimension?, tintColor: UIColor?
-        public init(style: Style? = nil, isHidden: Bool? = nil, reservedLayoutWidth: LayoutDimension? = nil, tintColor: UIColor? = nil) { (self.style, self.isHidden, self.reservedLayoutWidth, self.tintColor) = (style, isHidden, reservedLayoutWidth, tintColor) }
+        @_Usual(.automatic) public var style: Style
+        @_Usual(false) public var isHidden: Bool; @_Usual(.standard) public var reservedLayoutWidth: LayoutDimension; public var tintColor: UIColor?
+        public init(style s: Style? = nil, isHidden h: Bool? = nil, reservedLayoutWidth w: LayoutDimension? = nil, tintColor: UIColor? = nil) { (_style.said, _isHidden.said, _reservedLayoutWidth.said, self.tintColor) = (s, h, w, tintColor) }
     }
-    public struct CheckmarkOptions { public var isHidden: Bool?, reservedLayoutWidth: LayoutDimension?, tintColor: UIColor?; public init(isHidden: Bool? = nil, reservedLayoutWidth: LayoutDimension? = nil, tintColor: UIColor? = nil) { (self.isHidden, self.reservedLayoutWidth, self.tintColor) = (isHidden, reservedLayoutWidth, tintColor) } }
-    public struct DetailOptions { public var isHidden: Bool?, reservedLayoutWidth: LayoutDimension?, tintColor: UIColor?; public init(isHidden: Bool? = nil, reservedLayoutWidth: LayoutDimension? = nil, tintColor: UIColor? = nil) { (self.isHidden, self.reservedLayoutWidth, self.tintColor) = (isHidden, reservedLayoutWidth, tintColor) } }
-    public struct DeleteOptions { public var isHidden: Bool?, reservedLayoutWidth: LayoutDimension?, tintColor: UIColor?, backgroundColor: UIColor?; public init(isHidden: Bool? = nil, reservedLayoutWidth: LayoutDimension? = nil, tintColor: UIColor? = nil, backgroundColor: UIColor? = nil) { (self.isHidden, self.reservedLayoutWidth, self.tintColor, self.backgroundColor) = (isHidden, reservedLayoutWidth, tintColor, backgroundColor) } }
-    public struct InsertOptions { public var isHidden: Bool?, reservedLayoutWidth: LayoutDimension?, tintColor: UIColor?, backgroundColor: UIColor?; public init(isHidden: Bool? = nil, reservedLayoutWidth: LayoutDimension? = nil, tintColor: UIColor? = nil, backgroundColor: UIColor? = nil) { (self.isHidden, self.reservedLayoutWidth, self.tintColor, self.backgroundColor) = (isHidden, reservedLayoutWidth, tintColor, backgroundColor) } }
-    public struct MultiselectOptions { public var isHidden: Bool?, reservedLayoutWidth: LayoutDimension?, tintColor: UIColor?, backgroundColor: UIColor?; public init(isHidden: Bool? = nil, reservedLayoutWidth: LayoutDimension? = nil, tintColor: UIColor? = nil, backgroundColor: UIColor? = nil) { (self.isHidden, self.reservedLayoutWidth, self.tintColor, self.backgroundColor) = (isHidden, reservedLayoutWidth, tintColor, backgroundColor) } }
-    public struct ReorderOptions { public var isHidden: Bool?, reservedLayoutWidth: LayoutDimension?, tintColor: UIColor?, showsVerticalSeparator: Bool?; public init(isHidden: Bool? = nil, reservedLayoutWidth: LayoutDimension? = nil, tintColor: UIColor? = nil, showsVerticalSeparator: Bool? = nil) { (self.isHidden, self.reservedLayoutWidth, self.tintColor, self.showsVerticalSeparator) = (isHidden, reservedLayoutWidth, tintColor, showsVerticalSeparator) } }
-    public struct PopUpMenuOptions { public var isHidden: Bool?, reservedLayoutWidth: LayoutDimension?, tintColor: UIColor?; public init(isHidden: Bool? = nil, reservedLayoutWidth: LayoutDimension? = nil, tintColor: UIColor? = nil) { (self.isHidden, self.reservedLayoutWidth, self.tintColor) = (isHidden, reservedLayoutWidth, tintColor) } }
+    public struct CheckmarkOptions {
+        @_Usual(false) public var isHidden: Bool; @_Usual(.standard) public var reservedLayoutWidth: LayoutDimension; public var tintColor: UIColor?
+        public init(isHidden h: Bool? = nil, reservedLayoutWidth w: LayoutDimension? = nil, tintColor: UIColor? = nil) { (_isHidden.said, _reservedLayoutWidth.said, self.tintColor) = (h, w, tintColor) }
+    }
+    public struct DetailOptions {
+        @_Usual(false) public var isHidden: Bool; @_Usual(.standard) public var reservedLayoutWidth: LayoutDimension; public var tintColor: UIColor?
+        public init(isHidden h: Bool? = nil, reservedLayoutWidth w: LayoutDimension? = nil, tintColor: UIColor? = nil) { (_isHidden.said, _reservedLayoutWidth.said, self.tintColor) = (h, w, tintColor) }
+    }
+    public struct DeleteOptions {
+        @_Usual(false) public var isHidden: Bool; @_Usual(.standard) public var reservedLayoutWidth: LayoutDimension; public var tintColor: UIColor?, backgroundColor: UIColor?
+        public init(isHidden h: Bool? = nil, reservedLayoutWidth w: LayoutDimension? = nil, tintColor: UIColor? = nil, backgroundColor: UIColor? = nil) { (_isHidden.said, _reservedLayoutWidth.said, self.tintColor, self.backgroundColor) = (h, w, tintColor, backgroundColor) }
+    }
+    public struct InsertOptions {
+        @_Usual(false) public var isHidden: Bool; @_Usual(.standard) public var reservedLayoutWidth: LayoutDimension; public var tintColor: UIColor?, backgroundColor: UIColor?
+        public init(isHidden h: Bool? = nil, reservedLayoutWidth w: LayoutDimension? = nil, tintColor: UIColor? = nil, backgroundColor: UIColor? = nil) { (_isHidden.said, _reservedLayoutWidth.said, self.tintColor, self.backgroundColor) = (h, w, tintColor, backgroundColor) }
+    }
+    public struct MultiselectOptions {
+        @_Usual(false) public var isHidden: Bool; @_Usual(.standard) public var reservedLayoutWidth: LayoutDimension; public var tintColor: UIColor?, backgroundColor: UIColor?
+        public init(isHidden h: Bool? = nil, reservedLayoutWidth w: LayoutDimension? = nil, tintColor: UIColor? = nil, backgroundColor: UIColor? = nil) { (_isHidden.said, _reservedLayoutWidth.said, self.tintColor, self.backgroundColor) = (h, w, tintColor, backgroundColor) }
+    }
+    public struct ReorderOptions {
+        @_Usual(false) public var isHidden: Bool; @_Usual(.standard) public var reservedLayoutWidth: LayoutDimension; public var tintColor: UIColor?; @_Usual(true) public var showsVerticalSeparator: Bool
+        public init(isHidden h: Bool? = nil, reservedLayoutWidth w: LayoutDimension? = nil, tintColor: UIColor? = nil, showsVerticalSeparator l: Bool? = nil) { (_isHidden.said, _reservedLayoutWidth.said, self.tintColor, _showsVerticalSeparator.said) = (h, w, tintColor, l) }
+    }
+    public struct PopUpMenuOptions {
+        @_Usual(false) public var isHidden: Bool; @_Usual(.standard) public var reservedLayoutWidth: LayoutDimension; public var tintColor: UIColor?
+        public init(isHidden h: Bool? = nil, reservedLayoutWidth w: LayoutDimension? = nil, tintColor: UIColor? = nil) { (_isHidden.said, _reservedLayoutWidth.said, self.tintColor) = (h, w, tintColor) }
+    }
     public struct LabelOptions {
-        public var isHidden: Bool?, reservedLayoutWidth: LayoutDimension?, tintColor: UIColor?, font: UIFont?, adjustsFontForContentSizeCategory: Bool?
-        public init(isHidden: Bool? = nil, reservedLayoutWidth: LayoutDimension? = nil, tintColor: UIColor? = nil, font: UIFont? = nil, adjustsFontForContentSizeCategory: Bool? = nil) { (self.isHidden, self.reservedLayoutWidth, self.tintColor, self.font, self.adjustsFontForContentSizeCategory) = (isHidden, reservedLayoutWidth, tintColor, font, adjustsFontForContentSizeCategory) }
+        @_Usual(false) public var isHidden: Bool; @_Usual(.standard) public var reservedLayoutWidth: LayoutDimension; public var tintColor: UIColor?; @_Usual(.preferredFont(forTextStyle: .body)) public var font: UIFont; @_Usual(true) public var adjustsFontForContentSizeCategory: Bool
+        public init(isHidden h: Bool? = nil, reservedLayoutWidth w: LayoutDimension? = nil, tintColor: UIColor? = nil, font f: UIFont? = nil, adjustsFontForContentSizeCategory g: Bool? = nil) { (_isHidden.said, _reservedLayoutWidth.said, self.tintColor, _font.said, _adjustsFontForContentSizeCategory.said) = (h, w, tintColor, f, g) }
     }
     public struct CustomViewConfiguration {
-        public var customView: UIView, placement: Placement, isHidden: Bool?, reservedLayoutWidth: LayoutDimension?, tintColor: UIColor?, maintainsFixedSize: Bool?
-        public init(customView: UIView, placement: Placement, isHidden: Bool? = nil, reservedLayoutWidth: LayoutDimension? = nil, tintColor: UIColor? = nil, maintainsFixedSize: Bool? = nil) { (self.customView, self.placement, self.isHidden, self.reservedLayoutWidth, self.tintColor, self.maintainsFixedSize) = (customView, placement, isHidden, reservedLayoutWidth, tintColor, maintainsFixedSize) }
+        public var customView: UIView, placement: Placement
+        @_Usual(false) public var isHidden: Bool; @_Usual(.standard) public var reservedLayoutWidth: LayoutDimension; public var tintColor: UIColor?; @_Usual(false) public var maintainsFixedSize: Bool
+        public init(customView: UIView, placement: Placement, isHidden h: Bool? = nil, reservedLayoutWidth w: LayoutDimension? = nil, tintColor: UIColor? = nil, maintainsFixedSize m: Bool? = nil) { (self.customView, self.placement, _isHidden.said, _reservedLayoutWidth.said, self.tintColor, _maintainsFixedSize.said) = (customView, placement, h, w, tintColor, m) }
     }
 
     public let accessoryType: AccessoryType
     let displayed: DisplayedState
     private let said: Said
     /// More of some of them: what is behind a sign, the words of a label, an app's own view and its place, a menu
-    var ground: UIColor?, text: String?, font: UIFont?, line: Bool?, view: UIView?, place: Placement?, menu: UIMenu?, isHead = false, pressed: (() -> Void)?, changed: ((UIMenuElement) -> Void)?
+    var ground: UIColor?, text: String?, font: UIFont?, line: Bool?, view: UIView?, place: Placement?, menu: UIMenu?, isHead = false, isFixed = false, grows = true, pressed: (() -> Void)?, changed: MenuSelectedElementDidChangeHandler?
     private init(_ t: AccessoryType, _ d: DisplayedState, _ h: Bool?, _ w: LayoutDimension?, _ c: UIColor?) { (accessoryType, displayed, said) = (t, d, Said(hidden: h, wide: w, tint: c)) }
     var isHidden: Bool { said.hidden == true }
     var tint: UIColor? { said.tint }
     var wide: LayoutDimension? { said.wide }
     var isLeading: Bool { switch accessoryType { case .delete, .insert, .multiselect: true; case .customView: { if case .leading = place! { return true }; return false }(); default: false } }
 
-    public static func disclosureIndicator(displayed d: DisplayedState = .always, options o: DisclosureIndicatorOptions = .init()) -> Self { Self(.disclosureIndicator, d, o.isHidden, o.reservedLayoutWidth, o.tintColor) }
-    public static func outlineDisclosure(displayed d: DisplayedState = .always, options o: OutlineDisclosureOptions = .init(), actionHandler: (() -> Void)? = nil) -> Self { var a = Self(.outlineDisclosure, d, o.isHidden, o.reservedLayoutWidth, o.tintColor); (a.pressed, a.isHead) = (actionHandler, o.style == .header); return a }
-    public static func checkmark(displayed d: DisplayedState = .always, options o: CheckmarkOptions = .init()) -> Self { Self(.checkmark, d, o.isHidden, o.reservedLayoutWidth, o.tintColor) }
-    public static func detail(displayed d: DisplayedState = .always, options o: DetailOptions = .init(), actionHandler: (() -> Void)? = nil) -> Self { var a = Self(.detail, d, o.isHidden, o.reservedLayoutWidth, o.tintColor); a.pressed = actionHandler; return a }
-    public static func delete(displayed d: DisplayedState = .whenEditing, options o: DeleteOptions = .init(), actionHandler: (() -> Void)? = nil) -> Self { var a = Self(.delete, d, o.isHidden, o.reservedLayoutWidth, o.tintColor); (a.pressed, a.ground) = (actionHandler, o.backgroundColor); return a }
-    public static func insert(displayed d: DisplayedState = .whenEditing, options o: InsertOptions = .init(), actionHandler: (() -> Void)? = nil) -> Self { var a = Self(.insert, d, o.isHidden, o.reservedLayoutWidth, o.tintColor); (a.pressed, a.ground) = (actionHandler, o.backgroundColor); return a }
-    public static func multiselect(displayed d: DisplayedState = .whenEditing, options o: MultiselectOptions = .init()) -> Self { var a = Self(.multiselect, d, o.isHidden, o.reservedLayoutWidth, o.tintColor); a.ground = o.backgroundColor; return a }
-    public static func reorder(displayed d: DisplayedState = .whenEditing, options o: ReorderOptions = .init()) -> Self { var a = Self(.reorder, d, o.isHidden, o.reservedLayoutWidth, o.tintColor); a.line = o.showsVerticalSeparator; return a }
-    public static func label(text: String, displayed d: DisplayedState = .always, options o: LabelOptions = .init()) -> Self { var a = Self(.label, d, o.isHidden, o.reservedLayoutWidth, o.tintColor); (a.text, a.font) = (text, o.font); return a }
-    public static func popUpMenu(_ m: UIMenu, displayed d: DisplayedState = .always, options o: PopUpMenuOptions = .init(), selectedElementDidChangeHandler: ((UIMenuElement) -> Void)? = nil) -> Self { var a = Self(.popUpMenu, d, o.isHidden, o.reservedLayoutWidth, o.tintColor); (a.menu, a.changed) = (m, selectedElementDidChangeHandler); return a }
+    public static func disclosureIndicator(displayed d: DisplayedState = .always, options o: DisclosureIndicatorOptions = .init()) -> Self { Self(.disclosureIndicator, d, o.$isHidden, o.$reservedLayoutWidth, o.tintColor) }
+    public static func outlineDisclosure(displayed d: DisplayedState = .always, options o: OutlineDisclosureOptions = .init(), actionHandler: (() -> Void)? = nil) -> Self { var a = Self(.outlineDisclosure, d, o.$isHidden, o.$reservedLayoutWidth, o.tintColor); (a.pressed, a.isHead) = (actionHandler, o.style == .header); return a }
+    public static func checkmark(displayed d: DisplayedState = .always, options o: CheckmarkOptions = .init()) -> Self { Self(.checkmark, d, o.$isHidden, o.$reservedLayoutWidth, o.tintColor) }
+    public static func detail(displayed d: DisplayedState = .always, options o: DetailOptions = .init(), actionHandler: (() -> Void)? = nil) -> Self { var a = Self(.detail, d, o.$isHidden, o.$reservedLayoutWidth, o.tintColor); a.pressed = actionHandler; return a }
+    public static func delete(displayed d: DisplayedState = .whenEditing, options o: DeleteOptions = .init(), actionHandler: (() -> Void)? = nil) -> Self { var a = Self(.delete, d, o.$isHidden, o.$reservedLayoutWidth, o.tintColor); (a.pressed, a.ground) = (actionHandler, o.backgroundColor); return a }
+    public static func insert(displayed d: DisplayedState = .whenEditing, options o: InsertOptions = .init(), actionHandler: (() -> Void)? = nil) -> Self { var a = Self(.insert, d, o.$isHidden, o.$reservedLayoutWidth, o.tintColor); (a.pressed, a.ground) = (actionHandler, o.backgroundColor); return a }
+    public static func multiselect(displayed d: DisplayedState = .whenEditing, options o: MultiselectOptions = .init()) -> Self { var a = Self(.multiselect, d, o.$isHidden, o.$reservedLayoutWidth, o.tintColor); a.ground = o.backgroundColor; return a }
+    public static func reorder(displayed d: DisplayedState = .whenEditing, options o: ReorderOptions = .init()) -> Self { var a = Self(.reorder, d, o.$isHidden, o.$reservedLayoutWidth, o.tintColor); a.line = o.$showsVerticalSeparator; return a }
+    public static func label(text: String, displayed d: DisplayedState = .always, options o: LabelOptions = .init()) -> Self { var a = Self(.label, d, o.$isHidden, o.$reservedLayoutWidth, o.tintColor); (a.text, a.font) = (text, o.$font); a.grows = o.adjustsFontForContentSizeCategory; return a }
+    public static func popUpMenu(_ m: UIMenu, displayed d: DisplayedState = .always, options o: PopUpMenuOptions = .init(), selectedElementDidChangeHandler: MenuSelectedElementDidChangeHandler? = nil) -> Self { var a = Self(.popUpMenu, d, o.$isHidden, o.$reservedLayoutWidth, o.tintColor); (a.menu, a.changed) = (m, selectedElementDidChangeHandler); return a }
     public static func customView(configuration c: CustomViewConfiguration) -> Self {
         let d: DisplayedState = switch c.placement { case .leading(let d, _): d; case .trailing(let d, _): d }
-        var a = Self(.customView, d, c.isHidden, c.reservedLayoutWidth, c.tintColor)
-        (a.view, a.place) = (c.customView, c.placement)
+        var a = Self(.customView(c.customView), d, c.$isHidden, c.$reservedLayoutWidth, c.tintColor)
+        (a.view, a.place, a.isFixed) = (c.customView, c.placement, c.maintainsFixedSize)
         return a
     }
 }
@@ -447,9 +481,9 @@ final class CellSign: UIView {
     override var edits: Bool { didSet { if edits != oldValue { furnish() } } }
     private func isSeen(_ a: UICellAccessory) -> Bool { switch a.displayed { case .always: true; case .whenEditing: edits; case .whenNotEditing: !edits } }
     private func furnish() {
-        var all = accessories.filter { isSeen($0) && $0.accessoryType != .customView }
+        var all = accessories.filter { isSeen($0) && $0.view == nil }
         // An app's own go where it says, among those at the same end.
-        for a in accessories where a.accessoryType == .customView && isSeen(a) {
+        for a in accessories where a.view != nil && isSeen(a) {
             let mine = all.filter { $0.isLeading == a.isLeading }, at: Int = switch a.place! { case .leading(_, let at): at(mine); case .trailing(_, let at): at(mine) }
             let k = max(0, min(mine.count, at)), others = all.filter { $0.isLeading != a.isLeading }
             all = others + mine[..<k] + [a] + mine[k...]
@@ -497,7 +531,7 @@ final class CellSign: UIView {
         let (near, far) = sides, all = w - far
         var start = near + (indentsAccessories ? indent : 0), end = all, x = start + edge, led = false
         for s in signs where s.a.isLeading {
-            let own = s.a.view.map { $0.bounds.size == .zero || $0 is UIControl || $0 is UILabel ? $0.sizeThatFits(.zero) : $0.bounds.size } ?? s.view.bounds.size, room = s.a.accessoryType == .customView && s.a.wide == nil ? max(24, own.width) : CellSign.room(s.a, own, sizes)
+            let own = s.a.view.map { $0.bounds.size == .zero || $0 is UIControl || $0 is UILabel ? $0.sizeThatFits(.zero) : $0.bounds.size } ?? s.view.bounds.size, room = s.a.view != nil && s.a.wide == nil ? max(24, own.width) : CellSign.room(s.a, own, sizes)
             put(s.view, CGRect(x: x + (room - own.width) / 2, y: middle(own.height), width: own.width, height: own.height))
             x += room + 16
             led = true

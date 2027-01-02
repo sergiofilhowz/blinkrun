@@ -527,7 +527,7 @@ extension UIResponder {
 
 public nonisolated final class UIPasteboard: NSObject, @unchecked Sendable {
     @_foreign public struct Name: NamedText, Hashable, Sendable { public let rawValue: String; public init(_ r: String) { rawValue = r }; public init(rawValue: String) { self.rawValue = rawValue }; public static let general = Self("com.apple.UIKit.pboard.general") }
-    @_foreign("UIPasteboardOption") public struct OptionsKey: NamedText, Hashable, Sendable { public let rawValue: String; public static let expirationDate = Self(rawValue: "expirationDate"), localOnly = Self(rawValue: "localOnly") }
+    @_foreign("UIPasteboardOption") public struct OptionsKey: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue r: String) { rawValue = r }; public static let expirationDate = Self(rawValue: "expirationDate"), localOnly = Self(rawValue: "localOnly") }
     nonisolated(unsafe) private static var named: [Name: UIPasteboard] = [:]
     public static let general = UIPasteboard(.general)
     public let name: Name

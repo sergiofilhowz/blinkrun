@@ -105,7 +105,9 @@ import CoreGraphics
 }
 @MainActor @preconcurrency open class UILayoutGuide: NSObject {
     public required init?(coder: NSCoder) { unready("a guide of a layout out of an archive") }
-    public internal(set) weak var owningView: UIView?
+    weak var owner: UIView?
+    /// Who is said to own it has it from then on.
+    public weak var owningView: UIView? { get { owner } set { if let v = newValue { v.addLayoutGuide(self) } else { owner?.removeLayoutGuide(self) } } }
     /// What the system says of its own; where the constraints put one of an app.
     let edges: ((UIView) -> UIEdgeInsets)?, scrolls: Scrolls?
     var place = CGRect.zero
@@ -113,7 +115,7 @@ import CoreGraphics
     enum Scrolls { case frame, content }
     open var identifier = ""
     public override init() { (edges, scrolls) = (nil, nil); super.init() }
-    init(_ v: UIView, _ s: Scrolls? = nil, _ f: @escaping (UIView) -> UIEdgeInsets) { (owningView, edges, scrolls) = (v, f, s) }
+    init(_ v: UIView, _ s: Scrolls? = nil, _ f: @escaping (UIView) -> UIEdgeInsets) { (owner, edges, scrolls) = (v, f, s) }
     open var layoutFrame: CGRect {
         guard let v = owningView else { return .zero }
         if scrolls == .content { return CGRect(origin: .zero, size: (v as! UIScrollView).contentSize) }
@@ -191,8 +193,8 @@ extension UIView {
     public var layoutMarginsGuide: UILayoutGuide { guide("UIViewLayoutMarginsGuide") { $0.layoutMargins } }
     public var readableContentGuide: UILayoutGuide { guide("UIViewReadableContentGuide") { $0.layoutMargins } }
     public var layoutGuides: [UILayoutGuide] { tied?.guides ?? [] }
-    public func addLayoutGuide(_ g: UILayoutGuide) { g.owningView?.removeLayoutGuide(g); needTied().guides.append(g); g.owningView = self; tiesChanged() }
-    public func removeLayoutGuide(_ g: UILayoutGuide) { tied?.guides.removeAll { $0 === g }; letGo { $0 === g }; if g.owningView === self { g.owningView = nil }; tiesChanged() }
+    public func addLayoutGuide(_ g: UILayoutGuide) { g.owner?.removeLayoutGuide(g); needTied().guides.append(g); g.owner = self; tiesChanged() }
+    public func removeLayoutGuide(_ g: UILayoutGuide) { tied?.guides.removeAll { $0 === g }; letGo { $0 === g }; if g.owner === self { g.owner = nil }; tiesChanged() }
 
     public var constraints: [NSLayoutConstraint] { tied?.held ?? [] }
     public func addConstraint(_ c: NSLayoutConstraint) { c.isActive = true }
