@@ -51,7 +51,7 @@ device and a filter's `inputExtent` may be a `CGRect`, older versions of swift-s
 | [swift-nonempty](https://github.com/pointfreeco/swift-nonempty) | 0.5.0 | 15 | 15 | 0 | |
 | [swift-numerics](https://github.com/apple/swift-numerics) | 1.1.1 | 19 | 19 | 0 | `testPolar` takes numbers at random and fails in one run of 150: the smallest lengths leave too few digits for the angle it asks back, whoever computes it |
 | [swift-overture](https://github.com/pointfreeco/swift-overture) | 0.5.0 | 84 | 84 | 0 | |
-| [swift-protobuf](https://github.com/apple/swift-protobuf) | 1.44.0 | 1116 | 1115 | 0 | One isn't run: it looks for a language of C's with a comma in its numbers, and finds none |
+| [swift-protobuf](https://github.com/apple/swift-protobuf) | 1.44.0 | 1116 | 1116 | 0 | |
 | [swift-service-context](https://github.com/apple/swift-service-context) | 1.5.1 | 2 | 2 | 0 | |
 | [swift-syntax](https://github.com/swiftlang/swift-syntax) | 604.0.0 | 3546 | 3546 | 0 | |
 | [swift-system](https://github.com/apple/swift-system) | 1.9.1 | 98 | 98 | 0 | |
