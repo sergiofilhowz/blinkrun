@@ -518,7 +518,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         }
         let p = wheels.parts[c], at = spot(p, c), plain = UIFont.systemFont(ofSize: mid ? 23.5 : 21), font = isClock(p) ? plain.withEvenDigits : plain, s = NSAttributedString(string: words(p, r), attributes: [.font: font]), l = s.lines(font: font)
         // No time at all can't be counted.
-        let never = counts && p == .minute && r % round(p) == 0 && wheels.parts.firstIndex(of: .hours).map { view?.selectedRow(inComponent: $0) } == 0
+        let never = datePickerMode == .countDownTimer && p == .minute && r % round(p) == 0 && wheels.parts.firstIndex(of: .hours).map { view?.selectedRow(inComponent: $0) } == 0
         s.write(l, at: CGPoint(x: (mid ? at.mid : at.pale) - l.size.width * at.line, y: room.midY - l.size.height / 2), font: font, color: Looks.ink(isEnabled && !never ? .label : .tertiaryLabel, traitCollection), into: list)
     }
     // MARK: Its plates and its month

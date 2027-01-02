@@ -67,7 +67,7 @@ import XCTest
         d.gives = { _ in nil }
         tap(try middle(t, link), w)
         tap(try middle(t, number), w)
-        XCTAssertEqual(d.heard, ["http://www.example.org/a {4, 17}", "tel:4085550123 {30, 12}"])
+        XCTAssertEqual(d.heard, ["https://www.example.org/a {4, 17}", "tel:4085550123 {30, 12}"])
         t.textStorage.enumerateAttribute(.link, in: NSRange(location: 0, length: t.textStorage.length)) { v, _, _ in XCTAssertNil(v) }
         // Only what was asked for, and nothing where one writes.
         t.dataDetectorTypes = .phoneNumber

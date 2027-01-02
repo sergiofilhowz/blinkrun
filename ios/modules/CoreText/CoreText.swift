@@ -443,11 +443,15 @@ public final class CTParagraphStyle: _CFKind, @unchecked Sendable { public var _
 public func CTParagraphStyleGetTypeID() -> CFTypeID { 301 }
 /// What it was made with, or how it is where nobody said; false where there is less room than it takes.
 public func CTParagraphStyleGetValueForSpecifier(_ p: CTParagraphStyle, _ s: CTParagraphStyleSpecifier, _ room: Int, _ value: UnsafeMutableRawPointer) -> Bool {
+    if s == .tabStops {
+        guard room >= MemoryLayout<CFArray>.size else { return false }
+        value.storeBytes(of: Unmanaged.passRetained((p.stops ?? []) as NSArray).toOpaque(), as: UnsafeMutableRawPointer.self)
+        return true
+    }
     let plain: Data = switch s {
     case .alignment: Data([CTTextAlignment.natural.rawValue])
     case .lineBreakMode: Data([CTLineBreakMode.byWordWrapping.rawValue])
     case .baseWritingDirection: Data([0xFF])
-    case .tabStops: unready("the stops of a paragraph's tabs, asked of Core Text")
     default: Data(count: 8)
     }
     let d = p.settings[s] ?? plain
@@ -458,17 +462,6 @@ public func CTParagraphStyleGetValueForSpecifier(_ p: CTParagraphStyle, _ s: CTP
 public func CTParagraphStyleCreate(_ s: UnsafePointer<CTParagraphStyleSetting>?, _ n: Int) -> CTParagraphStyle {
     let all = UnsafeBufferPointer(start: s, count: n)
     return CTParagraphStyle(Dictionary(all.map { ($0.spec, Data(bytes: $0.value, count: $0.valueSize)) }) { $1 }, all.first { $0.spec == .tabStops }.map { ($0.value.load(as: CFArray.self) as NSArray).compactMap { $0 as? CTTextTab } })
-}
-public func CTParagraphStyleGetTypeID() -> CFTypeID { 0x435450 }
-extension CTParagraphStyle: _CFKind { public var _cfType: CFTypeID { CTParagraphStyleGetTypeID() } }
-/// Whether that much room is what the value takes; what nobody said is as it is without a style.
-public func CTParagraphStyleGetValueForSpecifier(_ p: CTParagraphStyle, _ s: CTParagraphStyleSpecifier, _ size: Int, _ to: UnsafeMutableRawPointer) -> Bool {
-    if s == .tabStops { guard size == MemoryLayout<CFArray>.size else { return false }; to.storeBytes(of: Unmanaged.passRetained((p.stops ?? []) as NSArray).toOpaque(), as: UnsafeMutableRawPointer.self); return true }
-    let first: Data = switch s { case .alignment: Data([CTTextAlignment.natural.rawValue]); case .lineBreakMode: Data([0]); case .baseWritingDirection: Data([0xFF]); default: Data(count: 8) }
-    let d = p.settings[s] ?? first
-    guard d.count == size else { return false }
-    d.withUnsafeBytes { to.copyMemory(from: $0.baseAddress!, byteCount: size) }
-    return true
 }
 nonisolated(unsafe) public let kCTFontAttributeName = "NSFont" as CFString, kCTParagraphStyleAttributeName = "NSParagraphStyle" as CFString, kCTLigatureAttributeName = "NSLigature" as CFString, kCTForegroundColorAttributeName = "CTForegroundColor" as CFString, kCTForegroundColorFromContextAttributeName = "CTForegroundColorFromContext" as CFString, kCTWritingDirectionAttributeName = "NSWritingDirection" as CFString, kCTKernAttributeName = "NSKern" as CFString, kCTTrackingAttributeName = "CTTracking" as CFString
 nonisolated(unsafe) public let kCTUnderlineStyleAttributeName = "NSUnderline" as CFString, kCTUnderlineColorAttributeName = "NSUnderlineColor" as CFString, kCTBackgroundColorAttributeName = "CTBackgroundColor" as CFString, kCTStrokeWidthAttributeName = "NSStrokeWidth" as CFString, kCTStrokeColorAttributeName = "CTStrokeColor" as CFString
