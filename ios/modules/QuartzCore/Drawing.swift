@@ -302,16 +302,16 @@ extension CAGradientLayer {
         let all = (colors ?? []).map { $0 as! CGColor }
         guard !all.isEmpty, !bounds.isEmpty else { return }
         let stops: [Ink.Stop] = CGGradient(layer: all.enumerated().map { i, c in (c, locations.map { i < $0.count ? CGFloat($0[i].doubleValue) : 1 } ?? (all.count == 1 ? 0 : CGFloat(i) / CGFloat(all.count - 1))) }).stops
-        func at(_ p: CGPoint) -> CGPoint { CGPoint(x: bounds.minX + p.x * bounds.width, y: bounds.minY + p.y * bounds.height) }
-        let a = at(startPoint), b = at(endPoint)
+        // It is made in a square of 1 by 1 and drawn out with it: from corner to corner, the other two corners have the same colour.
+        let a = startPoint, b = endPoint, room = CGAffineTransform(a: bounds.width, b: 0, c: 0, d: bounds.height, tx: bounds.minX, ty: bounds.minY)
         switch type {
         case .radial:
             // An ellipse, whose half width and height the end point says.
             let rx = abs(b.x - a.x), ry = abs(b.y - a.y)
             guard rx > 0, ry > 0 else { return }
-            list.fill(outline, .radial(stops, .zero, 0, .zero, 1, CGAffineTransform(a: rx, b: 0, c: 0, d: ry, tx: a.x, ty: a.y)), smooth: isSmooth)
-        case .conic: list.fill(outline, .angular(stops, a, atan2(b.y - a.y, b.x - a.x)), smooth: isSmooth)
-        default: list.fill(outline, .linear(stops, a, b), smooth: isSmooth)
+            list.fill(outline, .radial(stops, .zero, 0, .zero, 1, CGAffineTransform(a: rx, b: 0, c: 0, d: ry, tx: a.x, ty: a.y).concatenating(room)), smooth: isSmooth)
+        case .conic: list.fill(outline, .angular(stops, a, atan2(b.y - a.y, b.x - a.x), room), smooth: isSmooth)
+        default: list.fill(outline, .linear(stops, a, b, room), smooth: isSmooth)
         }
     }
 }
