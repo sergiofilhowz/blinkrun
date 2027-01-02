@@ -888,7 +888,7 @@ fn (p: mut Page)->follow_link(vm: mut jsvm::Vm, node: u32, event: u32) {
     }
     p->send_pings(node, address)
     let download: ?String = p.dom.attribute(node, names::DOWNLOAD)
-    if download != null {
+    if download != null && p.keeps_files_of(address) {
         p->download_link(address, download.clone())
         return
     }
@@ -1097,6 +1097,13 @@ fn (p: mut Page)->form_sent(vm: mut jsvm::Vm, sending: FormSending) {
     p->go_in_target(mut vm, address, sending.target.clone(), own how, "")
 }
 
+// Whether `download` counts: only for what the page may read. A link to another origin is followed
+// like any other, and what comes says whether it is a file to keep, and its name (`judge_answer`).
+fn (p: Page).keeps_files_of(address: url::Url) bool {
+    let scheme: String = address.scheme()
+    return scheme == "data" || scheme == "blob" || p.origin.is_same(address.origin())
+}
+
 fn (p: mut Page)->download_link(address: url::Url, name: String) {
     let local: ?LocalContent = p.local_content(address)
     if local != null {
@@ -1111,7 +1118,13 @@ fn (p: mut Page)->download_link(address: url::Url, name: String) {
         )
         return
     }
-    let ask: chromium::Ask = p.ask_for(address, chromium::Destination.Empty, chromium::Mode.NoCors)
+    // As Chromium's downloads ask: nobody reads it here, so that nothing is kept back.
+    var ask: chromium::Ask = p.ask_for(
+        address,
+        chromium::Destination.Empty,
+        chromium::Mode.Navigate,
+    )
+    ask.credentials = chromium::Credentials.Include
     let id: u32 = p.shared->take_id()
     p->ask_outside(
         FetchRequest{ id: id, frame: p.frame, ask: own ask, resource_type: "document", .. },

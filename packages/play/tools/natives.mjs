@@ -42,7 +42,7 @@ const fn = row => snake(`${row.group ? row.group + '_' : ''}${row.name}`);
 const written = new Map();
 for (const file of readdirSync(new URL('src/', here)))
   if (file.endsWith('.kova'))
-    for (const [, arrow, name, changes] of readFileSync(new URL(`src/${file}`, here), 'utf8').matchAll(/fn \(\w+: (?:mut )?Host\)(->|\.)n_(\w+)\(\s*\w+: (mut )?js::Vm/g)) written.set(name, [arrow, changes ?? '']);
+    for (const [, arrow, name, changes] of readFileSync(new URL(`src/${file}`, here), 'utf8').matchAll(/fn \(\w+: (?:mut )?Host\)(->|\.)n_(\w+)\(\s*\w+: (mut )?jsvm::Vm/g)) written.set(name, [arrow, changes ?? '']);
 const call = (row, i) => {
   const [arrow, changes] = written.get(fn(row)) ?? [];
   return arrow ? `        ${i} => return try h${arrow}n_${fn(row)}(${changes}vm, args)\n` : '';
@@ -51,7 +51,7 @@ const missing = rows.filter(row => !written.has(fn(row)));
 
 let out = `// Written by tools/natives.mjs from lib/native.d.ts.
 
-import js
+import jsvm
 
 // Each row: the group ("-" for none), the name and the number of parameters.
 const ROWS: [${rows.length}]String = [
@@ -59,7 +59,7 @@ ${rows.map(row => `    "${row.group || '-'} ${row.name} ${row.length}",`).join('
 ]
 
 // Runs the native function in row \`which\`.
-fn (h: mut Host)->run_native(vm: mut js::Vm, which: u32, args: js::Args) js::Value!js::Thrown {
+fn (h: mut Host)->run_native(vm: mut jsvm::Vm, which: u32, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
     match which {
 ${rows.map((row, i) => call(row, i)).join('')}        _ => return throw_missing(mut vm, which)
     }

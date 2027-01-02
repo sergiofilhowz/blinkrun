@@ -191,6 +191,18 @@ rather than that all did.
 
 - **Compiled scripts** are kept by their text, address and kind in `Machine.scripts`, for all pages of the process (`compiled_scripts.kova`): code of the
   page is compiled with `page->compile(…)`, not with `jsvm::compile`.
+  Each worker compiles them for itself. A file on disk that all of them map was considered and isn't worth its code: with an application of 312 script files,
+  9.7 MB, what is compiled again in another worker was 4 % of the processor of ten tests, and 2 % or less of a whole folder of them:
+
+  | Tests | Workers | Processor | Compiling scripts | Again in another worker | Again in the same worker |
+  |---|---|---|---|---|---|
+  | 10 of all kinds | 2 | 5.4 s | 0.36 s | 0.21 s | 0.001 s |
+  | 31 on a phone | 3 | 12.9 s | 0.53 s | 0.26 s | 0.004 s |
+  | 60 with boards and lists | 3 | 49.3 s | 0.41 s | 0.25 s | 0.008 s |
+
+  To read a compiled script from disk takes a fourth to an eighth of compiling it. With three workers they keep 53 and 41 MB of code in all, and their peaks were
+  437 and 626 MB: one copy for all would save about 30 MB.
+  Measured in December 2026 on a busy machine, one round each: the shares hold, the seconds only roughly.
 
 ## Frames of one origin
 

@@ -1,0 +1,354 @@
+import blinkrun
+import shop_tests::shop
+import std
+import std::json
+import std::time
+
+// The till with nobody behind it: it is asked, and says this.
+fn till_says(
+    message: blinkrun::Message,
+    answer: String,
+    _: std::Io,
+) blinkrun::OnMessage!blinkrun::Failure {
+    if message.text == "count" {
+        return blinkrun::OnMessage.Answer{ text: answer.clone() }
+    }
+    return blinkrun::OnMessage.Drop
+}
+
+fn count_waits(
+    message: blinkrun::Message,
+    _: String,
+    _: std::Io,
+) blinkrun::OnMessage!blinkrun::Failure {
+    if message.text == "count" {
+        return blinkrun::OnMessage.Hold
+    }
+    return blinkrun::OnMessage.Pass
+}
+
+// Each kind of question is a group of its own. It thinks about prices for a while: a release that
+// comes meanwhile is for them too.
+fn by_kind(
+    message: blinkrun::Message,
+    _: String,
+    io: std::Io,
+) blinkrun::OnMessage!blinkrun::Failure {
+    if message.text == "price" && time::sleep(100ms, io).error != null {}
+    if message.text == "hello" {
+        return blinkrun::OnMessage.Pass
+    }
+    return blinkrun::OnMessage.HoldAs{ name: message.text.clone() }
+}
+
+// Asks the till on a line that is the test's own, `window.own`.
+const ASK: String = r"""
+    async text => {
+      const [address, ...questions] = text.split(' ');
+      if (!window.own) await new Promise(open => { window.own = new WebSocket(address); own.onopen = open; });
+      for (const question of questions) own.send(question);
+    }
+    """
+
+fn ask(p: blinkrun::Page, address: String, questions: String, io: std::Io) !blinkrun::Failure {
+    if try p.evaluate(ASK, "${address} ${questions}", io) == json::Value.Null {}
+}
+
+fn heard(
+    t: blinkrun::Test,
+    line: blinkrun::SocketRoute,
+    expected: String,
+    io: std::Io,
+) !blinkrun::Failure {
+    let rounds: blinkrun::Poll = t.poll()
+    for try rounds.again(io) {
+        try rounds.expect(blinkrun::written(try line.heard(io))).to_be(expected, io)
+    }
+}
+
+fn passes(_: blinkrun::Message, _: String, _: std::Io) blinkrun::OnMessage!blinkrun::Failure {
+    return blinkrun::OnMessage.Pass
+}
+
+fn all_sent(
+    t: blinkrun::Test,
+    line: blinkrun::SocketRoute,
+    count: usize,
+    io: std::Io,
+) !blinkrun::Failure {
+    let sent: blinkrun::Poll = t.poll()
+    for try sent.again(io) {
+        try sent.expect((try line.messages(io)).len()).to_be(count, io)
+    }
+}
+
+// The total is there at a later visit, once.
+fn total_is_ready(page: blinkrun::Page, total: String, io: std::Io) !blinkrun::Failure {
+    try page.reload(io)
+    try page.get_by_role("status").expect().within_ms(100).to_have_text(total, io)
+}
+
+pub fn desk(t: blinkrun::Test, given: shop::Shop, io: std::Io) !blinkrun::Failure {
+    let address: String = "/desk?shop=${given.id}"
+    let api: String = "/api/shops/${given.id}/orders"
+    let till: blinkrun::Locator = t.page.get_by_test_id("till")
+    let count: blinkrun::Locator = t.page.get_by_role("button").named("Count")
+    let rows: blinkrun::Locator = t.page.get_by_role("table").named("Orders").get_by_role("row")
+    t.describe("Desk", io)
+
+    if t.it("orders are imported from files", io) {
+        try t.page.goto(address, io)
+        let coming: blinkrun::NextFileChooser = try t.page.next_file_chooser(io)
+        try t.page.get_by_role("button").named("Import orders").click(io)
+        let chooser: blinkrun::FileChooser = try coming.wait(io)
+        try t.expect(chooser.is_multiple).to_be(true, io)
+        try chooser.set_files(
+            List<blinkrun::File>.from([
+                blinkrun::file_of("monday.txt", "text/plain", "Mary\nEdith\n"),
+                blinkrun::file_of("tuesday.txt", "text/plain", "Dorothy\n"),
+            ]),
+            io,
+        )
+        try t.expect(t.page.get_by_role("status")).to_have_text("Imported 3 orders", io)
+        try t.expect(rows).to_have_count(5, io)
+    }
+
+    if t.it("the rows stand in the order of their names", io) {
+        try t.page.goto(address, io)
+        try t.expect(rows.first()).to_be_visible(io)
+        let names: json::Value = try rows.evaluate_all(
+            "rows => rows.map(row => row.cells[0].textContent)",
+            json::Value.Null,
+            io,
+        )
+        try (
+            t
+            .expect(names)
+            .to_equal(List<String>.from(["Ada", "Dorothy", "Edith", "Grace", "Mary"]), io)
+        )
+    }
+
+    if t.it("the export has all orders", io) {
+        try t.page.goto(address, io)
+        let coming: blinkrun::NextDownload = try t.page.next_download(io)
+        try t.page.get_by_role("link").named("Export orders").click(io)
+        let file: blinkrun::Download = try coming.wait(io)
+        try t.expect(file.suggested_filename).to_be("orders.csv", io)
+        let kept: String = try t.output_path("kept.csv", io)
+        try file.save_as(kept, io)
+        try (
+            t
+            .expect(try shop::text_of(kept, io))
+            .to_be("Ada,tea\nGrace,coffee\nMary,tea\nEdith,tea\nDorothy,tea\n", io)
+        )
+        try (
+            t
+            .expect(try shop::text_of(try file.path(io), io))
+            .to_equal(blinkrun::string_containing("Grace"), io)
+        )
+    }
+
+    if t.it("an order without a page", io) {
+        let order = shop::NewOrder{ customer: "Joan", gift: true, .. }
+        let made: blinkrun::ApiResponse = try (
+            t.request.post(api, blinkrun::sending().data(order).header("x-desk", "1"), io)
+        )
+        try t.expect(made.status).to_be(201, io)
+        try (
+            t
+            .expect(try made.json(io))
+            .to_equal(
+                blinkrun::object()
+                .with("id", blinkrun::any("number"))
+                .with("customer", "Joan")
+                .with("kind", blinkrun::string_matching(blinkrun::regex("^(tea|coffee)$")))
+                .with("gift", true),
+                io,
+            )
+        )
+        let all: blinkrun::ApiResponse = try t.request.get(api, io)
+        try (
+            t
+            .expect(all.headers.get("content-type") ?? "")
+            .to_equal(blinkrun::string_containing("json"), io)
+        )
+        let joan: blinkrun::Object = blinkrun::object().with("customer", "Joan").with("gift", true)
+        try (
+            t
+            .expect(try all.json(io))
+            .to_equal(
+                blinkrun::array_containing(
+                    List<blinkrun::Like>.from([blinkrun::object_containing(joan)]),
+                ),
+                io,
+            )
+        )
+    }
+
+    if t.it("a total that is counted while nobody looks", io) {
+        let total: String = "${(try given.orders(io)).len()} orders"
+        try t.page.goto("/total?shop=${given.id}", io)
+        let tries: blinkrun::Tries = t.tries().within_ms(5000)
+        for try tries.again(io) {
+            try tries.ended(total_is_ready(t.page, total, io).error, io)
+        }
+    }
+
+    if t.it("a till that the test answers for", io) {
+        try t.page.answer_web_socket("**/till?*", till_says, "7 orders", io)
+        try t.page.goto(address, io)
+        try t.expect(till).to_have_text("open", io)
+        try count.click(io)
+        try t.expect(till).to_have_text("7 orders", io)
+    }
+
+    if t.it("one till at a time", io) {
+        let total: String = "${(try given.orders(io)).len()} orders"
+        let line: blinkrun::SocketRoute = try (t.page.route_web_socket("**/till?*", passes, "", io))
+        try t.page.goto(address, io)
+        for cuts in u32(0)..<2 {
+            try t.expect(till).to_have_text("open", io)
+            try count.click(io)
+            try t.expect(till).to_have_text(total, io)
+            let url: String = (try line.sockets(io))[0].url.clone()
+            var tills = List<blinkrun::Socket>.new()
+            for i in u32(0)..=cuts {
+                tills->push(
+                    blinkrun::Socket{ url: url.clone(), is_open: i == cuts, sent: 1, received: 1 },
+                )
+            }
+            try t.expect(try line.sockets(io)).to_equal(tills, io)
+            try line.close(3001, io)
+            try t.expect(till).to_have_text("closed (3001)", io)
+        }
+    }
+
+    if t.it("a slow line to the till", io) {
+        let total: String = "${(try given.orders(io)).len()} orders"
+        let counts: u32 = try given.counts(io)
+        let line: blinkrun::SocketRoute = try (t.page.route_web_socket("**/till?*", passes, "", io))
+        try t.page.goto(address, io)
+        try t.expect(till).to_have_text("open", io)
+
+        try t.step("the answer comes when the line lets the question go", io)
+        try line.hold_messages(io)
+        try count.click(io)
+        try count.click(io)
+        try all_sent(t, line, 2, io)
+        try t.expect(till).to_have_text("counting", io)
+        try t.expect(try given.counts(io)).to_be(counts, io)
+        try line.release(io)
+        try t.expect(till).to_have_text(total, io)
+        let asked: blinkrun::Poll = t.poll()
+        for try asked.again(io) {
+            try asked.expect(try given.counts(io)).to_be(counts + 2, io)
+        }
+
+        try t.step("a page that goes away takes its question along", io)
+        try line.hold_messages(io)
+        try count.click(io)
+        try all_sent(t, line, 3, io)
+        try t.page.reload(io)
+        try t.expect(till).to_have_text("open", io)
+        try line.release(io)
+        try count.click(io)
+        try t.expect(till).to_have_text(total, io)
+        try t.expect(try given.counts(io)).to_be(counts + 3, io)
+        let url: String = (try line.sockets(io))[0].url.clone()
+        try t.expect(url).to_match(blinkrun::regex(r"^ws://.*/till\?shop="), io)
+        try (
+            t
+            .expect(try line.sockets(io))
+            .to_equal(
+                List<blinkrun::Socket>.from([
+                    blinkrun::Socket{ url: url.clone(), is_open: false, sent: 3, received: 2 },
+                    blinkrun::Socket{ url: url.clone(), is_open: true, sent: 1, received: 1 },
+                ]),
+                io,
+            )
+        )
+    }
+
+    // Without a twin: over Chromium Playwright loses it, for what stands between a page and its
+    // server is in the page there, and goes with it.
+    if t.it("the last word of a page that goes away", io) {
+        let counts: u32 = try given.counts(io)
+        let line: blinkrun::SocketRoute = try (t.page.route_web_socket("**/till?*", passes, "", io))
+        try t.page.goto(address, io)
+        try t.expect(till).to_have_text("open", io)
+        let left: json::Value = try t.page.evaluate(
+            "() => { socket.send('count'); location.reload(); }",
+            json::Value.Null,
+            io,
+        )
+        try t.expect(left).to_be_null(io)
+        let told: blinkrun::Poll = t.poll()
+        for try told.again(io) {
+            try told.expect(try given.counts(io)).to_be(counts + 1, io)
+        }
+        try t.expect(try line.messages(io)).to_equal(List<String>.from(["count"]), io)
+    }
+
+    if t.it("two kinds of questions on one line", io) {
+        let total: String = "${(try given.orders(io)).len()} orders"
+        let line: blinkrun::SocketRoute = try (
+            t.page.route_web_socket("**/till?*", by_kind, "", io)
+        )
+        try t.page.goto(address, io)
+        try t.expect(till).to_have_text("open", io)
+        let mine: String = (try line.sockets(io))[0].url.clone()
+        try ask(t.page, mine, "count price count", io)
+        try all_sent(t, line, 3, io)
+
+        try t.step("one kind goes, the other waits", io)
+        try line.release_only("price", io)
+        try heard(t, line, "[\"what?\"]", io)
+
+        try t.step("another of the same kind waits again", io)
+        try ask(t.page, mine, "price hello", io)
+        try heard(t, line, "[\"what?\",\"what?\"]", io)
+        try all_sent(t, line, 5, io)
+        try line.release_only("count", io)
+        try heard(t, line, "[\"what?\",\"what?\",\"${total}\",\"${total}\"]", io)
+
+        try t.step("then all of them", io)
+        try line.release(io)
+        try ask(t.page, mine, "count", io)
+        try heard(
+            t,
+            line,
+            "[\"what?\",\"what?\",\"${total}\",\"${total}\",\"what?\",\"${total}\"]",
+            io,
+        )
+    }
+
+    if t.it("the till comes back after a cut", io) {
+        let total: String = "${(try given.orders(io)).len()} orders"
+        let line: blinkrun::SocketRoute = try t.page.route_web_socket(
+            "**/till?*",
+            count_waits,
+            "",
+            io,
+        )
+        try t.page.goto(address, io)
+        try t.expect(till).to_have_text("open", io)
+
+        try t.step("an answer that is late", io)
+        try count.click(io)
+        let sent: blinkrun::Poll = t.poll()
+        for try sent.again(io) {
+            try sent.expect(try line.messages(io)).to_equal(List<String>.from(["count"]), io)
+        }
+        try t.expect(till).to_have_text("counting", io)
+        try line.release(io)
+        try t.expect(till).to_have_text(total, io)
+
+        try t.step("no till for a while", io)
+        try line.refuse(3001, io)
+        try t.expect(till).to_have_text("closed (3001)", io)
+        try line.accept(io)
+        try t.expect(till).to_have_text("open", io)
+        try count.click(io)
+        try t.expect(till).to_have_text(total, io)
+    }
+}

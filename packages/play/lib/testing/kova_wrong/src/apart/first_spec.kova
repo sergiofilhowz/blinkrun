@@ -1,0 +1,13 @@
+import blinkrun
+import std
+
+// One run plays this file while another plays `second_spec.kova`.
+pub fn first(t: blinkrun::Test, io: std::Io) !blinkrun::Failure {
+    for part in ["one", "two", "three"] {
+        if t.it("the first run, ${part}", io) {
+            try t.page.set_content("<p>${part}</p>", io)
+            try t.page.wait_for_timeout(300, io)
+            try sees(t.page, part, io)
+        }
+    }
+}

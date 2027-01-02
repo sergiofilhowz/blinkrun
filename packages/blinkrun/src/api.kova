@@ -1,0 +1,111 @@
+import std
+import std::base64
+import std::json
+import std::serde
+
+// Requests without a page: `request` of Playwright. That of a page or a context shares its cookies,
+// `t.request` has its own.
+pub struct Api {
+    at: String,
+    line: Line,
+}
+
+pub fn (p: Page).request() Api {
+    return Api{ at: called(p.at, "$request", ""), line: p.line.clone() }
+}
+
+pub fn (c: Context).request() Api {
+    return Api{ at: called(c.at, "$request", ""), line: c.line.clone() }
+}
+
+// What goes with a request: `blinkrun::sending().data(order).header("x-key", key)`.
+pub struct Sending {
+    json: ?String = null,
+    headers: Map<String, String> = Map<String, String>.new(),
+}
+
+pub fn sending() Sending {
+    return Sending{ .. }
+}
+
+// As JSON, or as they are if they are `blinkrun::bytes(…)`.
+pub fn (s: Sending).data(value: serde::Serialize) Sending {
+    return Sending{ json: written(value), headers: s.headers.clone() }
+}
+
+pub fn (s: Sending).header(name: String, value: String) Sending {
+    var out: Sending = s.clone()
+    out.headers->put(name.clone(), value.clone())
+    return out
+}
+
+pub struct ApiResponse {
+    pub url: String,
+    pub status: u16,
+    // Their names in small letters.
+    pub headers: Map<String, String>,
+    at: String,
+    line: Line,
+}
+
+pub fn (a: Api).get(url: String, io: std::Io) ApiResponse!Failure {
+    return try a.send("get", url, sending(), io)
+}
+
+pub fn (a: Api).delete(url: String, io: std::Io) ApiResponse!Failure {
+    return try a.send("delete", url, sending(), io)
+}
+
+pub fn (a: Api).post(url: String, what: Sending, io: std::Io) ApiResponse!Failure {
+    return try a.send("post", url, what, io)
+}
+
+pub fn (a: Api).put(url: String, what: Sending, io: std::Io) ApiResponse!Failure {
+    return try a.send("put", url, what, io)
+}
+
+pub fn (a: Api).patch(url: String, what: Sending, io: std::Io) ApiResponse!Failure {
+    return try a.send("patch", url, what, io)
+}
+
+fn (a: Api).send(method: String, url: String, what: Sending, io: std::Io) ApiResponse!Failure {
+    var options: String = "\"headers\":${written(what.headers)}"
+    if what.json != null {
+        options->append(",\"data\":${what.json}")
+    }
+    let came: json::Value = try a.line.ask(on(a.at, method, "${written(url)},{${options}}"), io)
+    let headers: Map<String, String>!serde::DocumentError = json::deserialize<Map<String, String>>(
+        written(came.get("headers")),
+    )
+    if headers.error != null {
+        return Failure.new("The headers of ${url} can't be read: ${headers.error}")
+    }
+    return ApiResponse{
+        url: field_of(came, "url"),
+        status: u16(count_of(came, "status")),
+        headers: own headers,
+        at: handle_of(came),
+        line: a.line.clone(),
+    }
+}
+
+pub fn (r: ApiResponse).ok() bool {
+    return r.status >= 200 && r.status < 300
+}
+
+pub fn (r: ApiResponse).text(io: std::Io) String!Failure {
+    return as_text(try r.line.ask(on(r.at, "text", ""), io))
+}
+
+pub fn (r: ApiResponse).json(io: std::Io) json::Value!Failure {
+    return try r.line.ask(on(r.at, "json", ""), io)
+}
+
+pub fn (r: ApiResponse).body(io: std::Io) List<u8>!Failure {
+    let text: String = as_text(try r.line.ask(on(r.at, "body", ""), io))
+    let data: List<u8>!std::DecodeError = base64::decode(text)
+    if data.error != null {
+        return Failure.new("The body of ${r.url} can't be read: ${data.error}")
+    }
+    return data
+}

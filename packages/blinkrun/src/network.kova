@@ -1,0 +1,376 @@
+import std
+import std::json
+import std::serde
+
+// ---- what comes after an action -----------------------------------------------------------------
+//
+// `Promise.all([page.waitForResponse(…), save.click()])`: ask for what is to come, act, then wait.
+//
+//     let saved: blinkrun::NextResponse = try page.next_response("**/orders", io)
+//     try save.click(io)
+//     let response: blinkrun::Response = try saved.wait(io)
+
+pub struct NextResponse {
+    at: String,
+    line: Line,
+}
+
+pub struct Response {
+    pub url: String,
+    pub method: String,
+    pub status: u16,
+    at: String,
+    line: Line,
+}
+
+pub fn (p: Page).next_response(url: serde::Serialize, io: std::Io) NextResponse!Failure {
+    let coming: json::Value = try p.act("$nextResponse", "null,${written(url)}", io)
+    return NextResponse{ at: handle_of(coming), line: p.line.clone() }
+}
+
+// Of a request with this method: `"POST"`, or `blinkrun::regex("POST|PATCH")`.
+pub fn (p: Page).next_response_to(
+    method: serde::Serialize,
+    url: serde::Serialize,
+    io: std::Io,
+) NextResponse!Failure {
+    let coming: json::Value = try p.act("$nextResponse", "${written(method)},${written(url)}", io)
+    return NextResponse{ at: handle_of(coming), line: p.line.clone() }
+}
+
+pub fn (n: NextResponse).wait(io: std::Io) Response!Failure {
+    let came: json::Value = try n.line.ask(on(n.at, "$wait", ""), io)
+    return Response{
+        url: field_of(came, "url"),
+        method: field_of(came, "method"),
+        status: u16(count_of(came, "status")),
+        at: handle_of(came),
+        line: n.line.clone(),
+    }
+}
+
+fn count_of(value: json::Value, name: String) usize {
+    let field: ?json::Value = value.get(name)
+    if field == null {
+        return 0
+    }
+    return as_count(field)
+}
+
+fn field_of(value: json::Value, name: String) String {
+    let field: ?json::Value = value.get(name)
+    if field == null {
+        return ""
+    }
+    return as_text(field)
+}
+
+// A status from 200 to 299.
+pub fn (r: Response).ok() bool {
+    return r.status >= 200 && r.status < 300
+}
+
+pub fn (r: Response).text(io: std::Io) String!Failure {
+    return as_text(try r.line.ask(on(r.at, "text", ""), io))
+}
+
+pub fn (r: Response).json(io: std::Io) json::Value!Failure {
+    return try r.line.ask(on(r.at, "json", ""), io)
+}
+
+pub struct NextPage {
+    at: String,
+    line: Line,
+}
+
+// An event of the page's that is still to come, as the worker keeps it.
+fn (p: Page).next(event: String, io: std::Io) String!Failure {
+    return handle_of(try p.act("$next", written(event), io))
+}
+
+pub fn (p: Page).next_popup(io: std::Io) NextPage!Failure {
+    return NextPage{ at: try p.next("popup", io), line: p.line.clone() }
+}
+
+// Whichever page opens it.
+pub fn (c: Context).next_page(io: std::Io) NextPage!Failure {
+    let coming: String = handle_of(try c.act("$next", written("page"), io))
+    return NextPage{ at: own coming, line: c.line.clone() }
+}
+
+pub fn (n: NextPage).wait(io: std::Io) Page!Failure {
+    return Page{ at: handle_of(try n.line.ask(on(n.at, "$wait", ""), io)), line: n.line.clone() }
+}
+
+// The answer is given beforehand: a page stands still while its dialog is open, and with it the
+// action that opened it.
+pub struct NextDialog {
+    at: String,
+    line: Line,
+}
+
+pub fn (p: Page).answer_next_dialog(accept: bool, io: std::Io) NextDialog!Failure {
+    return NextDialog{
+        at: handle_of(try p.act("$answerDialog", "${accept}", io)),
+        line: p.line.clone(),
+    }
+}
+
+// What the dialog said.
+pub fn (n: NextDialog).message(io: std::Io) String!Failure {
+    return field_of(try n.line.ask(on(n.at, "$wait", ""), io), "message")
+}
+
+// `"alert"`, `"confirm"`, `"prompt"`, or `"beforeunload"` of a page that asks before it goes.
+pub fn (n: NextDialog).kind(io: std::Io) String!Failure {
+    return field_of(try n.line.ask(on(n.at, "$wait", ""), io), "kind")
+}
+
+// A dialog that was opened. Its kind is as in `NextDialog.kind`.
+pub struct Dialog implements serde::Serialize {
+    pub kind: String #key("kind"),
+    pub message: String #key("message"),
+}
+
+// All dialogs of a page from now on, each with this answer, `page.on("dialog", …)`: also the proof
+// that none was opened. What `answer_next_dialog` says goes before it.
+pub struct Dialogs {
+    at: String,
+    line: Line,
+}
+
+pub fn (p: Page).watch_dialogs(accept: bool, io: std::Io) Dialogs!Failure {
+    return Dialogs{ at: handle_of(try p.act("$dialogs", "${accept}", io)), line: p.line.clone() }
+}
+
+// Those that were opened, in their order.
+pub fn (d: Dialogs).seen(io: std::Io) List<Dialog>!Failure {
+    let seen: json::Value = try d.line.ask(on(d.at, "seen", ""), io)
+    var dialogs = List<Dialog>.new()
+    for let dialog = seen.item(dialogs.len()) {
+        dialogs->push(
+            Dialog{ kind: field_of(dialog, "kind"), message: field_of(dialog, "message") },
+        )
+    }
+    return dialogs
+}
+
+// The requests that a page makes from now on, `page.on("request", …)`: they go their way.
+pub struct Requests {
+    at: String,
+    line: Line,
+}
+
+pub fn (p: Page).watch_requests(url: serde::Serialize, io: std::Io) Requests!Failure {
+    return Requests{ at: handle_of(try p.act("$requests", written(url), io)), line: p.line.clone() }
+}
+
+// Those that were made, in their order.
+pub fn (r: Requests).seen(io: std::Io) List<Request>!Failure {
+    let seen: String = written(try r.line.ask(on(r.at, "seen", ""), io))
+    let requests: List<Request>!serde::DocumentError = json::deserialize<List<Request>>(
+        seen.clone(),
+    )
+    if requests.error != null {
+        return Failure.new("${seen}: ${requests.error}")
+    }
+    return requests
+}
+
+// ---- routes -------------------------------------------------------------------------------------
+
+// A request that a route has caught, or that was watched.
+pub struct Request implements serde::Serialize, serde::Deserialize {
+    pub url: String #key("url"),
+    pub method: String #key("method"),
+    // Empty when it has none.
+    pub body: String #key("body"),
+    pub headers: Map<String, String> #key("headers"),
+}
+
+// A function of the spec's that a route asks, and the text that the test gave with it: a Kova
+// function takes nothing else along.
+struct Handler {
+    id: u64 = 0,
+    call: Call,
+    data: String,
+}
+
+enum Call {
+    // What a route does with a request: an answer, or null to let it go on to the route before this
+    // one, and to the server at last.
+    Request {
+        call: fn(Request, String, std::Io) ?Answer!Failure,
+    },
+    Message {
+        call: fn(Message, String, std::Io) OnMessage!Failure,
+    },
+    // What a CDP session does at an event.
+    Event {
+        call: fn(json::Value, String, std::Io) ?Command!Failure,
+    },
+}
+
+struct Routed implements serde::Deserialize {
+    handler: u64 #key("handler"),
+    number: u32 #key("number"),
+    request: ?Request = null #key("request"),
+    message: ?Message = null #key("message"),
+    event: ?json::Value = null #key("event"),
+}
+
+// What the function says to it, as JSON; null where a request is to go on.
+fn (h: Handler).answer(routed: Routed, io: std::Io) ?String!Failure {
+    match h.call {
+        Call.Request => {
+            if routed.request == null {
+                return null
+            }
+            let call: fn(Request, String, std::Io) ?Answer!Failure = h.call.call
+            let answer: ?Answer = try call(routed.request, h.data, io)
+            if answer == null {
+                return null
+            }
+            return written(answer)
+        }
+        Call.Message => {
+            if routed.message == null {
+                return null
+            }
+            let call: fn(Message, String, std::Io) OnMessage!Failure = h.call.call
+            return (try call(routed.message, h.data, io)).as_json()
+        }
+        Call.Event => {
+            let call: fn(json::Value, String, std::Io) ?Command!Failure = h.call.call
+            let answer: ?Command = try call(routed.event.clone() ?? json::Value.Null, h.data, io)
+            if answer == null {
+                return null
+            }
+            return written(answer)
+        }
+    }
+}
+
+// Runs the handlers, one after another, while the test waits for its calls.
+fn serve(
+    routed: own std::Receiver<Routed>,
+    handlers: own std::Receiver<Handler>,
+    line: Line,
+    io: std::Io,
+) {
+    var known = Map<u64, Handler>.new()
+    for let next = routed.receive(io) {
+        for !known.contains(next.handler) {
+            let more: ?Handler = handlers.receive(io)
+            if more == null {
+                return
+            }
+            known->put(more.id, Handler{ id: more.id, call: more.call, data: more.data.clone() })
+        }
+        let handler: ?Handler = known.get(next.handler)
+        if handler == null {
+            return
+        }
+        let answer: ?String!Failure = handler.answer(next, io.within(LONGEST_ANSWER))
+        if answer.error != null {
+            line.tell("\"routed\":${next.number},\"failure\":${written(answer.error.message)}", io)
+        } else if answer == null {
+            line.tell("\"routed\":${next.number}", io)
+        } else {
+            line.tell("\"routed\":${next.number},\"answer\":${answer}", io)
+        }
+    }
+}
+
+const LONGEST_ANSWER: std::Duration = 30s
+
+// Answers with what a function of the spec's makes of each request:
+//
+//     fn session(request: blinkrun::Request, user: String, _: std::Io) ?blinkrun::Answer!blinkrun::Failure
+//
+//     try page.route_to("**/session", session, user, io)
+pub fn (p: Page).route_to(
+    url: serde::Serialize,
+    call: own fn(Request, String, std::Io) ?Answer!Failure,
+    data: String,
+    io: std::Io,
+) !Failure {
+    let what: String = on(p.at, "$routeTo", written(url))
+    if (
+        try p.line.ask_with(
+            what,
+            Handler{ call: Call.Request{ call: call }, data: data.clone(), .. },
+            io,
+        )
+        == json::Value.Null
+    ) {}
+}
+
+pub fn (c: Context).route_to(
+    url: serde::Serialize,
+    call: own fn(Request, String, std::Io) ?Answer!Failure,
+    data: String,
+    io: std::Io,
+) !Failure {
+    let what: String = on(c.at, "$routeTo", written(url))
+    if (
+        try c.line.ask_with(
+            what,
+            Handler{ call: Call.Request{ call: call }, data: data.clone(), .. },
+            io,
+        )
+        == json::Value.Null
+    ) {}
+}
+
+// Answers in place of the server, from now on.
+pub fn (p: Page).route(url: serde::Serialize, answer: Answer, io: std::Io) !Failure {
+    if try p.act("$route", "${written(url)},${written(answer)}", io) == json::Value.Null {}
+}
+
+pub fn (p: Page).route_abort(url: serde::Serialize, io: std::Io) !Failure {
+    if try p.act("$route", "${written(url)},null", io) == json::Value.Null {}
+}
+
+pub fn (c: Context).route(url: serde::Serialize, answer: Answer, io: std::Io) !Failure {
+    if try c.act("$route", "${written(url)},${written(answer)}", io) == json::Value.Null {}
+}
+
+// The requests with this method that a page makes from now on wait for `release`: what does it show
+// meanwhile? `method` is as in `next_response_to`. Requests with another one pass, and so does all
+// else that the page asks for. A request that was let go is for the routes before this one, and for
+// the server at last. A route that comes after it is asked first, and what it answers isn't held.
+pub struct HeldRequests {
+    at: String,
+    line: Line,
+}
+
+pub fn (p: Page).hold_requests(
+    method: serde::Serialize,
+    url: serde::Serialize,
+    io: std::Io,
+) HeldRequests!Failure {
+    let held: json::Value = try p.act("$holdRequests", "${written(method)},${written(url)}", io)
+    return HeldRequests{ at: handle_of(held), line: p.line.clone() }
+}
+
+// From now on they pass. The end of the test does it too.
+pub fn (h: HeldRequests).release(io: std::Io) !Failure {
+    if try h.line.ask(on(h.at, "release", ""), io) == json::Value.Null {}
+}
+
+// Ends all routes of a page, or of a context: requests go to the server again, and the browser's
+// cache is on again. A route that answers right now is let go, and what it runs into is nobody's.
+pub fn (p: Page).unroute_all(io: std::Io) !Failure {
+    if try p.act("unrouteAll", IGNORING, io) == json::Value.Null {}
+}
+
+pub fn (c: Context).unroute_all(io: std::Io) !Failure {
+    if try c.act("unrouteAll", IGNORING, io) == json::Value.Null {}
+}
+
+const IGNORING: String = "{\"behavior\":\"ignoreErrors\"}"
+
+pub fn (p: Page).unroute(url: serde::Serialize, io: std::Io) !Failure {
+    if try p.act("unroute", written(url), io) == json::Value.Null {}
+}

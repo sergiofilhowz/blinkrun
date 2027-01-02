@@ -423,6 +423,9 @@ export interface Fs {
   write(fd: number, data: Bytes, position: number): number;
   truncate(fd: number, length: number): void;
   fsync(fd: number): void;
+  /** The lock of this file, which is made if it isn't there: a descriptor that holds it until it is closed or the process ends. null while another
+   *  process holds it. */
+  lock(path: string): number | null;
 }
 
 export type TextEncodingName = 'utf8' | 'utf16le' | 'latin1' | 'ascii' | 'base64' | 'base64url' | 'hex';
@@ -592,6 +595,8 @@ export interface Native {
   importModule(url: string): Promise<any>;
   /** The same, at once: throws ERR_REQUIRE_ASYNC_MODULE if it has a top-level await. A module that ran isn't run again. */
   requireModule(url: string): any;
+  /** the text of a file that is built into the program with the library, by its path in `lib/`; null when there is none */
+  libraryFile(path: string): string | null;
   /** `(params) => { source }` in sloppy mode, with the file name and line 1 at the start of the source: CommonJS. */
   compileFunction(source: string, filename: string, params: string[], typescript: boolean): (...args: any[]) => any;
   runScript(source: string, filename: string): unknown;

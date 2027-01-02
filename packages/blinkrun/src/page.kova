@@ -1,0 +1,259 @@
+import std
+import std::base64
+import std::json
+import std::serde
+
+pub struct Page implements serde::Serialize {
+    at: String,
+    line: Line,
+}
+
+pub fn (p: Page).serialize(s: mut serde::Serializer) !serde::SerializeError {
+    try write_place(mut s, p.at)
+}
+
+fn (p: Page).way(name: String, arguments: String) Locator {
+    return Locator{ at: called(p.at, name, arguments), line: p.line.clone() }
+}
+
+fn (p: Page).act(name: String, arguments: String, io: std::Io) json::Value!Failure {
+    return try p.line.ask(on(p.at, name, arguments), io)
+}
+
+pub fn (p: Page).expect() Expect<Page> {
+    return Expect<Page>.new(p.line, written(p))
+}
+
+pub fn (p: Page).get_by_role(role: String) Locator {
+    return p.way("getByRole", written(role))
+}
+
+pub fn (p: Page).get_by_text(text: serde::Serialize) Locator {
+    return p.way("getByText", written(text))
+}
+
+pub fn (p: Page).get_by_label(text: serde::Serialize) Locator {
+    return p.way("getByLabel", written(text))
+}
+
+pub fn (p: Page).get_by_placeholder(text: serde::Serialize) Locator {
+    return p.way("getByPlaceholder", written(text))
+}
+
+pub fn (p: Page).get_by_title(text: serde::Serialize) Locator {
+    return p.way("getByTitle", written(text))
+}
+
+pub fn (p: Page).get_by_test_id(id: serde::Serialize) Locator {
+    return p.way("getByTestId", written(id))
+}
+
+pub fn (p: Page).locator(selector: String) Locator {
+    return p.way("locator", written(selector))
+}
+
+pub fn (p: Page).goto(url: String, io: std::Io) !Failure {
+    if try p.act("goto", written(url), io) == json::Value.Null {}
+}
+
+pub fn (p: Page).reload(io: std::Io) !Failure {
+    if try p.act("reload", "", io) == json::Value.Null {}
+}
+
+// `wait_until` is `"commit"`, `"domcontentloaded"`, `"load"` or `"networkidle"`. Fails when it
+// takes longer than this.
+pub fn (p: Page).reload_with(wait_until: String, timeout_ms: u32, io: std::Io) !Failure {
+    let how: String = "{\"waitUntil\":${written(wait_until)},\"timeout\":${timeout_ms}}"
+    if try p.act("reload", how, io) == json::Value.Null {}
+}
+
+pub fn (p: Page).go_back(io: std::Io) !Failure {
+    if try p.act("goBack", "", io) == json::Value.Null {}
+}
+
+pub fn (p: Page).go_forward(io: std::Io) !Failure {
+    if try p.act("goForward", "", io) == json::Value.Null {}
+}
+
+pub fn (p: Page).close(io: std::Io) !Failure {
+    if try p.act("close", "", io) == json::Value.Null {}
+}
+
+pub fn (p: Page).bring_to_front(io: std::Io) !Failure {
+    if try p.act("bringToFront", "", io) == json::Value.Null {}
+}
+
+pub fn (p: Page).set_content(html: String, io: std::Io) !Failure {
+    if try p.act("setContent", written(html), io) == json::Value.Null {}
+}
+
+pub fn (p: Page).add_init_script(script: String, io: std::Io) !Failure {
+    if try p.act("addInitScript", "{\"content\":${written(script)}}", io) == json::Value.Null {}
+}
+
+pub fn (p: Page).emulate_media(media: Options, io: std::Io) !Failure {
+    if try p.act("emulateMedia", written(media), io) == json::Value.Null {}
+}
+
+pub fn (p: Page).set_viewport_size(size: Size, io: std::Io) !Failure {
+    if try p.act("setViewportSize", written(size), io) == json::Value.Null {}
+}
+
+pub fn (p: Page).wait_for_url(url: serde::Serialize, io: std::Io) !Failure {
+    if try p.act("waitForURL", written(url), io) == json::Value.Null {}
+}
+
+pub fn (p: Page).wait_for_load_state(state: String, io: std::Io) !Failure {
+    if try p.act("waitForLoadState", written(state), io) == json::Value.Null {}
+}
+
+pub fn (p: Page).wait_for_timeout(ms: u32, io: std::Io) !Failure {
+    if try p.act("waitForTimeout", "${ms}", io) == json::Value.Null {}
+}
+
+pub fn (p: Page).url(io: std::Io) String!Failure {
+    return as_text(try p.act("url", "", io))
+}
+
+// Its HTML as it is now.
+pub fn (p: Page).content(io: std::Io) String!Failure {
+    return as_text(try p.act("content", "", io))
+}
+
+pub fn (p: Page).title(io: std::Io) String!Failure {
+    return as_text(try p.act("title", "", io))
+}
+
+// Runs JavaScript in the page, `argument => …`.
+pub fn (p: Page).evaluate(
+    script: String,
+    argument: serde::Serialize,
+    io: std::Io,
+) json::Value!Failure {
+    return try p.act("evaluate", "{\"$script\":${written(script)}},${written(argument)}", io)
+}
+
+// As a PNG in this file.
+pub fn (p: Page).screenshot(path: String, io: std::Io) !Failure {
+    if try p.act("screenshot", "{\"path\":${written(path)}}", io) == json::Value.Null {}
+}
+
+pub fn (p: Page).screenshot_with(picture: Picture, io: std::Io) !Failure {
+    if try p.act("screenshot", written(picture), io) == json::Value.Null {}
+}
+
+// What a printer gets.
+pub fn (p: Page).pdf(paper: Paper, io: std::Io) List<u8>!Failure {
+    let sheets: List<u8>!std::DecodeError = base64::decode(
+        as_text(try p.act("pdf", written(paper), io)).bytes(),
+    )
+    if sheets.error != null {
+        return Failure.new("The PDF came in pieces")
+    }
+    return sheets
+}
+
+pub fn (p: Page).viewport_size(io: std::Io) Size!Failure {
+    let size: json::Value = try p.act("viewportSize", "", io)
+    return Size{ width: u32(count_of(size, "width")), height: u32(count_of(size, "height")) }
+}
+
+pub fn (p: Page).context() Context {
+    return Context{ at: called(p.at, "context", ""), line: p.line.clone() }
+}
+
+pub fn (p: Page).keyboard() Keyboard {
+    return Keyboard{ at: called(p.at, "$keyboard", ""), line: p.line.clone() }
+}
+
+pub fn (p: Page).mouse() Mouse {
+    return Mouse{ at: called(p.at, "$mouse", ""), line: p.line.clone() }
+}
+
+pub fn (p: Page).touchscreen() Touchscreen {
+    return Touchscreen{ at: called(p.at, "$touchscreen", ""), line: p.line.clone() }
+}
+
+// ---- keyboard, mouse and finger -----------------------------------------------------------------
+
+pub struct Keyboard {
+    at: String,
+    line: Line,
+}
+
+fn (k: Keyboard).act(name: String, arguments: String, io: std::Io) json::Value!Failure {
+    return try k.line.ask(on(k.at, name, arguments), io)
+}
+
+pub fn (k: Keyboard).press(key: String, io: std::Io) !Failure {
+    if try k.act("press", written(key), io) == json::Value.Null {}
+}
+
+pub fn (k: Keyboard).type_text(text: String, io: std::Io) !Failure {
+    if try k.act("type", written(text), io) == json::Value.Null {}
+}
+
+// With this many ms after each key.
+pub fn (k: Keyboard).type_text_with_delay(text: String, ms: u32, io: std::Io) !Failure {
+    if try k.act("type", "${written(text)},{\"delay\":${ms}}", io) == json::Value.Null {}
+}
+
+pub fn (k: Keyboard).down(key: String, io: std::Io) !Failure {
+    if try k.act("down", written(key), io) == json::Value.Null {}
+}
+
+pub fn (k: Keyboard).up(key: String, io: std::Io) !Failure {
+    if try k.act("up", written(key), io) == json::Value.Null {}
+}
+
+pub struct Mouse {
+    at: String,
+    line: Line,
+}
+
+fn (m: Mouse).act(name: String, arguments: String, io: std::Io) json::Value!Failure {
+    return try m.line.ask(on(m.at, name, arguments), io)
+}
+
+pub fn (m: Mouse).move_to(x: f64, y: f64, io: std::Io) !Failure {
+    if try m.act("move", "${x},${y}", io) == json::Value.Null {}
+}
+
+// With so many moves on the way: what is dragged wants to see it coming.
+pub fn (m: Mouse).move_in_steps(x: f64, y: f64, steps: u32, io: std::Io) !Failure {
+    if try m.act("move", "${x},${y},{\"steps\":${steps}}", io) == json::Value.Null {}
+}
+
+pub fn (m: Mouse).down(io: std::Io) !Failure {
+    if try m.act("down", "", io) == json::Value.Null {}
+}
+
+pub fn (m: Mouse).up(io: std::Io) !Failure {
+    if try m.act("up", "", io) == json::Value.Null {}
+}
+
+pub fn (m: Mouse).click(x: f64, y: f64, io: std::Io) !Failure {
+    if try m.act("click", "${x},${y}", io) == json::Value.Null {}
+}
+
+pub fn (m: Mouse).click_with(x: f64, y: f64, how: Click, io: std::Io) !Failure {
+    if try m.act("click", "${x},${y},${written(how)}", io) == json::Value.Null {}
+}
+
+pub fn (m: Mouse).dblclick(x: f64, y: f64, io: std::Io) !Failure {
+    if try m.act("dblclick", "${x},${y}", io) == json::Value.Null {}
+}
+
+pub fn (m: Mouse).wheel(x: f64, y: f64, io: std::Io) !Failure {
+    if try m.act("wheel", "${x},${y}", io) == json::Value.Null {}
+}
+
+// Its context needs `has_touch`.
+pub struct Touchscreen {
+    at: String,
+    line: Line,
+}
+
+pub fn (f: Touchscreen).tap(x: f64, y: f64, io: std::Io) !Failure {
+    if try f.line.ask(on(f.at, "tap", "${x},${y}"), io) == json::Value.Null {}
+}

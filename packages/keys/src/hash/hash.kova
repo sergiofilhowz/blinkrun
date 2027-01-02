@@ -112,6 +112,24 @@ pub fn Hasher.new(algorithm: Algorithm) Hasher {
     return Hasher{ algorithm: algorithm, state: own state }
 }
 
+// The same function for a few bytes many times over. In a program with tasks `std::crypto` gives
+// every piece to another thread and waits for it: for the 32 bytes that PBKDF2 has at a time that
+// costs many times the hashing. This one stays on its thread.
+fn Hasher.near(algorithm: Algorithm) Hasher {
+    if algorithm == Algorithm.Md5 {
+        return Hasher.new(algorithm)
+    }
+    return Hasher{ algorithm: algorithm, state: State.Own{ h: Blocks.new(algorithm) } }
+}
+
+// Null for a function of `std::crypto`.
+fn (h: Hasher).blocks() ?Blocks {
+    match h.state {
+        State.Own => return h.state.h.clone()
+        _ => return null
+    }
+}
+
 pub fn (h: mut Hasher)->update(bytes: []u8) {
     match h.state {
         State.Md5 => h.state.h->update(bytes)
@@ -155,6 +173,12 @@ pub struct Mac {
 }
 
 pub fn Mac.new(algorithm: Algorithm, key: []u8) Mac {
+    return Mac.keyed(Hasher.new(algorithm), key)
+}
+
+// `empty` has heard nothing yet.
+fn Mac.keyed(empty: Hasher, key: []u8) Mac {
+    let algorithm: Algorithm = empty.algorithm
     let size: usize = algorithm.block_length()
     var padded: List<u8> = key.clone()
     if key.len() > size {
@@ -166,12 +190,12 @@ pub fn Mac.new(algorithm: Algorithm, key: []u8) Mac {
     for b in mut padded {
         b.* ^= 0x36
     }
-    var inner: Hasher = Hasher.new(algorithm)
+    var inner: Hasher = empty.clone()
     inner->update(padded)
     for b in mut padded {
         b.* ^= 0x36 ^ 0x5C
     }
-    var outer: Hasher = Hasher.new(algorithm)
+    var outer: Hasher = empty.clone()
     outer->update(padded)
     return Mac{ inner: own inner, outer: own outer }
 }
@@ -201,27 +225,53 @@ pub fn (algorithm: Algorithm).pbkdf2(
     iterations: u32,
     length: usize,
 ) List<u8> {
-    let keyed: Mac = Mac.new(algorithm, password)
+    let keyed: Mac = Mac.keyed(Hasher.near(algorithm), password)
     var out = List<u8>.new()
     var block: u32 = 1
     for out.len() < length {
         var first: Mac = keyed.clone()
         first->update(salt)
         first->update(u32.to_big_endian(block))
-        var u: List<u8> = first.digest()
-        var t: List<u8> = u.clone()
-        for _ in 1..<iterations {
-            var next: Mac = keyed.clone()
-            next->update(u)
-            u = next.digest()
-            for i, b in mut t {
-                b.* ^= u[i]
-            }
-        }
-        out->append(own t)
+        let u: List<u8> = first.digest()
+        out->append(keyed.repeated(u, iterations))
         block += 1
     }
     out->keep_first(length)
+    return out
+}
+
+// The code of `u`, the code of that and so on, `iterations` with `u` itself, all of them XORed.
+fn (m: Mac).repeated(u: []u8, iterations: u32) List<u8> {
+    var out: List<u8> = u.clone()
+    var next: Mac = m.clone()
+    next->update(u)
+    let began: ?Blocks = m.inner.blocks()
+    let closing: ?Blocks = m.outer.blocks()
+    let first: ?Blocks = next.inner.blocks()
+    if began != null && closing != null && first != null {
+        // A digest and its padding are one block, and only the digest in it changes.
+        var block: List<u8> = first.ending()
+        for _ in 1..<iterations {
+            var inner: Blocks = began.clone()
+            inner->absorb(block)
+            inner.write(mut block)
+            var outer: Blocks = closing.clone()
+            outer->absorb(block)
+            outer.write(mut block)
+            for i, b in mut out {
+                b.* ^= block[i]
+            }
+        }
+        return out
+    }
+    for _ in 1..<iterations {
+        let code: List<u8> = next.digest()
+        for i, b in mut out {
+            b.* ^= code[i]
+        }
+        next = m.clone()
+        next->update(code)
+    }
     return out
 }
 

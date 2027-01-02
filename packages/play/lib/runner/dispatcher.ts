@@ -68,6 +68,7 @@ class Worker {
       workerIndex: this.index, parallelIndex: slot, repeatEachIndex: group.repeatEachIndex, projectId: group.projectId, artifactsDir: this._artifacts,
       config: { file: config.config.configFile, dir: config.configDir }, overrides, metadata: JSON.parse(JSON.stringify(config.config.metadata)),
       env: { FORCE_COLOR: '1', DEBUG_COLORS: '1', ...changedEnv(), ...extraEnv }, live: dispatcher.reporters.live,
+      kova: config.kova,
     };
     this.id = N.spawnWorker(data, { memory: Math.round(config.workerMemory * 1048576) });
     workers.set(this.id, this);

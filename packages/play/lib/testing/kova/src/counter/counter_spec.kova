@@ -1,0 +1,117 @@
+import blinkrun
+import shop_tests::shop
+import std
+
+// Where it is, or the failure that says that it is nowhere.
+fn place_of(what: blinkrun::Locator, io: std::Io) blinkrun::Bounds!blinkrun::Failure {
+    let place: ?blinkrun::Bounds = try what.bounding_box(io)
+    if place == null {
+        return blinkrun::Failure.new("It isn't visible")
+    }
+    return place
+}
+
+fn at_ten(t: blinkrun::Test, io: std::Io) !blinkrun::Failure {
+    try t.page.clock().set_fixed_time("2026-10-08T22:00:00", io)
+}
+
+pub fn counter(t: blinkrun::Test, given: shop::Shop, io: std::Io) !blinkrun::Failure {
+    let address: String = "/counter?shop=${given.id}"
+    let timer: blinkrun::Locator = t.page.get_by_role("timer")
+    let status: blinkrun::Locator = t.page.get_by_role("status")
+    let mint: blinkrun::Locator = t.page.get_by_role("button").named("Mint")
+    let rose: blinkrun::Locator = t.page.get_by_role("button").named("Rose")
+    t.describe("Counter", io)
+
+    if t.it("tea takes three minutes", io) {
+        try t.page.clock().install(io)
+        try t.page.goto(address, io)
+        try t.page.get_by_role("button").named("Brew").click(io)
+        try t.expect(timer).to_have_text("3 minutes", io)
+        try t.page.clock().fast_forward("02:00", io)
+        try t.expect(timer).to_have_text("1 minutes", io)
+        try t.page.clock().fast_forward(u32(60000), io)
+        try t.expect(timer).to_have_text("Ready", io)
+    }
+
+    if t.it("says how long it is open", io) {
+        try t.page.clock().set_fixed_time("2026-10-08T12:00:00", io)
+        try t.page.goto(address, io)
+        try t.expect(t.page.get_by_test_id("hours")).to_have_text("Open for 6 hours", io)
+    }
+
+    if t.it("a jar has its own menu", io) {
+        try t.page.goto(address, io)
+        let corner = blinkrun::Point{ x: 12.0, y: 8.0 }
+        try rose.click_with(blinkrun::Click{ button: "right", position: corner, .. }, io)
+        let item: blinkrun::Locator = t.page.get_by_role("menuitem").named("Take down Rose")
+        try t.expect(item).to_be_visible(io)
+        let jar: blinkrun::Bounds = try place_of(rose, io)
+        let menu: blinkrun::Bounds = try place_of(item, io)
+        try t.expect(menu.x).to_be_close_to(jar.x + 12.0, 0, io)
+        try t.expect(menu.y).to_be_close_to(jar.y + 8.0, 0, io)
+    }
+
+    if t.it("jars are chosen one by one or together", io) {
+        try t.page.goto(address, io)
+        try mint.click(io)
+        try rose.click(io)
+        try t.expect(mint).to_have_attribute("aria-pressed", "false", io)
+        let held: List<String> = List<String>.from(["ControlOrMeta"])
+        try mint.click_with(blinkrun::Click{ modifiers: held, .. }, io)
+        try t.expect(mint).to_have_attribute("aria-pressed", "true", io)
+        try t.expect(rose).to_have_attribute("aria-pressed", "true", io)
+        try mint.click_with(blinkrun::Click{ delay: 400, .. }, io)
+        try t.expect(status).to_have_text("Mint was held", io)
+    }
+
+    if t.it("a jar is carried along the shelf", io) {
+        try t.page.goto(address, io)
+        let before: blinkrun::Bounds = try place_of(mint, io)
+        try t.expect(before.width).to_be_close_to(40.4, 1, io)
+        let mouse: blinkrun::Mouse = t.page.mouse()
+        try mouse.move_to(before.x + 20.0, before.y + 15.0, io)
+        try mouse.down(io)
+        try mouse.move_in_steps(before.x + 140.0, before.y + 15.0, 4, io)
+        try mouse.up(io)
+        try t.expect((try place_of(mint, io)).x).to_be_close_to(before.x + 120.0, 0, io)
+    }
+
+    if t.it("closes once", io) {
+        let asked: blinkrun::Requests = try t.page.watch_requests("**/counter", io)
+        try t.page.goto(address, io)
+        try t.expect(try t.page.get_by_label("The sign is out").is_checked(io)).to_be(true, io)
+        try t.page.get_by_label("Note").focus(io)
+        try t.page.keyboard().type_text_with_delay("tea", 60, io)
+        try t.expect(status).to_have_text("3 drafts", io)
+        let answer: blinkrun::NextResponse = try t.page.next_response("**/counter", io)
+        try t.page.get_by_role("button").named("Close").click(io)
+        try t.expect((try answer.wait(io)).ok()).to_be(true, io)
+        try t.expect(status).to_have_text("Closed", io)
+        var lines = List<String>.new()
+        for request in try asked.seen(io) {
+            lines->push("${request.method} ${request.body}")
+        }
+        try t.expect(lines).to_equal(List<String>.from(["POST closed"]), io)
+    }
+
+    t.describe("Counter in the evening", io)
+    t.before_each(at_ten)
+
+    if t.it("is closed", io) {
+        try t.page.goto(address, io)
+        try t.expect(t.page.get_by_test_id("hours")).to_have_text("Closed for today", io)
+    }
+
+    t.describe("Counter by touch", io)
+    t.with_options(blinkrun::Options{ has_touch: true, .. }, io)
+
+    if t.it("the shelf is marked with a finger", io) {
+        try t.page.goto(address, io)
+        let shelf: blinkrun::Bounds = try (
+            place_of(t.page.get_by_role("region").named("Shelf"), io)
+        )
+        try t.page.touchscreen().tap(shelf.x + 200.0, shelf.y + 90.0, io)
+        try t.expect(status).to_have_text("Touched at 200, 90", io)
+    }
+}

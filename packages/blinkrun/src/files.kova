@@ -1,0 +1,94 @@
+import std
+import std::base64
+import std::json
+import std::serde
+
+// ---- files that a page gets ---------------------------------------------------------------------
+
+pub struct Bytes implements serde::Serialize {
+    base64: String #key("$bytes"),
+}
+
+pub fn bytes(data: []u8) Bytes {
+    return Bytes{ base64: base64::encode(data) }
+}
+
+// A file that is nowhere on the disk.
+pub struct File implements serde::Serialize {
+    name: String #key("name"),
+    mime_type: String #key("mimeType"),
+    buffer: Bytes #key("buffer"),
+}
+
+pub fn file_of(name: String, mime_type: String, data: []u8) File {
+    return File{ name: name.clone(), mime_type: mime_type.clone(), buffer: bytes(data) }
+}
+
+pub struct NextFileChooser {
+    at: String,
+    line: Line,
+}
+
+pub struct FileChooser {
+    pub is_multiple: bool,
+    at: String,
+    line: Line,
+}
+
+// `page.waitForEvent('filechooser')`
+pub fn (p: Page).next_file_chooser(io: std::Io) NextFileChooser!Failure {
+    return NextFileChooser{ at: try p.next("filechooser", io), line: p.line.clone() }
+}
+
+pub fn (n: NextFileChooser).wait(io: std::Io) FileChooser!Failure {
+    let came: json::Value = try n.line.ask(on(n.at, "$wait", ""), io)
+    return FileChooser{
+        is_multiple: came.get("multiple") == json::Value.Bool{ value: true },
+        at: handle_of(came),
+        line: n.line.clone(),
+    }
+}
+
+// The path of a file, a `blinkrun::file_of(…)`, or a list of either.
+pub fn (c: FileChooser).set_files(files: serde::Serialize, io: std::Io) !Failure {
+    if try c.line.ask(on(c.at, "setFiles", written(files)), io) == json::Value.Null {}
+}
+
+// ---- files that a page gives --------------------------------------------------------------------
+
+pub struct NextDownload {
+    at: String,
+    line: Line,
+}
+
+pub struct Download {
+    pub url: String,
+    pub suggested_filename: String,
+    at: String,
+    line: Line,
+}
+
+// `page.waitForEvent('download')`
+pub fn (p: Page).next_download(io: std::Io) NextDownload!Failure {
+    return NextDownload{ at: try p.next("download", io), line: p.line.clone() }
+}
+
+// It has begun by then. `path` and `save_as` wait for all of it.
+pub fn (n: NextDownload).wait(io: std::Io) Download!Failure {
+    let came: json::Value = try n.line.ask(on(n.at, "$wait", ""), io)
+    return Download{
+        url: field_of(came, "url"),
+        suggested_filename: field_of(came, "suggestedFilename"),
+        at: handle_of(came),
+        line: n.line.clone(),
+    }
+}
+
+// Where it is until its context is closed.
+pub fn (d: Download).path(io: std::Io) String!Failure {
+    return as_text(try d.line.ask(on(d.at, "path", ""), io))
+}
+
+pub fn (d: Download).save_as(path: String, io: std::Io) !Failure {
+    if try d.line.ask(on(d.at, "saveAs", written(path)), io) == json::Value.Null {}
+}

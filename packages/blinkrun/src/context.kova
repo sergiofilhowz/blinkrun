@@ -1,0 +1,57 @@
+import std
+import std::json
+
+pub struct Browser {
+    line: Line,
+}
+
+// One more context, beside the one that the test's page is in. It is closed after the test, if the
+// test hasn't done it.
+pub fn (b: Browser).new_context(options: Options, io: std::Io) Context!Failure {
+    let made: json::Value = try b.line.ask(on("[\"browser\"]", "newContext", written(options)), io)
+    return Context{ at: handle_of(made), line: b.line.clone() }
+}
+
+// What the worker keeps under a number.
+fn handle_of(value: json::Value) String {
+    return "[\"$handle\",${count_of(value, "$handle")}]"
+}
+
+pub struct Context {
+    at: String,
+    line: Line,
+}
+
+fn (c: Context).act(name: String, arguments: String, io: std::Io) json::Value!Failure {
+    return try c.line.ask(on(c.at, name, arguments), io)
+}
+
+pub fn (c: Context).new_page(io: std::Io) Page!Failure {
+    return Page{ at: handle_of(try c.act("newPage", "", io)), line: c.line.clone() }
+}
+
+// Those that are open, in the order they were opened. One that is still to come is `next_page`'s.
+pub fn (c: Context).pages(io: std::Io) List<Page>!Failure {
+    let open: json::Value = try c.act("$pages", "", io)
+    var pages = List<Page>.new()
+    for let page = open.item(pages.len()) {
+        pages->push(Page{ at: handle_of(page), line: c.line.clone() })
+    }
+    return pages
+}
+
+pub fn (c: Context).close(io: std::Io) !Failure {
+    if try c.act("close", "", io) == json::Value.Null {}
+}
+
+pub fn (c: Context).set_offline(offline: bool, io: std::Io) !Failure {
+    if try c.act("setOffline", "${offline}", io) == json::Value.Null {}
+}
+
+pub fn (c: Context).add_init_script(script: String, io: std::Io) !Failure {
+    if try c.act("addInitScript", "{\"content\":${written(script)}}", io) == json::Value.Null {}
+}
+
+pub fn (c: Context).grant_permissions(names: []String, io: std::Io) !Failure {
+    if try c.act("grantPermissions", written(names.clone()), io) == json::Value.Null {}
+}

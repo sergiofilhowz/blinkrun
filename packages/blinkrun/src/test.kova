@@ -1,0 +1,250 @@
+import std
+import std::json
+import std::mem
+import std::serde
+
+// The test that runs. A spec is a file `<name>_spec.kova` with a function `<name>`, whose tests are
+// blocks:
+//
+//     pub fn orders(t: blinkrun::Test, io: std::Io) !blinkrun::Failure {
+//         if t.it("an order is saved", io) {
+//             try t.page.goto("/orders", io)
+//             try t.expect(t.page.get_by_role("heading")).to_have_text("Orders", io)
+//         }
+//     }
+//
+// The function runs from its beginning for each test, and once to tell which tests there are. What
+// stands outside the blocks is run each time, so it may compute names, and nothing else.
+pub struct Test {
+    // New for each test that uses it.
+    pub page: Page,
+    pub context: Context,
+    pub browser: Browser,
+    // Requests without a page. `begin` and `end` have it too.
+    pub request: Api,
+    line: Line,
+    now: std::Mutex<Now>,
+}
+
+struct Now {
+    // Nothing is played, the tests are only told.
+    is_list: bool,
+    group: String,
+    // The test to play.
+    wanted_group: String,
+    wanted: String,
+    is_on: bool = false,
+    has_run: bool = false,
+    loops: u32 = 0,
+    // What `before_each` was given, and why one of them failed.
+    before: List<Before> = List<Before>.new(),
+    failure: ?Failure = null,
+}
+
+struct Before {
+    // Where it stands: "" is the file itself, before the first group.
+    group: String,
+    call: fn(Test, std::Io) !Failure,
+}
+
+fn Test.new(line: Line, now: own Now) Test {
+    return Test{
+        page: Page{ at: "[\"page\"]", line: line.clone() },
+        context: Context{ at: "[\"context\"]", line: line.clone() },
+        browser: Browser{ line: line.clone() },
+        request: Api{ at: "[\"request\"]", line: line.clone() },
+        line: line.clone(),
+        now: std::Mutex<Now>.new(own now),
+    }
+}
+
+// ---- which tests there are ----------------------------------------------------------------------
+
+// Whether the block that follows is to run now.
+pub fn (t: Test).it(title: String, io: std::Io) bool {
+    var is_list: bool = false
+    var is_mine: bool = false
+    var before = List<Before>.new()
+    var group: String = ""
+    lock mut t.now {
+        is_list = t.now.is_list
+        t.now.is_on = !is_list && t.now.wanted == title && t.now.wanted_group == t.now.group
+        is_mine = t.now.is_on
+        t.now.has_run = t.now.has_run || is_mine
+        if is_mine {
+            before = mem::replace(mut t.now.before, List<Before>.new())
+        }
+        group = t.now.group.clone()
+    }
+    if is_list {
+        t.line.tell("\"test\":${written(title)}", io)
+    }
+    for one in before {
+        if one.group != "" && one.group != group {
+            continue
+        }
+        let call: fn(Test, std::Io) !Failure = one.call
+        let done: !Failure = call(t, io)
+        if done.error != null {
+            lock mut t.now {
+                t.now.failure = done.error.clone()
+            }
+            return false
+        }
+    }
+    return is_mine
+}
+
+// Runs before each test below it, of the group it stands in or of the file, in the test's own time:
+// `test.beforeEach`. What several specs begin with is a function of their package. When it fails,
+// so does the test.
+pub fn (t: Test).before_each(call: own fn(Test, std::Io) !Failure) {
+    lock mut t.now {
+        if !t.now.is_list {
+            t.now.before->push(Before{ group: t.now.group.clone(), call: call })
+        }
+    }
+}
+
+// A test whose block didn't run has shown nothing: it must not pass.
+fn (t: Test).has_run() !Failure {
+    lock t.now {
+        if t.now.failure != null {
+            return t.now.failure.clone()
+        }
+        if !t.now.has_run {
+            return Failure.new(
+                "There is no block called \"${t.now.wanted}\" any more: a test needs the same name each time its spec runs",
+            )
+        }
+    }
+}
+
+// The tests from here on belong together: `test.describe`, to the next one.
+pub fn (t: Test).describe(title: String, io: std::Io) {
+    lock mut t.now {
+        t.now.group = title.clone()
+    }
+    t.declare("\"describe\":${written(title)}", io)
+}
+
+// Only when the tests are told.
+fn (t: Test).declare(what: String, io: std::Io) {
+    var is_list: bool = false
+    lock t.now {
+        is_list = t.now.is_list
+    }
+    if is_list {
+        t.line.tell(what, io)
+    }
+}
+
+// These hold for the tests of the group they stand in, or of the file.
+
+// `test.use`
+pub fn (t: Test).with_options(options: Options, io: std::Io) {
+    t.declare("\"use\":${written(options)}", io)
+}
+
+// One after another, and none after a failed one.
+pub fn (t: Test).serial(io: std::Io) {
+    t.declare("\"mode\":\"serial\"", io)
+}
+
+pub fn (t: Test).parallel(io: std::Io) {
+    t.declare("\"mode\":\"parallel\"", io)
+}
+
+pub fn (t: Test).retries(count: u32, io: std::Io) {
+    t.declare("\"retries\":${count}", io)
+}
+
+// `"@slow"`
+pub fn (t: Test).tag(name: String, io: std::Io) {
+    t.declare("\"tag\":${written(name)}", io)
+}
+
+// For the group, or in a block for this test.
+pub fn (t: Test).set_timeout(ms: u32, io: std::Io) !Failure {
+    var is_on: bool = false
+    lock t.now {
+        is_on = t.now.is_on
+    }
+    if is_on {
+        try t.act("setTimeout", "${ms}", io)
+        return
+    }
+    t.declare("\"timeout\":${ms}", io)
+}
+
+// ---- in a test ----------------------------------------------------------------------------------
+
+fn (t: Test).act(name: String, arguments: String, io: std::Io) !Failure {
+    if try t.line.ask(on("[\"test\"]", name, arguments), io) == json::Value.Null {}
+}
+
+// What follows belongs to this step, until the next one or the end of the test.
+pub fn (t: Test).step(title: String, io: std::Io) !Failure {
+    try t.act("step", written(title), io)
+}
+
+// Another one for each test and project, the same in each run: for names of what a test makes.
+pub fn (t: Test).id(io: std::Io) String!Failure {
+    return as_text(try t.line.ask(on("[\"test\"]", "testId", ""), io))
+}
+
+// A file of this test's own, in the folder of the results.
+pub fn (t: Test).output_path(name: String, io: std::Io) String!Failure {
+    return as_text(try t.line.ask(on("[\"test\"]", "outputPath", written(name)), io))
+}
+
+// Ends the test, which counts as skipped. `try` it.
+pub fn (t: Test).skip(why: String, io: std::Io) !Failure {
+    try t.act("skip", "true,${written(why)}", io)
+}
+
+// A locator, a page or a value: `t.expect(rows).to_have_count(3, io)`,
+// `t.expect(total).to_be(3, io)`.
+pub fn (t: Test).expect<T: serde::Serialize>(received: T) Expect<T> {
+    return Expect<T>.new(t.line, written(received))
+}
+
+// For a value that takes time.
+pub fn (t: Test).poll() Poll {
+    return Poll{ line: t.line.clone(), number: t.next_loop(), .. }
+}
+
+// For steps that have to be done again until they hold.
+pub fn (t: Test).tries() Tries {
+    return Tries{ line: t.line.clone(), number: t.next_loop(), .. }
+}
+
+fn (t: Test).next_loop() u32 {
+    var number: u32 = 0
+    lock mut t.now {
+        t.now.loops += 1
+        number = t.now.loops
+    }
+    return number
+}
+
+// ---- before and after ---------------------------------------------------------------------------
+
+// What the tests of a file share, made once for all of them: `beforeAll` and `afterAll`. The spec's
+// function takes it after `t`:
+//
+//     pub fn orders(t: blinkrun::Test, shop: mut Shop, io: std::Io) !blinkrun::Failure
+//
+// It starts from the defaults of its fields. A copy goes to the worker after `begin`, after each
+// test and at each `save`: if the program ends in the middle of a test, `end` runs in a new one,
+// with the copy. That is why it implements `serde::Serialize` and `serde::Deserialize` too.
+pub interface Given {
+    fn (g: mut Self)->begin(t: Test, io: std::Io) !Failure
+    // Runs too when `begin` has failed on its way.
+    fn (g: mut Self)->end(t: Test, io: std::Io) !Failure
+}
+
+// Right after something was made that `end` has to clear away.
+pub fn (t: Test).save(given: serde::Serialize, io: std::Io) {
+    t.line.tell("\"saved\":${written(given)}", io)
+}

@@ -1,0 +1,176 @@
+import std
+import std::serde
+import std::stderr
+import std::testing
+
+// The program as a worker sees it: orders and answers go in, lines come out. Every line has a
+// number, from 1, so the answers can stand there before.
+
+struct Counter implements Given, serde::Serialize, serde::Deserialize {
+    count: u32 = 0 #key("count"),
+}
+
+fn (c: mut Counter)->begin(_: Test, _: std::Io) !Failure {
+    c.count = 1
+}
+
+fn (c: mut Counter)->end(_: Test, io: std::Io) !Failure {
+    stderr::print("cleared ${c.count}\n", io)
+}
+
+struct TwoSpecs implements Specs {
+    given: Counter,
+}
+
+fn (s: mut TwoSpecs)->play(file: String, t: Test, io: std::Io) !Failure {
+    if file == "a" {
+        try t.a_spec(mut s.given, io)
+        return
+    }
+    t.describe("rows", io)
+    if t.it("only one", io) {
+        try t.page.get_by_role("button").named("Save").exactly().first().click(io)
+    }
+}
+
+fn (t: Test).a_spec(given: mut Counter, io: std::Io) !Failure {
+    if t.it("counts", io) {
+        given.count += 1
+    }
+
+    if t.it("fails", io) {
+        try t.expect(given.count).to_be(5, io)
+        given.count = 100
+    }
+}
+
+fn (s: mut TwoSpecs)->begin(_: String, t: Test, io: std::Io) !Failure {
+    try s.given->begin(t, io)
+}
+
+fn (s: mut TwoSpecs)->end(_: String, t: Test, io: std::Io) !Failure {
+    try s.given->end(t, io)
+}
+
+fn (s: TwoSpecs).saved(_: String) String {
+    return write_given(s.given)
+}
+
+fn (s: mut TwoSpecs)->load(_: String, saved: String) !Failure {
+    s.given = try read_given<Counter>(saved)
+}
+
+// What the program says to these lines, and the message it ends with.
+fn said(sim: testing::World, lines: []String) String {
+    var text: String = ""
+    for line in lines {
+        text->append("${line}\n")
+    }
+    sim.set_stdin(text)
+    var specs = TwoSpecs{ given: Counter{ .. } }
+    let ended: !Failure = run(mut specs, ["a", "b"], sim.io())
+    let out: String = sim.stdout().replace_all(MARK, "")
+    if ended.error == null {
+        return out
+    }
+    return "${out}ended: ${ended.error}\n"
+}
+
+test "tells its tests, and after a file only those behind it" (sim: testing::World) {
+    let all: String = said(sim, ["{\"do\":\"list\"}", "{\"do\":\"quit\"}"])
+    testing::expect(
+        all
+        == "{\"file\":\"a\"}\n{\"test\":\"counts\"}\n{\"test\":\"fails\"}\n{\"file\":\"b\"}\n{\"describe\":\"rows\"}\n{\"test\":\"only one\"}\n{\"listed\":true}\n",
+    )
+}
+
+test "goes on behind the file that ended the last program" (sim: testing::World) {
+    let rest: String = said(sim, ["{\"do\":\"list\",\"file\":\"a\"}", "{\"do\":\"quit\"}"])
+    testing::expect(
+        rest
+        == "{\"file\":\"b\"}\n{\"describe\":\"rows\"}\n{\"test\":\"only one\"}\n{\"listed\":true}\n",
+    )
+}
+
+test "plays the test that is asked for" (sim: testing::World) {
+    let out: String = said(
+        sim,
+        [
+            "{\"do\":\"play\",\"file\":\"b\",\"group\":\"rows\",\"title\":\"only one\",\"number\":1}",
+            "{\"id\":1,\"value\":null}",
+            "{\"do\":\"quit\"}",
+        ],
+    )
+    testing::expect(
+        out.contains(
+            "\"on\":[[\"page\"],[\"getByRole\",\"button\"],[\"$name\",\"Save\"],[\"$exact\",true],[\"first\"]],\"call\":\"click\"",
+        ),
+    )
+    testing::expect(out.ends_with("{\"done\":true}\n"))
+}
+
+test "a failure is told, the file is ended, and the error leaves the program" (
+    sim: testing::World,
+) {
+    let out: String = said(
+        sim,
+        [
+            "{\"do\":\"begin\",\"file\":\"a\",\"number\":1}",
+            "{\"do\":\"play\",\"file\":\"a\",\"title\":\"counts\",\"number\":2}",
+            "{\"do\":\"play\",\"file\":\"a\",\"title\":\"fails\",\"number\":3}",
+            "{\"id\":5,\"failure\":{\"message\":\"2 isn't 5\",\"cause\":7}}",
+            "{\"do\":\"end\",\"file\":\"a\",\"number\":4}",
+            "{\"do\":\"quit\"}",
+        ],
+    )
+    testing::expect(out.contains("\"expect\":2,\"not\":false"))
+    // What stands behind the failed call didn't run.
+    testing::expect(!out.contains("100"))
+    testing::expect(
+        out.ends_with(
+            "{\"saved\":{\"count\":2}}\n{\"done\":false,\"message\":\"2 isn't 5\",\"cause\":7}\n{\"done\":true}\nended: 2 isn't 5\n",
+        ),
+    )
+    testing::expect(sim.stderr() == "cleared 2\n")
+}
+
+test "without a worker, what was begun is ended" (sim: testing::World) {
+    let out: String = said(sim, ["{\"do\":\"begin\",\"file\":\"a\",\"number\":1}"])
+    testing::expect(!out.contains("ended"))
+    testing::expect(sim.stderr() == "cleared 1\n")
+}
+
+test "without a worker, a test that waits for an answer fails and its file is ended" (
+    sim: testing::World,
+) {
+    let out: String = said(
+        sim,
+        [
+            "{\"do\":\"begin\",\"file\":\"a\",\"number\":1}",
+            "{\"do\":\"play\",\"file\":\"a\",\"title\":\"fails\",\"number\":2}",
+        ],
+    )
+    testing::expect(out.ends_with("ended: ${GONE}\n"))
+    testing::expect(sim.stderr() == "cleared 1\n")
+}
+
+test "a new program clears away with what the last one said" (sim: testing::World) {
+    let out: String = said(
+        sim,
+        [
+            "{\"do\":\"end\",\"file\":\"a\",\"saved\":\"{\\\"count\\\":9}\",\"number\":1}",
+            "{\"do\":\"quit\"}",
+        ],
+    )
+    testing::expect(out == "{\"done\":true}\n")
+    testing::expect(sim.stderr() == "cleared 9\n")
+}
+
+test "a test that isn't there any more fails" (sim: testing::World) {
+    let out: String = said(
+        sim,
+        ["{\"do\":\"play\",\"file\":\"a\",\"title\":\"gone\",\"number\":1}", "{\"do\":\"quit\"}"],
+    )
+    testing::expect(out.contains("\"done\":false"))
+    testing::expect(out.contains("There is no block called \\\"gone\\\""))
+}

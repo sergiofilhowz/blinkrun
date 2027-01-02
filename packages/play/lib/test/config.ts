@@ -18,7 +18,9 @@ export interface Config { config: any; configDir: string; overrides: Overrides; 
   /** Ours, in MB: what one worker may own; 0: no limit. */
   workerMemory: number;
   /** Ours: the number of workers comes from the configuration, not from the command line or from us. */
-  ownWorkers: boolean }
+  ownWorkers: boolean;
+  /** Ours: specs in Kova, once they are built. */
+  kova?: import('./kova_build.ts').KovaSpec[] }
 
 export const builtInReporters = ['list', 'line', 'dot', 'json', 'junit', 'null', 'github', 'html', 'blob'];
 const first = (...values: any[]) => values.find(value => value !== undefined);

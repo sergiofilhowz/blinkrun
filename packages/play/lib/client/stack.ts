@@ -5,7 +5,11 @@ export interface Frame { file: string; line: number; column: number; function?: 
 Error.stackTraceLimit = 50;
 
 export interface Site { stack: string; frames?: Frame[] }
+/** A call that a spec in another language makes through us has its own place. */
+let given: Site | undefined;
+export function calledFrom<T>(site: Site, run: () => T): T { given = site; try { return run(); } finally { given = undefined; } }
 export function callSite(below?: any): Site {
+  if (given) return given;
   const site: any = {};
   (Error as any).captureStackTrace(site, below);
   return site;

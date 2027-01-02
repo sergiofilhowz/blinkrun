@@ -43,6 +43,7 @@ fn journey(pages: String) String {
                     }
                 }
                 PageEvent.Console => j.told->push(it.text.clone())
+                PageEvent.Download => j.told->push("keeps '${it.suggested_name}'")
                 _ => {}
             }
         }
@@ -106,6 +107,22 @@ test "what isn't for the browser leaves the page where it is" {
     testing::expect(
         journey("/|<script>onload=()=>{location='data:text/html,x'}</script>")
         == ">/ at / ready Not allowed to navigate top frame to data URL: data:text/html,x load (2)",
+    )
+}
+
+test "`download` counts for what the page may read, another origin says itself what is to be kept" {
+    let click: String = "<script>onload=()=>document.links[0].click()</script>"
+    testing::expect(
+        journey("/|<a href=/b download=mine>x</a>${click}\n/b|b")
+        == ">/ at / ready keeps 'mine' load >/b (2)",
+    )
+    testing::expect(
+        journey("/|<a href=http://b.test/b download=mine>x</a>${click}\n/b|b")
+        == ">/ at / ready load >/b at /b ready load (3)",
+    )
+    testing::expect(
+        journey("/|<a href=data:text/html,x download=mine>x</a>${click}")
+        == ">/ at / ready keeps 'mine' load (2)",
     )
 }
 

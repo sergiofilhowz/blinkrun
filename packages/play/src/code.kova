@@ -233,6 +233,14 @@ fn (h: mut Host)->n_import_module(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Valu
     return promise
 }
 
+fn (_: mut Host)->n_library_file(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
+    let text: ?String = library::file(text_at(vm, args, 0))
+    if text == null {
+        return jsvm::NULL
+    }
+    return vm->string(text)
+}
+
 fn (h: mut Host)->n_require_module(vm: mut jsvm::Vm, args: jsvm::Args) jsvm::Value!jsvm::Thrown {
     let url: String = text_at(vm, args, 0)
     let m: u32 = try h->load_module(mut vm, url)

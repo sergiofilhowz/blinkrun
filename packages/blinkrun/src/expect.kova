@@ -1,0 +1,304 @@
+import std
+import std::json
+import std::serde
+
+// What is expected of a locator, a page or a value. The worker checks it with the matcher of the
+// same name that TypeScript has, so that both wait as long and say the same. A failed one is a
+// `Failure` with both values: it never ends the program.
+pub struct Expect<T: serde::Serialize> {
+    line: Line,
+    // Of what, as JSON.
+    received: String,
+    is_not: bool = false,
+    timeout_ms: ?u32 = null,
+    // Of a value that is asked for again and again: the number of its `Poll`, and its pauses.
+    poll: u32 = 0,
+    pause_ms: u32 = 0,
+    is_inner: bool = false,
+}
+
+fn Expect<T>.new(line: Line, received: String) Expect<T> {
+    return Expect<T>{ line: line.clone(), received: received.clone(), .. }
+}
+
+pub fn (e: Expect<T>).not() Expect<T> {
+    var out: Expect<T> = e.clone()
+    out.is_not = !e.is_not
+    return out
+}
+
+// Waits that long instead of the `expect.timeout` of the configuration.
+pub fn (e: Expect<T>).within_ms(timeout: u32) Expect<T> {
+    var out: Expect<T> = e.clone()
+    out.timeout_ms = timeout
+    return out
+}
+
+// Of a text, only what a person sees: `useInnerText`, for `to_have_text` and `to_contain_text`.
+pub fn (e: Expect<T>).by_inner_text() Expect<T> {
+    var out: Expect<T> = e.clone()
+    out.is_inner = true
+    return out
+}
+
+fn (e: Expect<T>).check(matcher: String, arguments: String, io: std::Io) !Failure {
+    let timeout: String
+    if e.timeout_ms == null {
+        timeout = "null"
+    } else {
+        timeout = "${e.timeout_ms}"
+    }
+    let how = "\"timeout\":${timeout},\"poll\":${e.poll},\"every\":${e.pause_ms},\"inner\":${e.is_inner}"
+    let asked = "\"expect\":${e.received},\"not\":${e.is_not},${how}"
+    if (
+        try e.line.ask("${asked},\"call\":\"${matcher}\",\"args\":[${arguments}]", io)
+        == json::Value.Null
+    ) {}
+}
+
+pub fn (e: Expect<T>).to_be_visible(io: std::Io) !Failure {
+    try e.check("toBeVisible", "", io)
+}
+
+pub fn (e: Expect<T>).to_be_hidden(io: std::Io) !Failure {
+    try e.check("toBeHidden", "", io)
+}
+
+pub fn (e: Expect<T>).to_be_enabled(io: std::Io) !Failure {
+    try e.check("toBeEnabled", "", io)
+}
+
+pub fn (e: Expect<T>).to_be_disabled(io: std::Io) !Failure {
+    try e.check("toBeDisabled", "", io)
+}
+
+pub fn (e: Expect<T>).to_be_checked(io: std::Io) !Failure {
+    try e.check("toBeChecked", "", io)
+}
+
+pub fn (e: Expect<T>).to_be_focused(io: std::Io) !Failure {
+    try e.check("toBeFocused", "", io)
+}
+
+pub fn (e: Expect<T>).to_be_attached(io: std::Io) !Failure {
+    try e.check("toBeAttached", "", io)
+}
+
+pub fn (e: Expect<T>).to_be_in_viewport(io: std::Io) !Failure {
+    try e.check("toBeInViewport", "", io)
+}
+
+// With at least this part of it, 1 for the whole.
+pub fn (e: Expect<T>).to_be_in_viewport_by(ratio: f64, io: std::Io) !Failure {
+    try e.check("toBeInViewport", "{\"ratio\":${ratio}}", io)
+}
+
+pub fn (e: Expect<T>).to_be_empty(io: std::Io) !Failure {
+    try e.check("toBeEmpty", "", io)
+}
+
+pub fn (e: Expect<T>).to_be_editable(io: std::Io) !Failure {
+    try e.check("toBeEditable", "", io)
+}
+
+pub fn (e: Expect<T>).to_be_truthy(io: std::Io) !Failure {
+    try e.check("toBeTruthy", "", io)
+}
+
+pub fn (e: Expect<T>).to_be_falsy(io: std::Io) !Failure {
+    try e.check("toBeFalsy", "", io)
+}
+
+pub fn (e: Expect<T>).to_be_null(io: std::Io) !Failure {
+    try e.check("toBeNull", "", io)
+}
+
+pub fn (e: Expect<T>).to_have_text(expected: serde::Serialize, io: std::Io) !Failure {
+    try e.check("toHaveText", written(expected), io)
+}
+
+pub fn (e: Expect<T>).to_contain_text(expected: serde::Serialize, io: std::Io) !Failure {
+    try e.check("toContainText", written(expected), io)
+}
+
+pub fn (e: Expect<T>).to_have_value(expected: serde::Serialize, io: std::Io) !Failure {
+    try e.check("toHaveValue", written(expected), io)
+}
+
+pub fn (e: Expect<T>).to_have_url(expected: serde::Serialize, io: std::Io) !Failure {
+    try e.check("toHaveURL", written(expected), io)
+}
+
+pub fn (e: Expect<T>).to_have_title(expected: serde::Serialize, io: std::Io) !Failure {
+    try e.check("toHaveTitle", written(expected), io)
+}
+
+pub fn (e: Expect<T>).to_have_accessible_name(expected: serde::Serialize, io: std::Io) !Failure {
+    try e.check("toHaveAccessibleName", written(expected), io)
+}
+
+pub fn (e: Expect<T>).to_have_accessible_description(
+    expected: serde::Serialize,
+    io: std::Io,
+) !Failure {
+    try e.check("toHaveAccessibleDescription", written(expected), io)
+}
+
+pub fn (e: Expect<T>).to_have_class(expected: serde::Serialize, io: std::Io) !Failure {
+    try e.check("toHaveClass", written(expected), io)
+}
+
+pub fn (e: Expect<T>).to_have_id(expected: serde::Serialize, io: std::Io) !Failure {
+    try e.check("toHaveId", written(expected), io)
+}
+
+pub fn (e: Expect<T>).to_be(expected: T, io: std::Io) !Failure {
+    try e.check("toBe", written(expected), io)
+}
+
+// Of another type too, so that a part of it can be a `blinkrun::any("number")`.
+pub fn (e: Expect<T>).to_equal(expected: serde::Serialize, io: std::Io) !Failure {
+    try e.check("toEqual", written(expected), io)
+}
+
+pub fn (e: Expect<T>).to_contain(expected: serde::Serialize, io: std::Io) !Failure {
+    try e.check("toContain", written(expected), io)
+}
+
+pub fn (e: Expect<T>).to_contain_equal(expected: serde::Serialize, io: std::Io) !Failure {
+    try e.check("toContainEqual", written(expected), io)
+}
+
+pub fn (e: Expect<T>).to_match(expected: serde::Serialize, io: std::Io) !Failure {
+    try e.check("toMatch", written(expected), io)
+}
+
+pub fn (e: Expect<T>).to_match_object(expected: serde::Serialize, io: std::Io) !Failure {
+    try e.check("toMatchObject", written(expected), io)
+}
+
+pub fn (e: Expect<T>).to_be_greater_than(expected: T, io: std::Io) !Failure {
+    try e.check("toBeGreaterThan", written(expected), io)
+}
+
+pub fn (e: Expect<T>).to_be_greater_than_or_equal(expected: T, io: std::Io) !Failure {
+    try e.check("toBeGreaterThanOrEqual", written(expected), io)
+}
+
+pub fn (e: Expect<T>).to_be_less_than(expected: T, io: std::Io) !Failure {
+    try e.check("toBeLessThan", written(expected), io)
+}
+
+pub fn (e: Expect<T>).to_be_less_than_or_equal(expected: T, io: std::Io) !Failure {
+    try e.check("toBeLessThanOrEqual", written(expected), io)
+}
+
+// To so many digits after the point: with 0, less than half of one off.
+pub fn (e: Expect<T>).to_be_close_to(expected: T, digits: u32, io: std::Io) !Failure {
+    try e.check("toBeCloseTo", "${written(expected)},${digits}", io)
+}
+
+pub fn (e: Expect<T>).to_have_count(count: usize, io: std::Io) !Failure {
+    try e.check("toHaveCount", "${count}", io)
+}
+
+// The texts of all elements, in their order.
+pub fn (e: Expect<T>).to_have_texts(texts: []String, io: std::Io) !Failure {
+    try e.check("toHaveText", written(texts.clone()), io)
+}
+
+pub fn (e: Expect<T>).to_have_length(length: usize, io: std::Io) !Failure {
+    try e.check("toHaveLength", "${length}", io)
+}
+
+pub fn (e: Expect<T>).to_have_attribute(
+    name: String,
+    expected: serde::Serialize,
+    io: std::Io,
+) !Failure {
+    try e.check("toHaveAttribute", "${written(name)},${written(expected)}", io)
+}
+
+// Whatever it says.
+pub fn (e: Expect<T>).to_have_attribute_named(name: String, io: std::Io) !Failure {
+    try e.check("toHaveAttribute", written(name), io)
+}
+
+pub fn (e: Expect<T>).to_have_js_property(
+    name: String,
+    expected: serde::Serialize,
+    io: std::Io,
+) !Failure {
+    try e.check("toHaveJSProperty", "${written(name)},${written(expected)}", io)
+}
+
+pub fn (e: Expect<T>).to_have_css(name: String, expected: serde::Serialize, io: std::Io) !Failure {
+    try e.check("toHaveCSS", "${written(name)},${written(expected)}", io)
+}
+
+// ---- values that take time ----------------------------------------------------------------------
+
+// `expect.poll` as a loop, with its pauses and its time:
+//
+//     let rows: blinkrun::Poll = t.poll()
+//     for try rows.again(io) {
+//         try rows.expect(try store.count(io)).to_be(3, io)
+//     }
+//
+// The expectation ends the loop once it holds. Until its time is over it doesn't fail.
+pub struct Poll {
+    line: Line,
+    number: u32,
+    pause_ms: u32 = 0,
+}
+
+// With this pause between two rounds, `intervals` in TypeScript.
+pub fn (p: Poll).every_ms(pause: u32) Poll {
+    return Poll{ line: p.line.clone(), number: p.number, pause_ms: pause }
+}
+
+pub fn (p: Poll).again(io: std::Io) bool!Failure {
+    return try p.line.ask("\"again\":${p.number}", io) == json::Value.Bool{ value: true }
+}
+
+pub fn (p: Poll).expect<T: serde::Serialize>(value: T) Expect<T> {
+    var out: Expect<T> = Expect<T>.new(p.line, written(value))
+    out.poll = p.number
+    out.pause_ms = p.pause_ms
+    return out
+}
+
+// `expect(…).toPass()`: steps that are done again until all of them hold. They stand in a function,
+// whose failure ends the round and not the test:
+//
+//     let tries: blinkrun::Tries = t.tries()
+//     for try tries.again(io) {
+//         try tries.ended(total_is_ready(page, io).error, io)
+//     }
+//
+// Without `within_ms` they go on until the time of the test is over.
+pub struct Tries {
+    line: Line,
+    number: u32,
+    timeout_ms: u32 = 0,
+}
+
+pub fn (t: Tries).within_ms(timeout: u32) Tries {
+    return Tries{ line: t.line.clone(), number: t.number, timeout_ms: timeout }
+}
+
+// Whether there is a round to do. Fails when the time is over, with the failure of the last one.
+pub fn (t: Tries).again(io: std::Io) bool!Failure {
+    let asked = "\"tries\":${t.number},\"timeout\":${t.timeout_ms}"
+    return try t.line.ask(asked, io) == json::Value.Bool{ value: true }
+}
+
+pub fn (t: Tries).ended(failure: ?Failure, io: std::Io) !Failure {
+    let how: String
+    if failure == null {
+        how = "null"
+    } else {
+        how = "{\"message\":${written(failure.message)},\"cause\":${failure.cause}}"
+    }
+    if try t.line.ask("\"tried\":${t.number},\"failure\":${how}", io) == json::Value.Null {}
+}

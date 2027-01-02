@@ -96,6 +96,10 @@ export class TestCase {
   _projectId = '';
   _tags: string[] = [];
   _pool?: any;
+  /** It says why its file has no tests: no filter takes it away. */
+  _always = false;
+  /** Once the test and its hooks are over, before it is reported. */
+  _after?: (info: any) => Promise<void>;
   constructor(title: string, fn: any, testType: any, location: Location) { this.title = title; this.fn = fn; this._testType = testType; this.location = location; }
   titlePath(): string[] { return [...this.parent?.titlePath() ?? [], this.title]; }
   outcome(): 'skipped' | 'expected' | 'unexpected' | 'flaky' {
@@ -127,6 +131,8 @@ export class TestCase {
     copy._projectId = this._projectId;
     copy._tags = this._tags;
     copy._pool = this._pool;
+    copy._always = this._always;
+    copy._after = this._after;
     return copy;
   }
   _appendResult(): any {

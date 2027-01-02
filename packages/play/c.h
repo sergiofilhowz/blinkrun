@@ -21,6 +21,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/ioctl.h>
 #include <sys/prctl.h>
 #include <sys/random.h>
@@ -145,6 +146,14 @@ static inline int64_t kv_chmod(const char *path, uint32_t mode) { return kv_resu
 static inline int64_t kv_access(const char *path, int mode) { return kv_result(access(path, mode)); }
 static inline int64_t kv_truncate(int fd, int64_t length) { return kv_result(ftruncate(fd, (off_t)length)); }
 static inline int64_t kv_fsync(int fd) { return kv_result(fsync(fd)); }
+// Children don't get the descriptor, so the lock ends with it here.
+static inline int64_t kv_lock(const char *path) {
+  int64_t fd = kv_open(path, O_RDWR | O_CREAT, 0666);
+  if (fd < 0 || flock((int)fd, LOCK_EX | LOCK_NB) == 0) return fd;
+  int64_t failed = -(int64_t)errno;
+  close((int)fd);
+  return failed;
+}
 static inline int64_t kv_readlink(const char *path, uint8_t *to, size_t room) { return kv_result(readlink(path, (char *)to, room)); }
 // `to` holds PATH_MAX bytes.
 static inline int64_t kv_realpath(const char *path, uint8_t *to) {

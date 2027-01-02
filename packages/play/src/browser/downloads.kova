@@ -78,6 +78,7 @@ fn (b: mut Browser)->tell_of_download(id: u32) {
         if context == null {
             return
         }
+        it.fetch = context.last_hop(it.fetch)
         let r: ?Exchange = context.records.get(it.fetch)
         if r == null || r.reply == null {
             return
@@ -114,6 +115,20 @@ fn (b: mut Browser)->tell_of_download(id: u32) {
     data->text("suggestedFilename", name)
     b->trace_download(page, address, name)
     b.ways->say("download", u64(page), data->data())
+}
+
+// Where a request was led to in the end: that is the one with the file.
+fn (c: Context).last_hop(record: u32) u32 {
+    let it: ?Exchange = c.records.get(record)
+    if it == null || it.reply == null || it.reply.status < 300 || it.reply.status > 399 {
+        return record
+    }
+    for entry in c.records.entries() {
+        if entry.value.redirected_from == record {
+            return c.last_hop(entry.key)
+        }
+    }
+    return record
 }
 
 // `N.download`
@@ -160,6 +175,7 @@ fn (b: mut Browser)->look_after_downloads() {
                 it.is_over = true
                 it.failure = "canceled"
             } else {
+                it.fetch = context.last_hop(it.fetch)
                 let body: ?Exchange = context.records.get(it.fetch)
                 if body == null {
                     it.is_over = true

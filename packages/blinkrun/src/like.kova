@@ -1,0 +1,77 @@
+import std::json
+import std::serde
+
+// What is expected where only a part of it is known: `expect.objectContaining(…)` and the like.
+// They stand in `to_equal`, `to_match_object` and `to_contain_equal`, alone or in each other:
+//
+//     try t.expect(order).to_equal(
+//         blinkrun::object().with("id", blinkrun::any("number")).with("customer", "Ada"),
+//         io,
+//     )
+pub struct Like implements serde::Serialize {
+    // As JSON.
+    text: String,
+}
+
+pub fn (l: Like).serialize(s: mut serde::Serializer) !serde::SerializeError {
+    let value: json::Value!serde::DocumentError = json::deserialize<json::Value>(l.text.clone())
+    if value.error != null {
+        return serde::SerializeError.UnsupportedValue
+    }
+    try value.serialize(mut s)
+}
+
+fn Like.of(matcher: String, sample: String) Like {
+    return Like{ text: "{\"$like\":\"${matcher}\",\"of\":[${sample}]}" }
+}
+
+// `"string"`, `"number"`, `"boolean"`, `"object"` or `"array"`.
+pub fn any(kind: String) Like {
+    return Like.of("any", written(kind))
+}
+
+// All but null.
+pub fn anything() Like {
+    return Like.of("anything", "")
+}
+
+pub fn string_containing(part: String) Like {
+    return Like.of("stringContaining", written(part))
+}
+
+pub fn string_matching(pattern: serde::Serialize) Like {
+    return Like.of("stringMatching", written(pattern))
+}
+
+// All of these are in it, wherever, and others may be.
+pub fn array_containing(items: serde::Serialize) Like {
+    return Like.of("arrayContaining", written(items))
+}
+
+// It has these fields, and may have others: an `object()`, or a struct of yours.
+pub fn object_containing(fields: serde::Serialize) Like {
+    return Like.of("objectContaining", written(fields))
+}
+
+// An object without a type of its own, a field after the other.
+pub fn object() Object {
+    return Object{ fields: "" }
+}
+
+pub struct Object implements serde::Serialize {
+    fields: String,
+}
+
+pub fn (o: Object).with(name: String, value: serde::Serialize) Object {
+    let comma: String
+    if o.fields == "" {
+        comma = ""
+    } else {
+        comma = ","
+    }
+    return Object{ fields: "${o.fields}${comma}${written(name)}:${written(value)}" }
+}
+
+pub fn (o: Object).serialize(s: mut serde::Serializer) !serde::SerializeError {
+    try Like{ text: "{${o.fields}}" }.serialize(mut s)
+}

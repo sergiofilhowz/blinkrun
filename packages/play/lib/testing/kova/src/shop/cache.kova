@@ -1,0 +1,23 @@
+import blinkrun
+import std
+import std::json
+
+// How many answers came from the browser's cache.
+pub fn cached(
+    served: blinkrun::CdpEvents,
+    received: blinkrun::CdpEvents,
+    io: std::Io,
+) usize!blinkrun::Failure {
+    var count: usize = (try served.seen(io)).len()
+    for event in try received.seen(io) {
+        let response: ?json::Value = event.get("response")
+        if response == null {
+            continue
+        }
+        let from_disk: ?json::Value = response.get("fromDiskCache")
+        if from_disk != null && (from_disk.boolean() ?? false) {
+            count += 1
+        }
+    }
+    return count
+}

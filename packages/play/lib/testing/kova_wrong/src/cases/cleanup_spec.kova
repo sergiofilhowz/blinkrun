@@ -1,0 +1,56 @@
+import blinkrun
+import std
+import std::time
+
+pub fn cleanup(t: blinkrun::Test, given: mut Room, io: std::Io) !blinkrun::Failure {
+    if t.it("adds a row", io) {
+        given->add("second", t, io)
+        try t.page.set_content("<p>here</p>", io)
+    }
+
+    if t.it("finds what the test before it left", io) {
+        try t.expect(given.rows.len()).to_be(2, io)
+    }
+
+    if t.it("a try that fails", io) {
+        given->add("third", t, io)
+        try t.page.set_content("<p>here</p>", io)
+        try t.step("looks at the text", io)
+        try sees(t.page, "there", io)
+    }
+
+    if t.it("a plain value that isn't it", io) {
+        given->add("other", t, io)
+        try t.expect(given.rows.len()).to_be(7, io)
+    }
+
+    if t.it("a panic", io) {
+        given->add("one more", t, io)
+        let nothing: usize = given.rows.len() - given.rows.len()
+        try t.expect(10 / nothing).to_be(1, io)
+    }
+
+    if t.it("a wait that is longer than the test may take", io) {
+        given->add("late", t, io)
+        try t.page.wait_for_timeout(60000, io)
+    }
+
+    if t.it("a sleep of its own", io) {
+        given->add("asleep", t, io)
+        if time::sleep(60s, io).error != null {}
+        try t.expect(u32(1)).to_be(1, io)
+    }
+
+    if t.it("a loop without an end", io) {
+        given->add("round", t, io)
+        var i: u64 = 0
+        for given.rows.len() > 0 {
+            i = (i + 1) % 1000
+        }
+        try t.expect(i).to_be(1, io)
+    }
+
+    if t.it("the last one passes", io) {
+        try t.expect(given.rows.len()).to_be(1, io)
+    }
+}

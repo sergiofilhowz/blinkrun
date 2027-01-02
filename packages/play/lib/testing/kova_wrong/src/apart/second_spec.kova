@@ -1,0 +1,16 @@
+import blinkrun
+import std
+
+pub fn second(t: blinkrun::Test, io: std::Io) !blinkrun::Failure {
+    for part in ["one", "two", "three"] {
+        if t.it("the second run, ${part}", io) {
+            try t.page.set_content("<p>${part}</p>", io)
+            try t.page.wait_for_timeout(300, io)
+            try sees(t.page, part, io)
+        }
+    }
+}
+
+pub fn sees(page: blinkrun::Page, text: String, io: std::Io) !blinkrun::Failure {
+    try page.locator("p").expect().to_have_text(text, io)
+}

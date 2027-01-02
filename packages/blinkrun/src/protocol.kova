@@ -1,0 +1,91 @@
+import std
+import std::json
+import std::serde
+
+// ---- the browser's own protocol -----------------------------------------------------------------
+//
+// For what a page has no call for: the network behind the cache, the layers of the compositor.
+//
+//     let session: blinkrun::CdpSession = try page.context().new_cdp_session(page, io)
+//     let cached: blinkrun::CdpEvents = try session.watch("Network.requestServedFromCache", io)
+//     if try session.send("Network.enable", blinkrun::object(), io) == json::Value.Null {}
+
+pub struct CdpSession {
+    at: String,
+    line: Line,
+}
+
+// It ends with its page, if not before.
+pub fn (c: Context).new_cdp_session(page: Page, io: std::Io) CdpSession!Failure {
+    let made: json::Value = try c.act("newCDPSession", written(page), io)
+    return CdpSession{ at: handle_of(made), line: c.line.clone() }
+}
+
+fn (s: CdpSession).act(name: String, arguments: String, io: std::Io) json::Value!Failure {
+    return try s.line.ask(on(s.at, name, arguments), io)
+}
+
+// One command, and what it gives.
+pub fn (s: CdpSession).send(
+    method: String,
+    params: serde::Serialize,
+    io: std::Io,
+) json::Value!Failure {
+    return try s.act("send", "${written(method)},${written(params)}", io)
+}
+
+pub fn (s: CdpSession).detach(io: std::Io) !Failure {
+    if try s.act("detach", "", io) == json::Value.Null {}
+}
+
+// The events of one name from now on. Ask for them before the command that begins them.
+pub struct CdpEvents {
+    at: String,
+    line: Line,
+}
+
+pub fn (s: CdpSession).watch(event: String, io: std::Io) CdpEvents!Failure {
+    return CdpEvents{
+        at: handle_of(try s.act("$events", written(event), io)),
+        line: s.line.clone(),
+    }
+}
+
+// What each of them said, in their order.
+pub fn (e: CdpEvents).seen(io: std::Io) List<json::Value>!Failure {
+    let seen: json::Value = try e.line.ask(on(e.at, "seen", ""), io)
+    var events = List<json::Value>.new()
+    for let event = seen.item(events.len()) {
+        events->push(event.clone())
+    }
+    return events
+}
+
+// The first of them that `next` hasn't given yet. It may have come already. Fails when none comes
+// in time.
+pub fn (e: CdpEvents).next(timeout_ms: u32, io: std::Io) json::Value!Failure {
+    return try e.line.ask(on(e.at, "next", "${timeout_ms}"), io)
+}
+
+// A command, as an answer to an event.
+pub struct Command implements serde::Serialize {
+    pub method: String #key("method"),
+    pub params: Object #key("params"),
+}
+
+// Asks a function of the spec's at each event of that name, and sends what it says on the session.
+// Null sends nothing. The function gets the event and `data`:
+//
+//     fn go_on(event: json::Value, _: String, _: std::Io) ?blinkrun::Command!blinkrun::Failure
+//
+//     try session.answer("Fetch.requestPaused", go_on, "", io)
+pub fn (s: CdpSession).answer(
+    event: String,
+    call: own fn(json::Value, String, std::Io) ?Command!Failure,
+    data: String,
+    io: std::Io,
+) !Failure {
+    let mine = Handler{ call: Call.Event{ call: call }, data: data.clone(), .. }
+    let what: String = on(s.at, "$answerEvent", written(event))
+    if try s.line.ask_with(what, own mine, io) == json::Value.Null {}
+}

@@ -1,6 +1,7 @@
 import std::math
 
-// The functions `std::crypto` hasn't: SHA-224, SHA-512/256, SHA-3 and RIPEMD-160.
+// The functions `std::crypto` hasn't: SHA-224, SHA-512/256, SHA-3 and RIPEMD-160. And SHA-1 and
+// SHA-2 for who hashes a few bytes many thousand times: see `Hasher.near`.
 struct Blocks {
     algorithm: Algorithm,
     // What waits for a whole block.
@@ -12,36 +13,23 @@ struct Blocks {
 }
 
 fn Blocks.new(algorithm: Algorithm) Blocks {
-    let small: [8]u32
-    if algorithm == Algorithm.Ripemd160 {
-        small = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0, 0, 0, 0]
-    } else {
-        small = [
-            0xc1059ed8,
-            0x367cd507,
-            0x3070dd17,
-            0xf70e5939,
-            0xffc00b31,
-            0x68581511,
-            0x64f98fa7,
-            0xbefa4fa4,
-        ]
+    var small: [8]u32 = [8]u32.filled(0)
+    var large: [8]u64 = [8]u64.filled(0)
+    match algorithm {
+        Algorithm.Sha1, Algorithm.Ripemd160 => small = SHA1_BEGIN
+        Algorithm.Sha224 => small = SHA224_BEGIN
+        Algorithm.Sha256 => small = SHA256_BEGIN
+        Algorithm.Sha384 => large = SHA384_BEGIN
+        Algorithm.Sha512 => large = SHA512_BEGIN
+        Algorithm.Sha512Of256 => large = SHA512_OF_256_BEGIN
+        _ => {}
     }
     return Blocks{
         algorithm: algorithm,
         rest: List<u8>.new(),
         total: 0,
         small: small,
-        large: [
-            0x22312194fc2bf72c,
-            0x9f555fa3c84c64c2,
-            0x2393b86b6f53b151,
-            0x963877195940eabd,
-            0x96283ee2a88effe3,
-            0xbe5e1e2553863992,
-            0x2b0199fc2c85b8aa,
-            0x0eb72ddc81c52ca2,
-        ],
+        large: large,
         sponge: [25]u64.filled(0),
     }
 }
@@ -70,8 +58,11 @@ fn (h: mut Blocks)->update(bytes: []u8) {
 fn (h: mut Blocks)->absorb(block: []u8) {
     match h.algorithm {
         Algorithm.Ripemd160 => h.small = ripemd_block(h.small, block)
-        Algorithm.Sha224 => h.small = sha256_block(h.small, block)
-        Algorithm.Sha512Of256 => h.large = sha512_block(h.large, block)
+        Algorithm.Sha1 => h.small = sha1_block(h.small, block)
+        Algorithm.Sha224, Algorithm.Sha256 => h.small = sha256_block(h.small, block)
+        Algorithm.Sha384, Algorithm.Sha512, Algorithm.Sha512Of256 => {
+            h.large = sha512_block(h.large, block)
+        }
         _ => {
             for i in 0..<(block.len() / 8) {
                 h.sponge[i] ^= u64.from_little_endian(block[(i * 8)..<(i * 8 + 8)])
@@ -83,61 +74,104 @@ fn (h: mut Blocks)->absorb(block: []u8) {
 
 fn (h: Blocks).digest() List<u8> {
     var last: Blocks = h.clone()
+    let ending: List<u8> = h.ending()
+    for block in ending.chunks(h.algorithm.block_length()) {
+        last->absorb(block)
+    }
+    var out: List<u8> = List<u8>.filled(h.algorithm.digest_length(), 0)
+    last.write(mut out)
+    return out
+}
+
+// What is left to absorb when nothing more comes: what waits and the padding, one block or two.
+fn (h: Blocks).ending() List<u8> {
     let size: usize = h.algorithm.block_length()
-    var out = List<u8>.new()
+    var out: List<u8> = h.rest.clone()
     match h.algorithm {
         Algorithm.Sha3Of256, Algorithm.Sha3Of384, Algorithm.Sha3Of512 => {
-            last.rest->push(0x06)
-            for last.rest.len() < size {
-                last.rest->push(0)
+            out->push(0x06)
+            for out.len() < size {
+                out->push(0)
             }
-            last.rest[size - 1] |= 0x80
-            let block: List<u8> = last.rest.clone()
-            last->absorb(block)
-            for word in last.sponge {
-                out->append(u64.to_little_endian(word))
-            }
-            out->keep_first(h.algorithm.digest_length())
+            out[size - 1] |= 0x80
             return out
         }
         _ => {}
     }
     let bits: u64 = h.total * 8
     let tail: usize = size / 8
-    last.rest->push(0x80)
-    for last.rest.len() % size != size - tail {
-        last.rest->push(0)
+    out->push(0x80)
+    for out.len() % size != size - tail {
+        out->push(0)
     }
     if tail == 16 {
-        last.rest->append(u64.to_big_endian(0))
+        out->append(u64.to_big_endian(0))
     }
     if h.algorithm == Algorithm.Ripemd160 {
-        last.rest->append(u64.to_little_endian(bits))
+        out->append(u64.to_little_endian(bits))
     } else {
-        last.rest->append(u64.to_big_endian(bits))
+        out->append(u64.to_big_endian(bits))
     }
-    let padded: List<u8> = last.rest.clone()
-    for block in padded.chunks(size) {
-        last->absorb(block)
-    }
+    return out
+}
+
+// The state as a digest, into the first bytes of `out`.
+fn (h: Blocks).write(out: mut []u8) {
+    let length: usize = h.algorithm.digest_length()
     match h.algorithm {
         Algorithm.Ripemd160 => {
-            for word in last.small[..<5] {
-                out->append(u32.to_little_endian(word))
+            for i in 0..<length {
+                out[i] = u8.wrap(h.small[i / 4] >> u32(i % 4 * 8))
             }
         }
-        Algorithm.Sha512Of256 => {
-            for word in last.large[..<4] {
-                out->append(u64.to_big_endian(word))
+        Algorithm.Sha1, Algorithm.Sha224, Algorithm.Sha256 => {
+            for i in 0..<length {
+                out[i] = u8.wrap(h.small[i / 4] >> u32(24 - i % 4 * 8))
+            }
+        }
+        Algorithm.Sha384, Algorithm.Sha512, Algorithm.Sha512Of256 => {
+            for i in 0..<length {
+                out[i] = u8.wrap(h.large[i / 8] >> u64(56 - i % 8 * 8))
             }
         }
         _ => {
-            for word in last.small[..<7] {
-                out->append(u32.to_big_endian(word))
+            for i in 0..<length {
+                out[i] = u8.wrap(h.sponge[i / 8] >> u64(i % 8 * 8))
             }
         }
     }
-    return out
+}
+
+fn sha1_block(state: [8]u32, block: []u8) [8]u32 {
+    var w: [80]u32 = [80]u32.filled(0)
+    for i in 0..<16 {
+        w[i] = u32.from_big_endian(block[(i * 4)..<(i * 4 + 4)])
+    }
+    for i in 16..<80 {
+        w[i] = math::rotate_left(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1)
+    }
+    var s: [5]u32 = [state[0], state[1], state[2], state[3], state[4]]
+    for i in 0..<80 {
+        let mixed: u32
+        match i / 20 {
+            0 => mixed = ((s[1] & s[2]) | ((~s[1]) & s[3])) +% 0x5a827999
+            1 => mixed = (s[1] ^ s[2] ^ s[3]) +% 0x6ed9eba1
+            2 => mixed = ((s[1] & s[2]) | (s[1] & s[3]) | (s[2] & s[3])) +% 0x8f1bbcdc
+            _ => mixed = (s[1] ^ s[2] ^ s[3]) +% 0xca62c1d6
+        }
+        let t: u32 = math::rotate_left(s[0], 5) +% mixed +% s[4] +% w[i]
+        s = [t, s[0], math::rotate_left(s[1], 30), s[2], s[3]]
+    }
+    return [
+        state[0] +% s[0],
+        state[1] +% s[1],
+        state[2] +% s[2],
+        state[3] +% s[3],
+        state[4] +% s[4],
+        0,
+        0,
+        0,
+    ]
 }
 
 fn sha256_block(state: [8]u32, block: []u8) [8]u32 {

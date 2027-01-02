@@ -64,6 +64,9 @@ What the guides (`kova doc`, `kova doc <topic>`) don't say, or what is easy to t
 - `--internal-symbols` needs Kova's own linker, so no `c.h` in the program. A program with C keeps its symbols anyway: `nm` and `objdump` show them.
 - C with a `c.h`: a function of ours that calls C needs `#c(never_blocks)` on the line above it; a C function that returns a pointer gives `?Ptr<T>`; a struct
   with a `Ptr` field is a handle, whose `Cleanup`, `Clone` and `AnyThread` are written by hand; `ptr::cast` is only accepted as the value of a `let` with a type.
+- What `std::crypto` marks `#c(blocks)` (`update` of every hash, `hmac`, `seal`, `open`) goes to another thread and back at each call, once the program has tasks, however few bytes
+  it has. For a large body that costs nothing, for 32 bytes many times the hashing: PBKDF2 with 4096 turns took 31 ms of processor and stopped the loop for 50 to 200 ms. Now it takes 2.5 ms
+  (`Hasher.near` in `packages/keys`). A small program may not show it: outside of a loop that waits for descriptors the call is a plain one.
 - Release programs use mimalloc, whose large blocks ask for huge pages: a list of 4 MB of which 100 KB are used can take 2 MB for each
   part that is touched. `madvise(MADV_NOHUGEPAGE)` on the block, and `MADV_DONTNEED` on what isn't needed any more, brought a realm from 4 MB to 0.5 MB.
 - `return` of a sum over `u32`s that can pass 4 billion panics in a check build and wraps in a build without checks: count bytes in `usize`.
@@ -111,3 +114,12 @@ What the guides (`kova doc`, `kova doc <topic>`) don't say, or what is easy to t
 - A child that asks to die with its parent (`PR_SET_PDEATHSIG`, `bwrap --die-with-parent`, `setpriv --pdeathsig`) dies with the *thread* that started
   it. `process::Child.open` starts it on a pool thread, and those end after 30 s without work, all but one: of three children at once two were
   killed after 30.0 s. Put a program between that lives as long as the child (`timeout`), as `packages/android/src/box.kova` does.
+- A program whose standard output nobody reads any more is ended by SIGPIPE at its next write, through `stdout::print` and `fs::FileWriter.stdout`
+  alike: nothing after that line runs. A program that has something to clear away opens `/proc/self/fd/1` and `/proc/self/fd/2` at its start: with an end of
+  its own the pipes never lose their last reader. It has to read there once nobody else does, or a full pipe stops it (`packages/blinkrun/src/program.kova`).
+- Leaving a `taskgroup` by `try` or `return` cancels its tasks. Where they must end in order, keep the result in a `let` from before the block and
+  return it behind the block.
+- A task that is cancelled drops what it holds. A token that goes round in a channel is lost if its holder is stopped before it gives it back:
+  let one task hand out tokens that nobody has to give back. The seeds of `testing::World` find this, a run of the program doesn't.
+- When a receiver ends, what still stands in its channel is not dropped: who waits for an answer to it waits for ever. Receive to the end.
+- An error that leaves `main` in a dev build prints `error trace:` with each `try` it passed. A panic prints its stack. Both name files as seen from the package that was built.

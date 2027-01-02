@@ -96,7 +96,7 @@ Compared with the original (needs `kova build`, docker for Chromium):
 | `tools/check_codecs.py` | reference encoders | 1072 streams right, 0 wrong, no crash on broken input |
 | `tools/check_bodies.sh` | Blinkrun without the shared files | all of some 15,250 values |
 | `tools/check_ends.sh` | Chromium | 84 of 84: ways in which a connection ends before, in or after an answer (plain, TLS 1.3 and 1.2, with `close_notify`, without, in the middle of a record, reset), and heads with a NUL byte |
-| `tools/check_kept.sh` | Chromium | the headers that the cache keeps and a 304 renews (345 lines), the sizes that a page reads of 28 answers, 12 writes to servers that hang up, and which answers of other origins a page is kept from (some 14,000: 53 types, 70 bodies and 4,000 at random, 8 statuses, `nosniff`) with what a test hears of them (110 lines): nothing differs |
+| `tools/check_kept.sh` | Chromium | the headers that the cache keeps and a 304 renews (345 lines), the sizes that a page reads of 28 answers, 12 writes to servers that hang up, and which answers of other origins a page is kept from (some 14,000: 53 types, 70 bodies and 4,000 at random, 8 statuses, `nosniff`) with what a test hears of them (110 lines), and what 30 clicks on links with `download` save and ask: nothing differs |
 | `tools/oracle/serve_check.sh dist` | Chromium as the client | a built app, ranges, the proxy, 5,000 messages on a WebSocket |
 
 `integrity` was compared with hashes made by Python, not with Chromium. `order` leaves out requests with headers of the script's
@@ -141,3 +141,5 @@ Speed on this computer, the client on one core and the server on another, with b
 - After `split()`, the TLS reader can't answer a `KeyUpdate`.
 - The proxy of `site` reads a whole upload before it passes it on.
 - A download named only of characters like `?` gets underscores where Chromium takes the address's name.
+- A link with `download` whose server leads to another origin saves what is there, under the link's name if the answer has none. Chromium goes there, as after any other link.
+- A test hears of the request of a link with `download`. Playwright with Chromium says nothing of it, only of the download.

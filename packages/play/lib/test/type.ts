@@ -36,7 +36,7 @@ function asPlaywright(at: Location | undefined): Location | undefined {
   if (name && known!.imported.has(name) && line[at.column - 2] !== '.') at.column += name.length;
   return at;
 }
-const typeOf = Symbol('testType');
+export const typeOf = Symbol('testType');
 
 function suiteFor(title: string): Suite {
   if (!loading) throw new Error([

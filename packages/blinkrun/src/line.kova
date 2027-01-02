@@ -1,0 +1,145 @@
+import std
+import std::json
+import std::serde
+import std::stdout
+
+// The way to the worker, which has the browser: a line of JSON for each call and each answer, over
+// stdin and stdout. A line of ours begins with MARK; whatever else a test prints is its output.
+
+const MARK: String = "\u{1e}"
+// Of calls that wait for an answer at once: one for each task of a test.
+const WAITING: usize = 64
+
+struct Pending {
+    id: u64,
+    back: std::Sender<Reply>,
+}
+
+struct Reply {
+    value: json::Value,
+    failure: ?Failure,
+}
+
+// Who has it writes one line, and nobody else does until it is dropped.
+struct Turn {
+    id: u64,
+    over: std::Sender<u8>,
+}
+
+// Every handle has one: a page, a locator.
+struct Line {
+    turns: std::Receiver<Turn>,
+    pending: std::Sender<Pending>,
+    handlers: std::Sender<Handler>,
+}
+
+const GONE: String = "The test was over before this call was done"
+
+// Hands out the turns, one after another. The time of a test can end while it has one: then it only
+// drops it.
+fn hand_out(turns: own std::Sender<Turn>, cpu: std::Cpu) {
+    var id: u64 = 0
+    var is_on: bool = true
+    for is_on {
+        id += 1
+        let over = std::Channel<u8>.new(1)
+        is_on = turns.send(Turn{ id: id, over: own over.sender }, cpu).error == null
+        if is_on && over.receiver.receive(cpu) != null {}
+    }
+}
+
+fn (_: own Turn).write(what: String, io: std::Io) bool {
+    return stdout::print("${MARK}{${what}}\n", io).error == null
+}
+
+// Sends `{"id":…,<what>}` and waits for what comes back.
+fn (l: Line).ask(what: String, io: std::Io) json::Value!Failure {
+    return try l.ask_with(what, null, io)
+}
+
+// The worker knows the handler by the number of this line.
+fn (l: Line).ask_with(what: String, handler: own ?Handler, io: std::Io) json::Value!Failure {
+    let turn: ?Turn = l.turns.receive(io)
+    if turn == null {
+        return Failure.new(GONE)
+    }
+    let id: u64 = turn.id
+    let back = std::Channel<Reply>.new(1)
+    if l.pending.send(Pending{ id: id, back: own back.sender }, io).error != null {
+        return Failure.new(GONE)
+    }
+    if handler != null {
+        var mine: Handler = own handler
+        mine.id = id
+        if l.handlers.send(own mine, io).error != null {
+            return Failure.new(GONE)
+        }
+    }
+    if !(own turn).write("\"id\":${id},${what}", io) {
+        return Failure.new(GONE)
+    }
+    let answer: ?Reply = back.receiver.receive(io)
+    if answer == null {
+        return Failure.new(GONE)
+    }
+    if answer.failure != null {
+        return answer.failure.clone()
+    }
+    return answer.value.clone()
+}
+
+// Nobody answers this one.
+fn (l: Line).tell(what: String, io: std::Io) {
+    let turn: ?Turn = l.turns.receive(io)
+    if turn != null && (own turn).write(what, io) {}
+}
+
+// ---- JSON ---------------------------------------------------------------------------------------
+
+// A value as JSON. What JSON can't say (a number that is no number) is null.
+pub fn written(value: serde::Serialize) String {
+    let text: String!serde::SerializeError = json::serialize(value)
+    if text.error != null {
+        return "null"
+    }
+    return text
+}
+
+// `["name",arguments]`: one call on the way to an element.
+fn called(at: String, name: String, arguments: String) String {
+    let comma: String
+    if at == "" {
+        comma = ""
+    } else {
+        comma = ","
+    }
+    if arguments == "" {
+        return "${at}${comma}[\"${name}\"]"
+    }
+    return "${at}${comma}[\"${name}\",${arguments}]"
+}
+
+// A call on something, as the worker reads it.
+fn on(at: String, name: String, arguments: String) String {
+    return "\"on\":[${at}],\"call\":\"${name}\",\"args\":[${arguments}]"
+}
+
+fn as_text(value: json::Value) String {
+    return as_optional(value) ?? ""
+}
+
+fn as_optional(value: json::Value) ?String {
+    let text: ?String = value.text()
+    if text == null {
+        return null
+    }
+    return text.clone()
+}
+
+fn as_count(value: json::Value) usize {
+    let text: ?String = value.number()
+    if text == null {
+        return 0
+    }
+    return usize.parse(text) ?? 0
+}

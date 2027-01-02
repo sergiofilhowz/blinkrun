@@ -1,0 +1,9 @@
+import blinkrun
+import std
+
+pub fn dies(t: blinkrun::Test, io: std::Io) !blinkrun::Failure {
+    let names = List<String>.new()
+    if t.it("the test of ${names[3]}", io) {
+        try t.page.reload(io)
+    }
+}

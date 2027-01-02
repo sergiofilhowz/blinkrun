@@ -1,0 +1,30 @@
+import std::testing
+
+// What the worker reads: it makes the values of `expect` from these.
+
+test "parts stand in each other" {
+    let person: Object = object().with("name", string_containing("Ad")).with("age", any("number"))
+    testing::expect(
+        written(array_containing(List<Like>.from([object_containing(person)])))
+        == "{\"$like\":\"arrayContaining\",\"of\":[[{\"$like\":\"objectContaining\",\"of\":[{\"name\":{\"$like\":\"stringContaining\",\"of\":[\"Ad\"]},\"age\":{\"$like\":\"any\",\"of\":[\"number\"]}}]}]]}",
+    )
+    testing::expect(written(object()) == "{}")
+    testing::expect(written(anything()) == "{\"$like\":\"anything\",\"of\":[]}")
+    testing::expect(
+        written(string_matching(regex("^a\"b")))
+        == "{\"$like\":\"stringMatching\",\"of\":[{\"$regex\":\"^a\\\"b\",\"flags\":\"\"}]}",
+    )
+}
+
+test "a file goes with its bytes" {
+    testing::expect(
+        written(file_of("a.txt", "text/plain", "hi"))
+        == "{\"name\":\"a.txt\",\"mimeType\":\"text/plain\",\"buffer\":{\"$bytes\":\"aGk=\"}}",
+    )
+}
+
+test "what becomes of a message" {
+    testing::expect(OnMessage.Hold.as_json() == "{\"hold\":true}")
+    testing::expect(OnMessage.Answer{ text: "7 \"o\"" }.as_json() == "{\"text\":\"7 \\\"o\\\"\"}")
+    testing::expect(OnMessage.Close{ code: 3001 }.as_json() == "{\"close\":3001}")
+}

@@ -1,0 +1,32 @@
+import blinkrun
+import std
+import std::serde
+import std::stdout
+
+// Something to clear away, which says what happens to it.
+pub struct Room implements blinkrun::Given, serde::Serialize, serde::Deserialize {
+    pub rows: List<String> = List<String>.new() #key("rows"),
+}
+
+pub fn (r: mut Room)->begin(_: blinkrun::Test, io: std::Io) !blinkrun::Failure {
+    r.rows->push("first")
+    say("begin\n", io)
+}
+
+pub fn (r: mut Room)->end(_: blinkrun::Test, io: std::Io) !blinkrun::Failure {
+    say("end: clears ${r.rows.len()} rows\n", io)
+}
+
+pub fn (r: mut Room)->add(row: String, t: blinkrun::Test, io: std::Io) {
+    r.rows->push(row.clone())
+    t.save(r, io)
+    say("adds ${row}\n", io)
+}
+
+pub fn sees(page: blinkrun::Page, text: String, io: std::Io) !blinkrun::Failure {
+    try page.locator("p").expect().to_have_text(text, io)
+}
+
+fn say(line: String, io: std::Io) {
+    if stdout::print(line, io).error != null {}
+}

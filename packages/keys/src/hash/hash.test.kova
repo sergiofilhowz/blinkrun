@@ -1,4 +1,5 @@
 import std
+import std::base64
 import std::fs
 import std::hex
 import std::testing
@@ -41,9 +42,23 @@ test "what OpenSSL answers" (io: std::Io) {
                     h->update(piece)
                 }
                 testing::expect(h.digest() == got)
+                // And by the hasher for small pieces.
+                var near: Hasher = Hasher.near(algorithm)
+                for piece in data.chunks(50) {
+                    near->update(piece)
+                }
+                testing::expect(near.digest() == got)
             }
             "hmac" => got = algorithm.hmac(try from_hex(words[2]), made(77, 3))
             "pbkdf2" => got = algorithm.pbkdf2("password", "salt", 3, 50)
+            "kdf" => {
+                got = algorithm.pbkdf2(
+                    try from_hex(words[2]),
+                    try from_hex(words[3]),
+                    u32.parse(words[4]) ?? 0,
+                    usize.parse(words[5]) ?? 0,
+                )
+            }
             "hkdf" => {
                 let made_key: ?List<u8> = algorithm.hkdf(made(33, 4), made(12, 5), made(9, 6), 90)
                 got = (own made_key) ?? List<u8>.new()
@@ -64,5 +79,23 @@ test "what OpenSSL answers" (io: std::Io) {
         testing::expect(line == "${line.trim_suffix(want)}${hex::encode(got)}")
         count += 1
     }
-    testing::expect(count > 200)
+    testing::expect(count > 450)
+}
+
+// The exchange of RFC 7677, as a client of PostgreSQL signs in: what it proves and what the server
+// proves to it.
+test "a login with SCRAM-SHA-256" {
+    let hash: Algorithm = Algorithm.Sha256
+    let salt: List<u8> = try base64::decode("W22ZaJ0SNY7soEsUEjb6gQ==")
+    let nonce: String = "rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0"
+    let said: String = "n=user,r=rOprNGfwEbeRWgbNEkqO,r=${nonce},s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096,c=biws,r=${nonce}"
+    let salted: List<u8> = hash.pbkdf2("pencil", salt, 4096, 32)
+    let key: List<u8> = hash.hmac(salted, "Client Key")
+    var proof: List<u8> = hash.hmac(hash.digest(key), said)
+    for i, b in mut proof {
+        b.* ^= key[i]
+    }
+    testing::expect(base64::encode(proof) == "dHzbZapWIk4jUhN+Ute9ytag9zjfMHgsqmmiz7AndVQ=")
+    let server: List<u8> = hash.hmac(hash.hmac(salted, "Server Key"), said)
+    testing::expect(base64::encode(server) == "6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4=")
 }

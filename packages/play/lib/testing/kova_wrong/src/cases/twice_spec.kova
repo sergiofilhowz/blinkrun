@@ -1,0 +1,12 @@
+import blinkrun
+import std
+
+pub fn twice(t: blinkrun::Test, io: std::Io) !blinkrun::Failure {
+    if t.it("one name", io) {
+        try t.page.reload(io)
+    }
+
+    if t.it("one name", io) {
+        try t.page.reload(io)
+    }
+}
