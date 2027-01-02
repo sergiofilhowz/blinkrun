@@ -108,7 +108,7 @@ extension View {
     public nonisolated func hueRotation(_ a: Angle) -> some View { kept("hueRotation", a) }
     public nonisolated func blendMode(_ m: BlendMode) -> some View { kept("blendMode", m) }
     public nonisolated func compositingGroup() -> some View { kept("compositingGroup") }
-    public nonisolated func drawingGroup(opaque: Bool = false, colorMode: ColorRenderingMode = .nonLinear) -> some View { kept("drawingGroup") }
+    public nonisolated func drawingGroup(opaque: Bool = false, colorMode: ColorRenderingMode = .nonLinear) -> some View { kept("drawingGroup", opaque) }
     public nonisolated func scaleEffect(_ k: CGFloat, anchor: UnitPoint = .center) -> some View { kept("scaleEffect", CGSize(width: k, height: k), anchor) }
     public nonisolated func scaleEffect(_ s: CGSize, anchor: UnitPoint = .center) -> some View { kept("scaleEffect", s, anchor) }
     public nonisolated func scaleEffect(x: CGFloat = 1, y: CGFloat = 1, anchor: UnitPoint = .center) -> some View { kept("scaleEffect", CGSize(width: x, height: y), anchor) }

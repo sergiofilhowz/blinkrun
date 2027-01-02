@@ -330,6 +330,7 @@ final class Coming {
     /// One that was on its way in goes out from where it is, and the other way round.
     init(back old: Coming, _ a: Animation?) { goes = !old.goes; let to = goes ? 0.0 : 1; parts = old.parts.map { var f = $0.flow; f.go(to: to, a); return ($0.how, f) } }
     var isMoving: Bool { parts.contains { $0.flow.isMoving } }
+    var glass: GlassWay? { for p in parts { if case .glass(let g) = p.how { return g } }; return nil }
     @MainActor func look(_ b: Box, _ pen: Pen, _ body: (Pen) -> Void) {
         var pen = pen, t = CGAffineTransform.identity
         let r = b.frame
@@ -346,6 +347,12 @@ final class Coming {
             case .slide: move(goes ? .trailing : .leading, left)
             case .push(let e): move(goes ? [.leading: .trailing, .trailing: .leading, .top: .bottom, .bottom: .top][e]! : e, left); pen.fade *= max(0, min(1, p))
             case .offset(let s): t = t.concatenating(CGAffineTransform(translationX: s.width * left, y: s.height * left))
+            case .glass(let g):
+                // Out of another it comes from a fifth of its size, and only what lies on it is pale. Out of nothing all of it is, and a little larger.
+                let k = g.isNear ? 0.2 + 0.8 * p : 1 + 0.2 * left
+                t = t.concatenating(CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: r.midX * (1 - k) + g.way.width * left, ty: r.midY * (1 - k) + g.way.height * left))
+                if !g.isNear { pen.fade *= max(0, min(1, p * p * p)) }
+                pen.onGlass = (g.isNear ? max(0, min(1, p)) : 1, max(0, 9 * left))
             default: break
             }
         }
@@ -403,7 +410,7 @@ extension Node {
         let a = host.motion(for: self)
         var wait = 0.0, some = false
         for b in boxes {
-            let t = b.transition, parts = t.parts(goes: true, a)
+            let t = b.transition, parts = b.ways(goes: true, a)
             let alone = t.goesAlone && !host.isStill(for: self)
             guard parts.contains(where: { $0.by != nil }) || t.isMade && (a != nil || alone) else { continue }
             some = true

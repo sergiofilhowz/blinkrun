@@ -175,7 +175,7 @@ extension CALayer {
         var ends = 0
         if let filters, !filters.isEmpty { unready("the filters of a layer") as Void }
         // The end of a spring is less than what can be seen, and needs no group of its own.
-        let opacity = isWrittenAbove || opacity > 0.998 ? 1 : opacity
+        let own = isWrittenAbove && shareAbove > 0 ? opacity / shareAbove : opacity, opacity = own > 0.998 ? 1 : own
         let blend = mixing
         if opacity < 1 || mask != nil || blend != .normal { list.layer(opacity: CGFloat(opacity), blend: blend); ends += 1 }
         if shadowOpacity > 0, let c = shadowColor, !masksToBounds {

@@ -115,7 +115,9 @@ extension NSAttributedString {
             let b = one.room(a, range.lowerBound, 1e7)
             one.image(for: b, attributes: a, location: Mark(range.lowerBound), textContainer: nil)?.write(into: list, in: CGRect(x: x + from + b.minX, y: y - b.maxY, width: b.width, height: b.height), tint: ink(a[.foregroundColor]) ?? { if case .color(let c) = color { c } else { .black } }())
         }
-        let main = (a[.heldInk] as? HeldInk)?.make(HeldInk.room) ?? ink(a[.foregroundColor]).map { .color($0) } ?? (a[.link] != nil ? .color(tint ?? UIColor.tintColor.cgColor) : color)
+        // What is below is seen by each part for itself.
+        func own(_ i: Ink) -> Ink { if case .below(let all, _) = i { return .below(all, CGRect(x: x + from, y: y - line.ascent, width: stop - from, height: line.ascent + line.descent)) }; return i }
+        let main = (a[.heldInk] as? HeldInk).map { own($0.make(HeldInk.room)) } ?? ink(a[.foregroundColor]).map { .color($0) } ?? (a[.link] != nil ? .color(tint ?? UIColor.tintColor.cgColor) : color)
         // Lines under words: as thick as the font says, to whole px, and below the letters.
         func rule(_ style: Int, _ c: Ink, _ middle: CGFloat, _ thick: CGFloat) {
             guard style & 0xF != 0 else { return }

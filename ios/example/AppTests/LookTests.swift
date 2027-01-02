@@ -89,7 +89,7 @@ import XCTest
         check(p, 40, y + 100, all, "a symbol")
         check(p, 40, y + 75, all, "a symbol's edge, which is a line of its own")
         check(p, 110, y + 100, all, "one that is turned in space")
-        check(p, 180, y + 100, [0, 0, 0], "what is vibrant has one ink")
+        check(p, 180, y + 100, [0, 2, 7], "what is vibrant is made of what lies below")
         XCTAssertTrue(stride(from: y - 40, to: y + 40, by: 1).contains { zip(p.at(350, $0), all).allSatisfy { abs(Int($0) - $1) <= 1 } }, "words")
     }
     /// Glasses of a container grow together where they are nearer than its spacing, and those of a union wherever they are.
@@ -126,7 +126,33 @@ import XCTest
         XCTAssertTrue(isGlass(201, 350) && isGlass(201, 325), "one piece")
         XCTAssertFalse(isGlass(201, 450), "without a container")
         XCTAssertTrue(isGlass(201, 550), "UIKit's")
-        XCTAssertFalse(isGlass(141, 522), "glass has round ends by itself")
+        XCTAssertTrue(isGlass(141, 522), "UIKit's glass has corners until somebody says how round they are")
+    }
+    /// Levels of ink on a material take their light from it: words one way, shapes another. What the app says stays.
+    func testLevelsOnAMaterialAreMadeOfIt() {
+        struct Half: UIViewRepresentable {
+            func makeUIView(context: Context) -> UIView { let v = UIView(); v.backgroundColor = .black; v.alpha = 0.5; return v }
+            func updateUIView(_ v: UIView, context: Context) {}
+        }
+        func at(_ x: CGFloat, _ y: CGFloat, _ v: some View) -> some View { v.frame(width: 40, height: 40).padding(10).background(.regularMaterial).position(x: x, y: y) }
+        show(ZStack {
+            Color(red: 0, green: 0.2, blue: 0.6)
+            at(50, 200, Color.clear)
+            at(130, 200, Image(systemName: "square.fill").resizable().foregroundStyle(.secondary))
+            at(210, 200, Rectangle().fill(.secondary))
+            at(290, 200, Rectangle().fill(Color(.secondaryLabel)))
+            at(50, 300, Rectangle().fill(.red))
+            Half().frame(width: 40, height: 40).position(x: 130, y: 300)
+            Half().frame(width: 40, height: 40).opacity(0.5).position(x: 210, y: 300)
+        }.ignoresSafeArea(), dark: false)
+        let p = screen(), all = p.at(50, 200).prefix(3).map { Double($0) }, light = 0.2126 * all[0] + 0.7152 * all[1] + 0.0722 * all[2]
+        func made(_ from: Double, _ by: Double, _ chroma: Double) -> [Int] { all.map { Int((from + by * light + chroma * ($0 - light)).rounded()) } }
+        check(p, 130, 200, made(20.6, 0.46, 2.1), "a symbol, as words are")
+        check(p, 210, 200, made(1.2, 0.844, 1.4), "a shape")
+        check(p, 290, 200, zip(all, [60.0, 60, 67]).map { Int(($0 * 0.4 + $1 * 0.6).rounded()) }, "a colour of the app's")
+        check(p, 50, 300, [255, 56, 60], "red")
+        check(p, 130, 300, [0, 25, 76], "a view that is pale by itself")
+        check(p, 210, 300, [0, 38, 115], "and in what is pale")
     }
     /// The styles that have a name, and the levels below them.
     func testStylesByName() throws {

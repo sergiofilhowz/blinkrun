@@ -213,6 +213,8 @@ private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange"
         return
     }
     switch name {
+    // What is on a material takes its light from it.
+    case "background": if let m = (v[0] as? AnyShapeStyle)?.own as? Material ?? v[0] as? Material { e.backgroundMaterial = m }
     case "font": e.font = v[0] as? Font
     case "lineLimit":
         if v.count == 2 { e.lineLimit = v[0] as? Int; e[told: "leastLines"] = (v[1] as? Bool) == true ? [v[0]] : nil }
@@ -264,7 +266,7 @@ final class Marked: Around {
     }
 }
 private let marks: Set<String> = [
-    "matchedTransitionSource", "navigationTransition", "tabRole", "labelled", "toggled", "badged", "glassed", "glassPool", "glassUnion", "opens", "kind", "one", "gauge", "stepper", "choice", "pick", "along", "segment", "menu", "sign", "worth", "well", "sought", "token", "named", "menuPart", "menuTitle", "menuInside",
+    "matchedTransitionSource", "navigationTransition", "tabRole", "labelled", "toggled", "badged", "glassed", "glassID", "glassPool", "glassUnion", "opens", "kind", "one", "gauge", "stepper", "choice", "pick", "along", "segment", "menu", "sign", "worth", "well", "sought", "token", "named", "menuPart", "menuTitle", "menuInside",
     "speaks", "opacity", "hidden", "border", "cornerRadius", "clipShape", "clipped", "mask", "shadow", "blur", "brightness", "contrast", "saturation", "grayscale", "colorInvert", "luminanceToAlpha", "colorMultiply", "hueRotation", "blendMode", "compositingGroup", "drawingGroup",
     "scaleEffect", "rotationEffect", "rotation3DEffect", "transformEffect", "projectionEffect", "visualEffect", "scrollTransition", "contentShape", "allowsHitTesting", "contextMenu", "onDrag", "onDrop", "tag", "id", "coordinateSpace", "containerShape",
     "gesture", "highPriorityGesture", "simultaneousGesture", "onTapGesture", "menuHeld", "onLongPressGesture", "onHover", "onContinuousHover", "hoverEffect", "onKeyPress", "keyboardShortcut", "focusable", "focused", "focusedValue", "focusedSceneValue", "defaultFocus", "focusSection", "focusScope",

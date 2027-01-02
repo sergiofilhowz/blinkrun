@@ -191,7 +191,7 @@ extension Transition {
     @ViewBuilder public func apply<V: View>(content: V, phase: TransitionPhase) -> some View { body(content: PlaceholderContentView<Self>(), phase: phase).holding(content) }
 }
 public struct AnyTransition: @unchecked Sendable {
-    indirect enum Own { case opacity, scale(CGFloat, UnitPoint), slide, identity, move(Edge), push(Edge), offset(CGSize), both(AnyTransition, AnyTransition), sides(AnyTransition, AnyTransition), timed(AnyTransition, Animation?), modifiers(Any, Any), custom(any Transition), blurReplace }
+    indirect enum Own { case opacity, scale(CGFloat, UnitPoint), slide, identity, move(Edge), push(Edge), offset(CGSize), both(AnyTransition, AnyTransition), sides(AnyTransition, AnyTransition), glass(GlassWay), timed(AnyTransition, Animation?), modifiers(Any, Any), custom(any Transition), blurReplace }
     let own: Own
     init(own o: Own) { own = o }
     public init<T: Transition>(_ t: T) { own = MainActor.assumeIsolated { (t as? any SystemTransition)?.any.own } ?? .custom(t) }

@@ -10,14 +10,25 @@
     func start() { placed = [] }
     func add(_ v: UIView, _ r: CGRect, _ g: Ground) {
         if v.transform == .identity { if v.frame != r { v.frame = r } } else { v.bounds.size = r.size; v.center = CGPoint(x: r.midX, y: r.midY) }
-        if v.alpha != g.alpha { v.alpha = g.alpha }
+        fade(v, g.alpha)
         // The boxes write it, where it comes among them.
         v.layer.isWrittenAbove = true
         placed.append(v)
     }
+    /// How opaque a view is by itself, and what was made of it here: both count, as if there were a view around it.
+    private var fades: [ObjectIdentifier: (own: CGFloat, made: CGFloat)] = [:]
+    private func fade(_ v: UIView, _ k: CGFloat) {
+        let id = ObjectIdentifier(v), was = fades[id]
+        if k == 1, was == nil { return }
+        let own = was.map { $0.made == v.alpha ? $0.own : v.alpha } ?? v.alpha
+        fades[id] = k == 1 ? nil : (own, own * k)
+        v.layer.shareAbove = Float(k)
+        if v.alpha != own * k { v.alpha = own * k }
+    }
     func settle() {
         let view = view, ours = Set(placed.map(ObjectIdentifier.init))
-        for v in hosted where v.superview === view && !ours.contains(ObjectIdentifier(v)) { v.layer.isWrittenAbove = false; v.removeFromSuperview() }
+        if !fades.isEmpty { for id in fades.keys where !ours.contains(id) { fades[id] = nil } }
+        for v in hosted where v.superview === view && !ours.contains(ObjectIdentifier(v)) { v.layer.isWrittenAbove = false; v.layer.shareAbove = 1; v.removeFromSuperview() }
         let now = view.subviews.filter { ours.contains(ObjectIdentifier($0)) }
         if now.count != placed.count || !zip(now, placed).allSatisfy({ $0 === $1 }) {
             // What was here and isn't any more was taken out by the app: it stays out until the app puts it back.

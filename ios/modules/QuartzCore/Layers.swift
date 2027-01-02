@@ -304,6 +304,8 @@ extension CALayerDelegate {
     open func render(in ctx: CGContext) { layoutIfNeeded(); let list = DisplayList(); Self.still { writeOwn(into: list, scale: max(1, abs(ctx.ctm.a))) }; ctx.add(.list(list)) }
     /// Its superlayer writes it among other things, in their order, and not after them. How opaque it is has then been seen to.
     public final var isWrittenAbove = false
+    /// How much of its opacity is that of what writes it, which sees to it there.
+    public final var shareAbove: Float = 1
     /// What the layer itself shows, between its background and those in it. A kind of layer with a look of its own says it here.
     open func paint(into list: DisplayList, scale: CGFloat) { upright(list) { paintUpright(into: list, scale: scale) } }
     private func paintUpright(into list: DisplayList, scale: CGFloat) {

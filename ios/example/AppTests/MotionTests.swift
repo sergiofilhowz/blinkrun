@@ -70,6 +70,54 @@ import XCTest
 
     // MARK: Views on their way
 
+    /// A glass with a name comes out of the nearest one, and into it goes one that was near. One that is far away is pale and a little larger.
+    private struct Drops: View {
+        @ObservedObject var say: Say
+        let gap: CGFloat
+        @Namespace var space
+        var body: some View {
+            ZStack {
+                Color(white: 0.25)
+                GlassEffectContainer(spacing: 30) { HStack(spacing: gap) {
+                    Color.clear.frame(width: 70, height: 70).glassEffect().glassEffectID("a", in: space)
+                    if !say.on { Color.clear.frame(width: 70, height: 70).glassEffect().glassEffectID("b", in: space) }
+                } }
+            }
+        }
+    }
+    func testGlassComesOutOfGlass() {
+        // Where the left and the right edge are, in pt from the middle of 300, by a row of px
+        func edges(_ w: UIWindow) -> (CGFloat, CGFloat) {
+            let p = Pixels(UIGraphicsImageRenderer(size: w.bounds.size, format: .init(for: UITraitCollection(displayScale: 1))).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) })
+            let all = (0..<300).filter { p.at(CGFloat($0), 50)[0] > 114 }
+            return (CGFloat(all.first ?? 0) - 150, CGFloat(all.last ?? 0) + 1 - 150)
+        }
+        for gap in [10, 50] as [CGFloat] {
+            let say = Say(), w = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 100)), c = UIHostingController(rootView: Drops(say: say, gap: gap))
+            c.safeAreaRegions = []
+            w.rootViewController = c
+            w.isHidden = false
+            Frame.stands = 1000
+            w.layoutIfNeeded()
+            let far = 35 + gap / 2
+            XCTAssertEqual(edges(w).0, -35, accuracy: 1)
+            withAnimation(.linear(duration: 1)) { say.on = false }
+            turn()
+            Frame.stands = 1000.75
+            // At three quarters it has four fifths of its size, and is as far on its way from the middle of the other.
+            XCTAssertEqual(edges(w).0, -35 - far * 0.75, accuracy: 1)
+            XCTAssertEqual(edges(w).1, far * 0.75 + 35 * 0.8, accuracy: 1)
+            Frame.stands = 1002
+            XCTAssertEqual(edges(w).1, far + 35, accuracy: 1)
+            withAnimation(.linear(duration: 1)) { say.on = true }
+            turn()
+            Frame.stands = 1002.25
+            XCTAssertEqual(edges(w).1, gap == 10 ? far * 0.75 + 35 * 0.8 : -far * 0.75 + 35, accuracy: 1, "far from the other it is too pale to count")
+            Frame.stands = 1004
+            XCTAssertEqual(edges(w).1, 35, accuracy: 1)
+            w.isHidden = true
+        }
+    }
     private final class Say: ObservableObject { @Published var x = 0.0; @Published var on = true }
     private struct Slides: View {
         @ObservedObject var say: Say

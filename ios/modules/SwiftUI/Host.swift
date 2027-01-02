@@ -186,8 +186,16 @@
         for n in new where !n.gone {
             let a = n.up.flatMap { motion(for: $0) }
             for b in n.boxes where b.canvas != nil && b.coming == nil {
-                let c = Coming(b.transition.parts(goes: false, a), goes: false)
+                let c = Coming(b.ways(goes: false, a), goes: false)
+                // One by the same name was there until now: it is that one, and nobody comes or goes.
+                if let g = c.glass, let i = leaving.firstIndex(where: { l in l.boxes.contains { $0.coming?.glass?.name == g.name } }) { leaving.remove(at: i).node.end(); continue }
                 if c.isMoving { b.coming = c; flowing = true }
+            }
+        }
+        for l in leaving {
+            for b in l.boxes {
+                // It goes to where the other one will be.
+                if let g = b.coming?.glass, let o = g.other?.boxes.first, o.canvas === b.canvas { g.way = CGSize(width: o.spot.midX - b.spot.midX, height: o.spot.midY - b.spot.midY) }
             }
         }
         if !arriving.isEmpty {
