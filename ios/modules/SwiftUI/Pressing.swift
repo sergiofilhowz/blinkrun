@@ -235,10 +235,11 @@ private struct Disclosing: View {
         Group {
             let arrow = Chevron(open: on.wrappedValue, black: true), open = { on.wrappedValue.toggle() }
             // A row that can be chosen is chosen by a finger on it, and only its arrow opens it.
-            if rows, chooses { Button(action: open) { HStack { label; Spacer(minLength: 0); arrow.contentShape(Rectangle()).onTapGesture(perform: open) }.contentShape(Rectangle()) }.buttonStyle(RowButtonStyle()) }
+            if rows, chooses { Button(action: open) { HStack { label; Spacer(minLength: 0); arrow.contentShape(Rectangle()).onTapGesture(perform: open) }.contentShape(Rectangle()) }.buttonStyle(RowButtonStyle()).springLoadingBehavior(.disabled) }
             else {
                 let what = HStack { label; Spacer(minLength: 0); arrow }.contentShape(Rectangle())
-                if rows { Button(action: open) { what }.buttonStyle(QuietButtonStyle()) } else { Button(action: open) { what.padding(.vertical, 4).kept("opens") } }
+                // Whatever the app says, nothing that is carried opens it.
+                Group { if rows { Button(action: open) { what }.buttonStyle(QuietButtonStyle()) } else { Button(action: open) { what.padding(.vertical, 4).kept("opens") } } }.springLoadingBehavior(.disabled)
             }
             if rows { Inside(open: on.wrappedValue) { AnyView(content().padding(.leading, 20)) } } else if on.wrappedValue { VStack { content() } }
         }

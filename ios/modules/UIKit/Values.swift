@@ -311,7 +311,8 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
 public typealias UIFont = CTFont
 public typealias UIFontDescriptor = CTFontDescriptor
 extension CTFont {
-    @_foreign("UIFontWeight") public nonisolated struct Weight: Hashable, Sendable, RawRepresentable {
+    @_foreign("UIFontWeight") public nonisolated struct Weight: Hashable, Comparable, Sendable, RawRepresentable {
+        public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
         public let rawValue: CGFloat
         public init(rawValue: CGFloat) { self.rawValue = rawValue }
         public init(_ rawValue: CGFloat) { self.rawValue = rawValue }

@@ -211,7 +211,7 @@ extension _Object {
 
 // MARK: Ours, for a store of an app's own that hands on what it is asked
 
-public final class DefaultStore: DataStore, HistoryProviding {
+public final class DefaultStore: DataStore, DataStoreBatching, HistoryProviding {
     public typealias Configuration = ModelConfiguration
     public typealias Snapshot = DefaultSnapshot
     public typealias HistoryType = DefaultHistoryTransaction
@@ -228,6 +228,7 @@ public final class DefaultStore: DataStore, HistoryProviding {
     public func fetch<T: PersistentModel>(_ r: DataStoreFetchRequest<T>) throws -> DataStoreFetchResult<T, DefaultSnapshot> { DataStoreFetchResult(descriptor: r.descriptor, fetchedSnapshots: try context(r.editingState).fetch(r.descriptor).map { DefaultSnapshot($0._$o) }) }
     public func fetchCount<T: PersistentModel>(_ r: DataStoreFetchRequest<T>) throws -> Int { try context(r.editingState).fetchCount(r.descriptor) }
     public func fetchIdentifiers<T: PersistentModel>(_ r: DataStoreFetchRequest<T>) throws -> [PersistentIdentifier] { try context(r.editingState).fetchIdentifiers(r.descriptor) }
+    public func delete<T: PersistentModel>(_ r: DataStoreBatchDeleteRequest<T>) throws { try context(r.editingState).delete(model: T.self, where: r.predicate, includeSubclasses: r.includeSubclasses) }
     public func erase() throws { try container.erase() }
     public func cachedSnapshots(for all: [PersistentIdentifier], editingState e: EditingState) throws -> [PersistentIdentifier: DefaultSnapshot] {
         let c = context(e)

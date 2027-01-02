@@ -442,7 +442,7 @@ extension UITextView: UITextSearching {
         undoManager?.endUndoGrouping()
     }
 }
-/// The session of a text view that searches itself.
-final class OwnFinds: NSObject, UIFindInteractionDelegate {
-    func findInteraction(_ i: UIFindInteraction, sessionFor v: UIView) -> UIFindSession? { (v as? any UITextSearching).map { UITextSearchingFindSession(searchableObject: $0) } }
+/// It searches itself.
+extension UITextView: UIFindInteractionDelegate {
+    open func findInteraction(_ i: UIFindInteraction, sessionFor v: UIView) -> UIFindSession? { UITextSearchingFindSession(searchableObject: self) }
 }

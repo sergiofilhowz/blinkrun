@@ -153,7 +153,6 @@ extension UIVideoEditorControllerDelegate {
     open class func contentViewInsets() -> UIEdgeInsets { .zero }
 }
 extension UIPopoverArrowDirection { public static let unknown = Self(rawValue: .max) }
-@MainActor @preconcurrency public protocol NSExtensionRequestHandling: NSObjectProtocol { func beginRequest(with context: NSExtensionContext) }
 
 @MainActor @preconcurrency public protocol UILookToDictateCapable: NSObjectProtocol { var isLookToDictateEnabled: Bool { get set } }
 extension UISearchBar: UILookToDictateCapable {}

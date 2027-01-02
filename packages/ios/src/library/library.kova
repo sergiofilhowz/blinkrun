@@ -88,6 +88,14 @@ pub fn add_to(all: mut sources::Sources, io: std::Io) !std::IoError {
     all->give_library(names, files_of)
 }
 
+// Its text stays where it is.
+#c(never_blocks)
+fn file_of(which: usize, path: own String) sources::File {
+    var length: usize = 0
+    c::ios_library_text(which, mut length)
+    return sources::File{ path: own path, held: place_of(which), count: u64(length), .. }
+}
+
 // The files of a module
 fn files_of(module: String) List<sources::File> {
     var files = List<sources::File>.new()
@@ -97,7 +105,7 @@ fn files_of(module: String) List<sources::File> {
             break
         }
         if path.starts_with("lib/${module}/") || path.starts_with("modules/${module}/") {
-            files->push(sources::File{ path: own path, text: text_of(i) ?? "", held: place_of(i) })
+            files->push(file_of(i, own path))
         }
     }
     return files

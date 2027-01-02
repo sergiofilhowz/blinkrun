@@ -37,12 +37,13 @@ import XCTest
     func testBothEndsAreToldOfTheWayAndWhoGoesAlong() {
         show(VStack(spacing: 0) {
             row(.red).draggable(Thing(id: "a")).onDragSessionUpdated { self.drag($0) }
-            row(.green).dropDestination(for: Thing.self) { all, s in self.say("gets \(all.map(\.id)) at \(Int(s.location.x)),\(Int(s.location.y))") }.onDropSessionUpdated { self.drop($0) }
+            row(.green).dropDestination(for: Thing.self) { all, s in self.say("gets \(all.map(\.id)) at \(Int(s.location.x)),\(Int(s.location.y)) as \(s.phase)") }.onDropSessionUpdated { self.drop($0) }
         })
         carry(CGPoint(x: 200, y: 70), CGPoint(x: 120, y: 130))
-        XCTAssertEqual(said(of: "drag"), ["drag initial [\"a\"][]", "drag active [\"a\"][]", "drag ending(copy) [\"a\"][]", "drag ended(copy) [\"a\"][]", "drag dataTransferCompleted [\"a\"][]"])
-        XCTAssertEqual(said(of: "drop"), ["drop entering 1 copy [\"a\"]", "drop active 1 copy [\"a\"]", "drop ended(copy) 1 copy [\"a\"]", "drop dataTransferCompleted 1 copy [\"a\"]"])
-        XCTAssertTrue(said.contains("gets [\"a\"] at 120,30"))
+        XCTAssertEqual(said(of: "drag"), ["drag active [][]", "drag initial [][]", "drag active [][]", "drag ended with operation copy [][]", "drag completed data transfer [][]"])
+        XCTAssertEqual(said(of: "drop"), ["drop entering 1 both []", "drop active 1 both []", "drop data transfer completed 1 both []", "drop ended with operation copy 1 both []"])
+        XCTAssertEqual(said.suffix(5).map { $0.prefix(13) }, ["gets [\"a\"] at", "drag ended wi", "drag complete", "drop data tra", "drop ended wi"])
+        XCTAssertTrue(said.contains("gets [\"a\"] at 120,30 as entering"))
     }
     func testWhoTakesItSaysHowItEnds() {
         var ends: DropOperation = .move, on = true
@@ -62,6 +63,36 @@ import XCTest
         XCTAssertEqual(once(), ["cancel"])
         XCTAssertNil(DropProposal(operation: .copy).operationOutsideApplication)
         XCTAssertEqual(DropProposal(withinApplication: .move, outsideApplication: .copy).operation, .move)
+    }
+    /// Who says what may become of it is asked before whoever hears of it, and hears also that it came to nothing.
+    func testWhoDoesNotTakeItHearsSo() {
+        var near: [Bool] = []
+        show(VStack(spacing: 0) {
+            row(.red).draggable(Thing(id: "a")).dragConfiguration(DragConfiguration(allowMove: false)).onDragSessionUpdated { self.drag($0) }
+            row(.green).dropDestination(for: Thing.self) { _, _ in self.say("gets"); return true } isTargeted: { near.append($0) }
+                .dropConfiguration { s in self.say("drop? \(s.phase)"); return DropConfiguration(operation: .forbidden) }.onDropSessionUpdated { self.drop($0) }
+            row(.blue)
+        })
+        carry(CGPoint(x: 200, y: 70), CGPoint(x: 120, y: 130))
+        XCTAssertEqual(said(of: "drop"), ["drop? entering", "drop entering 1 copy []"] + Array(repeating: ["drop? active", "drop active 1 copy []"], count: said(of: "drop").count / 2 - 2).flatMap { $0 } + ["drop? ended with operation cancel", "drop ended with operation cancel 1 copy []"])
+        XCTAssertEqual(said.last, "drag ended with operation cancel [][]")
+        XCTAssertEqual(near, [true, false])
+        said = []
+        carry(CGPoint(x: 200, y: 70), CGPoint(x: 120, y: 230))
+        XCTAssertEqual(said.filter { $0.hasPrefix("drop ") && !$0.contains("active") }, ["drop entering 1 copy []", "drop exiting 1 copy []"])
+    }
+    func testOfSeveralEachIsToldOfAsItHasTheFinger() {
+        var at: [String] = []
+        show(VStack(spacing: 0) {
+            HStack(spacing: 0) { ForEach(["a", "b", "c"], id: \.self) { n in Color.red.frame(width: 100, height: 100).draggable(containerItemID: n) } }
+                .dragContainer(for: Thing.self) { ids in ids.map { Thing(id: $0) } }
+                .dragContainerSelection(["c", "a"])
+                .onDragSessionUpdated { s in if s.phase == .initial { at.append("\(s.draggedItemIDs(for: String.self)) \(Int(s.location.x)),\(Int(s.location.y)) \(s.draggedItemIndex)") } }
+            row(.green).dropDestination(for: Thing.self) { all, _ in self.say("gets \(all.map(\.id))") }
+        })
+        carry(CGPoint(x: 101, y: 70), CGPoint(x: 101, y: 150))
+        XCTAssertEqual(at, ["[\"a\", \"c\"] 50,90 -1", "[\"a\", \"c\"] -150,90 -1"])
+        XCTAssertEqual(said, ["gets [\"c\", \"a\"]"])
     }
     func testOfAContainerThoseGoAlongThatAreChosen() {
         func once(_ chosen: [String], _ x: CGFloat) -> [String] {

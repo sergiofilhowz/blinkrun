@@ -10,7 +10,7 @@ private extension UIButton.ButtonType {
 }
 @MainActor @preconcurrency open class UIButton: UIControl, Springing {
     open var isSpringLoaded = false
-    public func spring(at p: CGPoint) -> Sprung? { isSpringLoaded && isEnabled ? Sprung(self) { [weak self] in self?.performPrimaryAction() } : nil }
+    public func spring(at p: CGPoint) -> Sprung? { isSpringLoaded && isEnabled ? Sprung(self, .shade(self, bounds)) { [weak self] in self?.performPrimaryAction() } : nil }
     @_foreign("UIButtonType") public nonisolated enum ButtonType: Int, Sendable { case custom, system, detailDisclosure, infoLight, infoDark, contactAdd, close = 7; public static let roundedRect = Self.system }
     private var titles: [State: String] = [:], words: [State: NSAttributedString] = [:], images: [State: UIImage] = [:], grounds: [State: UIImage] = [:], colors: [State: UIColor] = [:], shades: [State: UIColor] = [:], sizes: [State: UIImage.SymbolConfiguration] = [:]
     private let plainLabel = UILabel(), plainImage = UIImageView()

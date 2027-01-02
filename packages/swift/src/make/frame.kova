@@ -505,7 +505,7 @@ pub fn (m: mut Maker)->go_to_actor(actor: u32, name: u32) {
     let now: u32 = m.c->load(code::AS_64, m.c->number(i64(m.actor_at)), 0)
     m.c->when(m.c->compare(code::EQUAL, now, actor), there, away)
     m.c->put(away)
-    let to: u32 = m.w.global_named(m.w.core_module(), name)
+    let to: u32 = m.w->global_named(m.w.core_module(), name)
     let pack: u32 = m->empty_pack()
     m->call_plain(m->instance(Key.of(Ik.Body, to, pack)), [actor])
     m.c->jump(there)
@@ -552,9 +552,9 @@ pub fn (m: mut Maker)->hop(way: u8, from: u32) {
     if m.entering == 0 {
         let core: u32 = m.w.core_module()
         let pack: u32 = m->empty_pack()
-        let to: u32 = m.w.global_named(core, lang::W_X_ENTER_MAIN)
+        let to: u32 = m.w->global_named(core, lang::W_X_ENTER_MAIN)
         m.entering = m->instance(Key.of(Ik.Body, to, pack))
-        let away: u32 = m.w.global_named(core, lang::W_X_LEAVE_MAIN)
+        let away: u32 = m.w->global_named(core, lang::W_X_LEAVE_MAIN)
         m.leaving = m->instance(Key.of(Ik.Body, away, pack))
     }
     var i: code::Ins = code::Op.Hop.blank()

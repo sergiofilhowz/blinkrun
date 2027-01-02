@@ -6,11 +6,12 @@ import Foundation
 @_foreign public enum CTRubyAlignment: UInt8, Sendable { case auto, start, center, end, distributeLetter, distributeSpace, lineEdge, invalid = 255 }
 @_foreign public enum CTRubyOverhang: UInt8, Sendable { case auto, start, end, none, invalid = 255 }
 @_foreign public enum CTRubyPosition: UInt8, Sendable { case before, after, interCharacter, inline }
-public final class CTRubyAnnotation: _CFKind, @unchecked Sendable {
+public final class CTRubyAnnotation: _CTKind, @unchecked Sendable {
     public var _cfType: CFTypeID { 303 }
     let alignment: CTRubyAlignment, overhang: CTRubyOverhang, factor: CGFloat
     /// What stands over the words, under them, and so on
     let texts: [CTRubyPosition: String], looks: [NSAttributedString.Key: Any]
+    public var _values: AnyHashable? { [alignment, overhang, factor, texts, looks as NSDictionary] as [AnyHashable?] }
     init(_ a: CTRubyAlignment, _ o: CTRubyOverhang, _ f: CGFloat, _ t: [CTRubyPosition: String], _ l: [NSAttributedString.Key: Any] = [:]) { (alignment, overhang, factor, texts, looks) = (a, o, f, t, l) }
 }
 public func CTRubyAnnotationGetTypeID() -> CFTypeID { 303 }
