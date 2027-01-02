@@ -8,6 +8,9 @@
 | `shim/binder.c` | Loaded first (`LD_PRELOAD`). The Binder driver, ashmem, users and priorities, as Android's C++ expects them. |
 | `shim/clock.c` | The device's clock, and whose turn it is. |
 | `shim/crash.c` | Says where a crash was; there is no `debuggerd`. |
+| `shim/pages.c`, `shim/gles.c` | The render thread that a web view draws its page on, and the GPU's driver beneath it, which draws nothing: Chromium gives its pictures to the CPU when a picture is asked for. |
+| `shim/stack.c` | Chromium runs scripts on threads that want a deeper stack than bionic's. |
+| `shim/aaudio.c` | `libaaudio.so`: a loudspeaker and a microphone as time, for native code. |
 | `shim/natives.c`, `Natives.java` | Stand-ins for native methods that talk to SurfaceFlinger, the GPU and sensors. |
 | `host/src/kova` | The system's services in Java, in the app's own process. |
 | `tools/stubs.py` | Makes the class path that the host compiles against from the system's own DEX, hidden members included. |
@@ -23,7 +26,13 @@ In `host/src/kova`:
 | `Screen.java`, `Edges.java` | the display, windows, pictures; the bars and the keyboard |
 | `Automation.java` | what a test does from outside: `UiAutomation`, touches, keys, shell commands, screenshots, the accessibility tree |
 | `Messages.java`, `Notices.java` | broadcasts, the app's services, content observers; notifications |
-| `Net.java`, `Sound.java` | one Wi-Fi with an airplane mode; AudioRecord and AudioTrack as time without sound |
+| `Net.java`, `Sound.java` | one Wi-Fi with an airplane mode; AudioRecord and AudioTrack as time without sound, and who plays |
+| `Clips.java` | the clipboard, and what is dragged |
+| `Media.java` | MediaStore, its files and its index |
+| `Keys.java` | the keystore: keys that live as long as the device |
+| `Web.java` | the web view's package, and who may load it |
+| `Codecs.java` | that there are none |
+| `Render.java` | animators that Android runs on its render thread |
 
 All of it is one process. There is no `system_server`: `ServiceManager` hands the app a proxy, and a call to a "system service" is a Java call in the same VM.
 
@@ -31,10 +40,10 @@ All of it is one process. There is no `system_server`: `ServiceManager` hands th
 
 A test says the same every time only if nothing in it hangs on how fast or how busy the machine is. So:
 
-- **Waiting takes no time.** When every thread sleeps, the clock jumps to the next moment somebody asked for.
+- **Waiting takes no time.** When every thread sleeps, the clock jumps to the next moment somebody asked for, a timer that is a file (`timerfd`, which Chromium lives by) among them.
 - **Working takes little.** While anybody works the clock goes at an eighth of the machine's pace; after half a second without a jump at the machine's, less what other programs took.
 - **One processor.** The app's thread and the test's come before all others on it, so short works always happen in the same order. Whoever works for 200 ms without a rest gets another processor until it sleeps again.
-- **A frame outlasts its beat**, as it does on the emulator: what the app posts within a frame always comes after the next one.
+- **A frame outlasts its beat**, as it does on the emulator: what the app posts within a frame always comes after the next one. With a web view, which asks for frames without end, one that follows a frame in which nothing was drawn comes at its own beat, and the app is idle between the two.
 - **The test goes on first** after each thing it hands to the app's thread, up to where it waits again.
 - **The limit of a class** (`--timeout`) counts the seconds the device worked or stood still, not those other programs kept it from the processor.
 
@@ -78,7 +87,7 @@ put("power", new Fake(IPowerManager.class).on("isInteractive", a -> true).on("is
 
 ## A provider, a shell command
 
-- A system `ContentProvider`: `Device.settings()` is the model, and `getContentProvider` in `Device.java` is where an authority finds it. `media`, `contacts` and `calendar` aren't there yet.
+- A system `ContentProvider`: `Device.settings()` is the model, and `getContentProvider` in `Device.java` is where an authority finds it. `Media.java` is a whole one. `contacts` and `calendar` aren't there yet.
 - A command that a test gives to `UiAutomation.executeShellCommand`: the `switch` in `Automation.java`. What it doesn't know gets an empty output.
 
 ## Rules of the house

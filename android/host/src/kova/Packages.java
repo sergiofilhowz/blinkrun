@@ -147,7 +147,7 @@ final class Packages {
             .on("getNameForUid", a -> all.keySet().iterator().next())
             .on("getPackageUid", a -> all.containsKey(a[0]) ? UID : -1)
             .on("getTargetSdkVersion", a -> all.get(a[0]).applicationInfo.targetSdkVersion)
-            .on("hasSystemFeature", a -> Arrays.asList("android.hardware.touchscreen", "android.hardware.microphone", "android.software.input_methods", "android.software.activities_on_secondary_displays").contains(a[0]) || "android.software.webview".equals(a[0]) && Web.there())
+            .on("hasSystemFeature", a -> Arrays.asList("android.hardware.touchscreen", "android.hardware.microphone", "android.software.input_methods", "android.software.activities_on_secondary_displays").contains(a[0]) || "android.software.webview".equals(a[0]) && Web.asked())
             .on("isPackageAvailable", a -> all.containsKey(a[0]));
     }
 }

@@ -13,6 +13,12 @@ final class Web {
 
     static boolean there() { return new File(APK).exists() && new File(LIBRARY).exists(); }
 
+    private static boolean told;
+    /** Chromium is in this process. */
+    static volatile boolean loaded;
+    /** Whether the app finds one, when it asks. A system laid out before `setup` knew of it has none. */
+    static boolean asked() { if (!there() && !told) { told = true; System.out.println("kova: no web view in this system: `blinkrun android setup` again brings it"); } return there(); }
+
     /** Its package, which the app can ask about like any other. */
     static synchronized PackageParser.Package named(String name) {
         if (it == null && NAME.equals(name) && there()) try {
@@ -31,6 +37,7 @@ final class Web {
 
     /** One process: what Android 16 says to this question is written into its code. */
     private static void one() throws Exception {
+        loaded = true;
         Natives.as(WebViewDelegate.class.getDeclaredMethod("isMultiProcessEnabled"), View.class.getDeclaredMethod("onCheckIsTextEditor"));
     }
 }

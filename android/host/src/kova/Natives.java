@@ -13,7 +13,7 @@ import java.util.ArrayList;
 
 /** Stands in for the screen: surfaces that hold nothing, a renderer that is asked for no picture, and a vsync of our own. */
 final class Natives {
-    static final int ZERO = 0, ONE = 1, HANDLE = 2, FINALIZER = 3, DISPLAY = 4, VSYNC = 5, LATEST = 6, ROOT = 7, SURFACE = 8, LISTENER = 9, PICTURE = 10, USAGE = 11, WORK = 12, DRAW = 13, COPY = 14, TRANSACTION = 15, PAGE = 16;
+    static final int ZERO = 0, ONE = 1, HANDLE = 2, FINALIZER = 3, DISPLAY = 4, VSYNC = 5, LATEST = 6, ROOT = 7, SURFACE = 8, LISTENER = 9, PICTURE = 10, USAGE = 11, WORK = 12, DRAW = 13, COPY = 14, TRANSACTION = 15, PAGE = 16, LAYER = 17;
     static native void bind(Class<?> target, String name, String signature, int kind);
 
     static final long FRAME = 16_666_667L;
@@ -29,7 +29,7 @@ final class Natives {
         // These load a library of their own as they start, which would put its methods in the place of ours: first that, then ours
         Class.forName("android.media.audiofx.AudioEffect"); Class.forName("android.media.audiofx.Visualizer"); Class.forName("android.media.MediaCodecList"); Class.forName("android.media.MediaCodec");
         for (String c : new String[] {"android.view.SurfaceControl", "android.view.SurfaceSession", "android.graphics.BLASTBufferQueue",
-                "android.view.Surface", "android.graphics.HardwareRenderer", "android.view.DisplayEventReceiver",
+                "android.view.Surface", "android.graphics.HardwareRenderer", "android.graphics.TextureLayer", "android.view.DisplayEventReceiver",
                 "android.window.ScreenCapture", "android.hardware.HardwareBuffer", "android.media.MediaCodecList", "android.media.AudioSystem", "android.media.AudioPortEventHandler", "android.media.AudioRecord", "android.media.AudioTrack", "android.media.audiofx.AudioEffect", "android.media.audiofx.Visualizer", "android.hardware.SystemSensorManager", "android.hardware.SystemSensorManager$BaseEventQueue"}) all(Class.forName(c, false, Natives.class.getClassLoader()));
         ours(android.media.AudioRecord.class, Sound.Record.class); ours(android.media.AudioTrack.class, Sound.Track.class); ours(android.media.AudioSystem.class, Sound.System_.class); ours(android.media.audiofx.AudioEffect.class, Sound.Effect.class); ours(android.media.audiofx.Visualizer.class, Sound.Look.class);
         streams(Sound.class);
@@ -39,7 +39,7 @@ final class Natives {
         for (Method m : android.graphics.ImageDecoder.class.getDeclaredMethods()) if (m.getName().equals("nDecodeBitmap")) decoder(android.graphics.ImageDecoder.class, signature(m));
         // A bitmap "in the GPU" is an ordinary one here
         Field kind = android.graphics.Bitmap.Config.class.getDeclaredField("nativeInt"); kind.setAccessible(true); kind.setInt(android.graphics.Bitmap.Config.HARDWARE, 5);
-        bind(android.graphics.RecordingCanvas.class, "nDrawWebViewFunctor", "(JI)V", PAGE);
+        bind(android.graphics.RecordingCanvas.class, "nDrawWebViewFunctor", "(JI)V", PAGE); bind(android.graphics.RecordingCanvas.class, "nDrawTextureLayer", "(JJ)V", ZERO);
         bind(Natives.class, "nothing", "()J", FINALIZER);
         for (String c : new String[] {"android.view.SurfaceControl", "android.view.SurfaceControl$Transaction", "android.view.DisplayEventReceiver", "android.graphics.HardwareRenderer", "android.window.ScreenCapture$ScreenCaptureListener"}) disarm(Class.forName(c));
     }
@@ -103,6 +103,7 @@ final class Natives {
         if (n.equals("nCreateRootRenderNode")) return ROOT;
         if (n.equals("nativeCreateScreenCaptureListener")) return LISTENER;
         if (n.equals("nSetFrameCallback") || n.equals("nSetFrameCommitCallback") || n.equals("nSetFrameCompleteCallback")) return WORK;
+        if (n.equals("nCreateTextureLayer")) return LAYER;
         if (n.equals("nSyncAndDrawFrame")) return DRAW;
         if (n.equals("nCopySurfaceInto")) return COPY;
         if (m.getReturnType() == android.view.SurfaceControl.Transaction.class) return TRANSACTION;
@@ -147,12 +148,13 @@ final class Natives {
 
     /** The app's thread is always a beat late, as on the emulator, where a frame outlasts its own: a frame runs at the end of its beat, and the beat that comes
         then is for the next one, whoever asks for it meanwhile. So what the app posts within a frame comes after the next one, always, and not only when this
-        machine is slow. Only what draws takes that long: a frame after one that drew nothing, as a web view asks for without end, is there on its beat, and the app is idle until then. */
+        machine is slow. Only what draws takes that long, which matters to a web view: it asks for frames without end, and one after a frame that drew nothing is there on its beat, the app
+        being idle until then. Without a web view it stays as said: a test that turns in a circle until the next frame would do so for an eighth of the machine's pace. */
     static void scheduleVsync(long id) {
         Screen s; synchronized (screens) { s = screens.get((int) id - 1); if (s.asked) return; s.asked = true; }
         // The next beat, and its own time: a thread that was busy then finds the frame ahead of what it posted since, as Choreographer orders them
         long now = SystemClock.uptimeNanos(); boolean app = s.handler.getLooper() == Looper.getMainLooper();
-        boolean next = app && s.here > 0 && (now - s.here < FRAME || inFrame()), light = next && !drew && !kova.Screen.drawing(), here = next && !light;
+        boolean next = app && s.here > 0 && (now - s.here < FRAME || inFrame()), light = next && Web.loaded && !drew && !kova.Screen.drawing(), here = next && !light;
         long at = here ? s.here : (now / FRAME + 1) * FRAME;
         s.handler.postAtTime(() -> {
             if (light) s.here = at;

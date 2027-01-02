@@ -11,6 +11,7 @@ import android.content.ContentValues;
 import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Bitmap;
+import android.graphics.SurfaceTexture;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.content.res.ColorStateList;
@@ -26,8 +27,11 @@ import android.test.InstrumentationTestCase;
 import android.view.DragEvent;
 import android.view.InputDevice;
 import android.view.MotionEvent;
+import android.view.Surface;
+import android.view.TextureView;
 import android.view.View;
 import android.view.ViewAnimationUtils;
+import android.view.ViewGroup;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.security.KeyPair;
@@ -146,6 +150,24 @@ public class SystemTest extends InstrumentationTestCase {
         HelloActivity a = open(); CountDownLatch done = new CountDownLatch(1);
         getInstrumentation().runOnMainSync(() -> { Animator r = ViewAnimationUtils.createCircularReveal(a.greet, 10, 10, 0, 500); r.setDuration(400); r.addListener(new AnimatorListenerAdapter() { @Override public void onAnimationEnd(Animator x) { done.countDown(); } }); r.start(); });
         assertTrue(done.await(5, TimeUnit.SECONDS)); a.finish();
+    }
+
+    /** What video, maps and cameras draw into. */
+    public void testASurfaceWithinTheWindow() {
+        HelloActivity a = open(); List<String> heard = Collections.synchronizedList(new ArrayList<>()); TextureView[] v = {null};
+        getInstrumentation().runOnMainSync(() -> {
+            v[0] = new TextureView(a); v[0].setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+                @Override public void onSurfaceTextureAvailable(SurfaceTexture t, int w, int h) { heard.add("there " + w + "x" + h); }
+                @Override public void onSurfaceTextureSizeChanged(SurfaceTexture t, int w, int h) { heard.add("now " + w + "x" + h); }
+                @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture t) { heard.add("gone"); return true; }
+                @Override public void onSurfaceTextureUpdated(SurfaceTexture t) { }
+            });
+            a.addContentView(v[0], new ViewGroup.LayoutParams(300, 200));
+        });
+        until("its surface", () -> heard.contains("there 300x200")); assertTrue(v[0].isAvailable());
+        getInstrumentation().runOnMainSync(() -> { Surface s = new Surface(v[0].getSurfaceTexture()); assertTrue(s.isValid()); s.release(); v[0].getLayoutParams().width = 400; v[0].requestLayout(); });
+        until("its new size", () -> heard.contains("now 400x200")); assertNotNull(getInstrumentation().getUiAutomation().takeScreenshot());
+        getInstrumentation().runOnMainSync(() -> ((ViewGroup) v[0].getParent()).removeView(v[0])); until("its end", () -> heard.contains("gone")); a.finish();
     }
 
     public void testWhatIsSharedGoesToTheSystem() {

@@ -9,8 +9,8 @@ Each step says how to know that it worked. Don't go on before it did.
 
 1. **Can this machine?** `blinkrun android setup --check` names all that is missing and the command for each. It wants x86_64 Linux and the system image of the Android SDK (`ANDROID_HOME`). Installing
    packages or SDK parts and `sysctl` change the person's machine: ask first unless you were told to. → prints `nothing is missing`.
-2. **Set up**, once per machine: `blinkrun android setup`. It makes `~/.local/share/blinkrun/android` anew (1.4 GB; `BLINKRUN_ANDROID_HOME` is another place) and runs a small app's four tests. If other people or agents
-   run devices from that folder now, use another. → ends with `4 passed`. If not, your app is not the reason: [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+2. **Set up**, once per machine: `blinkrun android setup`. It makes `~/.local/share/blinkrun/android` anew (1.8 GB; `BLINKRUN_ANDROID_HOME` is another place) and runs five tests of a small app. If other people or agents
+   run devices from that folder now, use another. → ends with `5 passed`. If not, your app is not the reason: [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 3. **Build the two APKs** in the app's repository: `./gradlew :app:assembleDebug :app:assembleDebugAndroidTest`. They must be signed (debug builds are) and hold x86_64 libraries if they hold any native code.
 4. **Run everything once**: `blinkrun android test APP TESTS`, as the device the tests were written for (`--screen`, `--locale`, `--font`, `--keyboard`: look at the app's CI and notes). It installs by itself what is new, and ends with the failures by reason.
 5. **Sort the failures** as [docs/INTEGRATION.md](docs/INTEGRATION.md#4-sort-what-fails) says: a limit of the device, a test that needs something (a server, an argument, a screen size), or a real bug. Write

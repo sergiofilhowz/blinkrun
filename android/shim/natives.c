@@ -37,6 +37,12 @@ extern void kova_page(int) __attribute__((weak)), kova_pages(int, int) __attribu
 static void page(JNIEnv *env, jclass c, jlong canvas, jint functor) { if (kova_page) kova_page(functor); }
 JNIEXPORT void JNICALL Java_kova_Natives_drawPages(JNIEnv *env, jclass c, jint w, jint h) { if (kova_pages) kova_pages(w, h); }
 
+// What a TextureView shows lies in one of these: the framework counts who holds it, so it is an object of libutils like the real one, and holds no picture
+extern void *kova_symbol(const char *library, const char *name);
+static jlong layer(JNIEnv *env, jclass c, jlong renderer) {
+    void *o = ((void *(*)(size_t))kova_symbol("libc++.so", "_Znwm"))(64); memset(o, 0, 64); ((void (*)(void *))kova_symbol("libutils.so", "_ZN7android7RefBaseC2Ev"))(o); return (jlong)o;
+}
+
 // A stream of native code starts, stops or goes (aaudio.c), on any thread
 extern int (*kova_sound)(int, int, int, int) __attribute__((weak));
 static JavaVM *vm; static jclass sound; static jmethodID stream;
@@ -49,7 +55,7 @@ JNIEXPORT void JNICALL Java_kova_Natives_streams(JNIEnv *env, jclass c, jclass t
 }
 
 JNIEXPORT void JNICALL Java_kova_Natives_bind(JNIEnv *env, jclass c, jclass target, jstring name, jstring signature, jint kind) {
-    static void *const kinds[] = {(void *)zero, (void *)one, (void *)handle, (void *)finalizer, (void *)display, (void *)vsync, (void *)latest, (void *)root, (void *)surface, (void *)listener, (void *)picture, (void *)usage, (void *)work, (void *)draw, (void *)copy, (void *)transaction, (void *)page};
+    static void *const kinds[] = {(void *)zero, (void *)one, (void *)handle, (void *)finalizer, (void *)display, (void *)vsync, (void *)latest, (void *)root, (void *)surface, (void *)listener, (void *)picture, (void *)usage, (void *)work, (void *)draw, (void *)copy, (void *)transaction, (void *)page, (void *)layer};
     if (!natives) {
         natives = (*env)->NewGlobalRef(env, c);
         display_init = (*env)->GetStaticMethodID(env, c, "displayInit", "(Ljava/lang/ref/WeakReference;Ljava/lang/ref/WeakReference;)J");

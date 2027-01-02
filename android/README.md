@@ -38,14 +38,16 @@ the same result in all 33 tests and the same message in all 7 failures, in 221 s
 
 ## What it doesn't do
 
-- **WebView and camera.** Creating a WebView throws `UnsupportedOperationException`.
-- **Playing or recording media** through MediaPlayer, MediaRecorder or MediaCodec can end the process (exit 139). AudioRecord hears silence and AudioTrack keeps time without a sound.
-- **MediaStore and the system's other providers** (contacts, calendar): `Unknown URL content://media/…`.
+- **A page with a process of its own.** A WebView is the system image's own Chromium, and shows, scrolls, runs and plays its page. But it all happens in the app's process: a page that crashes takes the app along (exit 139, and `kova:` says so),
+  and one that hangs can't be ended. No `onRenderProcessGone`, no `terminate()`. What a page draws with WebGL isn't seen.
+- **Video and packed sound.** There are no codecs: MediaPlayer, MediaExtractor, MediaRecorder and MediaCodec throw what they throw on a device that lacks the format, a page's `<video>` is an error. Sound itself goes on in time without being heard
+  (AudioTrack, AAudio, a page's AudioContext), and a microphone hears silence (AudioRecord, AAudio).
+- **Camera, contacts, calendar**, and voices that read a text aloud. Photos, videos and files of MediaStore are there, and begin empty.
 - **Turning the screen** (`setRotation`, `UiAutomation.setRotation`). Choose the size at the start with `--screen`.
 - **A language or font size by itself.** It is a phone in English (en-US) at font size 1 and time zone UTC, unless `--locale` and `--font` say otherwise.
 - **A physical keyboard by itself.** `InputDevice` lists the virtual one only, unless `--keyboard` says otherwise. An emulator always has one, also with `hw.keyboard=no`.
-- **GPU.** Pictures are drawn by the CPU (Skia) when somebody asks for one: no shadows of elevation, no blur, no contents of a SurfaceView.
-- **The rest of the system.** No other apps, notification shade, permission dialogs, launcher or Play services. Permissions that the manifest asks for are granted.
+- **GPU.** Pictures are drawn by the CPU (Skia) when somebody asks for one: no shadows of elevation, no blur, no contents of a SurfaceView or a TextureView.
+- **The rest of the system.** No other apps (a share or a link to one is kept, as `Instrumentation` monitors see it, and opens nothing), notification shade, permission dialogs, launcher or Play services. Permissions that the manifest asks for are granted.
 - **Speed of a phone.** It says nothing of frame times.
 - **Other systems.** Only Android 36 (API 36), only on x86_64 Linux.
 

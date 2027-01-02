@@ -1,6 +1,6 @@
 # Troubleshooting
 
-First: does `blinkrun android setup` end with `4 passed`? If not, look under **The machine**. If it does, the machine is fine: **The app**.
+First: does `blinkrun android setup` end with `5 passed`? If not, look under **The machine**. If it does, the machine is fine: **The app**.
 
 To see more of one class: `blinkrun android test APP TESTS com.example.SomeTest --log` leaves its output (`.txt`) and its Android log (`.log`) in the output folder.
 
@@ -28,7 +28,7 @@ To see more of one class: `blinkrun android test APP TESTS com.example.SomeTest 
 | `the APK names no tests` | the runner stopped before it began | read what is printed below that line |
 | Exit 71, `kova: the app crashed` | an exception nobody caught in the app | the stack follows that line. If it ends in `android.…` with a `null` from a service, the device lacks an answer: [INTERNALS.md](INTERNALS.md#a-service-answers-nothing) |
 | Exit 72 | the class didn't end in its time | `android/tools/hang.py OUT`, then the stacks in the `.txt`. Waiting for a socket: it wants a server. Calculating: `--timeout 200` |
-| Exit 139 | native code crashed | the end of the `.log` has the backtrace. Media is a known limit |
+| Exit 139 | native code crashed | the end of the `.log` has the backtrace. If the `.txt` says `a page in a web view crashed`, the page did it: on a device it has a process of its own |
 | Passes alone, fails in the suite | with `--network`, devices share a server. Else it hangs on order or load | a server for each device, or `-j 1`; then `android/tools/same.py` over several rounds |
 | Fails here, passes on the emulator | a bug or a limit of the device | [INTERNALS.md](INTERNALS.md#when-the-emulator-says-something-else) |
 | A test wants words of another language | the device speaks English | `--locale pt-BR` |
