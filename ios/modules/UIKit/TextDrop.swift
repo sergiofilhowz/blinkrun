@@ -71,7 +71,7 @@ import CoreGraphics
             if !wrote { own.becomeFirstResponder() }
             own.chosen = to
             let words = all.map { $0 as! String }.joined(separator: " "), set = Self.apart(words, to, in: own.whole, own.smartInsertDeleteType != .no)
-            own.insertText(set)
+            Writer.person { own.insertText(set) }
             let here = NSRange(location: to.location + (set as NSString).range(of: words).location, length: words.utf16.count)
             if NSMaxRange(here) <= own.whole.length { own.chosen = NSRange(location: NSMaxRange(here), length: 0); self.rests(here, d) }
             if !wrote { own.resignFirstResponder() }

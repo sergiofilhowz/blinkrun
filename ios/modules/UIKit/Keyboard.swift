@@ -471,9 +471,9 @@ final class KeysView: UIView {
         hold(k)
         setNeedsDisplay()
         if k.does == .delete {
-            input?.deleteBackward()
+            if let input { Writer.erases(in: input) }
             again = Timer.inAnyMode(withTimeInterval: 0.5, repeats: false) { [weak self] _ in MainActor.assumeIsolated {
-                self?.again = Timer.inAnyMode(withTimeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.input?.deleteBackward() } }
+                self?.again = Timer.inAnyMode(withTimeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { if let input = self?.input { Writer.erases(in: input) } } }
             } }
         }
     }
@@ -506,13 +506,13 @@ final class KeysView: UIView {
         let time = ProcessInfo.processInfo.systemUptime
         switch d {
         case .write(let s):
-            input.insertText(s)
+            Writer.writes(s, in: input)
             if ["'", "’", "׳"].contains(s), plane != .letters { plane = .letters }
         case .delete: break
         case .space:
             // Twice in a row ends the sentence.
             let s = before
-            if time - spaced < 0.7, s.hasSuffix(" "), let c = s.dropLast().last, c.isLetter || c.isNumber, input.autocorrectionType != .no { input.deleteBackward(); input.insertText(". ") } else { input.insertText(" ") }
+            if time - spaced < 0.7, s.hasSuffix(" "), let c = s.dropLast().last, c.isLetter || c.isNumber, input.autocorrectionType != .no { Writer.erases(in: input); Writer.writes(". ", in: input) } else { Writer.writes(" ", in: input) }
             spaced = time
             if kind != .numbersAndPunctuation { plane = .letters }
         case .shift:
@@ -521,7 +521,7 @@ final class KeysView: UIView {
             setNeedsLayout()
             return setNeedsDisplay()
         case .plane(let p): plane = p
-        case .enter: if !input.enablesReturnKeyAutomatically || input.hasText { input.insertText("\n") }
+        case .enter: if !input.enablesReturnKeyAutomatically || input.hasText { Writer.writes("\n", in: input) }
         case .emoji: unready("the keyboard of emoji")
         case .marks: unready("the signs over Arabic letters")
         case .globe:
@@ -530,7 +530,7 @@ final class KeysView: UIView {
         case .talk: unready("writing by voice")
         case .word(let i):
             let s = words[i]
-            if s.hasPrefix(quotes.0) { input.insertText(" ") } else { input.insertText(s + " ") }
+            Writer.writes(s.hasPrefix(quotes.0) ? " " : s + " ", in: input)
         }
         look()
     }

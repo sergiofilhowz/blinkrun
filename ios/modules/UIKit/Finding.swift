@@ -10,7 +10,9 @@ import CoreGraphics
 @MainActor @preconcurrency public final class UITextSearchOptions: NSObject {
     @_foreign public nonisolated enum WordMatchMethod: Int, Sendable { case contains, startsWith, fullWord }
     public let wordMatchMethod: WordMatchMethod, stringCompareOptions: NSString.CompareOptions
-    public override convenience init() { self.init(.contains) }
+    /// What is meant where none are said: letters are as good large, small or without their marks.
+    static var usual: UITextSearchOptions { UITextSearchOptions(.contains) }
+    public override convenience init() { self.init(.contains, []) }
     init(_ m: WordMatchMethod, _ o: NSString.CompareOptions = [.caseInsensitive, .diacriticInsensitive]) { (wordMatchMethod, stringCompareOptions) = (m, o); super.init() }
 }
 /// Gathers what is found, at once or by and by.
@@ -76,13 +78,13 @@ extension UITextSearching {
     /// What it does with who is searched, whatever that one names its documents by.
     private struct Hands {
         let search: (String, UITextSearchOptions) -> Void, count: () -> Int, mark: (Int, UITextSearchFoundTextStyle) -> Void, will: (Int) -> Void, show: (Int) -> Void, clear: () -> Void
-        /// The place of the first that isn't before what is chosen.
+        /// The place of the first that isn't before what is chosen; where there is none a text view goes back to its first one, and everybody else to the last.
         let first: () -> Int?
         /// The one that was gone to last is kept, also when it is no longer one of those that were found.
         let keep: (Int?) -> Void, has: () -> Bool, may: () -> Bool, swap: (String) -> Void, lose: (Int) -> Void, swapAll: (String, UITextSearchOptions, String) -> Void, swaps: () -> Bool, forget: () -> Void
     }
     public private(set) weak var searchableObject: (any UITextSearching)?
-    private var hands: Hands!, at: Int?, next: Int?, waits = false, options = UITextSearchOptions()
+    private var hands: Hands!, at: Int?, next: Int?, waits = false, options = UITextSearchOptions.usual
     public init(searchableObject o: any UITextSearching) { super.init(); searchableObject = o; hands = Self.hands(o) { [weak self] in self?.found($0) } }
     private final class Held<D: Hashable> { var own: UITextSearchAggregator<D>?, now: (range: UITextRange, document: D?)? }
     private static func hands<S: UITextSearching>(_ o: S, _ found: @escaping (Bool) -> Void) -> Hands {
@@ -103,7 +105,7 @@ extension UITextSearching {
             clear: { [weak o] in o?.clearAllDecoratedFoundText() },
             first: { [weak o] in
                 guard let o, let now = o.selectedTextRange, let all = held.own?.all else { return nil }
-                return all.firstIndex { o.compare($0.range, toRange: now, document: $0.document) != .orderedAscending } ?? all.count
+                return all.firstIndex { o.compare($0.range, toRange: now, document: $0.document) != .orderedAscending } ?? (o is UITextView ? 0 : all.count - 1)
             },
             keep: { held.now = $0.flatMap(one) },
             has: { held.now != nil },
@@ -123,7 +125,7 @@ extension UITextSearching {
     open override func performSearch(query q: String, options o: UITextSearchOptions?) {
         guard !q.isEmpty else { return invalidateFoundResults() }
         // Who is searched may need a while, and until then it is at none.
-        (options, at, next) = (o ?? UITextSearchOptions(), nil, nil)
+        (options, at, next) = (o ?? .usual, nil, nil)
         hands.clear()
         hands.search(q, options)
     }
@@ -141,7 +143,8 @@ extension UITextSearching {
         if let at { to = (at + (d == .forward ? 1 : n - 1)) % n }
         // Beside one that was replaced stands the one that came after it.
         else if let next { to = d == .forward ? next % n : (next + n - 1) % n }
-        else { let i = hands.first() ?? 0; to = d == .forward ? min(i, n - 1) : max(0, i - 1) }
+        // The first that isn't before what is chosen, whichever way it is to go.
+        else { to = hands.first() ?? 0 }
         hands.will(to)
         if let at, at != to { hands.mark(at, .found) }
         (at, next) = (to, nil)
@@ -151,17 +154,22 @@ extension UITextSearching {
         told?()
     }
     open override func performSingleReplacement(query q: String, replacementString s: String, options o: UITextSearchOptions?) {
+        if resultCount == 0 { performSearch(query: q, options: o) }
+        // The one that was gone to last is it again, also when it was replaced before.
+        if !hands.has() { highlightNextResult(in: .forward) }
         guard hands.has() else { return }
         hands.swap(s)
-        // The others stay where they are unless the text got longer or shorter.
-        guard let i = at, s.utf16.count == q.utf16.count else { return performSearch(query: q, options: o) }
+        // The others stay where they are unless the text got longer or shorter, and what is still such a word stays one.
+        guard s.utf16.count == q.utf16.count else { _ = searchableObject?.selectedTextRange; return performSearch(query: q, options: o) }
+        if s.compare(q, options: options.stringCompareOptions) == .orderedSame { told?(); return }
+        guard let i = at else { told?(); return }
         hands.lose(i)
         (at, next) = (nil, i)
         told?()
     }
     open override func replaceAll(searchQuery q: String, replacementString s: String, options o: UITextSearchOptions?) {
         guard supportsReplacement else { return }
-        hands.swapAll(q, o ?? options, s)
+        hands.swapAll(q, o ?? UITextSearchOptions(), s)
         performSearch(query: s, options: o)
     }
     open override func invalidateFoundResults() { hands.forget(); hands.clear(); (at, next) = (nil, nil); told?() }
@@ -320,7 +328,7 @@ extension UITextView: UITextSearching {
         setNeedsDisplay()
     }
     public func clearAllDecoratedFoundText() { if !found.isEmpty { found = []; setNeedsDisplay() } }
-    public func scrollRangeToVisible(_ r: UITextRange, inDocument: AnyHashable??) { scrollRangeToVisible(place(r)) }
+    public func scrollRangeToVisible(_ r: UITextRange, inDocument: AnyHashable??) { if isFindInteractionEnabled { selectedRange = place(r); scrollRangeToVisible(place(r)) } }
     public func replace(foundTextRange r: UITextRange, document: AnyHashable??, withText s: String) { replace(r, withText: s) }
     public func replaceAll(queryString q: String, options o: UITextSearchOptions, withText s: String) {
         undoManager?.beginUndoGrouping()

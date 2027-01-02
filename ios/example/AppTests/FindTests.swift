@@ -3,6 +3,18 @@ import SwiftUI
 import XCTest
 @testable import App
 
+/// Three places in a text, after a caret that is past them all.
+private final class Searched: NSObject, UITextSearching {
+    final class Spot: UITextPosition { let i: Int; init(_ i: Int) { self.i = i } }
+    final class Part: UITextRange { let i: Int; init(_ i: Int) { self.i = i }; override var start: UITextPosition { Spot(i) }; override var end: UITextPosition { Spot(i) } }
+    var at = 100
+    var selectedTextRange: UITextRange? { Part(at) }
+    var supportsTextReplacement: Bool { false }
+    func compare(_ a: UITextRange, toRange b: UITextRange, document: Int?) -> ComparisonResult { let (x, y) = ((a as! Part).i, (b as! Part).i); return x < y ? .orderedAscending : x > y ? .orderedDescending : .orderedSame }
+    func performTextSearch(queryString: String, options: UITextSearchOptions, resultAggregator a: UITextSearchAggregator<Int>) { for i in [1, 5, 9] { a.foundRange(Part(i), searchString: queryString, document: nil) }; a.finishedSearching() }
+    func decorate(foundTextRange: UITextRange, document: Int?, usingStyle: UITextSearchFoundTextStyle) {}
+    func clearAllDecoratedFoundText() {}
+}
 /// Finding words in a text, and a field that stands in the bar over the keys.
 @MainActor final class FindTests: XCTestCase {
     private let words = "The quick brown fox jumps over the lazy dog.\nThen the other dog, a café-dog, goes THERE with them; cafe or not."
@@ -32,12 +44,21 @@ import XCTest
         t.selectedRange = NSRange(location: 0, length: 0)
         XCTAssertEqual(found("the"), [7, NSNotFound, 0])
         t.selectedRange = NSRange(location: 109, length: 0)
-        XCTAssertEqual(found("the"), [7, NSNotFound, 6], "the last one where none comes after the caret")
-        i.findNext()
+        XCTAssertEqual(found("the"), [7, NSNotFound, 0], "the first one again where none comes after the caret")
+        XCTAssertEqual(t.selectedRange, NSRange(location: 0, length: 3), "what is found is chosen")
         i.findPrevious()
         XCTAssertEqual(s.highlightedResultIndex, 6)
         i.findNext()
         XCTAssertEqual(s.highlightedResultIndex, 0)
+        // Who isn't a text view goes to its last one there, and to the first from the caret on whichever way it is asked to go.
+        let other = Searched(), alone = UITextSearchingFindSession(searchableObject: other)
+        alone.performSearch(query: "any", options: nil)
+        alone.highlightNextResult(in: .backward)
+        XCTAssertEqual(alone.highlightedResultIndex, 2)
+        other.at = 3
+        alone.performSearch(query: "any", options: nil)
+        alone.highlightNextResult(in: .backward)
+        XCTAssertEqual(alone.highlightedResultIndex, 1)
         i.dismissFindNavigator()
         XCTAssertFalse(i.isFindNavigatorVisible)
         XCTAssertNil(i.activeFindSession)
@@ -66,14 +87,15 @@ import XCTest
         s.performSearch(query: "dog", options: nil)
         XCTAssertFalse(s.allowsReplacementForCurrentlyHighlightedResult)
         s.performSingleReplacement(query: "dog", replacementString: "cat", options: nil)
-        XCTAssertEqual(t.text, words, "there is no current one yet")
-        s.highlightNextResult(in: .forward)
-        s.performSingleReplacement(query: "dog", replacementString: "cat", options: nil)
+        XCTAssertEqual(t.selectedRange, NSRange(location: 43, length: 0), "the first one was gone to")
         XCTAssertEqual([s.resultCount, s.highlightedResultIndex], [2, NSNotFound])
         XCTAssertEqual(t.text, words.replacingOccurrences(of: "lazy dog", with: "lazy cat"))
         s.replaceAll(searchQuery: "dog", replacementString: "cow", options: nil)
         XCTAssertEqual(t.text, words.replacingOccurrences(of: "lazy dog", with: "lazy cat").replacingOccurrences(of: "dog", with: "cow"))
         XCTAssertEqual(s.resultCount, 2, "what stands there now is what is searched")
+        t.undoManager?.undo()
+        XCTAssertEqual(t.text, words, "all of one turn goes back together")
+        XCTAssertEqual(t.selectedRange, NSRange(location: 40, length: 35), "and is chosen, from the first to the last")
         t.textStorage.replaceCharacters(in: NSRange(location: 0, length: 60), with: "")
         XCTAssertLessThanOrEqual(NSMaxRange(t.selectedRange), t.textStorage.length)
         i.dismissFindNavigator()

@@ -73,7 +73,8 @@ import XCTest
         touch(75, 98); touch(75, 98, taps: 2)
         try press("Forward")
         try press("Cut")
-        XCTAssertEqual(String(t.text.prefix(10)), "The  brown")
+        // The blank before the word goes with it.
+        XCTAssertEqual(String(t.text.prefix(10)), "The brown ")
     }
     func testAnAppHearsOfTheMenuOfItsWords() throws {
         final class Ears: NSObject, UITextViewDelegate {
