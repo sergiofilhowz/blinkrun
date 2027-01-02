@@ -77,6 +77,8 @@ pub struct Key implements std::Equality, std::Hash {
     pub pack: u32,
     pub type: u32,
     pub b: u32,
+    // The class that `Self` is, in what is made once for each: `is_by_class`. Or 0
+    pub called: u32,
 }
 
 pub struct Inst {
@@ -217,6 +219,8 @@ pub struct Maker {
     // Functions that are being put in place of their calls
     active: List<u32>,
     inlined: Map<u32, bool>,
+    // Members of classes that are made once for each class that they are called of
+    by_class: Map<u32, bool>,
     // Closures whose body was put in place of a call once
     opened: Set<u64>,
     // The accessor that is being put in place of a call
@@ -283,6 +287,10 @@ pub enum Qk implements std::Equality, std::Hash {
     Setter,
     // `T.init` of a class that is known only while running
     New,
+    // A member that is made for each class: type: 0 the function, 1 its getter, 2 its setter
+    Called,
+    // An `init` that is; type: what its instances have for `b`
+    CalledInit,
     // b: to which type
     Cast,
     // A generic function that is given an `any` for a type that has to conform
@@ -405,6 +413,7 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         chaining: false,
         active: List<u32>.new(),
         inlined: Map<u32, bool>.new(),
+        by_class: Map<u32, bool>.new(),
         opened: Set<u64>.new(),
         expanding: 0,
         setting: Val.nothing(lang::T_VOID),
@@ -463,11 +472,11 @@ fn (m: mut Maker)->door(id: u32) u64 {
 }
 
 pub fn Key.of(kind: Ik, decl: u32, pack: u32) Key {
-    return Key{ kind: kind, decl: decl, node: 0, pack: pack, type: 0, b: 0 }
+    return Key{ kind: kind, decl: decl, node: 0, pack: pack, type: 0, b: 0, called: 0 }
 }
 
 pub fn Key.for_type(kind: Ik, type: u32, b: u32) Key {
-    return Key{ kind: kind, decl: 0, node: 0, pack: 0, type: type, b: b }
+    return Key{ kind: kind, decl: 0, node: 0, pack: 0, type: type, b: b, called: 0 }
 }
 
 pub fn (m: mut Maker)->question(q: Question) u32 {
@@ -647,6 +656,9 @@ fn (m: mut Maker)->reveal(type: u32) u32 {
 // A type that the body being made names.
 pub fn (m: mut Maker)->here(type: u32) u32 {
     let f: Frame = m.frames[m.at]
+    if f.called != 0 {
+        return m->type_with(type, f.g, f.pack, f.called)
+    }
     return m->type_with(type, f.g, f.pack, f.self_type)
 }
 

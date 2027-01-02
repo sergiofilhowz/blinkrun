@@ -84,7 +84,7 @@ const CASES: [60][2]String = [
     ["x is Int && !y", "(Sequence [x, (OpIs Int), &&, (Prefix ! y)])"],
     ["#expect(a == b, \"x\")", "(MacroUse expect [(Sequence [a, ==, b]), 'x'])"],
     [
-        "@Observable final class C<T>: D, E { init?(_ x: Int) { } deinit { } static func == (a: C, b: C) -> Bool { true } subscript(i: Int) -> Int { 0 } }",
+        "@Observable final class C<T>: D, E { init?(_ x: Int) { }; deinit { }; static func == (a: C, b: C) -> Bool { true }; subscript(i: Int) -> Int { 0 } }",
         "(Class C (Mods #4 [(Attribute Observable Observable)]) [(GenericParameter T)] [D, E] [(Init init [(Parameter _ x Int)] (Block) #1), (Deinit deinit (Block)), (Function == (Mods #1) [(Parameter a C), (Parameter b C)] Bool (Block [(BoolLiteral #1)])), (Subscript subscript [(Parameter i Int)] Int [(Accessor get (Block [0]))] #4)])",
     ],
     [
@@ -166,10 +166,10 @@ test "what isn't for this program isn't read" {
 }
 
 test "says where a text goes wrong" {
-    testing::expect(outline("let = 1") == "4: wanted a name")
-    testing::expect(outline("f(a") == "3: wanted `)`")
-    testing::expect(outline("func f() { g( }") == "14: wanted `)`")
-    testing::expect(outline("struct A { x }") == "11: wanted a declaration")
+    testing::expect(outline("let = 1") == "4: expected pattern")
+    testing::expect(outline("f(a") == "3: expected ')' in expression list")
+    testing::expect(outline("func f() { g( }") == "14: expected expression in list of expressions")
+    testing::expect(outline("struct A { x }") == "11: expected declaration")
 }
 
 test "a bracket too many is said" {

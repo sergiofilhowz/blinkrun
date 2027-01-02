@@ -436,6 +436,10 @@ fn (w: mut Program)->type_of_var(decl: u32) u32 {
     let pattern: Node = w.node(bind.a)
     if pattern.kind == Nk.PatternTyped {
         let here = Where{ ctx: d.parent, file: d.file, some: Some.Result, whose: decl }
+        if (d.flags & D_WRAPPED) != 0 && d.info != 0 && w->leaves_open(pattern.b, here) {
+            // `@Query(sort: \.name) var all: Array`
+            return w->type_of_wrapped(decl)
+        }
         if bind.b != 0 && w->leaves_open(pattern.b, here) {
             // `static let all: Set = […]`
             let whole: u32 = w->type_of_value(decl, bind.b, pattern.b)

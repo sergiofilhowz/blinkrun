@@ -24,6 +24,8 @@
     private var late: [Batch] = [], watching: [WeakNode] = [], unplaced_ = true, busy = false
     var isBusy: Bool { busy }
     private var last: (CGRect, CGRect, CGFloat?)?
+    /// It hasn't been put anywhere yet, as a whole.
+    private(set) var isNew = true
     /// The buttons that the app wants over the keys.
     private var keysRow: KeysRow?
     private var overKeys_: (at: Int, all: [Notes.Item])?
@@ -231,7 +233,7 @@
         }
     }
     /// All that has to be done before a frame shows, again while something it does changes something else.
-    func pass() { view.seen { go() } }
+    func pass() { view.seen { go() }; if last != nil { isNew = false } }
     private func go() {
         guard !busy else { return }
         busy = true
