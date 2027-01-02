@@ -3,7 +3,7 @@ import Native
 
 // Endpoints, addresses, what a connection is to be like, and the state of the network. Connections and listeners are in Connection.swift.
 
-public protocol IPAddress: Sendable { var rawValue: Data { get }; init?(_ data: Data, _ interface: NWInterface?); var interface: NWInterface? { get }; var isLoopback: Bool { get }; var isLinkLocal: Bool { get }; var isMulticast: Bool { get } }
+public protocol IPAddress: Sendable { var rawValue: Data { get }; init?(_ data: Data, _ interface: NWInterface?); init?(_ string: String); var interface: NWInterface? { get }; var isLoopback: Bool { get }; var isLinkLocal: Bool { get }; var isMulticast: Bool { get } }
 public struct IPv4Address: IPAddress, Hashable, CustomDebugStringConvertible {
     public let rawValue: Data, interface: NWInterface?
     /// As C reads one: `1.2.3` is `1.2.0.3`.
@@ -224,7 +224,7 @@ public class NWProtocolIP: NWProtocol {
 }
 public class NWProtocolWebSocket: NWProtocol {
     public static let definition = NWProtocolDefinition("WebSocket")
-    public enum Version: Sendable { case v13 }
+    public enum Version: Sendable { case version13 }
     public enum Opcode: Int, Sendable { case cont, text, binary, close = 8, ping, pong }
     public enum CloseCode: Equatable, Sendable {
         public enum Defined: UInt16, Sendable { case normalClosure = 1000, goingAway, protocolError, unsupportedData, noStatusReceived = 1005, abnormalClosure, invalidFramePayloadData, policyViolation, messageTooBig, mandatoryExtension, internalServerError, tlsHandshake = 1015 }
@@ -240,7 +240,7 @@ public class NWProtocolWebSocket: NWProtocol {
     public class Options: NWProtocolOptions, @unchecked Sendable {
         public var autoReplyPing = false, maximumMessageSize = 0, skipHandshake = false
         var protocols: [String] = [], headers: [(name: String, value: String)] = [], judge: (DispatchQueue, @Sendable ([String], [(name: String, value: String)]) -> Response)?
-        public init(_ v: Version = .v13) {}
+        public init(_ v: Version = .version13) {}
         public func setSubprotocols(_ p: [String]) { protocols = p }
         public func setAdditionalHeaders(_ h: [(name: String, value: String)]) { headers = h }
         public func setClientRequestHandler(_ q: DispatchQueue, handler h: @escaping @Sendable (_ subprotocols: [String], _ additionalHeaders: [(name: String, value: String)]) -> Response) { judge = (q, h) }
@@ -276,9 +276,9 @@ public class NWParameters: CustomDebugStringConvertible, @unchecked Sendable {
     }
     private(set) var privacy = PrivacyContext.default
     public func setPrivacyContext(_ c: PrivacyContext) { privacy = c }
-    public class func quic(alpn: [String]) -> NWParameters { unready("QUIC") }
-    public class func quicDatagram(alpn: [String]) -> NWParameters { unready("QUIC") }
-    public class var applicationService: NWParameters { unready("NWParameters.applicationService") }
+    /// For a service of an app on another phone nearby, which a simulator sees none of
+    public class var applicationService: NWParameters { let p = NWParameters(); p.isOfApps = true; return p }
+    var isOfApps = false
     public init(customIPProtocolNumber: UInt8) { unready("an IP protocol of one's own") }
     public private(set) var defaultProtocolStack = ProtocolStack()
     public var allowLocalEndpointReuse = false, requiredLocalEndpoint: NWEndpoint?, requiredInterfaceType = NWInterface.InterfaceType.other, requiredInterface: NWInterface?, includePeerToPeer = false, acceptLocalOnly = false, preferNoProxies = false, prohibitExpensivePaths = false, prohibitConstrainedPaths = false, prohibitedInterfaceTypes: [NWInterface.InterfaceType]?, prohibitedInterfaces: [NWInterface]?

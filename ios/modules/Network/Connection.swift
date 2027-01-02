@@ -117,7 +117,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
 
     private func become(_ s: State) { state = s; queue!.async { self.stateUpdateHandler?(s) } }
     func wake() { if stack != 0 { _wake(stack) } }
-    public func start(queue q: DispatchQueue) { guard queue == nil else { return }; queue = q; times.start = _now(0); prepare(); stack = _spawn { [self] in run(); stack = 0 } }
+    public func start(queue q: DispatchQueue) { guard queue == nil else { return }; if parameters.quic { unready("QUIC") }; queue = q; times.start = _now(0); prepare(); stack = _spawn { [self] in run(); stack = 0 } }
     private func prepare() {
         let p = currentPath!
         (times.attempt, steps) = (_now(0), ([], [], (nil, false)))
@@ -748,6 +748,8 @@ public final class NWListener: CustomDebugStringConvertible, @unchecked Sendable
         public var txtRecord: Data?, txtRecordObject: NWTXTRecord?, noAutoRename = false
         fileprivate var text: [UInt8] { [UInt8](txtRecordObject?.data ?? txtRecord ?? Data([0])) }
         public init(name: String? = nil, type: String, domain: String? = nil, txtRecord: Data? = nil) { (self.name, self.type, self.domain, self.txtRecord) = (name, type, domain, txtRecord) }
+        public init(applicationService n: String) { self.init(name: n, type: "_applicationservice") }
+        fileprivate var isOfApps: Bool { type == "_applicationservice" }
         public init(name: String? = nil, type: String, domain: String? = nil, txtRecord: NWTXTRecord) { self.init(name: name, type: type, domain: domain); txtRecordObject = txtRecord }
         public var debugDescription: String { "\(name ?? "*").\(type).\(domain ?? "*")" }
     }
@@ -786,6 +788,7 @@ public final class NWListener: CustomDebugStringConvertible, @unchecked Sendable
         if case .hostPort(_, let p)? = p.requiredLocalEndpoint { self.port = p }
     }
     public convenience init(service s: Service, using p: NWParameters) throws { try self.init(using: p); service = s }
+    public convenience init(applicationService n: String, using p: NWParameters = .applicationService) throws { try self.init(service: .init(applicationService: n), using: p) }
     public var debugDescription: String { "[L\(number) \(state == .ready ? "ready" : "invalid"), local endpoint: <NULL>, parameters: \(parameters.udp ? "udp" : "tcp"), local: ::.0, server, definite, attribution: \(parameters.attribution), port: \(port!), path \("\(NWPathMonitor.network)".replacingOccurrences(of: "satisfied),", with: "satisfied), viable,")), service: <NULL>]" }
     private func become(_ s: State) { state = s; queue!.async { self.stateUpdateHandler?(s) } }
     public func cancel() {
@@ -798,6 +801,8 @@ public final class NWListener: CustomDebugStringConvertible, @unchecked Sendable
     public func start(queue q: DispatchQueue) {
         guard queue == nil else { return }
         queue = q
+        if parameters.quic { unready("QUIC") }
+        if parameters.isOfApps || service?.isOfApps ?? false { unready("a listener for an application service") }
         if parameters.tls != nil, parameters.udp { unready("TLS for datagrams") }
         guard newConnectionHandler != nil else { return become(.failed(posix(22))) }
         let (f, e) = bound()

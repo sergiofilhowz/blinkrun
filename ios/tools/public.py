@@ -182,17 +182,18 @@ def main():
         if kind in ("struct", "class", "enum", "protocol", "typealias", "associatedtype", "method", "init", "func", "op", "subscript", "property", "case", "var", "macro") and path not in seen and not n.get("deprecated"):
             seen.add(path)
             owner = own or "?"
-            name = re.sub(r"^((static|class|nonisolated|mutating)\s+)+", "", title)
+            name = re.sub(r"^((static|class|nonisolated|mutating|convenience|required|final|override|optional|weak|prefix|postfix|infix|dynamic|open|public)\s+)+", "", title)
             if kind in ("struct", "class", "enum", "protocol"): ok = own in types
             elif kind in ("typealias", "associatedtype"): ok = re.sub(r"^\w+\s+", "", name.split("=")[0]).strip().split("<")[0].split(":")[0].strip().split(".")[-1] in types
             elif kind in ("property", "case", "var"):
                 m = re.match(r"(?:(?:var|let|case) )?`?(\w+)", name)
                 ok = not m or there(owner, props.get(m.group(1), set()) | {w for w, _ in funcs.get(m.group(1), [])})
             else:
-                m = re.match(r"(?:(?:func|macro) )?(init|subscript|[^\s(<]+)", name)
+                m = re.match(r"(?:(?:func|macro) )?(init\b|subscript\b|[^\s(<]+)", name)
                 labels = re.search(r"\(([^()]*)\)(-[\w.]+)?$", path)
                 labels = [a for a in (labels.group(1) if labels else "").split(":") if a]
-                mine = {w for w, ps in funcs.get(m.group(1).rstrip("?!"), []) if fits(labels, [(l.lower(), has) for l, has in ps])} if m else {None}
+                # (An operator's have names that nobody says.)
+                mine = {w for w, ps in funcs.get(m.group(1).rstrip("?!"), []) if not re.match(r"\w", m.group(1)) or fits(labels, [(l.lower(), has) for l, has in ps])} if m else {None}
                 ok = any((w or "").lower() == owner.lower() for w in mine) if m and m.group(1) == "init" else there(owner, mine)
             if not ok: out.append(path)
         for k in n.get("children", []): look(k, own)
