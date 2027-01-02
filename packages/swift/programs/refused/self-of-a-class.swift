@@ -56,4 +56,4 @@ final class F {
 struct S { func a() -> [Self] { [self] }; func b(_ x: Self) {}; static let c: [Self] = []; typealias H = Self }
 enum E { case a; func a() -> [Self] { [self] }; var x: [Self] { [] } }
 actor C { func a() -> [Self] { [self] }; func b(_ x: Self) {} } // refused: covariant 'Self' or 'Self?' can only appear as the type of a property, subscript or method result; did you mean 'C'?
-class K: P { func p() -> [K] { [] }; var q: K? { nil }; func r(_ x: K) {} } // refused
+class K: P { func p() -> [K] { [] }; var q: K? { nil }; func r(_ x: K) {} } // refused: property 'q' in non-final class 'K' must specify type 'Self' to conform to protocol 'P'

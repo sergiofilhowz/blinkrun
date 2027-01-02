@@ -1188,7 +1188,8 @@ fn (w: mut Program)->both_of(a: u32, b: u32) u32 {
 fn (w: mut Program)->written_member(node: u32, n: Node, args: u32) u32 {
     let of: Node = w.node(n.a)
     let file: u32 = w.decl(w.s.ctx).file
-    if of.kind == Nk.Name && w->type_named(of.a, w.s.ctx, file) == 0 {
+    let is_self: bool = of.kind == Nk.Name && of.a == W_BIG_SELF
+    if of.kind == Nk.Name && !is_self && w->type_named(of.a, w.s.ctx, file) == 0 {
         let m: u32 = w.module_seen(of.a, file)
         if m == 0xFFFFFFFF {
             return 0
@@ -1199,9 +1200,13 @@ fn (w: mut Program)->written_member(node: u32, n: Node, args: u32) u32 {
         }
         return w->named_as_type(node, found, 0, args)
     }
-    let base: u32 = w->as_written_type(n.a)
+    var base: u32 = w->as_written_type(n.a)
     if base == 0 {
         return 0
+    }
+    if w.types.kind(base) == Kd.Dynamic {
+        // `[Self.Inner]()`: what is in a class is the same for those below it.
+        base = w.types.at(base).a
     }
     if w.types.kind(base) != Kd.Nominal {
         return w->type_of_param(base, n.b)

@@ -562,21 +562,7 @@ fn (w: mut Program)->require_one(g: u32, list: u32, i: usize, done: mut List<boo
             )
             return
         }
-        if (
-            (w.types.kind(right) == Kd.Dynamic || w.types.kind(left) == Kd.Dynamic)
-            && !w.modules[usize(w.module_of(at.ctx))].library
-        ) {
-            // `Self` of a class is another one with each call: no one type is it.
-            var one: u32 = left
-            var self: u32 = right
-            if w.types.kind(left) == Kd.Dynamic {
-                one = right
-                self = left
-            }
-            let name: String = w->show_type(one)
-            let class: String = w->show_type(w.types.at(self).a)
-            let both = "both '${name} : ${class}' and '${name} == Self'"
-            w->problem(r.a, "no type for '${name}' can satisfy ${both}")
+        if w->is_never_self(left, right, r.a, at) {
             return
         }
         w->require_same(g, left, w.repeated_in(right))
@@ -587,6 +573,29 @@ fn (w: mut Program)->require_one(g: u32, list: u32, i: usize, done: mut List<boo
     } else {
         w->constrain(g, left, r.b, at)
     }
+}
+
+// Says it if a type is to be `Self` of a class: that is another one with each call, so no one type
+// is it.
+fn (w: mut Program)->is_never_self(left: u32, right: u32, node: u32, at: Where) bool {
+    var one: u32 = left
+    var self: u32 = right
+    if w.types.kind(left) == Kd.Dynamic {
+        one = right
+        self = left
+    }
+    if w.types.kind(self) != Kd.Dynamic || w.modules[usize(w.module_of(at.ctx))].library {
+        return false
+    }
+    let name: String = w->show_type(one)
+    if name.starts_with("_") {
+        // `some P<Self>`, where that is said to have no place
+        return true
+    }
+    let class: String = w->show_type(w.types.at(self).a)
+    let both = "both '${name} : ${class}' and '${name} == Self'"
+    w->problem(node, "no type for '${name}' can satisfy ${both}")
+    return true
 }
 
 // `each S` of `repeat each S`; a `(repeat each S)` is a tuple, and that as a whole.
@@ -703,7 +712,10 @@ fn (w: mut Program)->constrain(g: u32, subject: u32, node: u32, at: Where) {
             for k in 0..<w.p.tree.count(names) {
                 if 2 * k + 1 < usize(w.types.at(args).count) {
                     let member: u32 = w.types->make(Kd.Member, subject, [w.p.tree.item(names, k)])
-                    w->require_same(g, member, w.types.part(args, 2 * k + 1))
+                    let wanted: u32 = w.types.part(args, 2 * k + 1)
+                    if !w->is_never_self(member, wanted, node, at) {
+                        w->require_same(g, member, wanted)
+                    }
                 }
             }
         }
