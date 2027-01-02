@@ -91,6 +91,8 @@ extension UIScrollView {
         if isBarFree { i.top = max(safe.top, i.top - UINavigationBar.high) }
         // One that doesn't go up and down lies under the hour as it is.
         i.top = isAcross ? safe.top - place.minY : max(i.top, safe.top - place.minY)
+        // What floats there of an app's own is as a bar.
+        if let v = floating { (i.top, i.bottom) = (max(i.top, v.top), max(i.bottom, v.bottom)) }
         var all: [CGRect] = [], seen: [CGRect] = []
         if i.top > 0.5 {
             let f = CGRect(x: 0, y: 0, width: r.width, height: i.top + 40)
@@ -100,8 +102,8 @@ extension UIScrollView {
         // Keys have no such thing: what is over them fades as far as into them.
         let keys = max(0, place.maxY - Keyboard.top(in: window)), low = i.bottom - max(keys, safe.bottom)
         if low > 0.5 {
-            // A row of tabs and a bar of buttons keep ten points more.
-            let more: CGFloat = isOverRow ? 10 : 0, f = CGRect(x: 0, y: r.height - i.bottom - more - 40, width: r.width, height: keys > 0 ? low + more + 80 : i.bottom + more + 40)
+            // A row of tabs and a bar of buttons keep ten points more, but not where nothing is to fade.
+            let more: CGFloat = isOverRow && fading(at: .bottom) != false ? 10 : 0, f = CGRect(x: 0, y: r.height - i.bottom - more - 40, width: r.width, height: keys > 0 ? low + more + 80 : i.bottom + more + 40)
             all.append(f)
             if fading(at: .bottom) ?? (isAcross || contentSize.height - contentOffset.y > r.height - i.bottom + 0.5) { seen.append(f) }
         } else if keys > 0, isOverTabs, let window {

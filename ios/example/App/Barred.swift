@@ -27,6 +27,7 @@ struct BarredView: View {
             }
         case "asks": Color.clear.alert("Who?", isPresented: $sheet) { TextField("Name", text: $words); Button("Done") {} }
         case "kit": KitRows().ignoresSafeArea()
+        case "floats": Floating().ignoresSafeArea()
         case "pages":
             VStack(spacing: 0) {
                 TabView { ForEach(0..<4) { Text("Page \($0)") } }.tabViewStyle(.page)
@@ -94,4 +95,24 @@ private struct KitRows: UIViewControllerRepresentable {
         return c
     }
     func updateUIViewController(_ c: UITabBarController, context: Context) {}
+}
+/// What floats over a page at both of its ends counts as a bar there.
+private struct Floating: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIView {
+        let all = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874)), page = UIScrollView(frame: all.bounds)
+        all.addSubview(page)
+        for i in 0..<80 { let l = UILabel(frame: CGRect(x: 16, y: 44 * i, width: 370, height: 44)); l.text = "Row \(i)"; page.addSubview(l) }
+        page.contentSize = CGSize(width: 402, height: 80 * 44)
+        for (edge, y) in [(UIRectEdge.top, 62.0), (.bottom, 760.0)] {
+            let b = UIButton(configuration: .glass()), i = UIScrollEdgeElementContainerInteraction()
+            b.setTitle("Floats", for: .normal)
+            b.frame = CGRect(x: 130, y: y, width: 140, height: 50)
+            all.addSubview(b)
+            (i.scrollView, i.edge) = (page, edge)
+            b.addInteraction(i)
+        }
+        page.contentOffset.y = 300
+        return all
+    }
+    func updateUIView(_ v: UIView, context: Context) {}
 }
