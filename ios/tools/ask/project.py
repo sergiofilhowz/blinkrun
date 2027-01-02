@@ -47,7 +47,8 @@ def finish(q, out, more=False):
         for c, all in seen.items():  # a touch that reached nobody, more often than not
             if len(all) > 2 and len(set(all)) == 1 and c in went:
                 went[c] += "; all its %d pictures are the same" % len(all)
-        write(os.path.join(out, "cases.txt"), "\n".join(went.get(c, c + ": nothing came of it") for c, _ in q.cases) + "\n")
+        begun = {owner(f, [c for c, _ in q.cases]) for f in os.listdir(out) if not f.startswith("asked.") and f.endswith((".txt", ".png"))}
+        write(os.path.join(out, "cases.txt"), "\n".join(went.get(c, c + (": not over when its time was up; what it had until then is here" if c in begun else ": nothing came of it")) for c, _ in q.cases) + "\n")
     for f in os.listdir(out):
         if f.startswith("asked.") and not (more and f == "asked.cases") or f.endswith((".done", ".over", ".shown")):
             os.unlink(os.path.join(out, f))
