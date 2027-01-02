@@ -71,6 +71,11 @@ extension CTFontDescriptor {
             if let z = size { a[kCTFontSizeAttribute] = z }
             return CTFontDescriptor(a)
         }
+        // The plain one, bold or leaning, is the one that an app gets by asking for that, so that words which come back to it are as those beside them.
+        if s & ~3 == 0, traits.keys.allSatisfy({ $0 == kCTFontSymbolicTrait }), attributes.keys.allSatisfy({ [Self.usage, kCTFontSizeAttribute, kCTFontTraitsAttribute].contains($0) }), ["CTFontRegularUsage", "CTFontEmphasizedUsage", "CTFontObliqueUsage"].contains(use ?? "") {
+            let d = CTFontDescriptor(attributes.filter { $0.key != kCTFontTraitsAttribute }).adding([Self.usage: s & 2 != 0 ? "CTFontEmphasizedUsage" : s & 1 != 0 ? "CTFontObliqueUsage" : "CTFontRegularUsage"])
+            return s & 1 == 0 ? d : d.adding([kCTFontTraitsAttribute: [kCTFontSymbolicTrait: s] as [NSString: Any]])
+        }
         var t = traits
         t[kCTFontSymbolicTrait] = s
         if s & 64 != 0, let (w, size) = ["UICTFontTextStyleTitle1": (0.4, 40), "UICTFontTextStyleTitle2": (0.4, 28), "UICTFontTextStyleTitle3": (0.3, 16), "UICTFontTextStyleHeadline": (0.3, 17), "UICTFontTextStyleBody": (0, 17)][use ?? ""] as (CGFloat, CGFloat)? {

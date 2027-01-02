@@ -152,8 +152,22 @@ public func CFGetTypeID(_ of: CFTypeRef) -> CFTypeID {
 public func CFGetRetainCount(_ cf: CFTypeRef!) -> CFIndex {
     CFIndex(UnsafeRawPointer(Unmanaged.passUnretained(cf!).toOpaque()).load(fromByteOffset: 8, as: UInt32.self))
 }
+/// A bundle, which isn't a `Bundle` by itself.
+public final class CFBundle: _CFKind, @unchecked Sendable {
+    public var _cfType: CFTypeID { 304 }
+    let own: Bundle
+    init(_ b: Bundle) { own = b }
+}
+public func CFBundleGetTypeID() -> CFTypeID { 304 }
+public func CFBundleGetMainBundle() -> CFBundle! { CFBundle(.main) }
+public func CFBundleGetBundleWithIdentifier(_ id: CFString!) -> CFBundle! { Bundle(identifier: id as String).map(CFBundle.init) }
+public func CFBundleGetIdentifier(_ b: CFBundle!) -> CFString! { b.own.bundleIdentifier.map { $0 as CFString } }
+public func CFBundleGetInfoDictionary(_ b: CFBundle!) -> CFDictionary! { (b.own.infoDictionary ?? [:]) as NSDictionary as CFDictionary }
+public func CFBundleGetValueForInfoDictionaryKey(_ b: CFBundle!, _ key: CFString!) -> CFTypeRef! { b.own.object(forInfoDictionaryKey: key as String).map { $0 as AnyObject } }
+public func CFBundleCopyBundleURL(_ b: CFBundle!) -> CFURL! { b.own.bundleURL as CFURL }
 public func CFCopyTypeIDDescription(_ id: CFTypeID) -> CFString! {
-    let names: [CFTypeID: String] = [7: "CFString", 16: "CFNull", 17: "CFSet", 18: "CFDictionary", 19: "CFArray", 20: "CFData", 21: "CFBoolean", 22: "CFNumber", 27: "CFError", 29: "CFURL", 31: "CFReadStream", 32: "CFWriteStream", 42: "CFDate", 72: "SecTrust", 73: "SecCertificate", 74: "SecPolicy", 75: "SecKey", 76: "SecAccessControl", 78: "SCNetworkReachability", 80: "CFHost", 81: "CFSocket", 84: "CFNetService", 85: "CFNetServiceBrowser", 86: "CFNetServiceMonitor"]
+    let names: [CFTypeID: String] = [260: "CTFont", 261: "CTFontDescriptor", 262: "CTGlyphInfo", 263: "CTFontCollection", 264: "CTFrame", 265: "CTFramesetter", 266: "CTLine", 267: "CTRun", 268: "CTRunDelegate", 269: "CTTextTab",
+        301: "CTParagraphStyle", 302: "CTTypesetter", 303: "CTRubyAnnotation", 304: "CFBundle", 7: "CFString", 16: "CFNull", 17: "CFSet", 18: "CFDictionary", 19: "CFArray", 20: "CFData", 21: "CFBoolean", 22: "CFNumber", 27: "CFError", 29: "CFURL", 42: "CFDate", 72: "SecTrust", 73: "SecCertificate", 74: "SecPolicy", 75: "SecKey", 76: "SecAccessControl", 78: "SCNetworkReachability", 31: "CFReadStream", 32: "CFWriteStream", 80: "CFHost", 81: "CFSocket", 84: "CFNetService", 85: "CFNetServiceBrowser", 86: "CFNetServiceMonitor"]
     guard let n = names[id] else { unready("CFCopyTypeIDDescription of \(id)") }
     return n as CFString
 }

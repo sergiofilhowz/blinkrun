@@ -53,5 +53,7 @@ extension NSAttributedString.Key {
 }
 /// What was said before, for a keyboard that knows of it; no message comes here.
 @MainActor @preconcurrency open class UIConversationContext: NSObject {
-    open var threadIdentifier: String?, selfIdentifiers: Set<String> = [], responsePrimaryRecipientIdentifiers: Set<String> = [], isJunk = false
+    open var threadIdentifier = "", entries: [Entry] = [], selfIdentifiers: Set<String> = [], responsePrimaryRecipientIdentifiers: Set<String> = [], participantNameByIdentifier: [String: PersonNameComponents] = [:], isJunk = false
+    /// A message of it.
+    @MainActor @preconcurrency open class Entry: NSObject { open var entryIdentifier = "", replyThreadIdentifier: String?, text = "", sentDate = Date(), senderIdentifier = "", primaryRecipientIdentifiers: Set<String> = [] }
 }

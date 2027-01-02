@@ -455,6 +455,21 @@ pub fn (w: mut Program)->objc_member(class: u32, name: String, variable: bool, s
     return w->objc_other(class, name, statics)
 }
 
+// Whether a class writes `above`, a method of a class above it, anew. It is called as that one
+// then, also where only that one says by what name.
+pub fn (w: mut Program)->objc_writes_anew(class: u32, above: u32) bool {
+    for one in w->members_of(class, w.decl(above).name) {
+        var at: u32 = w->overridden_by(one)
+        for at != 0 && at != above {
+            at = w->overridden_by(at)
+        }
+        if at != 0 {
+            return true
+        }
+    }
+    return false
+}
+
 // The variables of a class that an app's own files, not those that come with blinkrun, say that
 // Objective-C may write. What only comes of another name for it isn't among them.
 pub fn (w: mut Program)->objc_written(class: u32) List<String> {
