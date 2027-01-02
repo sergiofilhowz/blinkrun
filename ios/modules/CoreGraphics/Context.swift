@@ -53,7 +53,9 @@ public final class CGContext: @unchecked Sendable {
     private var finer: CGFloat?
     /// The file whose pages are drawn here, if they are.
     let pages: PDFPages?
-    deinit { own?.deallocate(); pages?.finish() }
+    deinit { own?.deallocate(); pages?.finish(); ends?() }
+    /// Gives an app its memory back.
+    var ends: (() -> Void)?
 
     public init?(data: UnsafeMutableRawPointer?, width: Int, height: Int, bitsPerComponent: Int, bytesPerRow: Int, space: CGColorSpace, bitmapInfo: UInt32) {
         guard width > 0, height > 0, let k = PixelKind(bits: bitsPerComponent, space: space, info: bitmapInfo), bytesPerRow == 0 || bytesPerRow * 8 >= width * k.each else { return nil }
@@ -196,7 +198,7 @@ public final class CGContext: @unchecked Sendable {
     /// How much brighter than white what is drawn may be; only a space that goes on above white takes it.
     public var edrTargetHeadroom: Float { 0 }
     @discardableResult public func setEDRTargetHeadroom(_ h: Float) -> Bool {
-        guard let s = colorSpace, s.isHDR || s.isExtended else { return false }
+        guard let s = colorSpace, s.isHDR() || s.isExtended else { return false }
         unready("a picture that is brighter than white")
     }
     public func setShouldAntialias(_ on: Bool) { pen.asksForEdges = on }

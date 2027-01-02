@@ -1,16 +1,23 @@
-import CoreGraphics
+@_spi(Modules) import CoreGraphics
 import Foundation
 
 // A font without a size, as Core Graphics has it: a file that an app opens by itself, or one of those it registered.
 
 public typealias CGFontIndex = UInt16
+public var kCGFontIndexMax: CGFontIndex { 0xFFFE }
+public var kCGFontIndexInvalid: CGFontIndex { 0xFFFF }
+public var kCGGlyphMax: CGFontIndex { 0xFFFE }
+@_foreign public enum CGFontPostScriptFormat: Int32, Sendable { case type1 = 1, type3 = 3, type42 = 42 }
+@_foreign public enum CGGlyphDeprecatedEnum: Int32, Sendable { case min = 0, max = 65534 }
 public final class CGFont: Hashable, @unchecked Sendable {
     let file: FontFile?, name: String
+    /// Where the axes are that an app moved, each by its tag.
+    private(set) var moved: [UInt32: Double] = [:]
     public init?(_ p: CGDataProvider) { guard let d = p.data, let f = FontFile(d as Data) else { return nil }; (file, name) = (f, f.postScript) }
     /// Any name that isn't an app's own is one of the phone's, whose files aren't here.
     public init?(_ n: CFString) { file = FontShelf.named(n as String); name = file?.postScript ?? n as String }
     init(_ f: FontFile?, _ n: String) { (file, name) = (f, n) }
-    public static func == (a: CGFont, b: CGFont) -> Bool { a === b || a.name == b.name && a.file === b.file }
+    public static func == (a: CGFont, b: CGFont) -> Bool { a === b || a.name == b.name && a.file === b.file && a.moved == b.moved }
     public func hash(into h: inout Hasher) { h.combine(name) }
     private func needed(_ what: String) -> FontFile { guard let file else { unready("\(what) of the font \(name)") }; return file }
 
@@ -35,8 +42,31 @@ public final class CGFont: Hashable, @unchecked Sendable {
     private func sized() -> CTFont { CTFontCreateWithGraphicsFont(self, CGFloat(unitsPerEm), nil, nil) }
     public func getGlyphAdvances(glyphs: UnsafePointer<CGGlyph>, count: Int, advances: UnsafeMutablePointer<Int32>) -> Bool { let f = sized(); for i in 0..<count { advances[i] = Int32(f.advance(ofGlyph: glyphs[i]).rounded()) }; return true }
     public func getGlyphBBoxes(glyphs: UnsafePointer<CGGlyph>, count: Int, bboxes: UnsafeMutablePointer<CGRect>) -> Bool { CTFontGetBoundingRectsForGlyphs(sized(), .default, glyphs, bboxes, count); return true }
-    /// By the names of the letters, which most files have no other for.
-    public func getGlyphWithGlyphName(name n: CFString) -> CGGlyph { let n = n as String; guard n.unicodeScalars.count == 1 || n == "space", let g = needed("the names of glyphs").glyphs[n == "space" ? 32 : n.unicodeScalars.first!.value] else { unready("the glyph named \(n)") }; return g }
+    private lazy var posts = OldFont.Tables(needed("the names of glyphs").bytes).posts()
+    private lazy var titles = Dictionary(posts.map { ($1, $0) }) { min($0, $1) }
+    public func name(for g: CGGlyph) -> CFString? { titles[Int(g)] as CFString? }
+    public func getGlyphWithGlyphName(name n: CFString) -> CGGlyph { CGGlyph(posts[n as String] ?? 0) }
+    public static let variationAxisName: CFString = "kCGFontVariationAxisName", variationAxisMinValue: CFString = "kCGFontVariationAxisMinValue"
+    public static let variationAxisMaxValue: CFString = "kCGFontVariationAxisMaxValue", variationAxisDefaultValue: CFString = "kCGFontVariationAxisDefaultValue"
+    public static var typeID: CFTypeID { 294 }
+    /// Each axis by what the file calls it.
+    private lazy var axes: [(name: String, tag: UInt32, min: Double, usual: Double, max: Double)] = file.map { f in zip(f.axisNames, f.axes).map { ($0, $1.tag, $1.min, $1.usual, $1.max) } } ?? []
+    public var variationAxes: CFArray? {
+        axes.isEmpty ? nil : axes.map { [Self.variationAxisName as String: $0.name, Self.variationAxisMinValue as String: $0.min, Self.variationAxisMaxValue as String: $0.max, Self.variationAxisDefaultValue as String: $0.usual] as [String: Any] } as CFArray
+    }
+    public var variations: CFDictionary? { axes.isEmpty ? nil : Dictionary(axes.map { ($0.name, moved[$0.tag] ?? $0.usual) }) { a, _ in a } as CFDictionary }
+    /// A file without axes has no other forms.
+    public func copy(withVariations v: CFDictionary?) -> CGFont? {
+        guard !axes.isEmpty else { return nil }
+        let new = CGFont(file, name), v = v as? [String: NSNumber] ?? [:]
+        new.moved = moved
+        for a in axes { if let x = v[a.name] { new.moved[a.tag] = min(a.max, max(a.min, x.doubleValue)) } }
+        return new
+    }
+    public func canCreatePostScriptSubset(_ f: CGFontPostScriptFormat) -> Bool { false }
+    public func createPostScriptSubset(subsetName: CFString, format: CGFontPostScriptFormat, glyphs: UnsafePointer<CGGlyph>?, count: Int, encoding: UnsafePointer<CGGlyph>?) -> CFData? { unready("a font as PostScript") }
+    public func createPostScriptEncoding(encoding: UnsafePointer<CGGlyph>?) -> CFData? { unready("the letters of a font as PostScript") }
+
     public var tableTags: CFArray? { needed("the tables").tables.keys.sorted().map { $0.utf8.reduce(UInt32(0)) { $0 << 8 | UInt32($1) } } as CFArray }
     public func table(for tag: UInt32) -> CFData? {
         let f = needed("the tables"), n = (f.bytes[4], f.bytes[5])
@@ -57,7 +87,8 @@ extension CGContext {
 }
 public func CTFontCreateWithGraphicsFont(_ f: CGFont, _ size: CGFloat, _ matrix: UnsafePointer<CGAffineTransform>?, _ d: CTFontDescriptor?) -> CTFont {
     if let file = f.file { FontShelf.hold(file) }
-    let own = CTFontDescriptor([kCTFontNameAttribute: f.name])
+    var own = CTFontDescriptor([kCTFontNameAttribute: f.name])
+    if !f.moved.isEmpty { own = own.adding([kCTFontVariationAttribute: Dictionary(uniqueKeysWithValues: f.moved.map { (NSNumber(value: $0), NSNumber(value: $1)) }) as NSDictionary]) }
     return CTFont(d.map { own.adding($0.attributes) } ?? own, size: size, matrix: matrix?.pointee ?? .identity)
 }
 public func CTFontCopyGraphicsFont(_ f: CTFont, _ d: UnsafeMutablePointer<Unmanaged<CTFontDescriptor>?>?) -> CGFont { CGFont(f.file, f.names.postScript) }

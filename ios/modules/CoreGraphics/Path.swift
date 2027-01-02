@@ -4,7 +4,10 @@ public enum CGPathFillRule: Int, Sendable { case winding, evenOdd }
 @_foreign public enum CGLineCap: Int32, Sendable { case butt, round, square }
 @_foreign public enum CGLineJoin: Int32, Sendable { case miter, round, bevel }
 @_foreign public enum CGPathElementType: Int32, Sendable { case moveToPoint, addLineToPoint, addQuadCurveToPoint, addCurveToPoint, closeSubpath }
-@_foreign public struct CGPathElement { public let type: CGPathElementType; public let points: UnsafeMutablePointer<CGPoint> }
+@_foreign public struct CGPathElement {
+    public var type: CGPathElementType, points: UnsafeMutablePointer<CGPoint>
+    public init(type: CGPathElementType, points: UnsafeMutablePointer<CGPoint>) { (self.type, self.points) = (type, points) }
+}
 
 /// One step of an outline. Arcs are kept as curves.
 public enum PathStep: Hashable, Sendable {

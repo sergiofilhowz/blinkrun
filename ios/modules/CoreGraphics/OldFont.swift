@@ -4,7 +4,7 @@ import Foundation
 // the painter knows that alone. So the first kind is read and written anew as the second, and that is wrapped up. Files of PDF that are
 // written here have their letters in the compact form too.
 
-final class OldFont {
+@_spi(Modules) public final class OldFont {
     private(set) var names: [String] = [], codes: [Int: String] = [:], count = 0, units = 1000
     /// For a font whose glyphs have numbers and no names: those.
     private(set) var isNumbered = false, numbers: [Int] = []
@@ -288,10 +288,10 @@ final class OldFont {
     }
 
     /// The tables of a font of TrueType or OpenType.
-    struct Tables {
+    @_spi(Modules) public struct Tables {
         let b: [UInt8]
         private var all: [String: Range<Int>] = [:]
-        init(_ b: [UInt8]) {
+        public init(_ b: [UInt8]) {
             self.b = b
             var at = 0
             if b.starts(with: Array("ttcf".utf8)) { at = u32(12) }
@@ -330,7 +330,7 @@ final class OldFont {
             return out
         }
         /// The glyphs by their names.
-        func posts() -> [String: Int] {
+        public func posts() -> [String: Int] {
             guard let p = self["post"] else { return [:] }
             if u32(p.lowerBound) == 0x10000 { return Dictionary(Self.usual.enumerated().map { ($1, $0) }) { a, _ in a } }
             guard u32(p.lowerBound) == 0x20000 else { return [:] }

@@ -38,6 +38,9 @@ public final class CGDataProvider: @unchecked Sendable {
     /// What somebody makes once it is asked for.
     init(_ m: @escaping () -> Data) { make = m }
     var isLate: Bool { lock.withLock { make != nil } }
+    /// Gives an app its memory back.
+    var ends: (() -> Void)?
+    deinit { ends?() }
 }
 
 /// A picture: pixels that somebody gave, 8 bits a part, or the file they are in, or what was painted. What is painted stays with the painter,
@@ -61,7 +64,10 @@ public final class CGImage: Hashable, @unchecked Sendable {
     public var bitmapInfo: CGBitmapInfo { kind.info }
     public var pixelFormatInfo: CGImagePixelFormatInfo { CGImagePixelFormatInfo(rawValue: kind.info.rawValue & 0xF0000) ?? .packed }
     /// 0 where it isn't known, as in a space that goes on above white.
-    public var contentHeadroom: Float { colorSpace.map { $0.isHDR ? kCGDefaultHDRImageContentHeadroom : $0.isExtended ? 0 : 1 } ?? 1 }
+    public var contentHeadroom: Float { headroomGiven ?? colorSpace.map { $0.isHDR() ? kCGDefaultHDRImageContentHeadroom : $0.isExtended ? 0 : 1 } ?? 1 }
+    var headroomGiven: Float?
+    /// 0 where nobody said it.
+    public internal(set) var contentAverageLightLevel: Float = 0
     public var decode: UnsafePointer<CGFloat>? { kind.decode.map { d in let p = UnsafeMutablePointer<CGFloat>.allocate(capacity: d.count); p.initialize(from: d, count: d.count); return UnsafePointer(p) } }
     private var given: CGDataProvider?, number: UInt32?, isThere = false, drawn: (() -> DisplayList)?
     /// Has the painter keep it under a number, in the colours of a screen or, if that is wanted, as its numbers are; false when it can't be read.
