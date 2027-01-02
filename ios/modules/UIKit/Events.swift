@@ -121,7 +121,7 @@ import CoreGraphics
     open var inputView: UIView? { nil }
     open var inputAccessoryView: UIView? { nil }
     open var inputViewController: UIViewController? { nil }
-    open var textInputMode: UITextInputMode? { .english }
+    open var textInputMode: UITextInputMode? { .now }
     open var textInputContextIdentifier: String? { nil }
     open func reloadInputViews() { if isFirstResponder { Keyboard.update(again: true) } }
 

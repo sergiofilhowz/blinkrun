@@ -14,7 +14,10 @@ import CoreGraphics
     public static func words(_ t: UITraitCollection) -> CGFloat { min(21, max(17, UIFont.TextStyle.body.points(t.preferredContentSizeCategory))) }
     /// The large title grows more, and its row with it.
     public static func title(_ t: UITraitCollection) -> CGFloat { min(52, UIFont.TextStyle.largeTitle.points(t.preferredContentSizeCategory)) }
-    public static func large(_ t: UITraitCollection) -> CGFloat { max(large, title(t) + 41 / 3.0) }
+    public static func large(_ t: UITraitCollection) -> CGFloat { max(large, title(t) + 41 / 3.0, line(t).map { $0 + 4 } ?? 0) }
+    /// How far under its upper end the title begins: lines that a language has higher take what is free there.
+    public static func lead(_ t: UITraitCollection) -> CGFloat { min(11 / 3.0, line(t).map { max(0, large(t) - 4 - $0) } ?? .infinity) }
+    private static func line(_ t: UITraitCollection) -> CGFloat? { let size = title(t); return UIFont.room(.largeTitle, size: size) > 0 ? (UIFont.own(.largeTitle, .bold, size: size).lineHeight * 3).rounded(.up) / 3 : nil }
     /// How far its buttons are from the sides, and how far the bar is from the upper end of the phone, if nothing is free there
     static var side: CGFloat { lies ? 38 : 16 }
     static var drop: CGFloat { lies ? 24 : 0 }
@@ -394,7 +397,7 @@ final class BarButton: UIControl {
         if let (s, _, r) = asks { all.append(AskedPiece(self, .staticText, s.string, r)) }
         if inPlace {} else if let naming { all.append(naming) } else if let v = topItem?.titleView { all.append(v) } else if let hint, !(isLarge && up < tall - 10) { all.append(hint) } else if let title = (isLarge && up < tall - 10 ? topItem?.largeTitle : nil) ?? title, !title.isEmpty, at != nil || isLarge && up < tall - 10 {
             let isBig = isLarge && up < tall - 10, s = isBig ? NSAttributedString(string: title, attributes: [.font: UIFont.own(.largeTitle, .bold, size: BarSize.title(traitCollection))]).size() : words()?.1.size ?? .zero
-            let r = isBig ? mirrored(CGRect(x: 16, y: head + (tall > big ? 6.67 : 3.67) - up, width: s.width, height: s.height)) : CGRect(origin: at ?? .zero, size: s), px = max(1, traitCollection.displayScale)
+            let r = isBig ? mirrored(CGRect(x: 16, y: head + (tall > big ? 6.67 : BarSize.lead(traitCollection)) - up, width: s.width, height: s.height)) : CGRect(origin: at ?? .zero, size: s), px = max(1, traitCollection.displayScale)
             // Whole pixels around it, as a label has
             let wide = (r.width * px).rounded(.up) / px, x = isBig || abs(r.minX * px - (r.minX * px).rounded()) < 0.01 ? r.minX : ((r.midX - wide / 2) * px + 0.01).rounded(.down) / px, top = (r.minY * px).rounded(.down) / px
             all.append(AskedPiece(self, .staticText, title, CGRect(x: x, y: top, width: wide, height: (r.maxY * px).rounded(.up) / px - top)))
@@ -503,7 +506,7 @@ final class BarButton: UIControl {
             let said = look.largeTitleTextAttributes.merging(largeTitleTextAttributes ?? [:]) { a, _ in a }, f = said[.font] as? UIFont ?? .own(.largeTitle, .bold, size: BarSize.title(traitCollection)), s = NSAttributedString(string: title, attributes: said.merging([.font: f]) { a, _ in a }), l = s.lines(width: bounds.width - 32, atMost: 1, font: f)
             list.save()
             if up > 0 { list.clip(.rect(CGRect(x: 0, y: head, width: bounds.width, height: tall))) }
-            s.write(l, at: mirrored(CGRect(origin: CGPoint(x: 16, y: head + (tall > big ? 6.67 : 3.67) - up), size: l.size)).origin, font: f, color: ink, into: list)
+            s.write(l, at: mirrored(CGRect(origin: CGPoint(x: 16, y: head + (tall > big ? 6.67 : BarSize.lead(traitCollection)) - up), size: l.size)).origin, font: f, color: ink, into: list)
             if let (s, l, f) = bigUnder { s.write(l, at: mirrored(CGRect(origin: CGPoint(x: 16, y: head + big - 7 - up), size: l.size)).origin, font: f, color: Looks.ink(.secondaryLabel, traitCollection), into: list) }
             list.restore()
         }

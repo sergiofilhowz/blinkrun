@@ -934,7 +934,7 @@ final class ScreenBox: Box, Drawn {
             one.put(CGPoint(x: middle(s.width), y: top), p, g, by: self)
             if let line, let below { line.put(CGPoint(x: middle(below.width), y: top + 18), p, g, by: self) }
         }
-        if let big { let p = ProposedViewSize(width: frame.width - 32, height: nil); big.put(CGPoint(x: frame.minX + 16, y: y + Self.high + (bigLine == nil ? 3.67 : bigLine is TitleBox ? 6.67 : 11.5)), p, g, by: self)
+        if let big { let p = ProposedViewSize(width: frame.width - 32, height: nil); big.put(CGPoint(x: frame.minX + 16, y: y + Self.high + (bigLine == nil ? BarSize.lead(env.textSize) : bigLine is TitleBox ? 6.67 : 11.5)), p, g, by: self)
             if let bigLine { let s = bigLine.size(p); bigLine.put(CGPoint(x: bigLine is TitleBox ? frame.minX + 16 : frame.midX - s.width / 2, y: big.frame.minY + 38.333), p, g, by: self) }
         }
         func lay(field f: Piece, _ r: CGRect) {

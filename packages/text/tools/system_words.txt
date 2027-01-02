@@ -252,6 +252,18 @@ Edit, button
 Share, view
 No Results, configuration
 No Results, view
+shift
+space
+delete
+numbers
+letters
+symbols
+return
+ampersand
+Emoji
+Emoji, corner
+Next keyboard
+Go, key
 <pt
 Cancel=Cancelar
 Done=OK
@@ -492,6 +504,11 @@ clock=relógio
 download=baixar
 favorite=favorito
 numbered list=lista numerada
+shift=maiúsculas
+space=espaço
+delete=apagar
+numbers=números
+return=retorno
 <pt_PT
 Save=Guardar
 Search=Pesquisar
@@ -608,6 +625,11 @@ clock=relógio
 download=descarregar
 favorite=favorito
 numbered list=lista numerada
+shift=tecla shift
+space=espaço
+delete=apagar
+numbers=números
+return=enter
 <es
 Cancel=Cancelar
 Done=OK
@@ -849,6 +871,11 @@ download=descargar
 favorite=favorito
 numbered list=lista numerada
 Search, image=Búsqueda
+shift=mayúsculas
+space=espacio
+delete=suprimir
+numbers=números
+return=intro
 <es_419
 Done=Listo
 Add=Agregar
@@ -897,6 +924,11 @@ download=descargar
 favorite=favorito
 numbered list=lista numerada
 Search, image=Buscar
+shift=mayúsculas
+space=espacio
+delete=suprimir
+numbers=números
+return=intro
 <fr
 Cancel=Annuler
 Done=OK
@@ -1139,6 +1171,11 @@ clock=horloge
 download=télécharger
 favorite=favori
 numbered list=liste numérotée
+shift=majuscule
+space=espace
+delete=supprimer
+numbers=nombres
+return=retour
 <de
 Cancel=Abbrechen
 Done=Fertig
@@ -1381,6 +1418,12 @@ download=Download
 favorite=Favorit
 numbered list=Nummerierte Liste
 No Results, configuration=Keine Treffer
+shift=Umschalt
+space=Leerzeichen
+delete=Löschen
+numbers=Zahlen
+return=Return
+Emoji, corner=Emoji-Symbole
 <it
 Cancel=Annulla
 Done=Fine
@@ -1621,6 +1664,11 @@ favorite=preferito
 numbered list=elenco numerato
 account=account
 download=download
+shift=maiuscole
+space=spazio
+delete=elimina
+numbers=cifre
+return=invio
 <ja
 Cancel=キャンセル
 Done=完了
@@ -1863,6 +1911,10 @@ clock=時計
 download=ダウンロード
 favorite=お気に入り
 numbered list=番号付きリスト
+delete=削除
+return=改行
+Emoji=絵文字
+Next keyboard=次のキーボード
 <ko
 Cancel=취소
 Done=완료
@@ -2344,6 +2396,13 @@ clock=时钟
 download=下载
 favorite=个人收藏
 numbered list=编号列表
+shift=shift
+space=空格键
+delete=删除
+numbers=数字
+return=换行
+Emoji=表情符号
+Next keyboard=下一个键盘
 <zh_Hant
 Cancel=取消
 Done=完成
@@ -2585,6 +2644,12 @@ clock=時鐘
 download=下載
 favorite=喜好項目
 numbered list=編號列表
+space=空格
+delete=刪除
+numbers=數字
+return=換行
+Emoji=表情符號
+Next keyboard=下一個鍵盤
 <ar
 Cancel=إلغاء
 Done=تم
@@ -2822,6 +2887,16 @@ transparent=شفاف
 remove=إزالة
 drag=سحب
 bookmark=إشارة مرجعية
+space=فراغ
+delete=حذف
+numbers=أعداد
+letters=أحرف
+symbols=الرموز
+return=Return
+ampersand=إشارة الوَ
+Emoji=إيموجي
+Next keyboard=لوحة المفاتيح التالية
+Go, key=اذهب
 <he
 Cancel=ביטול
 Done=סיום
@@ -3059,6 +3134,16 @@ drag=גרירה
 , =‏, 
 {0}%=‏{0}
 bookmark=סימניה
+space=רווח
+delete=מחק
+numbers=מספרים
+letters=אותיות
+symbols=סימולים
+return=Return
+ampersand=אמפרסנד
+Emoji=אמוג׳י
+Next keyboard=המקלדת הבאה
+Go, key=עבור
 <ru
 Cancel=Отменить
 Done=Готово
@@ -3300,6 +3385,13 @@ clock=часы
 download=загрузить
 favorite=избранное
 numbered list=нумерованный список
+shift=сдвиг
+space=пробел
+delete=Удалить
+numbers=цифры
+return=Ввод
+Emoji=Эмодзи
+Next keyboard=Следующая клавиатура
 <nl
 Cancel=Annuleer
 Done=Gereed
@@ -3540,6 +3632,11 @@ favorite=favoriet
 numbered list=genummerde lijst
 account=account
 download=download
+shift=shift
+space=spatie
+delete=verwijder
+numbers=cijfers
+return=return
 <tr
 Cancel=Vazgeç
 Done=Bitti
@@ -3781,6 +3878,11 @@ download=indir
 favorite=favori
 numbered list=numaralı liste
 Search, tab=Arayın
+shift=shift
+space=boşluk
+delete=Sil
+numbers=sayılar
+return=Geç
 <pl
 Cancel=Anuluj
 Done=Gotowe
@@ -4022,6 +4124,11 @@ download=pobierz
 favorite=dodaj do ulubionych
 numbered list=lista numerowana
 Edit, button=Edytuj
+shift=shift
+space=odstęp
+delete=usuń
+numbers=cyfry
+return=return
 <sv
 Cancel=Avbryt
 Done=Klar
@@ -4262,6 +4369,12 @@ clock=klocka
 download=hämta
 favorite=favorit
 numbered list=numrerad lista
+shift=skift
+space=mellanslag
+delete=radera
+numbers=siffror
+return=retur
+Emoji, corner=Emoji-symboler
 <da
 Cancel=Annuller
 Done=OK
@@ -4502,6 +4615,11 @@ clock=ur
 download=hent
 favorite=favorit
 numbered list=nummereret liste
+shift=skift
+space=mellemrum
+delete=Slet
+numbers=tal
+return=Retur
 <no
 Cancel=Avbryt
 Done=Ferdig
@@ -4742,6 +4860,11 @@ clock=klokke
 download=last ned
 favorite=favoritt
 numbered list=nummerert liste
+shift=skift
+space=mellomrom
+delete=slett
+numbers=tall
+return=retur
 <fi
 Cancel=Kumoa
 Done=Valmis
@@ -4983,6 +5106,11 @@ download=lataa
 favorite=suosikki
 numbered list=numeroitu luettelo
 Search, tab=Haku
+shift=vaihto
+space=välilyönti
+delete=poista
+numbers=numerot
+return=rivinvaihto
 <cs
 Cancel=Zrušit
 Done=Hotovo
@@ -5224,6 +5352,12 @@ clock=hodiny
 download=stáhnout
 favorite=oblíbené
 numbered list=číslovaný seznam
+shift=shift
+space=mezerník
+delete=Zpět
+numbers=čísla
+return=Enter
+Emoji, corner=Emotikony
 <uk
 Cancel=Скасувати
 Done=Готово
@@ -5465,6 +5599,13 @@ download=викачати
 favorite=улюблені
 numbered list=нумерований список
 No Results, view=Немає збігів
+shift=shift
+space=пробіл
+delete=Видалити
+numbers=цифри
+return=Ввід
+Emoji=Емодзі
+Next keyboard=Наступна клавіатура
 <el
 Cancel=Ακύρωση
 Done=Τέλος
@@ -5707,6 +5848,13 @@ favorite=αγαπημένο
 numbered list=λίστα με αρίθμηση
 Edit, button=Αλλαγές
 Share, view=Κοινή Χρήση
+shift=shift
+space=διάστημα
+delete=Διαγραφή
+numbers=αριθμοί
+return=Return
+Emoji=Emoji
+Next keyboard=Επόμενο πληκτρολόγιο
 <hi
 Cancel=रद्द करें
 Done=पूर्ण
@@ -5947,6 +6095,7 @@ clock=घड़ी
 download=डाउनलोड करें
 favorite=पसंदीदा
 numbered list=संख्या सूची
+space=स्पेस
 <th
 Cancel=ยกเลิก
 Done=เสร็จสิ้น
@@ -6187,6 +6336,13 @@ clock=นาฬิกา
 download=ดาวน์โหลด
 favorite=รายการโปรด
 numbered list=ลิสต์ขึ้นต้นด้วยเลข
+shift=ปุ่ม Shift
+space=ปุ่ม Space
+delete=ลบ
+numbers=ตัวเลข
+return=รีเทิร์น
+Emoji=อิโมจิ
+Next keyboard=แป้นพิมพ์ถัดไป
 <vi
 Cancel=Hủy
 Done=Xong
@@ -6427,6 +6583,13 @@ clock=đồng hồ
 download=tải về
 favorite=mục ưa thích
 numbered list=danh sách đánh số
+shift=shift
+space=dấu cách
+delete=Xóa
+numbers=số
+return=Nhập
+Emoji=Biểu tượng
+Next keyboard=Bàn phím tiếp theo
 <id
 Cancel=Batalkan
 Done=Selesai
@@ -6667,3 +6830,8 @@ clock=jam
 download=unduh
 favorite=favorit
 numbered list=daftar bernomor
+shift=shift
+space=spasi
+delete=Hapus
+numbers=angka
+return=Kembali

@@ -417,6 +417,9 @@ IN_A_ROW modules_UIKit_LayoutSpecs_swift[] = {
 IN_A_ROW modules_UIKit_Keyboard_swift[] = {
 #embed "../../ios/modules/UIKit/Keyboard.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_KeyTongues_swift[] = {
+#embed "../../ios/modules/UIKit/KeyTongues.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_Invalidating_swift[] = {
 #embed "../../ios/modules/UIKit/Invalidating.swift" suffix(,)
 10};
@@ -4335,6 +4338,7 @@ static const struct {
     {"modules/UIKit/Ink.swift", modules_UIKit_Ink_swift, sizeof modules_UIKit_Ink_swift - 1},
     {"modules/UIKit/Interactions.swift", modules_UIKit_Interactions_swift, sizeof modules_UIKit_Interactions_swift - 1},
     {"modules/UIKit/Invalidating.swift", modules_UIKit_Invalidating_swift, sizeof modules_UIKit_Invalidating_swift - 1},
+    {"modules/UIKit/KeyTongues.swift", modules_UIKit_KeyTongues_swift, sizeof modules_UIKit_KeyTongues_swift - 1},
     {"modules/UIKit/Keyboard.swift", modules_UIKit_Keyboard_swift, sizeof modules_UIKit_Keyboard_swift - 1},
     {"modules/UIKit/LayoutSpecs.swift", modules_UIKit_LayoutSpecs_swift, sizeof modules_UIKit_LayoutSpecs_swift - 1},
     {"modules/UIKit/Lines.swift", modules_UIKit_Lines_swift, sizeof modules_UIKit_Lines_swift - 1},
