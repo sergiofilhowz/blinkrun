@@ -149,6 +149,7 @@ extension UIWindow {
 }
 extension UIViewControllerTransitionCoordinator {
     @discardableResult public func animate(alongsideTransition a: ((any UIViewControllerTransitionCoordinatorContext) -> Void)?) -> Bool { animate(alongsideTransition: a, completion: nil) }
+    @discardableResult public func animateAlongsideTransition(in v: UIView?, animation a: ((any UIViewControllerTransitionCoordinatorContext) -> Void)?) -> Bool { animateAlongsideTransition(in: v, animation: a, completion: nil) }
 }
 
 /// A finger that takes away what is presented. What is said to go along stands on the same part of the way.

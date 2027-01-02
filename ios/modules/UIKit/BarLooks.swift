@@ -86,6 +86,9 @@ import CoreGraphics
     override func take(_ o: UIBarAppearance) { super.take(o); if let o = o as? UIToolbarAppearance { (buttonAppearance, prominentButtonAppearance) = (o.buttonAppearance.copied, o.prominentButtonAppearance.copied) } }
     open override func isEqual(_ o: Any?) -> Bool { super.isEqual(o) && (o as? UIToolbarAppearance).map { $0.buttonAppearance == buttonAppearance && $0.prominentButtonAppearance == prominentButtonAppearance } == true }
 }
+// Their copies are of their own kind without a word.
+extension UIBarButtonItemAppearance { @_nonoverride public func copy() -> Self { copy(with: nil) as! Self } }
+extension UITabBarItemAppearance { @_nonoverride public func copy() -> Self { copy(with: nil) as! Self } }
 extension UIBarButtonItemAppearance { var copied: UIBarButtonItemAppearance { copy(with: nil) as! UIBarButtonItemAppearance } }
 
 // MARK: The ways there were before

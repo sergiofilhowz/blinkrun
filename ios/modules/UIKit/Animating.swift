@@ -274,9 +274,9 @@ import os
     }
 }
 extension UIView {
-    public class func animate(withDuration d: TimeInterval, delay: TimeInterval = 0, options: AnimationOptions = [], animations: @escaping () -> Void, completion: ((Bool) -> Void)? = nil) { Motion(d, delay, options).run(animations, completion) }
-    public class func animate(withDuration d: TimeInterval, animations: @escaping () -> Void) { Motion(d, 0, []).run(animations, nil) }
-    public class func animate(withDuration d: TimeInterval, delay: TimeInterval, usingSpringWithDamping z: CGFloat, initialSpringVelocity v: CGFloat, options: AnimationOptions = [], animations: @escaping () -> Void, completion: ((Bool) -> Void)? = nil) {
+    public class func animate(withDuration d: TimeInterval, delay: TimeInterval = 0, options: AnimationOptions = [], animations: () -> Void, completion: ((Bool) -> Void)? = nil) { Motion(d, delay, options).run(animations, completion) }
+    public class func animate(withDuration d: TimeInterval, animations: () -> Void) { Motion(d, 0, []).run(animations, nil) }
+    public class func animate(withDuration d: TimeInterval, delay: TimeInterval, usingSpringWithDamping z: CGFloat, initialSpringVelocity v: CGFloat, options: AnimationOptions = [], animations: () -> Void, completion: ((Bool) -> Void)? = nil) {
         Motion(d, delay, options, d > 0 ? Motion.spring(d, z, v) : nil).run(animations, completion)
     }
     public class func animate(springDuration d: TimeInterval = 0.5, bounce: CGFloat = 0, initialSpringVelocity v: CGFloat = 0, delay: TimeInterval = 0, options: AnimationOptions = [], animations: () -> Void, completion: ((Bool) -> Void)? = nil) {
@@ -312,12 +312,12 @@ extension UIView {
         public static let overrideInheritedDuration = Self(rawValue: 32), overrideInheritedOptions = Self(rawValue: 512)
         public static let calculationModeLinear = Self([]), calculationModeDiscrete = Self(rawValue: 1 << 10), calculationModePaced = Self(rawValue: 2 << 10), calculationModeCubic = Self(rawValue: 3 << 10), calculationModeCubicPaced = Self(rawValue: 4 << 10)
     }
-    public class func animateKeyframes(withDuration d: TimeInterval, delay: TimeInterval, options o: KeyframeAnimationOptions = [], animations: @escaping () -> Void, completion: ((Bool) -> Void)? = nil) {
+    public class func animateKeyframes(withDuration d: TimeInterval, delay: TimeInterval, options o: KeyframeAnimationOptions = [], animations: () -> Void, completion: ((Bool) -> Void)? = nil) {
         // As they all have their times, none is paced: measured.
         let way = [CAAnimationCalculationMode.linear, .discrete, .linear, .cubic, .cubic][min(4, Int(o.rawValue >> 10 & 7))]
         Motion(d, delay, AnimationOptions(rawValue: o.rawValue & ~(7 << 10)), steps: Steps(way)).run(animations, completion)
     }
-    public class func addKeyframe(withRelativeStartTime a: Double, relativeDuration d: Double, animations: @escaping () -> Void) {
+    public class func addKeyframe(withRelativeStartTime a: Double, relativeDuration d: Double, animations: () -> Void) {
         guard let s = Motion.now?.steps else { return animations() }
         let was = (s.begins, s.ends, s.isIn)
         (s.begins, s.ends, s.isIn) = (max(0, min(1, a)), max(0, min(1, a + d)), true)
@@ -338,7 +338,7 @@ extension UIView {
     }
 
     /// The only one of them that can be waited for: measured.
-    @discardableResult public class func animateKeyframes(withDuration d: TimeInterval, delay: TimeInterval, options: KeyframeAnimationOptions = [], animations: @escaping () -> Void) async -> Bool { await withCheckedContinuation { c in animateKeyframes(withDuration: d, delay: delay, options: options, animations: animations) { c.resume(returning: $0) } } }
+    @discardableResult public class func animateKeyframes(withDuration d: TimeInterval, delay: TimeInterval, options: KeyframeAnimationOptions = [], animations: () -> Void) async -> Bool { await withCheckedContinuation { c in animateKeyframes(withDuration: d, delay: delay, options: options, animations: animations) { c.resume(returning: $0) } } }
 
     // MARK: As it was done before there were closures
     /// Whom such a block tells of its beginning and its end

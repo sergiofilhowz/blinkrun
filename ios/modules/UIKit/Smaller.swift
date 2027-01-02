@@ -135,6 +135,7 @@ extension UIVideoEditorControllerDelegate {
     public func videoEditorControllerDidCancel(_ editor: UIVideoEditorController) {}
 }
 @MainActor @preconcurrency open class UIVideoEditorController: UINavigationController {
+    @_nonoverride open weak var delegate: (any UINavigationControllerDelegate & UIVideoEditorControllerDelegate)? { get { super.delegate as? any UINavigationControllerDelegate & UIVideoEditorControllerDelegate } set { super.delegate = newValue } }
     /// An app that asks goes on without it.
     public class func canEditVideo(atPath: String) -> Bool { false }
     open var videoPath = "", videoMaximumDuration: TimeInterval = 600, videoQuality = UIImagePickerController.QualityType.typeMedium
