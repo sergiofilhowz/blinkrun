@@ -463,6 +463,27 @@ import XCTest
         XCTAssertEqual(wide(100, 2), 99, accuracy: 0.01)
         XCTAssertEqual(wide(220, 1), 212.667, accuracy: 0.01)
     }
+    /// Lines that a choice has all of take the whole width of the container, wherever their letters stand; in the older layout they are one piece, in the newer the space over a line is a part of it.
+    func testWholeLinesOfAChoice() {
+        let words = "The quick brown fox jumps over the lazy dog and runs away from it, and then it comes back to sleep with the dog until the sun is up.\nNobody knows why.\n\nThe end of it is this one."
+        func rects(_ older: Bool, _ a: Int, _ b: Int, _ change: (UITextView, NSMutableParagraphStyle) -> Void = { _, _ in }) -> [[CGFloat]] {
+            let v = UITextView(usingTextLayoutManager: !older), p = NSMutableParagraphStyle()
+            v.frame = CGRect(x: 0, y: 0, width: 160, height: 400)
+            change(v, p)
+            v.attributedText = NSAttributedString(string: words, attributes: [.font: UIFont.systemFont(ofSize: 17), .paragraphStyle: p])
+            let from = v.position(from: v.beginningOfDocument, offset: a)!, to = v.position(from: v.beginningOfDocument, offset: b)!
+            return v.selectionRects(for: v.textRange(from: from, to: to)!).map { r in [r.rect.minX, r.rect.minY, r.rect.width, r.rect.height].map { ($0 * 3).rounded() / 3 } }
+        }
+        func same(_ a: [[CGFloat]], _ b: [[CGFloat]], line: UInt = #line) { XCTAssertEqual(a.count, b.count, "\(a)", line: line); for (x, y) in zip(a, b) { for (i, j) in zip(x, y) { XCTAssertEqual(i, j, accuracy: 0.34, "\(a)", line: line) } } }
+        same(rects(true, 5, 90), [[48.33, 7, 106.67, 21.33], [5, 28.33, 150, 60.67], [5, 89, 148.67, 21], [47.67, 7, 0, 22], [5.33, 108.33, 0, 22]])
+        same(rects(false, 5, 90) { $1.alignment = .center }, [[60.33, 7, 94.67, 21.33], [5, 28.33, 150, 20.33], [5, 48.67, 150, 20.33], [5, 69, 150, 20], [5, 89, 150, 21]])
+        same(rects(false, 21, 90) { $1.lineSpacing = 4 }, [[36, 31.33, 119, 21.33], [5, 52.67, 150, 24.33], [5, 77, 150, 24], [5, 101, 148.67, 25]])
+        same(rects(false, 21, 53) { v, _ in v.textContainer.exclusionPaths = [UIBezierPath(rect: CGRect(x: 90, y: 30, width: 70, height: 50))] }.prefix(2).map { $0 }, [[36, 27.33, 119, 21.33], [5, 48.67, 150, 20.33]])
+        let v = UITextView(frame: CGRect(x: 0, y: 0, width: 160, height: 400))
+        (v.font, v.text) = (.systemFont(ofSize: 17), words)
+        func at(_ x: CGFloat, _ y: CGFloat) -> Int { v.offset(from: v.beginningOfDocument, to: v.closestPosition(to: CGPoint(x: x, y: y))!) }
+        XCTAssertEqual([at(159, 0), at(159, 30), at(0, 260), at(0, 300)], [16, 35, 174, 178], "a line ends after its blank, and under the text is its end")
+    }
     /// Lines that are read from the right are picked up to the edge, and the blanks they end in don't go past it.
     func testLinesFromTheRightArePickedUpToTheEdge() {
         func rects(_ v: UITextView, _ r: NSRange) -> [CGRect] {
@@ -477,7 +498,7 @@ import XCTest
         let all = rects(newer, NSRange(location: 0, length: 51))
         XCTAssertEqual(all.count, 3)
         for r in all.dropLast() { XCTAssertEqual(r.minX, 5, accuracy: 0.01); XCTAssertEqual(r.width, 190, accuracy: 0.01) }
-        XCTAssertEqual(rects(older, NSRange(location: 0, length: 51)).map(\.minX), [5, 5, 5])
+        XCTAssertEqual(rects(older, NSRange(location: 0, length: 51)).map(\.minX), [5, 5], "whole lines are one")
         // A part of letters that are joined picks all of them in the older layout.
         older.text = "नमस्ते"
         XCTAssertEqual(rects(older, NSRange(location: 0, length: 3)).first?.width ?? 0, 35.333, accuracy: 0.34)

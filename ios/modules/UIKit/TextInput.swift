@@ -764,14 +764,14 @@ extension UITextViewDelegate {
         let all = r.isEmpty ? [] : shown(pieces(r)), from = at(r.start), to = at(r.end)
         guard let top = all.first?.minY, let low = all.last?.minY else { return r.isEmpty ? [] : [Picked(.null, first: false, last: false, .leftToRight)] }
         guard laying.startsParagraphsApart else {
-            func edge(_ i: Int, _ off: CGFloat, first: Bool) -> Picked { let c = spot(i); return Picked(CGRect(x: px(c.minX) + off, y: px(c.minY - 1), width: 0, height: px(c.height + 2, .down)), first: first, last: !first, .leftToRight) }
+            func edge(_ i: Int, _ off: CGFloat, first: Bool) -> Picked { let c = spot(i); return Picked(CGRect(x: px(c.minX) + off, y: px(c.minY - 1), width: 0, height: px(max(c.height, laying.height(at: i, whole: first)) + 2, .down)), first: first, last: !first, .leftToRight) }
             return all.map { Picked($0, first: false, last: false, .leftToRight) } + [edge(from, -2.0 / 3, first: true), edge(to, 1.0 / 3, first: false)]
         }
         func isLeftward(_ i: Int) -> Bool { laying.isLeftward(paragraphAt: i) }
         let firsts = all.indices.filter { all[$0].minY == top }, lasts = all.indices.filter { all[$0].minY == low }, start = isLeftward(from) ? firsts.last : firsts.first, end = isLeftward(to - 1) ? lasts.first : lasts.last
         return all.enumerated().map { Picked($1, first: $0 == start, last: $0 == end, isLeftward(from) ? .rightToLeft : .leftToRight) }
     }
-    open func closestPosition(to p: CGPoint) -> UITextPosition? { if isLent { return nil }; fit(); return Place(laying.place(CGPoint(x: p.x - corner.x, y: p.y - corner.y), in: textContainer)) }
+    open func closestPosition(to p: CGPoint) -> UITextPosition? { if isLent { return nil }; fit(); return Place(laying.closest(CGPoint(x: p.x - corner.x, y: p.y - corner.y), in: textContainer)) }
     open func closestPosition(to p: CGPoint, within r: UITextRange) -> UITextPosition? { closestPosition(to: p).map { Place(min(max(at($0), at(r.start)), at(r.end))) } }
     open func characterRange(at p: CGPoint) -> UITextRange? {
         guard hasText else { return nil }
