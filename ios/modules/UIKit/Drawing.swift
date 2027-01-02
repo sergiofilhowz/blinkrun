@@ -130,12 +130,13 @@ extension NSAttributedString {
     }
     /// Letters that are written alike, in parts where not all go to the right.
     @MainActor private func write(_ a: [NSAttributedString.Key: Any], _ units: [UInt16], _ range: Range<Int>, _ t: TextLines, stop: CGFloat, _ x: CGFloat, _ y: CGFloat, _ usual: UIFont, _ color: Ink, _ tint: CGColor?, _ line: TextLines.Line, into list: DisplayList) {
-        guard let ways = t.ways else { return write(a, units, range, { t.pens[$0] }, t.pens[range.lowerBound], stop: stop, x, y, usual, color, tint, line, into: list) }
+        let wants = t.rooms[range.lowerBound]
+        guard let ways = t.ways else { return write(a, units, range, wants, { t.pens[$0] }, t.pens[range.lowerBound], stop: stop, x, y, usual, color, tint, line, into: list) }
         var units = units
         for (i, c) in ways.turned where range.contains(i) { units[i] = c }
-        for one in t.parts(range) { write(a, units, one.range, { t.pens[$0] }, one.from, stop: one.to, x, y, usual, color, tint, line, into: list) }
+        for one in t.parts(range) { write(a, units, one.range, wants, { t.pens[$0] }, one.from, stop: one.to, x, y, usual, color, tint, line, into: list) }
     }
-    @MainActor private func write(_ a: [NSAttributedString.Key: Any], _ units: [UInt16], _ range: Range<Int>, _ pens: (Int) -> CGFloat, _ from: CGFloat, stop: CGFloat, _ x: CGFloat, _ y: CGFloat, _ usual: UIFont, _ color: Ink, _ tint: CGColor?, _ line: TextLines.Line, into list: DisplayList) {
+    @MainActor private func write(_ a: [NSAttributedString.Key: Any], _ units: [UInt16], _ range: Range<Int>, _ wants: CGRect?, _ pens: (Int) -> CGFloat, _ from: CGFloat, stop: CGFloat, _ x: CGFloat, _ y: CGFloat, _ usual: UIFont, _ color: Ink, _ tint: CGColor?, _ line: TextLines.Line, into list: DisplayList) {
         var letters = units[range], pens = pens
         // A word that was cut ends in a hyphen, which looks as its last letter does.
         if let hyphen = line.hyphen, range.upperBound == line.range.upperBound { let own = pens; pens = { $0 == range.upperBound ? hyphen : own($0) }; letters.append(0x2D) }
@@ -143,7 +144,7 @@ extension NSAttributedString {
         func number(_ k: NSAttributedString.Key) -> CGFloat { CGFloat(CoreGraphics.number(a[k]) ?? (a[k] as? NSUnderlineStyle).map { Double($0.rawValue) } ?? 0) }
         let font = NSAttributedString.Key.shaped(a[.font] as? UIFont ?? usual, a), y = y - NSAttributedString.Key.lift(a, font), px = 1 / max(1, UITraitCollection.current.displayScale)
         if let all = list.inked {
-            if let one = a[.attachment] as? NSTextAttachment { let b = one.room(a, range.lowerBound, 1e7); list.inked = all.union(CGRect(x: x + from + b.minX, y: y - b.maxY, width: b.width, height: b.height)) }
+            if let one = a[.attachment] as? NSTextAttachment { let b = wants ?? one.room(a, range.lowerBound, .infinity, font: font); list.inked = all.union(CGRect(x: x + from + b.minX, y: y - b.maxY, width: b.width, height: b.height)) }
             return font.write(letters, pens: pens, x: x, y: y, ink: .color(.black), spaced: number(.kern) != 0 || number(.tracking) != 0, into: list)
         }
         if let back = ink(a[.backgroundColor]) { list.fill(.rect(CGRect(x: x + from, y: y - line.ascent, width: stop - from, height: line.ascent + line.descent)), .color(back)) }
@@ -156,7 +157,7 @@ extension NSAttributedString {
         func own(_ i: Ink) -> Ink { if case .below(let all, _) = i { return .below(all, CGRect(x: x + from, y: y - line.ascent, width: stop - from, height: line.ascent + line.descent)) }; return i }
         let main = held.map { own($0.make(HeldInk.room)) } ?? ink(a[.foregroundColor]).map { .color($0) } ?? (a[.link] != nil ? .color(tint ?? UIColor.tintColor.cgColor) : color)
         if let one = a[.attachment] as? NSTextAttachment {
-            let b = one.room(a, range.lowerBound, 1e7), at = CGRect(x: x + from + b.minX + (one.lineLayoutPadding > 0 ? max(0, (stop - from - b.minX - b.width) / 2) : 0), y: y - b.maxY, width: b.width, height: b.height)
+            let b = wants ?? one.room(a, range.lowerBound, .infinity, font: font), at = CGRect(x: x + from + b.minX + (one.lineLayoutPadding > 0 ? max(0, (stop - from - b.minX - b.width) / 2) : 0), y: y - b.maxY, width: b.width, height: b.height)
             let plain: CGColor? = ink(a[.foregroundColor]) ?? { if case .color(let c) = held == nil ? color : main { c } else { nil } }()
             // A sign among words has their ink, whatever it is made of.
             if plain == nil, let i = one.image(for: b, attributes: a, location: Mark(range.lowerBound), textContainer: nil), i.symbolName != nil || i.renderingMode == .alwaysTemplate {

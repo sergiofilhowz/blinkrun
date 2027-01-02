@@ -224,9 +224,9 @@ import XCTest
         XCTAssertEqual(m.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil).height, 37.287, accuracy: 0.01)
         XCTAssertEqual(m.lineFragmentRect(forGlyphAt: 12, effectiveRange: nil).height, 30.287, accuracy: 0.01)
         // Each part with its own attributes has its line, and the blank at the end of a line has none.
+        m.delegate = nil
         s.addAttribute(.underlineStyle, value: 1, range: NSRange(location: 4, length: 12))
         s.addAttribute(.underlineColor, value: UIColor.red, range: NSRange(location: 4, length: 8))
-        m.delegate = nil
         m.said = []
         _ = UIGraphicsImageRenderer(size: CGSize(width: 130, height: 200)).image { _ in m.drawGlyphs(forGlyphRange: m.glyphRange(for: c), at: .zero) }
         XCTAssertEqual(m.said, ["under 4 5 41.0", "under 10 2 41.0", "under 12 4 41.0"])
@@ -1206,7 +1206,31 @@ private struct Seen: TextRenderer {
         return told.runs
     }
 }
-private func XCTAssertEqual(_ a: [CGFloat], _ b: [CGFloat], accuracy: CGFloat, line: UInt = #line) { XCTAssertEqual(a.count, b.count, line: line); for (x, y) in zip(a, b) { XCTAssertEqual(x, y, accuracy: accuracy, "\(a)", line: line) }}
+private func XCTAssertEqual(_ a: [CGFloat], _ b: [CGFloat], accuracy: CGFloat, line: UInt = #line) { XCTAssertEqual(a.count, b.count, line: line); for (x, y) in zip(a, b) { XCTAssertEqual(x, y, accuracy: accuracy, "\(a)", line: line) }    /// An app's own attachment is asked for its room as soon as it is in a text, with the line that it stands in and its place there; if it wants another one there, that is what it gets.
+    func testAnAttachmentHearsWhereItStands() {
+        final class Rest: NSTextAttachment {
+            var heard: [String] = []
+            override func attachmentBounds(for c: NSTextContainer?, proposedLineFragment l: CGRect, glyphPosition p: CGPoint, characterIndex i: Int) -> CGRect {
+                heard.append("\(i): \(Int(l.minY)) \(Int(l.width)) \(String(format: "%.1f", l.height)) at \(Int(p.x)) \(Int(p.y))")
+                // What is left of the line
+                return CGRect(x: 0, y: 0, width: l.width - p.x - 10, height: 20)
+            }
+        }
+        func words(_ a: NSTextAttachment) -> NSAttributedString {
+            let t = NSMutableAttributedString(string: "one\ntwo "); t.append(NSAttributedString(attachment: a)); t.append(NSAttributedString(string: " three"))
+            t.addAttribute(.font, value: UIFont(name: "Helvetica", size: 16)!, range: NSRange(location: 0, length: t.length))
+            return t
+        }
+        let a = Rest(), b = Rest(), newer = UITextView(usingTextLayoutManager: true), older = UITextView(usingTextLayoutManager: false)
+        for (v, one) in [(newer, a), (older, b)] { v.frame = CGRect(x: 0, y: 0, width: 200, height: 200); v.attributedText = words(one) }
+        XCTAssertEqual(a.heard.last, "8: 0 190 18.4 at 31 14")
+        XCTAssertEqual(b.heard.last, "8: 18 200 18.4 at 31 18")
+        XCTAssertEqual(older.layoutManager.attachmentSize(forGlyphAt: 8).width, 200 - 31.13 - 10, accuracy: 0.1)
+        let count = a.heard.count
+        newer.textStorage.append(NSAttributedString(string: "!"))
+        XCTAssertEqual(a.heard.count, count)
+    }
+}
 
 /// Names of TextKit and of the help with writing that few apps use.
 @MainActor final class TextNameTests: XCTestCase {
