@@ -32,11 +32,21 @@ extension UIViewControllerRepresentable where Coordinator == Void { public func 
 
 public struct UIHostingConfiguration<Content: View, Background: View>: UIContentConfiguration {
     let content: Content, under: Background
-    var edges = EdgeInsets(top: 11, leading: 16, bottom: 11, trailing: 16)
+    /// What an app says of its margins. Those that it says nothing of are the margins of what it is put in.
+    var top: CGFloat?, leading: CGFloat?, bottom: CGFloat?, trailing: CGFloat?
+    /// The least that it is wide and high. A row of a table is as high as a finger needs, if nobody says otherwise.
+    var least: (width: CGFloat?, height: CGFloat?) = (nil, nil)
     public nonisolated func margins(_ e: Edge.Set = .all, _ n: CGFloat) -> Self { margins(e, EdgeInsets(top: n, leading: n, bottom: n, trailing: n)) }
-    public nonisolated func margins(_ e: Edge.Set = .all, _ i: EdgeInsets) -> Self { var c = self; if e.contains(.top) { c.edges.top = i.top }; if e.contains(.leading) { c.edges.leading = i.leading }; if e.contains(.bottom) { c.edges.bottom = i.bottom }; if e.contains(.trailing) { c.edges.trailing = i.trailing }; return c }
-    public nonisolated func minSize(width: CGFloat? = nil, height: CGFloat? = nil) -> Self { self }
-    public nonisolated func background<B: View>(@ViewBuilder content b: () -> B) -> UIHostingConfiguration<Content, B> { UIHostingConfiguration<Content, B>(content: content, under: b(), edges: edges) }
+    public nonisolated func margins(_ e: Edge.Set = .all, _ i: EdgeInsets) -> Self {
+        var c = self
+        if e.contains(.top) { c.top = i.top }
+        if e.contains(.leading) { c.leading = i.leading }
+        if e.contains(.bottom) { c.bottom = i.bottom }
+        if e.contains(.trailing) { c.trailing = i.trailing }
+        return c
+    }
+    public nonisolated func minSize(width: CGFloat? = nil, height: CGFloat? = nil) -> Self { var c = self; c.least = (width, height); return c }
+    public nonisolated func background<B: View>(@ViewBuilder content b: () -> B) -> UIHostingConfiguration<Content, B> { UIHostingConfiguration<Content, B>(content: content, under: b(), top: top, leading: leading, bottom: bottom, trailing: trailing, least: least) }
     public func makeContentView() -> UIView & UIContentView { HostContent(self) }
     public func updated(for state: any UIConfigurationState) -> Self { self }
 }
