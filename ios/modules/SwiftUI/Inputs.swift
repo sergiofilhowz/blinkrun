@@ -9,7 +9,7 @@
 public struct GestureInputKinds: OptionSet, Sendable {
     public let rawValue: Int
     public init(rawValue: Int) { self.rawValue = rawValue }
-    public static let directTouch = Self(rawValue: 1), indirectTouch = Self(rawValue: 2), pencil = Self(rawValue: 4), pointer = Self(rawValue: 8), all: Self = [.directTouch, .indirectTouch, .pencil, .pointer]
+    public static let directTouch = Self(rawValue: 1), indirectTouch = Self(rawValue: 2), pencil = Self(rawValue: 4), pointer = Self(rawValue: 8), all = Self(rawValue: 127)
     func has(_ t: UITouch.TouchType) -> Bool { contains(t == .direct ? .directTouch : t == .indirect ? .indirectTouch : t == .pencil ? .pencil : .pointer) }
 }
 extension TapGesture { public nonisolated init(count: Int = 1, inputKinds: GestureInputKinds) { self.init(count: count); kinds = inputKinds } }
@@ -35,7 +35,7 @@ public struct SpatialEventCollection: Collection, Equatable {
         public struct ID: Hashable { let own: Int }
         public enum Kind: Hashable { case touch, pencil, pointer }
         public enum Phase: Hashable { case active, ended, cancelled }
-        /// How a pencil is held
+        /// How a pencil is held. A finger stands upright.
         public struct InputDevicePose: Hashable { public var altitude: Angle, azimuth: Angle }
         public var id: ID, timestamp: TimeInterval, kind: Kind, modifierKeys: EventModifiers = [], location: CGPoint, inputDevicePose: InputDevicePose?, phase: Phase
     }
