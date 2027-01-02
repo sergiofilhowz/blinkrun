@@ -92,14 +92,23 @@ final class EdgeVeil: UIView {
         guard share > 0 else { return }
         guard let (by, r) = floating else { return }
         let said = page.said(low ? .bottom : .top), safe = window.map { low ? $0.safeAreaInsets.bottom : $0.safeAreaInsets.top } ?? 0
-        list.veil(said, under: said?.style === UIScrollEdgeEffect.Style.soft ? r : bounds, share, dark: dark, low: low, by: by, safe: safe, scale: scale)
+        list.veil(said, under: said?.style === UIScrollEdgeEffect.Style.soft ? r : bounds, share, dark: dark, low: low, by: by, ground: page.veilGround, safe: safe, scale: scale)
     }
 }
 extension DisplayList {
     /// What was said of an edge, over what goes on under something there. A bar and words have a hard edge unless the app wants it soft. Glass and the hour alone have none: what is under the hour is only blurred.
-    @MainActor func veil(_ said: UIScrollEdgeEffect?, under r: CGRect, _ share: CGFloat, dark: Bool, low: Bool = false, by f: Floating?, safe: CGFloat, scale: CGFloat) {
+    @MainActor func veil(_ said: UIScrollEdgeEffect?, under r: CGRect, _ share: CGFloat, dark: Bool, low: Bool = false, by f: Floating?, ground: CGColor, safe: CGFloat, scale: CGFloat) {
         guard said?.isHidden != true, r.height > 0 else { return }
-        if said?.style === UIScrollEdgeEffect.Style.soft { softened(under: r, dark: dark, low: low, by: f ?? .bar, safe: safe) } else if f == .bar || f == .words || said?.style === UIScrollEdgeEffect.Style.hard { scrolled(under: r, share, dark: dark, low: low, safe: safe, scale: scale) } else if f == nil { blurred(under: r, dark: dark) }
+        // What the app wants hard is so at once.
+        let isHard = said?.style === UIScrollEdgeEffect.Style.hard
+        if said?.style === UIScrollEdgeEffect.Style.soft { softened(under: r, dark: dark, low: low, by: f ?? .bar, ground: ground, safe: safe) } else if f == .bar || f == .words || isHard { scrolled(under: r, isHard ? 1 : share, dark: dark, low: low, ground: ground, safe: safe, scale: scale) } else if f == nil { blurred(under: r, dark: dark, ground: ground) }
+    }
+}
+extension UIView {
+    /// The colour of the page, as a veil over it has it: that of the nearest view with one that nothing is seen through, from this one up.
+    @_spi(Modules) public var veilGround: CGColor {
+        for v in sequence(first: self, next: \.superview) { if let c = v.backgroundColor { let c = Looks.ink(c, v.traitCollection); if c.alpha > 0.999 { return c } } }
+        return CGColor(gray: traitCollection.userInterfaceStyle == .dark ? 0 : 1, alpha: 1)
     }
 }
 extension UIScrollView {
@@ -110,13 +119,13 @@ extension UIScrollView {
         let seen = convert(bounds, to: window), above = contentOffset.y + adjustedContentInset.top, below = contentSize.height + adjustedContentInset.bottom - contentOffset.y - bounds.height
         let top = window.safeAreaInsets.top
         if top > 0, above > 0.5, seen.minY < 0.5, seen.maxY > top, bar?.window == nil || bar?.isHidden == true, !over.contains(where: { !$0.low }) {
-            list.veil(said(.top), under: CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: top - seen.minY), 1, dark: dark, by: nil, safe: top, scale: scale)
+            list.veil(said(.top), under: CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: top - seen.minY), 1, dark: dark, by: nil, ground: veilGround, safe: top, scale: scale)
         }
         if let said = said(.bottom), said.style !== UIScrollEdgeEffect.Style.automatic, below > 0.5, seen.maxY > window.bounds.maxY - 0.5, safeAreaInsets.bottom > window.safeAreaInsets.bottom + 0.5, !over.contains(where: \.low) {
             // Tabs are in a pane whose edge is ten points under it.
             let tabs = sequence(first: self as UIResponder, next: \.next).lazy.compactMap { $0 as? UITabBarController }.first { !$0.tabBar.isHidden && $0.tabBar.window != nil } != nil
             let high = safeAreaInsets.bottom + (tabs ? 10 : 0)
-            list.veil(said, under: CGRect(x: bounds.minX, y: bounds.maxY - high, width: bounds.width, height: high), min(1, below / 16), dark: dark, low: true, by: .bar, safe: window.safeAreaInsets.bottom, scale: scale)
+            list.veil(said, under: CGRect(x: bounds.minX, y: bounds.maxY - high, width: bounds.width, height: high), min(1, below / 16), dark: dark, low: true, by: .bar, ground: veilGround, safe: window.safeAreaInsets.bottom, scale: scale)
         }
     }
 }

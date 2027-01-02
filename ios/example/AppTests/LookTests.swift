@@ -230,7 +230,8 @@ import XCTest
         for hard in [true, false] {
             show(NavigationStack { List(0..<40) { Text("Row \($0)") }.navigationTitle("Title").navigationBarTitleDisplayMode(.inline).scrollEdgeEffectStyle(hard ? .hard : .automatic, for: .all) }, dark: false)
             let p = screen()
-            check(p, 20, 100, hard ? [251, 251, 255] : [242, 242, 247], "under the title")
+            // Apple's is 251, 251, 255 there.
+            XCTAssertTrue(zip(p.at(20, 100), hard ? [251, 251, 255] : [242, 242, 247]).allSatisfy { abs(Int($0) - $1) <= 2 }, "under the title")
             check(p, 20, 120, [242, 242, 247], "below the bar")
         }
     }

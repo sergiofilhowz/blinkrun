@@ -55,7 +55,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
     private(set) var sections: [(boxes: [Box], free: EdgeInsets)] = []
     var isCards: Bool { look == .cards }
     /// What the rows lie on. Without rows the list is as white as the screen.
-    private var ground: UIColor? { didSet { lay(rows.isEmpty) } }
+    private(set) var ground: UIColor? { didSet { lay(rows.isEmpty) } }
     private func lay(_ empty: Bool) { let c = ground == nil ? nil : empty ? UIColor.systemBackground : ground; if scroll?.backgroundColor != c { scroll?.backgroundColor = c } }
     override func take(_ v: Any, _ env: EnvironmentValues) {
         let now = ListKind(env.told["listStyle"]?.first), under = env.told["largeTitle"] != nil

@@ -51,6 +51,34 @@ import XCTest
         }
         check(show(page(.hard, bar: true), dark: true), 20, [[92, 91, 90], [86, 6, 9], [28, 28, 26]], "in the dark")
     }
+    /// The milk of an edge has the colour of the page: of the nearest view that has one.
+    func testAVeilHasTheColourOfThePage() {
+        for (style, edge) in [(UIScrollEdgeEffect.Style.hard, [239, 205, 69]), (.soft, [221, 195, 93])] {
+            for behind in [false, true] {
+                let n = page(style, bar: true) as! UINavigationController, all = n.topViewController!.view!, s = all.subviews[0], yellow = UIColor(red: 1, green: 0.8, blue: 0, alpha: 1)
+                (behind ? all : s).backgroundColor = yellow
+                // The bands end at 60 then.
+                s.subviews[0].frame.origin.x = -342
+                let p = show(n), a = p.at(10, 20).prefix(3).map(Int.init), b = p.at(390, 20).prefix(3).map(Int.init)
+                XCTAssertTrue(zip(a, edge).allSatisfy { abs($0 - $1) <= 8 }, "a white band is \(a) and not \(edge)")
+                XCTAssertTrue(zip(b, [255, 204, 0]).allSatisfy { abs($0 - $1) <= 8 }, "where nothing is it is \(b)")
+            }
+        }
+    }
+    /// What the app wants hard is there as a whole as soon as something is under it. By itself an edge comes little by little.
+    func testAHardEdgeIsWholeAtOnce() {
+        func under(_ style: UIScrollEdgeEffect.Style?, _ gone: CGFloat) -> Int {
+            let n = page(style, bar: true) as! UINavigationController, s = n.topViewController!.view.subviews[0] as! UIScrollView
+            s.subviews[0].frame.origin.y = -400
+            _ = show(n)
+            s.contentOffset.y = gone - s.adjustedContentInset.top
+            return Int(Pixels(window.screen.picture()).at(60, 20)[0])
+        }
+        let whole = under(.hard, 300), first = under(.hard, 3)
+        XCTAssertGreaterThan(whole, 100)
+        XCTAssertEqual(first, whole, accuracy: 12)
+        XCTAssertLessThan(under(nil, 3), 60)
+    }
     func testASoftEdgeComesLittleByLittle() {
         let p = show(page(.soft, bar: false))
         check(p, 5, [[152, 150, 150], [247, 171, 177], [229, 232, 229]], "at the top")

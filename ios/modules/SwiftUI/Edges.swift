@@ -35,8 +35,9 @@ extension Inset {
         case .soft:
             // It goes by what is seen in the bar, not by the room around that.
             let seen = bar.reduce(CGRect.null) { $0.union($1.inked) }, to = pen.snap(low ? seen.minY : seen.maxY)
-            pen.list.softened(under: low ? CGRect(x: r.minX, y: to, width: r.width, height: max(0, r.maxY - to)) : CGRect(x: r.minX, y: r.minY, width: r.width, height: max(0, to - r.minY)), dark: dark, low: low, by: .words, safe: safe)
-        default: pen.list.scrolled(under: r, share, dark: dark, low: low, safe: safe, scale: pen.scale)
+            pen.list.softened(under: low ? CGRect(x: r.minX, y: to, width: r.width, height: max(0, r.maxY - to)) : CGRect(x: r.minX, y: r.minY, width: r.width, height: max(0, to - r.minY)), dark: dark, low: low, by: .words, ground: s.veilGround, safe: safe)
+        case .hard: pen.list.scrolled(under: r, 1, dark: dark, low: low, ground: s.veilGround, safe: safe, scale: pen.scale)
+        default: pen.list.scrolled(under: r, share, dark: dark, low: low, ground: s.veilGround, safe: safe, scale: pen.scale)
         }
     }
 }

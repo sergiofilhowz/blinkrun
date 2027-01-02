@@ -544,7 +544,7 @@ final class BarButton: UIControl {
         if look.isDressed {} else if share > 0, look.ground != .solid {
             // One with nothing in it is none.
             let bare = isFree && !large && asks == nil, r = bare ? CGRect(x: r.minX, y: r.minY, width: r.width, height: min(r.height, safe)) : r
-            list.veil(page?.said(.top), under: r, share, dark: dark, by: bare ? nil : .bar, safe: safe, scale: scale)
+            list.veil(page?.said(.top), under: r, share, dark: dark, by: bare ? nil : .bar, ground: (page ?? self).veilGround, safe: safe, scale: scale)
         }
         // Its own ground is over that.
         if let c = ownGround { list.fill(.rect(bounds), .color(Looks.ink(c, traitCollection))) }
