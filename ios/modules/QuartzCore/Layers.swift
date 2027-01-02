@@ -115,7 +115,7 @@ extension CALayerDelegate {
         for f in begins { f() }
         for f in each.values { f() }
         laysOut = true
-        MainActor.assumeIsolated { pass() }
+        atOnce { MainActor.assumeIsolated { pass() } }
         laysOut = false
         // All is laid out before the first is drawn. Who draws may set others going, or ask for a layout, as Lottie's does.
         let all = due
