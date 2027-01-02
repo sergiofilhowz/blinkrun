@@ -34,7 +34,7 @@ extension NSValue {
     public static let resize = Self(rawValue: "resize"), resizeAspect = Self(rawValue: "resizeAspect"), resizeAspectFill = Self(rawValue: "resizeAspectFill")
 }
 @_foreign public struct CALayerCornerCurve: Hashable, Sendable { public let rawValue: String; public static let circular = Self(rawValue: "circular"), continuous = Self(rawValue: "continuous") }
-@_foreign public struct CALayerContentsFormat: Hashable, Sendable { public let rawValue: String; public static let RGBA8Uint = Self(rawValue: "RGBA8"), RGBA16Float = Self(rawValue: "RGBAh"), automatic = Self(rawValue: "Automatic") }
+@_foreign public struct CALayerContentsFormat: Hashable, Sendable { public let rawValue: String; public static let RGBA8Uint = Self(rawValue: "RGBA8"), RGBA16Float = Self(rawValue: "RGBAh"), gray8Uint = Self(rawValue: "Gray8"), automatic = Self(rawValue: "Automatic") }
 @_foreign public struct CALayerContentsFilter: Hashable, Sendable { public let rawValue: String; public static let nearest = Self(rawValue: "nearest"), linear = Self(rawValue: "linear"), trilinear = Self(rawValue: "trilinear") }
 @_foreign public struct CACornerMask: OptionSet, Sendable {
     public let rawValue: UInt
