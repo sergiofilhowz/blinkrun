@@ -54,14 +54,19 @@ private final class Turns: @unchecked Sendable { var now = 0, most = 0, times = 
 
 /// SwiftData as an app has it: classes with `@Model`, a container in a file, and views that ask with `@Query`
 @MainActor final class SwiftDataTests: XCTestCase {
-    private var window: UIWindow!, folder: URL!
+    private var window: UIWindow!, folder: URL!, kept: [ModelContainer] = []
     override func setUp() async throws {
         window = .ofThePhone()
         folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
-    override func tearDown() async throws { window.isHidden = true; try FileManager.default.removeItem(at: folder) }
-    private func container(_ name: String = "Books") throws -> ModelContainer { try ModelContainer(for: Novelist.self, configurations: ModelConfiguration(url: folder.appendingPathComponent(name + ".store"))) }
+    override func tearDown() async throws { window.isHidden = true; kept = []; try FileManager.default.removeItem(at: folder) }
+    /// A context doesn't keep its container: who made it does.
+    private func container(_ name: String = "Books") throws -> ModelContainer {
+        let k = try ModelContainer(for: Novelist.self, configurations: ModelConfiguration(url: folder.appendingPathComponent(name + ".store")))
+        kept.append(k)
+        return k
+    }
 
     func testWhatIsSavedIsThereForTheNext() throws {
         let c = try container().mainContext, w = Novelist("Ann"), b = Novel("One", 300)
@@ -84,6 +89,44 @@ private final class Turns: @unchecked Sendable { var now = 0, most = 0, times = 
         XCTAssertEqual(found[0].writer?.name, "Ann")
         XCTAssertEqual(found[0].writer?.novels.count, 2)
     }
+    /// What belongs together does so before anybody keeps it.
+    func testBothSidesKnowEachOther() {
+        let w = Novelist("Ann"), a = Novel("One"), b = Novel("Two")
+        w.novels.append(a)
+        XCTAssertTrue(a.writer === w)
+        b.writer = w
+        XCTAssertEqual(w.novels.map(\.title), ["One", "Two"])
+        a.writer = nil
+        XCTAssertEqual(w.novels.map(\.title), ["Two"])
+        XCTAssertFalse(w.hasChanges || a.hasChanges, "nobody is asked to save them")
+    }
+    /// Two contexts have a model each for the same row. What one saves the other has once it asks again, and who saves last has the last word.
+    func testTwoContexts() throws {
+        let k = try container(), c = k.mainContext, o = ModelContext(k), b = Novel("One", 1), all = FetchDescriptor<Novel>()
+        c.autosaveEnabled = false
+        var log: [String] = []
+        let seen = [(ModelContext.willSave, "will"), (ModelContext.didSave, "did")].map { n, short in NotificationCenter.default.addObserver(forName: n, object: c, queue: nil) { _ in log.append(short) } }
+        defer { for s in seen { NotificationCenter.default.removeObserver(s) } }
+        c.insert(b)
+        try c.save()
+        try c.save()
+        XCTAssertEqual(log, ["will", "did", "will"])
+        let d = try XCTUnwrap(o.fetch(all).first)
+        XCTAssertEqual(d.persistentModelID, b.persistentModelID)
+        XCTAssertNotEqual(d, b, "the same row, but not the same model")
+        d.pages = 2
+        try o.save()
+        XCTAssertEqual(b.pages, 1)
+        XCTAssertEqual(try c.fetch(all).map(\.pages), [2])
+        XCTAssertEqual(b.pages, 2)
+        d.pages = 3
+        try o.save()
+        b.price = 9
+        try c.save()
+        let third = ModelContext(k)
+        XCTAssertEqual(try third.fetch(all).map { [Double($0.pages), $0.price ?? 0] }, [[2, 9]], "all of it, also what it didn't change")
+    }
+
     func testAFetchAsksTheStore() throws {
         let c = try container().mainContext, limit = 150
         c.autosaveEnabled = false

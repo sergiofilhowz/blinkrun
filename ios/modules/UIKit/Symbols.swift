@@ -51,6 +51,17 @@ public nonisolated struct Symbol: Sendable {
         return CGRect(x: r.minX + m.ink.minX * x, y: r.minY + m.ink.minY * y, width: m.ink.width * x, height: m.ink.height * y)
     }
 
+    /// How large it is before it is stretched to a room, its lines too: as wide as that, and as high as it is then.
+    public func even(_ s: CGSize, _ look: Look) -> CGSize {
+        let own = room(look).size, h = own.height * s.width / max(0.01, own.width)
+        return abs(h - s.height) < 0.34 || h <= 0 ? s : CGSize(width: s.width, height: h)
+    }
+    /// The room in which what it is painted of begins at the corner of `r` and fills that, but for the part of a px that it lacks.
+    public func room(filling r: CGRect, _ look: Look) -> CGRect {
+        let m = room(look), x = r.width / max(0.01, m.size.width - m.left - m.right), y = r.height / max(0.01, m.size.height - 2 * m.margin)
+        return CGRect(x: r.minX - m.ink.minX * x, y: r.minY - m.ink.minY * y, width: m.size.width * x, height: m.size.height * y)
+    }
+
     /// How thick lines are, in hundredths of the letter's size, by weight: a larger scale has larger pictures, and lines that are thicker by less.
     private func thick(_ look: Look) -> CGFloat {
         let all: [CGFloat]
@@ -115,9 +126,11 @@ nonisolated struct SymbolFacts: Sendable {
     var turn = 0
     /// Its ranks: a letter for the colour that each has by itself, and for the sign in a badge (sizes.txt)
     var colours: [UInt8] = []
-    /// What a variable value does: it lights steps, or a line is drawn to it
-    enum Value { case none, steps, line }
+    /// What a variable value does: it lights steps, and where that is asked for a line is drawn to it
+    enum Value { case none, steps, line, both }
     var value = Value.none
+    var lights: Bool { value == .steps || value == .both }
+    var draws: Bool { value == .line || value == .both }
     /// How far what is covered stays away from the outline's left, top, right and bottom, in the thinnest, the usual and the boldest weight: an
     /// outline has room in it for what is cut out around a badge or a stroke
     var free: [CGFloat]?
@@ -159,7 +172,7 @@ nonisolated struct SymbolFacts: Sendable {
         let half: CGFloat = 0.5 / 30000
         func extent(_ i: Int) -> SymbolExtent { let down = n(i + 2) + SymbolMix.middle; return SymbolExtent(left: n(i + 3), width: n(i) - half, right: n(i + 4), up: n(i + 1) - half - down, down: down) }
         let more = b.count > 80 ? (15..<33).map(n) : nil
-        return SymbolFacts(name: name, turn: Int(b[2]), colours: b[3] == UInt8(ascii: ".") ? [] : Array(b[3..<7]), value: b[7] == UInt8(ascii: "s") ? .steps : b[7] == UInt8(ascii: "d") ? .line : .none, free: b[8..<20].contains { $0 > 0 } ? b[8..<20].map { CGFloat($0) / 300 } : nil, thin: extent(0), usual: extent(5), bold: extent(10), apart: more.flatMap { $0[..<12].contains { $0 != 0 } ? Array($0[..<12]) : nil }, out: more.flatMap { $0[12...].contains { $0 != 0 } ? Array($0[12...]) : nil })
+        return SymbolFacts(name: name, turn: Int(b[2]), colours: b[3] == UInt8(ascii: ".") ? [] : Array(b[3..<7]), value: b[7] == UInt8(ascii: "s") ? .steps : b[7] == UInt8(ascii: "d") ? .line : b[7] == UInt8(ascii: "b") ? .both : .none, free: b[8..<20].contains { $0 > 0 } ? b[8..<20].map { CGFloat($0) / 300 } : nil, thin: extent(0), usual: extent(5), bold: extent(10), apart: more.flatMap { $0[..<12].contains { $0 != 0 } ? Array($0[..<12]) : nil }, out: more.flatMap { $0[12...].contains { $0 != 0 } ? Array($0[12...]) : nil })
     }
     /// How we draw it, in the language of SymbolParts.swift, if it has a drawing of its own.
     static func drawing(_ name: String) -> [UInt8]? {

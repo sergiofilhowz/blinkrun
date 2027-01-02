@@ -212,6 +212,7 @@ open class NSError: NSObject, NSCopying, NSSecureCoding, Error, @unchecked Senda
         768|The disk could not be ejected because it is in use.|
         769|The disk could not be ejected.|
         1024|The value is invalid.||The value is invalid.|Please provide a valid value.
+        1560|Multiple validation errors occurred.|
         2048|The value is invalid.||The value is invalid.|Please provide a valid value.
         3072|The operation was cancelled.||The operation was cancelled.
         3328|The requested operation couldn’t be completed because the feature is not supported.||The requested operation is not supported.
@@ -244,6 +245,7 @@ open class NSError: NSObject, NSCopying, NSSecureCoding, Error, @unchecked Senda
         5123|Your invitation couldn’t be sent.|||Changes were made on another device. Please try again.
         5124|Your invitation couldn’t be sent.|||You don’t have permission to share this.
         5375|Sorry, your invitation couldn’t be sent.|
+        133020|Could not merge changes.|
         """
 }
 public typealias NSErrorPointer = UnsafeMutablePointer<NSError?>?

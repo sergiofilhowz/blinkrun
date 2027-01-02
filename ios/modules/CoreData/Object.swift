@@ -404,7 +404,8 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
 
     open func validateValue(_ value: AutoreleasingUnsafeMutablePointer<AnyObject?>, forKey key: String) throws {
         guard let i = entity._place(key) else { return }
-        if let e = _wrong(i, _taken(value.pointee, entity._all[i]), value.pointee) { throw e }
+        let bad = _wrong(i, _taken(value.pointee, entity._all[i]), value.pointee)
+        if !bad.isEmpty { throw _several(bad) }
         if let ask = entity._asked(of: self).first(where: { $0.0 == i })?.1, let other = try _ask(ask, value.pointee) { value.pointee = other is NSNull ? nil : other as AnyObject }
     }
     open func validateForInsert() throws { try _validate() }
@@ -418,7 +419,7 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
             let p = entity._all[i]
             func id(_ o: NSManagedObject) -> String { "\"\(o._id)\"" }
             switch _values[i] {
-            case .many(let m): return (m?.list ?? []).isEmpty ? "(\n    )" : "(\n" + m!.list.map { "        \(id($0))" }.joined(separator: ",\n") + "\n    )"
+            case .many(let m): return (m?.list ?? []).isEmpty ? "    (\n    )" : "    (\n" + m!.list.map { "        \(id($0))" }.joined(separator: ",\n") + "\n    )"
             case .one(let o): return id(o)
             case .link(let l): return _context?._object(l, near: self).map(id) ?? "nil"
             case .links: return "\"<relationship fault: 0x0 '\(p.name)'>\""
