@@ -122,7 +122,7 @@ extension Font {
         return Resolved(ctFont: f, isLowercaseSmallCaps: small.0, isUppercaseSmallCaps: small.1, leading: leading, width: width)
     }
     /// Which letters are small capitals.
-    private var small: (low: Bool, up: Bool) { (changes.contains { $0 == .caps || $0 == .lowerCaps }, changes.contains { $0 == .caps || $0 == .upperCaps }) }
+    private var small: (low: Bool, up: Bool) { (changes.contains(.lowerCaps), changes.contains(.upperCaps)) }
     /// Letters written as small capitals: as capitals of a smaller size, and digits with the capitals. Spaces keep theirs, and so the line its height.
     @MainActor func capitals(_ s: String, _ a: [NSAttributedString.Key: Any]) -> NSAttributedString? {
         let (low, up) = small
