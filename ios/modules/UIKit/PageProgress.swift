@@ -2,7 +2,7 @@ import CoreGraphics
 import QuartzCore
 
 // How far the page is that is shown, as the dot that stands for it says: by the app's word, or by a clock that goes on to the next page by itself.
-// How long that dot is, isn't measured yet.
+// That dot is a step longer than the others, and as full as one of them at least. What it says begins anew with the control and with each page.
 
 @MainActor @preconcurrency public protocol UIPageControlProgressDelegate: NSObjectProtocol {
     func pageControlProgress(_ p: UIPageControlProgress, initialProgressForPage: Int) -> Float

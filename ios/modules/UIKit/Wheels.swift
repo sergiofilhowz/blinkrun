@@ -288,8 +288,8 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     open override var intrinsicContentSize: CGSize {
         if hasWheels { return CGSize(width: 320, height: Phone.current.isLying ? 162 : 216) }
         if isInline { return CGSize(width: 320, height: inlineHeight(room)) }
-        let all = [day, time].compactMap { $0 }, wide = all.map(\.fit), high = all.first?.high ?? 36
-        return stands ? CGSize(width: wide.max() ?? 0, height: CGFloat(all.count) * (high + 4) - 4) : CGSize(width: wide.reduce(-4) { $0 + $1 + 4 }, height: high)
+        let all = [day, time].compactMap { $0 }, wide = all.map(\.fit), high = all.map(\.high).max() ?? 36
+        return stands ? CGSize(width: (wide.max() ?? 0) + 2 * pad, height: all.reduce(-4) { $0 + $1.high + 4 } + 2 * pad) : CGSize(width: wide.reduce(-4) { $0 + $1 + 4 } + 2 * pad, height: high + 2 * pad)
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize {
         guard !hasWheels, size.width > 0, size.width < 10_000 else { return intrinsicContentSize }
@@ -380,7 +380,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
             return AskedPart(.datePicker, month.asked + [AskedPiece(self, .other, String(system: "Time Picker"), CGRect(x: r.minX - 8, y: r.minY, width: r.width + 16, height: 38), in: inside)])
         }
         if all.isEmpty || isInline { return AskedPart(.datePicker) }
-        if all.count == 1 { return AskedPart(.datePicker, [AskedPiece(self, .button, all[0] === day ? String(system: "Date Picker") : String(system: "Time Picker"), value: words(day: all[0] === day), all[0].frame, enabled: isEnabled)]) }
+        if all.count == 1 { return AskedPart(.datePicker, [AskedPiece(self, .button, all[0] === day ? String(system: "Date Picker") : String(system: "Time Picker"), value: words(day: all[0] === day), bounds, enabled: isEnabled)]) }
         return AskedPart(.datePicker, [AskedPiece(self, .button, String(system: "Date and Time Picker"), value: "\(words(day: false)), \(words(day: true))", in: [day!, time!], enabled: isEnabled)])
     }
     private func words(_ p: Part, _ r: Int) -> String {
@@ -432,8 +432,12 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     // MARK: Its plates and its month
 
     private var month: MonthView?, time: DatePlate?, day: DatePlate?
+    /// The room around a time that stands by itself where a month would be
+    private var pad: CGFloat { preferredDatePickerStyle == .inline && datePickerMode == .time ? 8 : 0 }
     private var isInline: Bool { !hasWheels && preferredDatePickerStyle == .inline && datePickerMode != .time }
-    private var room: CGFloat { bounds.width > 0 ? bounds.width : 320 }
+    private var room: CGFloat { if let r = given, r > 0 { return r }; return bounds.width > 0 ? bounds.width : 320 }
+    private var given: CGFloat?
+    override var roomGiven: CGFloat? { get { given } set { given = newValue } }
     func words(day: Bool) -> String { day ? say(date, day: .medium) : say(date, time: .short) }
     /// What is there besides wheels.
     private func plates() {
@@ -453,9 +457,9 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
             return
         }
         // They end where it ends, one over the other where words are very large.
-        var x = bounds.maxX
-        if stands { var y: CGFloat = 0; for p in [day, time] { if let p { p.frame = CGRect(x: x - p.fit, y: y, width: p.fit, height: p.high); y += p.high + 4 } }; return }
-        for p in [time, day] { if let p { p.frame = CGRect(x: x - p.fit, y: 0, width: p.fit, height: bounds.height); x -= p.fit + 4 } }
+        var x = bounds.maxX - pad
+        if stands { var y = pad; for p in [day, time] { if let p { p.frame = CGRect(x: x - p.fit, y: y, width: p.fit, height: p.high); y += p.high + 4 } }; return }
+        for p in [time, day] { if let p { p.frame = CGRect(x: x - p.fit, y: pad, width: p.fit, height: bounds.height - 2 * pad); x -= p.fit + 4 } }
     }
     private func inlineHeight(_ w: CGFloat) -> CGFloat { (month?.high(min(394, w)) ?? 0) + (datePickerMode == .date ? 0 : 42) }
     func pick(_ d: Date) {
@@ -546,7 +550,13 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         show(animated: true)
         sendActions(for: .valueChanged)
     }
-    open override func layoutSubviews() { super.layoutSubviews(); view?.frame = bounds; placePlates() }
+    open override func layoutSubviews() {
+        super.layoutSubviews()
+        view?.frame = bounds
+        placePlates()
+    }
+    /// How high a month is goes by how wide it is, as with words.
+    override var wrapsWords: Bool { isInline }
     public override init(frame: CGRect) { super.init(frame: frame); build() }
     public required init?(coder: NSCoder) { super.init(coder: coder); build(); coder.nib?.read(self) }
 }

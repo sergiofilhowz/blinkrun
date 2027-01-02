@@ -792,6 +792,7 @@ extension UITableView: Menued {
     func rowMenu(_ i: IndexPath, at p: CGPoint) -> UIContextMenuConfiguration? { edits ? nil : delegate?.tableView(self, contextMenuConfigurationForRowAt: i, point: p) }
     func rowsLetGo() { dim(animated: false) }
     func rowPreview(_ i: IndexPath, _ c: UIContextMenuConfiguration) -> UITargetedPreview? { delegate?.tableView(self, previewForHighlightingContextMenuWithConfiguration: c) }
+    func rowLeaves(_ i: IndexPath, _ c: UIContextMenuConfiguration) -> UITargetedPreview? { delegate?.tableView(self, previewForDismissingContextMenuWithConfiguration: c) }
     func rowMenu(_ c: UIContextMenuConfiguration, tapped a: MenuMoves) { delegate?.tableView(self, willPerformPreviewActionForMenuWith: c, animator: a) }
     func rowMenu(_ c: UIContextMenuConfiguration, comes: Bool, _ a: MenuMoves) { if comes { delegate?.tableView(self, willDisplayContextMenu: c, animator: a) } else { delegate?.tableView(self, willEndContextMenuInteraction: c, animator: a) } }
     func rowMoves(_ i: IndexPath, at p: CGPoint) -> Bool { isEditing && sides.open == nil && cells[i].map { c in c.handlePlace?.contains(convert(p, to: c)) == true } == true }

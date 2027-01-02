@@ -997,6 +997,7 @@ extension UICollectionView: Menued {
     func rowMenu(_ i: IndexPath, at p: CGPoint) -> UIContextMenuConfiguration? { delegate?.collectionView(self, contextMenuConfigurationForItemsAt: [i], point: p) ?? delegate?.collectionView(self, contextMenuConfigurationForItemAt: i, point: p) }
     func rowsLetGo() { touchesCancelled([], with: nil) }
     func rowPreview(_ i: IndexPath, _ c: UIContextMenuConfiguration) -> UITargetedPreview? { delegate?.collectionView(self, contextMenuConfiguration: c, highlightPreviewForItemAt: i) }
+    func rowLeaves(_ i: IndexPath, _ c: UIContextMenuConfiguration) -> UITargetedPreview? { delegate?.collectionView(self, contextMenuConfiguration: c, dismissalPreviewForItemAt: i) }
     func rowMenu(_ c: UIContextMenuConfiguration, tapped a: MenuMoves) { delegate?.collectionView(self, willPerformPreviewActionForMenuWith: c, animator: a) }
     func rowMenu(_ c: UIContextMenuConfiguration, comes: Bool, _ a: MenuMoves) { if comes { delegate?.collectionView(self, willDisplayContextMenu: c, animator: a) } else { delegate?.collectionView(self, willEndContextMenuInteraction: c, animator: a) } }
     func rowMoves(_ i: IndexPath, at p: CGPoint) -> Bool { guard sides?.open == nil, let c = cellForItem(at: i) as? UICollectionViewListCell, c.handlePlace?.contains(convert(p, to: c)) == true else { return false }; return canMove(i) }

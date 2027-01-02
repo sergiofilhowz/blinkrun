@@ -89,8 +89,8 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
     private var role = Role.cell
     /// How high a row is at least that shows it
     func least(_ t: UITraitCollection) -> CGFloat { switch role { case .cell, .value: let s = RowSizes(t); return s.isLarge ? 0 : s.one; case .side, .sideHead: return 44; case .head, .foot: return 0 } }
-    /// How high a picture is that stands in the first line of large words
-    fileprivate var lineHigh: CGFloat { role == .foot ? 16 : 22 }
+    /// How high a picture is that stands in the first line of large words: that goes by the phone, and not by where the words are.
+    @MainActor fileprivate var lineHigh: CGFloat { UIFontMetrics(forTextStyle: role == .foot ? .footnote : .body).scaledValue(for: role == .foot ? 18 : 22, compatibleWith: UIScreen.main.traitCollection) - (role == .foot ? 2 : 0) }
     /// Pictures have a column of their own, so that the words of all rows begin at the same place.
     fileprivate var hasColumn: Bool { imageToTextPadding != 10 }
     private init(_ r: Role, _ text: TextProperties, _ more: TextProperties) { (role, textProperties, secondaryTextProperties) = (r, text, more) }
@@ -210,7 +210,7 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
     private var inLine = false, size: UIContentSizeCategory?
     /// As high as a line of the usual size
     private func small() -> CGSize {
-        let s = picture.whole, k = s.height > own.lineHigh ? own.lineHigh / s.height : 1
+        let s = picture.whole, high = own.lineHigh, k = s.height > high ? high / s.height : 1
         return CGSize(width: (s.width * k * 3).rounded(.up) / 3, height: s.height * k)
     }
     /// Where each is in this width, and how high all is.

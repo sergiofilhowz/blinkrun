@@ -56,6 +56,8 @@ final class Hairline: UIView {
     // MARK: Words and picture
     private var words: UILabel?, more: UILabel?, picture: UIImageView?
     /// On a phone with an accessibility size what it says takes the lines that it needs, and what is else beside each other is one under the other. In a view that is alone in having such a size it isn't so.
+    /// The picture stands in the first line of the words.
+    private var isInLine = false, inLine = CGRect.zero
     private let stacks = UIScreen.main.traitCollection.preferredContentSizeCategory.isAccessibilityCategory
     private func label(_ size: CGFloat, _ c: UIColor, _ a: NSTextAlignment = .natural) -> UILabel {
         let l = UILabel()
@@ -278,7 +280,7 @@ final class Hairline: UIView {
     private var signPart = Chase(0)
     var hasHandle: Bool { edits && moves && (showsReorderControl || table?.isMovable == true) }
     /// Measured: on a phone that lies on its side all begins four points nearer to what is kept clear than to the edge of one that stands.
-    private var start: CGFloat { edits && (chooses || sign != .none || indents) ? 44 - near : 0 }
+    private var start: CGFloat { edits && (chooses || sign != .none || indents) ? 20 + RowSizes(traitCollection).room - near : 0 }
     /// What of that lies within the content: nothing, unless the table says that its content goes to the edge. What is in it is where it would be all the same.
     private var within: (lead: CGFloat, end: CGFloat) { table?.insetsContentViewsToSafeArea == false ? clear : (0, 0) }
     private var near: CGFloat { table?.style != .insetGrouped && clear.lead > 0 ? 4 : 0 }
@@ -286,22 +288,25 @@ final class Hairline: UIView {
     /// What it leaves free where its content starts, and where it ends.
     private var clear: (lead: CGFloat, end: CGFloat) { let e = table?.free ?? (0, 0); return flips ? (e.right, e.left) : (e.left, e.right) }
     /// Where the sign and the handle are.
-    var signPlace: CGRect? { edits && (chooses || sign != .none) ? CGRect(x: flips ? bounds.width - clear.lead + near - 44.833 : clear.lead - near + 19.167, y: bounds.midY - 13, width: 25.667, height: 25.667) : nil }
-    var handlePlace: CGRect? { hasHandle ? CGRect(x: flips ? clear.end : bounds.width - clear.end - 52, y: 0, width: 52, height: bounds.height) : nil }
+    var signPlace: CGRect? { edits && (chooses || sign != .none) ? {
+        let z = RowSizes(traitCollection), s = z.ring, x = clear.lead - near + 20 + (z.room - s) / 2
+        return CGRect(x: flips ? bounds.width - x - s : x, y: bounds.midY - s / 2 - 1 / 6, width: s, height: s)
+    }() : nil }
+    var handlePlace: CGRect? { hasHandle ? { let w = 25 + RowSizes(traitCollection).handle; return CGRect(x: flips ? clear.end : bounds.width - clear.end - w, y: 0, width: w, height: bounds.height) }() : nil }
     private func signs(into list: DisplayList, _ scale: CGFloat) {
-        let k = signPart.now(), t = traitCollection
+        let k = signPart.now(), t = traitCollection, z = RowSizes(t)
         guard k > 0.01 else { return }
         func snap(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
         let side: CGFloat = flips ? -1 : 1, mid = snap(bounds.midY)
         list.layer(opacity: k)
         if let s = signPlace {
             let at = CGPoint(x: s.midX - side * 44 * (1 - k), y: mid)
-            if chooses { Looks.choice(into: list, at: at, on: isSelected, tint: Looks.ink(tintColor, t), t) } else if sign == .insert { Looks.plus(into: list, at: at, t) } else { Looks.minus(into: list, at: at, t) }
+            if chooses { Looks.choice(into: list, at: at, on: isSelected, tint: Looks.ink(tintColor, t), look: z.round, t) } else if sign == .insert { Looks.plus(into: list, at: at, grown: s.width / 25.667, t) } else { Looks.minus(into: list, at: at, grown: s.width / 25.667, t) }
         }
         if hasHandle {
-            let free = clear.end, x = (flips ? free + 33.573 : bounds.width - free - 33.573) + side * 44 * (1 - k)
-            Looks.handle(into: list, at: CGPoint(x: x, y: mid + 0.519), wide: 21.49, thick: 1.404, apart: 4.776, t)
-            if !ends.isEmpty || (edits ? editingAccessoryView : accessoryView) != nil { list.fill(.rect(CGRect(x: flips ? free + 55 : bounds.width - free - 56, y: 0, width: 1, height: bounds.height)), .color(Looks.ink(.separator, t))) }
+            let free = clear.end, g = z.handle / 27, off = 20 + 13.573 * g, x = (flips ? free + off : bounds.width - free - off) + side * 44 * (1 - k)
+            Looks.handle(into: list, at: CGPoint(x: x, y: mid + 0.519 * g), wide: 21.49 * g, thick: 1.404 * g, apart: 4.776 * g, t)
+            if !ends.isEmpty || (edits ? editingAccessoryView : accessoryView) != nil { list.fill(.rect(CGRect(x: flips ? free + z.handle + 28 : bounds.width - free - z.handle - 29, y: 0, width: 1, height: bounds.height)), .color(Looks.ink(.separator, t))) }
         }
         list.restore()
     }
@@ -323,7 +328,7 @@ final class Hairline: UIView {
     /// Where the words begin that come after a picture.
     private var pictureEnd: CGFloat? {
         let off = flips ? bounds.width - contentView.frame.maxX : contentView.frame.minX
-        if let p = picture, p.image != nil, let w = words { return off + (flips ? contentView.bounds.width - w.frame.maxX : w.frame.minX) }
+        if let p = picture, p.image != nil, let w = words { if isInLine { return 15 }; return off + (flips ? contentView.bounds.width - w.frame.maxX : w.frame.minX) }
         if let c = shown as? UIListContentView, (content as? UIListContentConfiguration)?.image != nil, let x = c.textStart { return off + x }
         return nil
     }
@@ -362,14 +367,14 @@ final class Hairline: UIView {
         func snap(_ v: CGFloat) -> CGFloat { (v * px - 0.01).rounded() / px }
         func put(_ v: UIView, _ r: CGRect) { let r = flip ? CGRect(x: w - r.maxX, y: r.minY, width: r.width, height: r.height) : r; if v.frame != r { v.frame = r } }
         let free = clear
-        var end = w - free.end - (hasHandle ? 56 : 0), held = false
-        // Each has a column that is as wide as a symbol.
         let sizes = RowSizes(traitCollection)
+        var end = w - free.end - (hasHandle ? sizes.handle + 29 : 0), held = false
+        // Each has a column that is as wide as a symbol.
         // Beside the corners of a phone on its side it is four points nearer to what is kept clear than to the edge of one that stands.
-        var at = w - free.end - (hasHandle ? 64 : free.end > 0 ? 16 : 20)
+        var at = w - free.end - (hasHandle ? sizes.handle + 37 : free.end > 0 ? 16 : 20)
         if let v = edits ? editingAccessoryView : accessoryView, v.superview === self {
             let s = v.frame.size
-            put(v, CGRect(x: at - s.width, y: (((h - s.height) / 2) * px + 0.01).rounded() / px, width: s.width, height: s.height))
+            put(v, CGRect(x: at - s.width, y: (((h - s.height) / 2) * px).rounded() / px, width: s.width, height: s.height))
             (end, held) = (at - s.width, true)
         }
         for e in ends {
@@ -397,7 +402,9 @@ final class Hairline: UIView {
         func put(_ v: UIView?, _ r: CGRect) { guard !only, let v else { return }; let r = flip && r != .zero ? CGRect(x: w - r.maxX, y: r.minY, width: r.width, height: r.height) : r; if v.frame != r { v.frame = r } }
         let indent = CGFloat(indentationLevel) * indentationWidth + within.lead, lead = (start > 0 ? 16 : 20 - near) + indent, right = held ? 8 : side + within.end
         var x = lead
-        let tall = one
+        // Large words need more where a switch is.
+        let extra = stacks ? ((edits ? editingAccessoryView : accessoryView) as? UISwitch)?.bounds.height ?? 0 : 0
+        var tall = (stacks ? RowSizes.least : one) + extra
         if let p = picture {
             if let i = p.image {
                 let symbol = i.symbolName != nil
@@ -407,25 +414,27 @@ final class Hairline: UIView {
                 let left = (start > 0 ? 16 : side) + indent, column = symbol ? sizes.column : 0, at = left + (column > 0 ? (column - s.width) / 2 : 0), px = max(1, traitCollection.displayScale)
                 // A symbol is put where it is lined up, which leaves out what of it is over and under the letters.
                 var r = p.frame(forAlignmentRect: CGRect(x: at, y: (h - s.height) / 2 - (symbol ? 1 / 6 : 0), width: s.width, height: s.height))
-                r.origin.y = (r.minY * px - 0.01).rounded() / px
-                put(p, r)
-                x = max(left + column, at + s.width) + 15
-            } else { put(p, .zero) }
-        }
+                r.origin.y = stacks ? ceil((h - r.height) / 2) : (r.minY * px - 0.01).rounded() / px
+                // Large words begin after it in their first line, if it isn't higher than that.
+                isInLine = stacks && has(words) && s.height <= words!.font.lineHeight
+                if isInLine { (inLine, words!.lead) = (r, s.width + 20) } else { put(p, r); if !only { words?.lead = 0 }; x = max(left + column, at + s.width) + 15; if stacks { tall = max(tall, ceil(s.height + RowSizes.fold(words?.font.pointSize ?? 17) - 0.01)) } }
+            } else { put(p, .zero); isInLine = false; words?.lead = 0 }
+        } else if isInLine { isInLine = false; words?.lead = 0 }
+        defer { if isInLine, !only, let p = picture { var r = inLine; r.origin.y = (words!.frame.minY + sizes.middle(words!.font.lineHeight) - r.height / 2).rounded(.down); put(p, r) } }
         let wide = max(0, w - x - right)
         func fit(_ l: UILabel?, _ w: CGFloat) -> CGSize { guard has(l) else { return .zero }; let s = l!.sizeThatFits(CGSize(width: w, height: 0)); return CGSize(width: min(s.width, w), height: s.height) }
         /// Words of more than one line have less around them than one line has.
-        func folded(_ high: CGFloat, _ l: UILabel?) -> CGFloat { let p = l?.font.pointSize ?? 17; return high > (stacks ? 0 : 1.4 * p) ? ceil(high + RowSizes.fold(p) - 0.01) : 0 }
+        func folded(_ high: CGFloat, _ l: UILabel?) -> CGFloat { let p = l?.font.pointSize ?? 17; return high > (stacks ? 0 : 1.4 * p) ? ceil(high + RowSizes.fold(p) - 0.01) + extra : 0 }
         let a = fit(words, style == .value2 && !stacks ? 91 : wide)
         if stacks, style == .value1 || style == .value2 {
             let b = fit(more, wide), all = a.height + b.height, y = ceil((h - all) / 2)
             put(words, CGRect(x: x, y: y, width: a.width, height: a.height))
             put(more, CGRect(x: x, y: y + a.height, width: b.width, height: b.height))
-            return max(tall + (style == .value2 ? sizes.pair - one : 0), folded(all, words ?? more))
+            return max(tall, folded(all, words ?? more))
         }
         switch style {
         case .default:
-            put(words, CGRect(x: x, y: 0, width: wide, height: h))
+            if stacks { put(words, CGRect(x: x, y: ceil((h - a.height) / 2), width: a.width, height: a.height)) } else { put(words, CGRect(x: x, y: 0, width: wide, height: h)) }
             return max(tall, folded(a.height, words))
         case .value1:
             let b = fit(more, max(0, wide - a.width - 6)), y = ceil((h - a.height) / 2)
@@ -441,9 +450,9 @@ final class Hairline: UIView {
             let b = fit(more, wide)
             guard has(more) else { put(words, CGRect(x: x, y: ceil((h - a.height) / 2), width: a.width, height: a.height)); put(more, .zero); return max(tall, folded(a.height, words)) }
             let u = sizes.under(words?.font, more?.font), all = a.height + u.gap + b.height, px = max(1, traitCollection.displayScale), y = (((h - all) / 2 - u.up) * px).rounded() / px
-            put(words, CGRect(x: x, y: y, width: a.width, height: a.height))
+            put(words, CGRect(x: x, y: u.usual ? y + u.gap - sizes.gap(folds: stacks || a.height > 1.4 * (words?.font.pointSize ?? 17)) : y, width: a.width, height: a.height))
             put(more, CGRect(x: x, y: y + a.height + u.gap, width: b.width, height: b.height))
-            return max(tall, ceil(all + u.room - 0.01))
+            return max(tall, ceil(all + u.room - 0.01) + extra)
         }
     }
     /// It is as high as its content in the width that the row has.
@@ -515,15 +524,15 @@ final class Hairline: UIView {
 
 extension Looks {
     /// Green and round, with a cross: puts a row in.
-    static func plus(into list: DisplayList, at p: CGPoint, _ t: UITraitCollection) {
-        list.fill(.path(CGPath(ellipseIn: CGRect(x: p.x - 10.833, y: p.y - 10.833, width: 21.667, height: 21.667), transform: nil)), .color(ink(.systemGreen, t)))
-        for s in [CGSize(width: 11, height: 1.667), CGSize(width: 1.667, height: 11)] { list.fill(capsule(CGRect(x: p.x - s.width / 2, y: p.y - s.height / 2, width: s.width, height: s.height)), .color(CGColor(gray: 1, alpha: 1))) }
+    static func plus(into list: DisplayList, at p: CGPoint, grown k: CGFloat = 1, _ t: UITraitCollection) {
+        list.fill(.path(CGPath(ellipseIn: CGRect(x: p.x - 10.833 * k, y: p.y - 10.833 * k, width: 21.667 * k, height: 21.667 * k), transform: nil)), .color(ink(.systemGreen, t)))
+        for s in [CGSize(width: 11 * k, height: 1.667 * k), CGSize(width: 1.667 * k, height: 11 * k)] { list.fill(capsule(CGRect(x: p.x - s.width / 2, y: p.y - s.height / 2, width: s.width, height: s.height)), .color(CGColor(gray: 1, alpha: 1))) }
     }
     /// A ring, and a filled one with a check where the row is chosen.
-    @_spi(Modules) public static func choice(into list: DisplayList, at p: CGPoint, on: Bool, tint: CGColor, _ t: UITraitCollection) {
-        let name = on ? "checkmark.circle.fill" : "circle", look = Symbol.Look(size: 17, scale: .large), s = Symbol(name), size = s.size(look)
+    @_spi(Modules) public static func choice(into list: DisplayList, at p: CGPoint, on: Bool, tint: CGColor, look: Symbol.Look = Symbol.Look(size: 17, scale: .large), _ t: UITraitCollection) {
+        let name = on ? "checkmark.circle.fill" : "circle", s = Symbol(name), size = s.size(look), k = size.width * 9 / 25.667
         // The check is white, and no hole in the disc.
-        if on { list.fill(.path(CGPath(ellipseIn: CGRect(x: p.x - 9, y: p.y - 9, width: 18, height: 18), transform: nil)), .color(CGColor(gray: 1, alpha: 1))) }
+        if on { list.fill(.path(CGPath(ellipseIn: CGRect(x: p.x - k, y: p.y - k, width: 2 * k, height: 2 * k), transform: nil)), .color(CGColor(gray: 1, alpha: 1))) }
         s.write(into: list, in: CGRect(x: p.x - size.width / 2, y: p.y - size.height / 2, width: size.width, height: size.height), look: look, .color(on ? tint : ink(.tertiaryLabel, t)))
     }
 }

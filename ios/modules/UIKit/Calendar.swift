@@ -236,7 +236,7 @@ final class DatePlate: UIControl {
     private var font: UIFont { .systemFont(ofSize: UIFont.TextStyle.body.points(traitCollection.preferredContentSizeCategory)) }
     private var text: (NSAttributedString, TextLines) { let s = NSAttributedString(string: picker.words(day: isDay), attributes: [.font: font]); return (s, s.lines(font: font)) }
     var fit: CGFloat { (text.1.size.width * 3).rounded(.up) / 3 + 24 }
-    var high: CGFloat { max(22, (font.lineHeight * 3 - 0.01).rounded(.up) / 3) + 14 }
+    var high: CGFloat { max(isDay ? 0 : 22, (font.lineHeight * 3 - 0.01).rounded(.up) / 3) + 14 }
     /// While what it opened is there, its words are in the tint.
     var isOpen = false { didSet { setNeedsDisplay() } }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (picker.words(day: isDay), nil, picker.isEnabled ? .button : [.button, .notEnabled]) }
