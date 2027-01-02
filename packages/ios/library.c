@@ -2871,6 +2871,9 @@ IN_A_ROW lib_Foundation_DiscreteFormatStyle_swift[] = {
 IN_A_ROW lib_Foundation_Decimal_swift[] = {
 #embed "../../ios/lib/Foundation/Decimal.swift" suffix(,)
 10};
+IN_A_ROW lib_Foundation_DateTongues_swift[] = {
+#embed "../../ios/lib/Foundation/DateTongues.swift" suffix(,)
+10};
 IN_A_ROW lib_Foundation_DateStyle_swift[] = {
 #embed "../../ios/lib/Foundation/DateStyle.swift" suffix(,)
 10};
@@ -2885,6 +2888,9 @@ IN_A_ROW lib_Foundation_DateFormatter_swift[] = {
 10};
 IN_A_ROW lib_Foundation_DateFinder_swift[] = {
 #embed "../../ios/lib/Foundation/DateFinder.swift" suffix(,)
+10};
+IN_A_ROW lib_Foundation_DateEastern_swift[] = {
+#embed "../../ios/lib/Foundation/DateEastern.swift" suffix(,)
 10};
 IN_A_ROW lib_Foundation_DateComponentsFormatter_swift[] = {
 #embed "../../ios/lib/Foundation/DateComponentsFormatter.swift" suffix(,)
@@ -4236,11 +4242,13 @@ static const struct {
     {"lib/Foundation/DataDetector.swift", lib_Foundation_DataDetector_swift, sizeof lib_Foundation_DataDetector_swift - 1},
     {"lib/Foundation/Date.swift", lib_Foundation_Date_swift, sizeof lib_Foundation_Date_swift - 1},
     {"lib/Foundation/DateComponentsFormatter.swift", lib_Foundation_DateComponentsFormatter_swift, sizeof lib_Foundation_DateComponentsFormatter_swift - 1},
+    {"lib/Foundation/DateEastern.swift", lib_Foundation_DateEastern_swift, sizeof lib_Foundation_DateEastern_swift - 1},
     {"lib/Foundation/DateFinder.swift", lib_Foundation_DateFinder_swift, sizeof lib_Foundation_DateFinder_swift - 1},
     {"lib/Foundation/DateFormatter.swift", lib_Foundation_DateFormatter_swift, sizeof lib_Foundation_DateFormatter_swift - 1},
     {"lib/Foundation/DateIntervals.swift", lib_Foundation_DateIntervals_swift, sizeof lib_Foundation_DateIntervals_swift - 1},
     {"lib/Foundation/DatePattern.swift", lib_Foundation_DatePattern_swift, sizeof lib_Foundation_DatePattern_swift - 1},
     {"lib/Foundation/DateStyle.swift", lib_Foundation_DateStyle_swift, sizeof lib_Foundation_DateStyle_swift - 1},
+    {"lib/Foundation/DateTongues.swift", lib_Foundation_DateTongues_swift, sizeof lib_Foundation_DateTongues_swift - 1},
     {"lib/Foundation/Decimal.swift", lib_Foundation_Decimal_swift, sizeof lib_Foundation_Decimal_swift - 1},
     {"lib/Foundation/DiscreteFormatStyle.swift", lib_Foundation_DiscreteFormatStyle_swift, sizeof lib_Foundation_DiscreteFormatStyle_swift - 1},
     {"lib/Foundation/DispatchData.swift", lib_Foundation_DispatchData_swift, sizeof lib_Foundation_DispatchData_swift - 1},

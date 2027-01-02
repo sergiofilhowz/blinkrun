@@ -134,7 +134,7 @@ Each language's patterns can be taken out by themselves, without a source and wi
 
     kova run --release cmd/trees -- drop sv data/trees.bin
 
-`data/locales.bin` has what CLDR 48 says in its 246 languages and 909 places, for the Foundation of `ios/lib`: 1,643 KB, where Zstandard with a language near to it as the
+`data/locales.bin` has what CLDR 48 says in its 246 languages and 909 places, for the Foundation of `ios/lib`: 1,809 KB, where Zstandard with a language near to it as the
 dictionary took 2,688. Names of languages are 325 KB of it, those of time zones 276, money 307, countries 217, units 157, numbers and dates 151. `src/languages` walks a part as it
 is written and asks at each step what is likely by what English and a language near to it say there, which it reads first: byte for byte what it was packed from, in 0.5 to 2 ms for
 what an app asks for as it starts and 4 to 20 ms for all names of countries, languages, money, units and zones, once for a process. English, and what isn't of a language, are

@@ -461,7 +461,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         switch p {
         case .day: day(r, ", ")
         // Digits of their own, as Arabic has them: an hour is in them if the wheels and who reads both have them, and the minutes if one of the two has.
-        case .hour: { let h = halves ? (r % 24 + 11) % 12 + 1 : r % 24; return String(system: "{0} o’clock", one: "{0} o’clock", h, written: number(h) == Digits.write(h, .current) ? number(h) : "\(h)") }()
+        case .hour: { let h = halves ? (r % 24 + 11) % 12 + 1 : r % 24; return String(system: "{0} o’clock", one: "{0} o’clock", h, written: number(h) == Digits.write(h, .current) ? words(p, r) : "\(h)") }()
         case .minute: { let m = r % round(p) * max(1, min(30, minuteInterval)); return datePickerMode == .countDownTimer ? String(system: "{0} min", one: "{0} min", m) : String(system: "{0} minutes", one: "{0} minute", m, written: words(p, r).first?.isASCII == true ? Digits.write(m, pads: true, .current) : words(p, r)) }()
         case .hours: String(system: "{0} hours", one: "{0} hour", r)
         default: words(p, r)
@@ -490,7 +490,8 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         case .month where datePickerMode == .date && !order("yMMMMd").contains("MMM") && !after("M").isEmpty && own.identifier == .gregorian: return number(r % 12 + 1) + after("M")
         case .month: return named(DateComponents(year: 2001, month: r % 12 + 1, day: 1), datePickerMode == .date ? "'MMMM" : "MMMM") ?? own.standaloneMonthSymbols[r % 12]
         case .dayOfMonth: return number(r % 31 + 1) + after("d")
-        case .year: return named(DateComponents(year: r + 1, month: 1, day: 1), "y") ?? number(r + 1)
+        // `2024.` in Hungary also in English
+        case .year: let y = named(DateComponents(year: r + 1, month: 1, day: 1), "y") ?? number(r + 1); return y == number(r + 1) ? y + after("y") : y
         case .hours: return number(r)
         }
     }
