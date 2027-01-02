@@ -139,19 +139,70 @@ private final class Searched: NSObject, UITextSearching {
         XCTAssertEqual(try place("find.doneButton"), CGRect(x: 17, y: 813, width: 48, height: 48))
         i.presentFindNavigator(showingReplace: true)
         Keyboard.window?.layoutIfNeeded()
-        XCTAssertEqual(try ["find.doneButton", "find.searchField", "find.replaceField", "find.replaceButton"].map(place), [CGRect(x: 17, y: 512, width: 48, height: 48), CGRect(x: 74, y: 478, width: 212, height: 32), CGRect(x: 74, y: 519, width: 212, height: 32), CGRect(x: 295, y: 519, width: 80, height: 32)])
-        XCTAssertEqual((try named("find.resultLabel") as? UILabel)?.text, "1/3")
+        XCTAssertEqual(try ["find.doneButton", "find.searchField", "find.replaceField", "find.replaceButton"].map(place), [CGRect(x: 17, y: 512, width: 48, height: 48), CGRect(x: 83, y: 478, width: 203, height: 32), CGRect(x: 83, y: 519, width: 203, height: 32), CGRect(x: 295, y: 519, width: 80, height: 32)])
+        XCTAssertEqual((try named("find.resultLabel") as? UILabel)?.text, "2/3")
         i.dismissFindNavigator()
         XCTAssertFalse(bar.isFirstResponder || t.isFirstResponder)
         // Again from what is chosen now, to the next one
         i.presentFindNavigator(showingReplace: false)
-        XCTAssertEqual(i.activeFindSession?.highlightedResultIndex, 1)
+        XCTAssertEqual(i.activeFindSession?.highlightedResultIndex, 2)
         let again = try XCTUnwrap(named("find.searchField") as? UISearchTextField)
         _ = again.delegate?.textFieldShouldReturn?(again)
         (try named("find.doneButton") as? UIButton)?.sendActions(for: .primaryActionTriggered)
         XCTAssertTrue(t.isFirstResponder && !i.isFindNavigatorVisible)
         t.resignFirstResponder()
         w2.isHidden = true
+    }
+    /// The menu in the bar: letters as they are, whole words, another line for other words; each goes on to the next one. Before an app's own session ends the bar is still there.
+    func testHowWordsAreLookedFor() async throws {
+        final class Own: NSObject, UIFindInteractionDelegate {
+            let text: UITextView
+            var told: [String] = []
+            init(_ t: UITextView) { text = t }
+            func findInteraction(_ i: UIFindInteraction, sessionFor v: UIView) -> UIFindSession? { UITextSearchingFindSession(searchableObject: text) }
+            func findInteraction(_ i: UIFindInteraction, didBegin s: UIFindSession) { told.append("begins at \(s.highlightedResultIndex == NSNotFound ? -1 : s.highlightedResultIndex)") }
+            func findInteraction(_ i: UIFindInteraction, didEnd s: UIFindSession) { told.append("ends \(i.isFindNavigatorVisible)") }
+        }
+        let (t, w) = text(), i = try XCTUnwrap(t.findInteraction)
+        t.text = "The other dog, the theme, then the end."
+        t.selectedRange = NSRange(location: 0, length: 0)
+        i.searchText = "the"
+        i.presentFindNavigator(showingReplace: false)
+        let s = try XCTUnwrap(i.activeFindSession)
+        XCTAssertEqual([s.resultCount, s.highlightedResultIndex], [6, 0])
+        func presses(_ name: String) throws {
+            Keyboard.window?.layoutIfNeeded()
+            let how = try XCTUnwrap(Keyboard.window.flatMap { under($0).first { $0.accessibilityIdentifier == "find.settingsButton" } } as? UIButton)
+            how.sendActions(for: .primaryActionTriggered)
+            XCTAssertTrue(Menus.isOpen)
+            let all = i.menu.children.flatMap { ($0 as? UIMenu)?.children ?? [$0] }
+            XCTAssertEqual(all.map(\.title), ["Find", "Find & Replace", "Match Case", "Whole Words"])
+            Menus.close()
+            try XCTUnwrap(all.first { $0.title == name } as? UIAction).performWithSender(nil, target: nil)
+        }
+        try presses("Match Case")
+        XCTAssertEqual([s.resultCount, s.highlightedResultIndex], [5, 0])
+        try presses("Whole Words")
+        XCTAssertEqual([s.resultCount, s.highlightedResultIndex], [2, 0])
+        try presses("Match Case")
+        XCTAssertEqual([s.resultCount, s.highlightedResultIndex], [3, 2])
+        // Asked for again while it is there, it goes on too.
+        i.presentFindNavigator(showingReplace: true)
+        XCTAssertEqual(s.highlightedResultIndex, 0)
+        try presses("Find")
+        XCTAssertNil(Keyboard.window.flatMap { under($0).first { $0.accessibilityIdentifier == "find.replaceField" && !$0.isHidden } })
+        i.dismissFindNavigator()
+        // A session of an app's own, which has nothing after what is chosen, is at the last one.
+        let own = Own(t), mine = UIFindInteraction(sessionDelegate: own)
+        t.addInteraction(mine)
+        t.selectedRange = NSRange(location: t.text.count, length: 0)
+        mine.searchText = "the"
+        mine.optionsMenuProvider = { UIMenu(title: "Mine", children: $0.reversed()) }
+        mine.presentFindNavigator(showingReplace: false)
+        XCTAssertEqual(mine.activeFindSession?.highlightedResultIndex, 5)
+        mine.dismissFindNavigator()
+        XCTAssertEqual(own.told, ["begins at 5", "ends true"])
+        w.isHidden = true
     }
     private final class Heard: NSObject, UITextViewDelegate { var chosen: [NSRange] = []; func textViewDidChangeSelection(_ t: UITextView) { chosen.append(t.selectedRange) } }
     private let heard = Heard()

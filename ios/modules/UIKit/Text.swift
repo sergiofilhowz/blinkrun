@@ -1224,7 +1224,7 @@ open class NSLayoutManager: NSObject, NSSecureCoding {
                 var k = n
                 while k > 0, !l.text.lines[k].range.isEmpty, (storage.string as NSString).character(at: l.text.lines[k].range.lowerBound - 1) != 10 { k -= 1 }
                 let top = (p.y + row(k, l).top) * px
-                y = ((top + 0.01).rounded(.down) + y * px - top + 0.02).rounded(.up) / px
+                y = ((top + 0.01).rounded(.down) + y * px - top + 0.005).rounded(.up) / px
             }
             storage.write(l.text, one, from..<to, at: CGPoint(x: p.x + pad(n, l) + one.x, y: y), hides: unshown.isEmpty ? properties : (0..<storage.length).map { i in unshown.contains(i) ? .null : properties?[i] ?? [] }, into: list)
             guard showsInvisibleCharacters || showsControlCharacters else { continue }

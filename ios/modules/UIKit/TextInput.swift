@@ -834,7 +834,10 @@ extension UIView {
         layoutIfNeeded()
         let one = laying.boundingRect(forGlyphRange: r, in: textContainer), line = (r.length == 0 ? laying.caret(r.location) : one).offsetBy(dx: corner.x, dy: corner.y), i = adjustedContentInset
         let top = contentOffset.y + i.top, bottom = contentOffset.y + bounds.height - i.bottom
-        if line.minY < top { contentOffset.y = max(-i.top, line.minY - i.top) } else if line.maxY > bottom { contentOffset.y = min(max(-i.top, contentSize.height + i.bottom - bounds.height), line.maxY + i.bottom - bounds.height) }
+        // To whole px, as all that is scrolled.
+        let k = max(1, traitCollection.displayScale)
+        func goes(_ y: CGFloat) { contentOffset.y = (y * k).rounded() / k }
+        if line.minY < top { goes(max(-i.top, line.minY - i.top)) } else if line.maxY > bottom { goes(min(max(-i.top, contentSize.height + i.bottom - bounds.height), line.maxY + i.bottom - bounds.height)) }
     }
 
     private lazy var changes = { let c = Changes(); c.of = self; return c }()

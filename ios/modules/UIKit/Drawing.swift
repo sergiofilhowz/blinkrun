@@ -37,15 +37,15 @@ extension NSAttributedString.Key { @_spi(Modules) public static let heldInk = NS
 
 extension NSAttributedString {
     /// Writes laid out lines, whose top left corner is at `p`.
-    /// Letters stand on whole px, `scale` of them a point (the screen's, if nobody says): with `apart` a line is no nearer to the first one than it should be.
+    /// Letters stand on whole px, `scale` of them a point (the screen's, if nobody says), or where `foot` puts them: with `apart` a line is no nearer to the first one than it should be.
     @_spi(Modules) @MainActor public func write(_ t: TextLines, at p: CGPoint, font usual: UIFont, color: CGColor, tint: CGColor? = nil, into list: DisplayList) { write(t, at: p, font: usual, ink: .color(color), tint: tint, into: list) }
-    @_spi(Modules) @MainActor public func write(_ t: TextLines, at p: CGPoint, font usual: UIFont, ink color: Ink, tint: CGColor? = nil, apart: Bool = false, scale: CGFloat? = nil, into list: DisplayList) {
+    @_spi(Modules) @MainActor public func write(_ t: TextLines, at p: CGPoint, font usual: UIFont, ink color: Ink, tint: CGColor? = nil, apart: Bool = false, scale: CGFloat? = nil, foot: ((CGFloat) -> CGFloat)? = nil, into list: DisplayList) {
         guard length > 0 else { return }
         let units = Array(string.utf16)
         if list.inked == nil { HeldInk.spans { self.inked(t, at: p, font: usual, held: true, apart: apart, scale: scale) } }
         if let c = t.column { list.save(); list.clip(.rect(CGRect(x: p.x, y: p.y - t.size.height, width: c, height: 3 * t.size.height))) }
         for (n, line) in t.lines.enumerated() where !line.range.isEmpty {
-            let k = scale ?? max(1, UITraitCollection.current.displayScale), x = p.x + line.x, top = apart ? (line.top * k - 0.01).rounded(.up) / k : line.top, y = ((p.y + line.baseline - line.top + top) * k).rounded() / k
+            let k = scale ?? max(1, UITraitCollection.current.displayScale), x = p.x + line.x, top = apart ? (line.top * k - 0.01).rounded(.up) / k : line.top, low = p.y + line.baseline - line.top + top, y = foot?(low) ?? (low * k).rounded() / k
             mark(t, line, CGPoint(x: x, y: y), usual, color, into: list)
             if line.gone != nil { cut(t, line, CGPoint(x: x, y: y), usual, color, tint, into: list); continue }
             write(units, line.range, t, end: line.width, x, y, usual, color, tint, line, into: list)
@@ -225,8 +225,9 @@ extension NSAttributedString {
     /// Draws them into the context that is drawn in; without one nothing, as on an iPhone.
     @MainActor func drawLines(_ t: TextLines, at p: CGPoint) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
-        let list = DisplayList()
-        write(t, at: p, font: .bare, color: .black, into: list)
+        let list = DisplayList(), m = ctx.ctm, px = abs(m.d)
+        // Letters that an app draws stand on the next whole px of what it draws into, unless that is turned.
+        write(t, at: p, font: .bare, ink: .color(.black), foot: m.b != 0 || m.c != 0 || px == 0 ? nil : { y in m.d < 0 ? (m.ty - (m.ty - y * px + 0.01).rounded(.down)) / px : ((y * px + m.ty - 0.01).rounded(.up) - m.ty) / px }, into: list)
         ctx.add(.list(list))
     }
 }
