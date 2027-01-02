@@ -198,6 +198,7 @@ extension ShapeInked {
         // Its edges are smooth, at Apple's too, whatever `isAntialiased` says.
         if let line { pen.stroke(s, in: r, d, line, e) } else { pen.fill(s, in: r, d, e, rule: filled.isEOFilled ? .evenOdd : .winding) }
     }
+    func room(_ r: CGRect, _ e: EnvironmentValues) -> CGRect { let far = (line?.lineWidth ?? 0) / -2, all = drawn(shape, line).lies(in: r, e.layoutDirection, by: nil).boundingRect; return all.insetBy(dx: far, dy: far) }
     func begins(_ n: Node, _ was: EnvironmentValues, to new: Self, _ e: EnvironmentValues) {
         n.set(0, from: style, was, to: new.style, e)
         n.set(1, from: shape, was, to: new.shape, e)

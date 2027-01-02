@@ -263,8 +263,8 @@ final class AreaNode: Node {
         let asks = given.prompt ?? given.label.flatMap { firstWords(of: $0) }
         dress(area, env)
         (area.isEditable, area.allowsEditingTextAttributes) = (env.isEnabled, given.rich != nil)
-        // An editor has a ground of its own, but for a plain one and one in a row.
-        let isBare = given.grows || inList || (env.told("scrollContentBackground") as Visibility?) == .hidden || env.told["textEditorStyle"]?.first is PlainTextEditorStyle
+        // An editor has a ground of its own, but for a plain one and one in a row with a ground.
+        let isBare = given.grows || inList && !(env.told["listStyle"]?.first.map { $0 is PlainListStyle || $0 is InsetListStyle || $0 is SidebarListStyle } ?? false) || (env.told("scrollContentBackground") as Visibility?) == .hidden || env.told["textEditorStyle"]?.first is PlainTextEditorStyle
         area.backgroundColor = isBare ? .clear : .systemBackground
         (area.isAccessibilityElement, area.accessibilityLabel, area.accessibilityValue, area.isField) = (true, asks?.words, text, given.grows)
         // Nothing of it is seen outside of it, the ends of its caret neither.
@@ -380,8 +380,8 @@ final class AreaNode: Node {
         if bordered { let b = around ?? UITextField(frame: .zero); (b.borderStyle, b.isUserInteractionEnabled, b.accessibilityElementsHidden, b.isEnabled) = (.roundedRect, false, true, env.isEnabled); around = b } else { around?.removeFromSuperview(); around = nil }
         let box = HostedBox(area, self) { [weak self] p in
             guard let self else { return .zero }
-            // Where nobody says how high, as in a list, it is as high as its words.
-            if !given.grows { return CGSize(width: p.width ?? 0, height: p.height ?? area.sizeThatFits(CGSize(width: p.width ?? .greatestFiniteMagnitude, height: .greatestFiniteMagnitude)).height) }
+            // Where nobody says how high it is as high as its words, but as a row if it is in a list.
+            if !given.grows { return CGSize(width: p.width ?? 0, height: p.height ?? (inList ? 44 : area.sizeThatFits(CGSize(width: p.width ?? .greatestFiniteMagnitude, height: .greatestFiniteMagnitude)).height)) }
             // An empty one that is asked what it would like wants nothing.
             if p.width == nil, p.height == nil, area.text.isEmpty, !bordered { return .zero }
             let (s, least) = high(p.width.map { $0.isFinite ? max(0, $0 - 2 * by.width) : .infinity } ?? .infinity)

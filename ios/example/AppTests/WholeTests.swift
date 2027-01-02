@@ -35,10 +35,10 @@ import XCTest
         XCTAssertEqual(try seam(two.compositingGroup().blur(radius: 4)), 60, accuracy: 2)
         XCTAssertEqual(try seam(two.clipShape(.rect).blur(radius: 4)), 60, accuracy: 2)
     }
-    /// An opaque blur leaves no edge: a shape is the rectangle around it, and words are on black.
+    /// An opaque blur leaves no edge: a shape is the rectangle around it, in steps of its colour where next to nothing was left of it.
     func testAnOpaqueBlurFillsTheRoom() throws {
         let p = try drawn(VStack(spacing: 10) { Circle().fill(.blue).frame(width: 40, height: 40); Text("Words") }.blur(radius: 4, opaque: true).frame(width: 100, height: 100).background(.white))
-        same(rgb(p, 31, 17), [0, 136, 255], 3, "a corner of the circle's room")
+        same(rgb(p, 31, 17), [0, 136, 255], 16, "a corner of the circle's room")
         same(rgb(p, 28, 17), [255, 255, 255], 3, "beside it")
         XCTAssertLessThan(rgb(p, 50, 67)[1], 60)
     }
@@ -81,16 +81,70 @@ import XCTest
     func testWhatFitsKeepsItsDistances() {
         XCTAssertEqual(size(VStack { Text("One"); ViewThatFits { Text("Two") }; Text("Three") }), size(VStack { Text("One"); Text("Two"); Text("Three") }))
     }
-    /// A row of a list shows nothing beyond its own edges.
-    func testARowCutsOffWhatIsTooHigh() {
+    /// What is higher than its row goes on over the rows before it, and under the ground of those that follow; a card shows nothing beyond its own edges.
+    func testWhatIsHigherThanItsRow() {
+        func reds(_ v: some View) -> [CGFloat] {
+            window?.isHidden = true
+            window = .ofThePhone()
+            window.rootViewController = UIHostingController(rootView: v)
+            window.makeKeyAndVisible()
+            window.layoutIfNeeded()
+            let p = Pixels(window.screen.picture())
+            return stride(from: 62, to: 400, by: 1).filter { p.at(200, $0)[1] < 100 && p.at(200, $0)[0] > 200 }
+        }
+        func rows(_ high: CGFloat) -> some View { List { Text("One").frame(maxWidth: .infinity, alignment: .leading); Text("Two").frame(maxWidth: .infinity, alignment: .leading).overlay { Color.red.frame(width: 20, height: high) }; Text("Three").frame(maxWidth: .infinity, alignment: .leading) }.listRowSeparator(.hidden) }
+        let plain = reds(rows(100).listStyle(.plain)), own = reds(rows(20).listStyle(.plain))
+        XCTAssertEqual(CGFloat(own.count), 20, accuracy: 2)
+        // 50 up from the middle, and down as far as the row goes
+        XCTAssertEqual((own.first ?? 0) - (plain.first ?? 0), 40, accuracy: 2)
+        XCTAssertEqual((plain.last ?? 0) - (own.last ?? 0), 12, accuracy: 6)
+        XCTAssertEqual(CGFloat(reds(rows(100)).count), 52, accuracy: 8)
+    }
+    /// As high as a row whatever is written in it, and on a ground of its own where the rows have none.
+    func testAnEditorInARow() {
+        func high(_ v: some View) -> CGFloat {
+            var h: CGFloat = 0
+            window?.isHidden = true
+            window = .ofThePhone()
+            window.rootViewController = UIHostingController(rootView: v.onPreferenceChange(High.self) { h = $0 })
+            window.makeKeyAndVisible()
+            window.layoutIfNeeded()
+            return h
+        }
+        let editor = TextEditor(text: .constant("One\nTwo\nThree\nFour\nFive")).background(GeometryReader { g in Color.clear.preference(key: High.self, value: g.size.height) })
+        XCTAssertEqual(high(Form { editor }), 44, accuracy: 0.5)
+        XCTAssertEqual(high(List { editor }.listStyle(.plain)), 44, accuracy: 0.5)
+    }
+    private struct High: PreferenceKey { static var defaultValue: CGFloat { 0 }; static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) } }
+    /// Words are a box in their colour as far as their ink goes, and what has a hole is black in there.
+    func testAnOpaqueBlurOfWordsAndRings() throws {
+        let p = try drawn(Text("WWWW").foregroundStyle(.red).blur(radius: 1, opaque: true).frame(width: 100, height: 40).background(.white))
+        for x in [44, 47, 50, 53, 56] as [CGFloat] { same(rgb(p, x, 20), [255, 56, 60], 16, "among the letters at \(x)") }
+        let ring = try drawn(Circle().stroke(.red, lineWidth: 6).frame(width: 60, height: 60).blur(radius: 1, opaque: true).frame(width: 100, height: 100).background(.white))
+        same(rgb(ring, 50, 50), [0, 0, 0], 2, "in the ring")
+        same(rgb(ring, 20, 50), [255, 56, 60], 3, "on it")
+    }
+    /// They go through what only holds things, and stop where something is cut off or softened.
+    func testColoursThatChangeThroughOthers() throws {
+        let c = Color(red: 0.8, green: 0.4, blue: 0.2)
+        func seen(_ v: some View) throws -> [Int] { rgb(try drawn(v.frame(width: 20, height: 20)), 10, 10) }
+        same(try seen(ZStack { HStack { c.brightness(0.6) }.padding(1).offset(x: 1) }.brightness(-0.6)), [204, 102, 51])
+        same(try seen(c.brightness(0.6).clipShape(.circle).brightness(-0.6)), [102, 102, 51])
+    }
+    /// Each colour of hidden words has a bar of its own.
+    func testBarsOfHiddenWords() throws {
+        let p = try drawn(Text("\(Text("MMMM").foregroundStyle(.red))\(Text("MMMM").foregroundStyle(.blue))").redacted(reason: .placeholder).frame(width: 140, height: 30).background(.white))
+        let a = rgb(p, 50, 15), b = rgb(p, 100, 15)
+        XCTAssertGreaterThan(a[0], a[2], "\(a)"); XCTAssertGreaterThan(b[2], b[0], "\(b)")
+    }
+    /// What can't be undone is red also on glass that is loud.
+    func testLoudGlassThatDestroys() throws {
         window = .ofThePhone()
-        window.rootViewController = UIHostingController(rootView: List { Text("One").overlay { Color.red.frame(width: 20, height: 200) }.listRowSeparator(.hidden); Text("Two").listRowSeparator(.hidden) }.listStyle(.plain))
+        window.rootViewController = UIHostingController(rootView: Button("Delete", role: .destructive) {}.buttonStyle(.glassProminent).controlSize(.extraLarge))
         window.makeKeyAndVisible()
         window.layoutIfNeeded()
-        let p = Pixels(window.screen.picture())
-        func reds(_ x: CGFloat) -> [CGFloat] { (180..<1200).map { CGFloat($0) / 3 }.filter { p.at(x, $0)[1] < 100 && p.at(x, $0)[0] > 200 } }
-        let all = (16..<80).map { reds(CGFloat($0)) }.max { $0.count < $1.count }!
-        XCTAssertEqual(CGFloat(all.count) / 3, 44, accuracy: 9, "as high as the row: \(all.first ?? 0) to \(all.last ?? 0)")
+        let p = Pixels(window.screen.picture()), c = rgb(p, 201, 62 + 389 + 15)
+        XCTAssertTrue(c[0] > 220 && c[1] < 100, "\(c)")
     }
     /// Digits become small with the capitals, and only with these.
     func testDigitsAmongSmallCapitals() {

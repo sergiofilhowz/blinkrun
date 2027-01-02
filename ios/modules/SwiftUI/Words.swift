@@ -422,7 +422,7 @@ final class TextBox: Box {
         return m
     }
     /// How far apart the system's letters stand at each size more than their widths say, as Apple's guidelines have it.
-    private static func apart(_ size: CGFloat) -> CGFloat {
+    static func apart(_ size: CGFloat) -> CGFloat {
         let all: [CGFloat] = [0.24, 0.23, 0.21, 0.17, 0.12, 0.06, 0, -0.08, -0.15, -0.23, -0.31, -0.43, -0.44, -0.45, -0.45, -0.36, -0.26, -0.1, 0.07, 0.15, 0.22, 0.29, 0.38, 0.4, 0.4, 0.39, 0.41, 0.4, 0.4, 0.38, 0.37], at = max(0, size - 6)
         guard at < CGFloat(all.count - 1) else { return size < 48 ? 0.37 : max(0, 0.37 * (80 - size) / 32) }
         let i = Int(at)

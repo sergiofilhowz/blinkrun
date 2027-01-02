@@ -37,6 +37,8 @@ struct Hand {
     over: usize,
     // Whether the last paint shows what lies below it.
     sees: bool,
+    // What was painted somewhere at some time, for a veil that comes later
+    behinds: Map<u32, Soft>,
 }
 
 // `folders` have the fonts of the machine, for the letters that ours lack. `given` is the file of
@@ -102,6 +104,7 @@ pub fn (e: mut Easel)->paint_on(
         stands: List<Stand>.from([Stand{ way: LetterWay.Near, px: null }]),
         over: 0,
         sees: false,
+        behinds: Map<u32, Soft>.new(),
     }
     hand.painter->set_exact()
     if fresh && (flags & 1) != 0 {
@@ -203,6 +206,15 @@ fn (e: mut Easel)->follow(h: mut Hand, r: mut Reader, code: u32, io: std::Io) !L
             let v: Veil = r->veil()
             if !r.bad {
                 h->veil(v)
+            }
+        }
+        22 => {
+            let id: u32 = r->word()
+            let box: raster::Rect = r->rect()
+            let over: Light3 = r->light()
+            let sigma: f32 = math::clamp(r->number(), 0.0, 200.0)
+            if !r.bad {
+                h->put_by(id, box, over, sigma)
             }
         }
         20 => try e.fonts->add(mut r, io)

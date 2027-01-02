@@ -14,8 +14,8 @@ extension Scrolls {
         }
         return box.isUnderHour() ? box : nil
     }
-    /// The page's colour for a veil: the list's own, or what the views around have. A colour that lies behind in SwiftUI isn't a view's.
-    var veilGround: CGColor { (self as? ListNode)?.ground.map { Looks.ink($0, env.traits) } ?? scroll?.veilGround ?? CGColor(gray: env.colorScheme == .dark ? 0 : 1, alpha: 1) }
+    /// What a veil takes the page's colour from: the list's own, or what lies behind it.
+    var veilGround: VeilGround { (self as? ListNode)?.ground.map { VeilGround(Looks.ink($0, env.traits)) } ?? scroll?.veilGround ?? VeilGround(CGColor(gray: env.colorScheme == .dark ? 0 : 1, alpha: 1)) }
     /// Has `r` in view, or at `anchor` of it: at once, or along an animation. `along`: the only way it goes, if it is but one.
     func show(_ r: CGRect, _ anchor: UnitPoint?, with a: Animation? = nil, along: Axis? = nil) {
         guard let v = scroll, var to = spot(r, anchor) else { return }
@@ -102,6 +102,7 @@ final class HostingScrollView: UIScrollView {
     /// How high a row of the bar is that goes once the title has gone, for a field to take its place: nothing comes to rest within it
     var row: CGFloat = 0
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        super.paint(layer, into: list, scale: scale)
         guard let host = node?.host else { return }
         kept.write(into: list, scale, seen: clipsToBounds ? bounds : nil, host, self) { top?.write($0) }
     }

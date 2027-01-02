@@ -162,8 +162,9 @@ extension PrimitiveButtonStyle where Self == GlassProminentButtonStyle { public 
 extension Plate {
     static func glassy(_ e: EnvironmentValues, _ role: ButtonRole?, _ g: Glass, prominent: Bool, down: Bool) -> Plate {
         var p = bordered(e, role, prominent: prominent, down: false), g = g
-        let ink = e.isEnabled ? prominent ? AnyShapeStyle(Color.white) : e.ownTint ?? EnvironmentValues.system(.label) : EnvironmentValues.system(.tertiaryLabel)
-        if prominent, e.isEnabled { g.color = Color(cgColor: e.tintInk) }
+        let dark = e.colorScheme == .dark, off = dark ? Color(white: 1, opacity: prominent ? 0.244 : 0.229) : Color(white: 0, opacity: prominent ? 0.392 : 0.31)
+        let ink = e.isEnabled ? prominent ? AnyShapeStyle(Color.white) : e.ownTint ?? EnvironmentValues.system(.label) : AnyShapeStyle(off)
+        if prominent { g.color = !e.isEnabled ? dark ? Color(white: 1, opacity: 0.065) : Color(white: 0, opacity: 0.233) : role == .destructive && e.ownTint == nil ? .red : Color(cgColor: e.tintInk) }
         (p.glass, p.ground, p.ink) = (g, nil, ink)
         return p
     }

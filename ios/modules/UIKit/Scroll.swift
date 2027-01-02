@@ -56,6 +56,8 @@ extension UIScrollViewDelegate {
     }
     /// What was said of its edges: EdgeEffects.swift
     final var edges: EdgeEffects?
+    /// The number under which what lies behind it is put by
+    final var behind: UInt32 = 0
     /// Whether that bar has a large title, folded away or not
     final var isUnderLarge = false { didSet { if isUnderLarge != oldValue { roomChanged() } } }
     func roomChanged() {}
