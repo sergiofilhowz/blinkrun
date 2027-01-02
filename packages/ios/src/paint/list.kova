@@ -383,19 +383,21 @@ fn (r: mut Reader)->glass() Glass {
         bend: r->number(),
         line: r->number(),
         glow: r->number(),
-        more: r->number(),
+        more: [r->number(), r->number()],
         side: [r->number(), r->number()],
         cap: [r->number(), r->number()],
-        hue_wide: 0.0,
-        hue_narrow: 0.0,
-        hue_share: 0.0,
+        away: 0.0,
+        out: 0.0,
+        share: [4]f32.filled(0.0),
+        light: 0.0,
         tint: null,
     }
     let more: u32 = r->word()
     if (more & 1) != 0 {
-        g.hue_wide = math::clamp(r->number(), 0.0, 200.0)
-        g.hue_narrow = math::clamp(r->number(), 0.0, 200.0)
-        g.hue_share = r->share()
+        g.away = math::clamp(r->number(), 0.0, 200.0)
+        g.out = math::clamp(r->number(), 0.0, 400.0)
+        g.share = r->curve()
+        g.light = r->share()
     }
     if (more & 2) != 0 {
         g.tint = Light3{ r: r->share(), g: r->share(), b: r->share() }

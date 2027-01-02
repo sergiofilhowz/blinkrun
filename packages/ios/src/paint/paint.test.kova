@@ -344,7 +344,7 @@ test "glass is made in bands that nobody sees" (sim: testing::World) {
     m->red_box(0.0, 0.0, 40.0, 320.0)
     m->begin(14)
     m->words([n(6.0), n(2.0), n(0.5), n(0.2), n(0.5), 0, n(0.3), n(0.6), 0, 0, 0, 0, 0])
-    m->words([n(11.0), n(20.0), n(0.2), n(0.1), 0, n(0.3), 0, n(0.3), 0, 0])
+    m->words([n(11.0), n(20.0), n(0.2), n(0.1), 0, 0, n(0.3), 0, n(0.3), 0, 0])
     m->words([1, n(4.0), n(4.0), n(32.0), n(312.0), n(16.0), n(16.0), n(16.0), n(16.0), 0])
     m->end()
     let s: gfx::Surface = m.painted(sim.io())
@@ -368,7 +368,7 @@ fn paned(up: f32, down: f32, more: []u32, io: std::Io) gfx::Surface {
     m->red_box(60.0, 0.0, 60.0, 60.0)
     m->begin(14)
     m->words([n(6.0), n(0.3), n(up), n(down), n(1.0), 0, 0, n(1.0), 0, 0, 0, 0, 0])
-    m->words([0, 0, 0, 0, 0, n(0.8), 0, n(0.5), 0])
+    m->words([0, 0, 0, 0, 0, 0, n(0.8), 0, n(0.5), 0])
     m->words(more)
     m->words([1, n(4.0), n(10.0), n(112.0), n(40.0), n(9.0), n(9.0), n(9.0), n(9.0), 0])
     m->end()
@@ -389,6 +389,21 @@ test "what is sharp under glass counts by how bright it is" (sim: testing::World
     }
 }
 
+test "large glass has some of its colour from far away" (sim: testing::World) {
+    // Half of it everywhere, then as much as it is bright there
+    let all: gfx::Surface = paned(0.0, 0.0, [1, n(20.0), 0, n(0.5), 0, 0, 0, 0], sim.io())
+    let bright: gfx::Surface = paned(0.0, 0.0, [1, n(20.0), 0, 0, n(0.5), 0, 0, 0], sim.io())
+    let light: gfx::Surface = paned(0.0, 0.0, [1, n(20.0), 0, n(0.5), 0, 0, 0, n(1.0)], sim.io())
+    let red: u32 = all.pixel(30, 30) & 0xFF
+    testing::expect(red >= 5 && red <= 8 && ((all.pixel(30, 30) >> 8) & 0xFF) == 0)
+    testing::expect((bright.pixel(30, 30) & 0xFF) == 0)
+    testing::expect((light.pixel(30, 30) & 0xFF) > red)
+    // Near its left side it is seen from farther left, in the middle from where it is
+    let out: gfx::Surface = paned(0.0, 0.0, [1, n(20.0), n(60.0), n(0.5), 0, 0, 0, 0], sim.io())
+    testing::expect((out.pixel(30, 30) & 0xFF) + 2 <= red)
+    testing::expect(((out.pixel(61, 30) & 0xFF) + 2 - (all.pixel(61, 30) & 0xFF)) <= 4)
+}
+
 test "a lens bends what is under round glass without teeth" (sim: testing::World) {
     // Red from 44 points on, and a round pane of 40 points with its middle at 45
     var m = Maker.new(240, 270, 3.0)
@@ -399,7 +414,7 @@ test "a lens bends what is under round glass without teeth" (sim: testing::World
     m->red_box(0.0, 44.0, 80.0, 46.0)
     m->begin(14)
     m->words([n(0.5), n(0.5), n(1.0), n(1.0), n(1.0), 0, 0, n(1.0), 0, 0, 0, 0, 0])
-    m->words([n(15.0), n(25.0), 0, 0, 0, 0, 0, 0, 0, 0])
+    m->words([n(15.0), n(25.0), 0, 0, 0, 0, 0, 0, 0, 0, 0])
     m->words([1, n(20.0), n(25.0), n(40.0), n(40.0)])
     m->words([n(20.0), n(20.0), n(20.0), n(20.0), 0])
     m->end()
@@ -458,7 +473,7 @@ test "glass that stays where it is looks the same each time" (sim: testing::Worl
             }
             m->begin(14)
             m->words([n(6.0), n(2.0), n(0.5), n(0.2), n(0.5), 0, n(0.3), n(0.6), 0, 0, 0, 0, 0])
-            m->words([n(11.0), n(20.0), n(0.2), n(0.1), 0, n(0.3), 0, n(0.3), 0, 0])
+            m->words([n(11.0), n(20.0), n(0.2), n(0.1), 0, 0, n(0.3), 0, n(0.3), 0, 0])
             let x: f32 = 10.0 + f32(where / 2) * 50.0
             m->words([1, n(x), n(30.0), n(90.0), n(120.0)])
             m->words([n(30.0), n(30.0), n(30.0), n(30.0), 0])

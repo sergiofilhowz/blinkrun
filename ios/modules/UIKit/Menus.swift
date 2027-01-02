@@ -509,8 +509,6 @@ final class MenuPanel: UIView {
     private final class Room: UIScrollView { var scrolls: (() -> Void)?; override func layoutSubviews() { super.layoutSubviews(); scrolls?() } }
     /// How far it has been scrolled
     var scrolled: CGFloat { room.contentOffset.y }
-    /// Over a screen that is darker, for something that was held, it is of the glass that bars have.
-    private var glass: Looks.Glazing { stage.lift == nil ? .menu : .bar }
     let menu: UIMenu, isInside: Bool
     /// What it asks for and doesn't have yet.
     private(set) var late: [UIDeferredMenuElement] = []
@@ -621,7 +619,7 @@ final class MenuPanel: UIView {
         let drop = CGRect(x: x - w / 2, y: y - h / 2, width: w, height: h), end = min(32, min(w, h) / 2), shape = Outline.rounded(drop, end + (min(w, h) / 2 - end) * s.bend, smooth: true)
         if s.glass > 0 {
             list.layer(opacity: s.glass)
-            Looks.glass(into: list, shape, as: glass, dark: dark)
+            Looks.glass(into: list, shape, dark: dark)
             list.restore()
         }
         guard s.ink > 0 else { return }
@@ -712,7 +710,7 @@ final class MenuPanel: UIView {
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let dark = traitCollection.userInterfaceStyle == .dark, r = min(32, bounds.height / 2)
         if let growth { return paint(growth, into: list, dark: dark, scale: scale) }
-        Looks.glass(into: list, .rounded(bounds, r, smooth: true), as: glass, dark: dark)
+        Looks.glass(into: list, .rounded(bounds, r, smooth: true), dark: dark)
         paintLines(into: list, dark: dark)
     }
     private func paintLines(into list: DisplayList, dark: Bool) {

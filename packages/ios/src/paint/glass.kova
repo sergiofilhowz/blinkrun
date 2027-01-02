@@ -5,6 +5,7 @@ import c
 import gfx
 import gfx::raster
 import std::math
+import std::mem
 
 pub struct Glass {
     // Two blurs, a wide one and a narrow one. Each colour is as in the wide one, and a part of the
@@ -26,17 +27,21 @@ pub struct Glass {
     // the bottom of the whole.
     pub line: f32,
     pub glow: f32,
-    // How much more of that light there is where the glass is white than where it is black.
-    pub more: f32,
+    // How much more there is of the line, and of the glow, where the glass is white than where it
+    // is black.
+    pub more: [2]f32,
     // How dark the hair around it is, at the sides and above and below: over black, and how much
     // that changes up to white.
     pub side: [2]f32,
     pub cap: [2]f32,
-    // The blurs of the colours where these aren't those of the brightness, which the first is 0
-    // for: a wide and a narrow one, and how much the narrow one counts.
-    pub hue_wide: f32,
-    pub hue_narrow: f32,
-    pub hue_share: f32,
+    // A third blur, wider than both, that large glass takes some of its colour from: how much of it
+    // goes by how bright the two are there, as in `curve`. Of the brightness itself `light` times
+    // as much comes from so far. None where the sigma is 0. The nearer to the edge, the farther out
+    // it is seen: by `out` at the edge itself, and less up to as far inside.
+    pub away: f32,
+    pub out: f32,
+    pub share: [4]f32,
+    pub light: f32,
     // The hair around glass with a colour of its own has that too.
     pub tint: ?Light3,
 }
@@ -45,6 +50,8 @@ pub struct Glass {
 const GLOW: f32 = 2.0
 const LINE: f32 = 1.2
 const HAIR: f32 = 0.667
+// What comes from far away is found out at places so many points apart.
+const APART: f32 = 3.0
 
 // How many rows of the glass are made at once.
 const BAND: usize = 128
@@ -374,7 +381,7 @@ fn (h: mut Hand)->glass(shape: Shape, g: Glass, words: []u32, lenses: mut Lenses
     if area.left >= area.right || area.top >= area.bottom || scale <= 0.0 {
         return
     }
-    var around: Ground = h.ground_of(area, g.widest() * scale * SIGMAS)
+    var around: Ground = h.ground_of(area, (g.widest() * SIGMAS + g.out) * scale)
     let left: f32 = f32(area.left)
     let top: f32 = f32(area.top)
     let path: raster::Path = shape.path()
@@ -385,6 +392,7 @@ fn (h: mut Hand)->glass(shape: Shape, g: Glass, words: []u32, lenses: mut Lenses
     let alone: bool = h.painter.in_layer() || h.is_turned()
     let here = Pane{
         path: own path,
+        box: shape.bounds(),
         matrix: m,
         scale: scale,
         left: left,
@@ -398,8 +406,13 @@ fn (h: mut Hand)->glass(shape: Shape, g: Glass, words: []u32, lenses: mut Lenses
     let sum: u64 = lenses.ground_of(around.seen.pixels)
     var made: ?Blurs = null
     if !lenses.kept[place].has_body(sum) {
-        made = around->blurs(area, scale, g)
-        lenses.kept[place]->take_body(made.body(width, height, g), sum)
+        var blurs: Blurs = around->blurs(area, scale, g)
+        let away: ?Soft = mem::replace(mut blurs.away, null)
+        if away != null {
+            blurs.away = here.from_outside(own away, g.out)
+        }
+        lenses.kept[place]->take_body(blurs.body(width, height, g), sum)
+        made = own blurs
     }
     var out: gfx::Surface = around.part(area)
     if alone {
@@ -431,6 +444,8 @@ fn (h: mut Hand)->glass(shape: Shape, g: Glass, words: []u32, lenses: mut Lenses
 // Where a pane is on the screen, and what of it is made.
 struct Pane {
     path: raster::Path,
+    // What the path is in, before the matrix
+    box: raster::Rect,
     matrix: raster::Matrix,
     scale: f32,
     left: f32,
@@ -440,6 +455,49 @@ struct Pane {
     // Where all of it begins and ends, from above
     first: f32,
     last: f32,
+}
+
+// The blur as the glass has it: near a side it is seen from farther out, across that side.
+fn (p: Pane).from_outside(s: own Soft, reach: f32) Soft {
+    let back: ?raster::Matrix = p.matrix.inverse()
+    if back == null {
+        return s
+    }
+    let step: f32 = math::max(math::round(APART * p.scale), 1.0)
+    let width: usize = usize(math::ceil(f32(p.width) / step)) + 1
+    let height: usize = usize(math::ceil(f32(p.height) / step)) + 1
+    let box: raster::Rect = p.box
+    var low = gfx::Surface.new(u32(width), u32(height))
+    for y in 0..<height {
+        for x in 0..<width {
+            let here: raster::Point = back.apply(
+                raster::Point{
+                    x: p.left + (f32(x) + 0.5) * step,
+                    y: p.top + (f32(y) + 0.5) * step,
+                },
+            )
+            let to: raster::Point = p.matrix.apply(
+                raster::Point{
+                    x: here.x
+                    + (outward(box.right - here.x, reach) - outward(here.x - box.left, reach)),
+                    y: here.y
+                    + (outward(box.bottom - here.y, reach) - outward(here.y - box.top, reach)),
+                },
+            )
+            let c: Light3 = s.at(to.x - p.left - 0.5, to.y - p.top - 0.5)
+            low.pixels[y * width + x] = gfx::pack(byte_of(c.r), byte_of(c.g), byte_of(c.b), 255)
+        }
+    }
+    return Soft{ low: own low, step: step, left: 0.0, top: 0.0 }
+}
+
+// How much farther out something is seen that is so far inside: as through a round edge
+fn outward(inside: f32, reach: f32) f32 {
+    if reach <= 0.0 {
+        return 0.0
+    }
+    let t: f32 = math::clamp((reach - inside) / reach, 0.0, 1.0)
+    return reach * (1.0 - math::sqrt(math::max(1.0 - t * t, 0.0)))
 }
 
 // Px next to each other, which are as the middle is or are bent
@@ -815,12 +873,17 @@ fn (l: Lens).lay(g: Glass, alone: []u32, out: mut []u32) {
     }
 }
 
-// The light on an edge: it goes by how bright it is there already, and makes what has a colour more
-// colourful. Glass with a colour of its own gets no more of that.
+// The light on an edge: it goes by how bright it is there already, with little left near white, and
+// makes what has a colour more colourful. Glass with a colour of its own gets no more of that.
 fn (g: Glass).lit(p: u32, shine: f32) u32 {
     let c: Light3 = light_of(p)
     let y: f32 = c.grey()
-    let more: f32 = shine * (1.0 + g.more * y)
+    // What is more than the glow ever has is the line's.
+    let glow: f32 = math::min(shine, 0.57 * g.glow)
+    let more: f32 = math::min(
+        shine + y * (g.more[0] * (shine - glow) + g.more[1] * glow),
+        shine * 5.0 * (1.0 - y),
+    )
     var most: f32 = 1.0
     if g.tint != null {
         most = 0.0
@@ -920,12 +983,12 @@ fn plain_columns(mask: gfx::Surface) [2]usize {
 // By how many rows its px may lie from those that say what colour they get
 fn (g: Glass).reach_of(scale: f32) f32 {
     let edges: f32 = math::max(g.reach, GLOW * 6.0) * scale + 8.0
-    let soft: f32 = g.widest() * scale * (SIGMAS + 0.5)
+    let soft: f32 = (g.widest() * (SIGMAS + 0.5) + g.out) * scale
     return math::max(edges, soft) + math::abs(g.bend) * scale + 8.0
 }
 
 fn (g: Glass).widest() f32 {
-    return math::max(math::max(g.wide, g.narrow), math::max(g.hue_wide, g.hue_narrow))
+    return math::max(math::max(g.wide, g.narrow), g.away)
 }
 
 // Further in than this the glass is as in its middle.
