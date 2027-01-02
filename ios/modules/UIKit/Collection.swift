@@ -174,9 +174,15 @@ import CoreGraphics
         super.layoutSubviews()
         guard !isTiling else { return }
         backgroundView?.frame = bounds
+        let under = handed(to: self) ?? .zero
+        isUnder = under.top + under.bottom > 0
         tile()
+        // As in a table.
+        if isUnder { isMaking = true; for v in shown.values where v.superview === self { v.clears(of: under) }; isMaking = false }
         indexed()
     }
+    /// Its cells go under what is kept clear at the top and the bottom, and are higher there.
+    private var isUnder = false
     /// The letters at its side; whether its source was asked for them
     private var index: SideIndex?, askedIndex = false
     private func indexed() {
@@ -262,7 +268,7 @@ import CoreGraphics
             if shown[k] == nil { ready[k] = v }
             isMaking = true
             var p = a
-            UIView.performWithoutAnimation { if v.look == nil || v.look!.size != a.size { put(v, a) }; p = v.preferredLayoutAttributesFitting(a) }
+            UIView.performWithoutAnimation { if v.look == nil || v.look!.size != a.size || isUnder && a.aisle == nil { put(v, a) }; p = v.preferredLayoutAttributesFitting(a) }
             isMaking = false
             sure[k] = room(a)
             if plan.shouldInvalidateLayout(forPreferredLayoutAttributes: p, withOriginalAttributes: a) { wishes.append(plan.invalidationContext(forPreferredLayoutAttributes: p, withOriginalAttributes: a)) }

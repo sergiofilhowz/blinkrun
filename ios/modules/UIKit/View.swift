@@ -413,31 +413,37 @@ import CoreGraphics
     var usualMargins: NSDirectionalEdgeInsets { controller == nil ? NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8) : .zero }
     private func marginsChanged() { layoutMarginsDidChange(); if tied?.ties != nil || tied?.held.isEmpty == false { tiesChanged() }; for v in subviews where v.preservesSuperviewLayoutMargins { v.marginsChanged() } }
     open func layoutMarginsDidChange() { setNeedsLayout() }
-    /// The part of the window's own safe area that falls on this view.
-    open var safeAreaInsets: UIEdgeInsets {
-        guard let window, window !== self else { return .zero }
-        // In a sheet it is what the sheet says.
-        let panel = nearest(Panel.self), hosted = Self.someAreClear ? sequence(first: self, next: { $0.superview === panel ? nil : $0.superview }).first { $0.tied?.clear != nil } : nil, ground: UIView = hosted ?? panel ?? window
-        var all: CGRect
-        if let hosted { all = hosted.bounds.inset(by: hosted.tied!.clear!) } else if let panel { all = panel.bounds.inset(by: panel.safe) } else {
-            var top: UIView = self
-            while let one = top.superview, one !== window { top = one }
-            all = window.bounds.inset(by: top.controller == nil ? window.safeAreaInsets : window.rootInsets)
+    /// The part of what is kept clear at the edges of who it is in that falls on this view: never more than that, wherever it lies.
+    open var safeAreaInsets: UIEdgeInsets { clearHere ?? .zero }
+    /// Nothing as long as it is in no window.
+    final var clearHere: UIEdgeInsets? { guard let all = (superview ?? madeFor)?.handed(to: self) else { return nil }; return kept(of: all) }
+    func handed(to v: UIView) -> UIEdgeInsets? { clearHere.map { hands($0) } }
+    /// What those in it are told, of what it keeps clear of itself: a view that scrolls has made room for some of it.
+    func hands(_ own: UIEdgeInsets) -> UIEdgeInsets { own }
+    /// Where its edges are for those in it
+    var pane: CGRect { bounds }
+    func kept(of all: UIEdgeInsets) -> UIEdgeInsets {
+        // In what SwiftUI hosts it is as SwiftUI says.
+        var e = UIEdgeInsets.zero
+        if let c = tied?.clear { e = c } else if all != .zero, let up = superview ?? madeFor {
+            // By its frame: where it is scrolled to makes no difference, not even of a rounding, which a scroll view would follow for ever.
+            let f = layer.frame, b = up.pane
+            func part(_ n: CGFloat, _ off: CGFloat) -> CGFloat { n <= 0 ? 0 : max(0, min(n, n - off)) }
+            e = UIEdgeInsets(top: part(all.top, f.minY - b.minY), left: part(all.left, f.minX - b.minX), bottom: part(all.bottom, b.maxY - f.maxY), right: part(all.right, b.maxX - f.maxX))
         }
         // A controller on the way may want more, and that goes for all that is in its view.
-        if UIViewController.someWantMore {
-            for v in sequence(first: self, next: { $0 === ground || $0.superview === ground ? nil : $0.superview }).reversed() {
-                guard let more = v.controller?.additionalSafeAreaInsets, more != .zero else { continue }
-                let r = v.convert(v.bounds, to: ground), (a, b) = (CGPoint(x: max(all.minX, r.minX) + more.left, y: max(all.minY, r.minY) + more.top), CGPoint(x: min(all.maxX, r.maxX) - more.right, y: min(all.maxY, r.maxY) - more.bottom))
-                all = CGRect(x: a.x, y: a.y, width: max(0, b.x - a.x), height: max(0, b.y - a.y))
-            }
-        }
-        // By its frame: where it is scrolled to makes no difference, not even of a rounding, which a scroll view would follow for ever.
-        let own = self === ground ? bounds : superview?.convert(layer.frame, to: ground) ?? bounds
-        // One that is smaller than that says all of it: measured.
-        let isOut = own.minY < ground.bounds.minY || own.minX < ground.bounds.minX || own.maxY > ground.bounds.maxY || own.maxX > ground.bounds.maxX
-        func part(_ n: CGFloat, _ most: CGFloat) -> CGFloat { max(0, isOut ? min(most, n) : n) }
-        return UIEdgeInsets(top: part(all.minY - own.minY, own.height), left: part(all.minX - own.minX, own.width), bottom: part(own.maxY - all.maxY, own.height), right: part(own.maxX - all.maxX, own.width))
+        if UIViewController.someWantMore, let m = controller?.additionalSafeAreaInsets { e.top += m.top; e.left += m.left; e.bottom += m.bottom; e.right += m.right }
+        return e
+    }
+    /// Who it is in moved it, or scrolled: if what is kept clear of it is something else now, it is laid out for that, and so are those in it.
+    final func clears(of all: UIEdgeInsets) {
+        let now = kept(of: all)
+        guard now != edges else { return }
+        if wantsEdges { tells(now) } else { edges = now }
+        setNeedsLayout()
+        if tied?.ties != nil || tied?.held.isEmpty == false { tiesChanged() }
+        let down = hands(now)
+        for v in subviews { v.clears(of: down) }
     }
     private static var someAreClear = false
     /// SwiftUI says how much of its edges the bars around it cover. Nothing: it is as the window says.
@@ -453,12 +459,17 @@ import CoreGraphics
     /// What it was last told that it has to keep clear of, and whether its kind may want to know
     private final var edges = UIEdgeInsets.zero
     private static var kinds: [ObjectIdentifier: Bool] = [:]
-    private func hearsOfEdges() {
+    private final var wantsEdges: Bool {
+        if controller != nil { return true }
         let kind = type(of: self), id = ObjectIdentifier(kind)
-        let wants = Self.kinds[id] ?? { let n = String(reflecting: kind), w = !n.hasPrefix("UIKit.") && !n.hasPrefix("SwiftUI.") || self is UICollectionView || n.contains("Host"); Self.kinds[id] = w; return w }()
-        guard wants || controller != nil, inWindow != nil else { return }
+        return Self.kinds[id] ?? { let n = String(reflecting: kind), w = !n.hasPrefix("UIKit.") && !n.hasPrefix("SwiftUI.") || self is UICollectionView || self is UIListContentView || n.contains("Host"); Self.kinds[id] = w; return w }()
+    }
+    private func hearsOfEdges() {
+        guard inWindow != nil, wantsEdges else { return }
         let now = safeAreaInsets
-        guard now != edges else { return }
+        if now != edges { tells(now) }
+    }
+    private func tells(_ now: UIEdgeInsets) {
         edges = now
         safeAreaInsetsDidChange()
         controller?.viewSafeAreaInsetsDidChange()

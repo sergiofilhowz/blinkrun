@@ -123,8 +123,12 @@ import CoreGraphics
         if !toldSays.has("tableView:heightForRowAt:"), rowHeight >= 0 { return rowHeight }
         return estimatedRowHeight > 0 ? estimatedRowHeight : Self.row
     }
+    /// The heights from before all was asked again
+    private var past: [Heights]?
     func read(_ s: Int) -> Part {
-        var p = Part(rows: Heights(max(0, source?.tableView(self, numberOfRowsInSection: s) ?? 0), each: guess))
+        let n = max(0, source?.tableView(self, numberOfRowsInSection: s) ?? 0), each = guess
+        // Measured: what it knew of the rows before all was asked again is what it thinks of them now.
+        var p = Part(rows: past.flatMap { $0.indices.contains(s) && $0[s].each == each ? $0[s].moved(count: n) { $0 < n ? $0 : nil } : nil } ?? Heights(n, each: each))
         p.title = source?.tableView(self, titleForHeaderInSection: s)
         p.under = source?.tableView(self, titleForFooterInSection: s)
         dress(&p, s)
@@ -159,7 +163,7 @@ import CoreGraphics
         let h = toldSays.has("tableView:heightForRowAt:") ? told!.tableView(self, heightForRowAt: i) : still?[i.section].highs[i.row] ?? rowHeight
         return h >= 0 ? h : nil
     }
-    func known() { if parts == nil { let n = source.map { max(0, $0.numberOfSections(in: self)) } ?? 0; parts = (0..<n).map(read); sure = 0; (laidWidth, wasFree) = (bounds.width, free) } }
+    func known() { if parts == nil { let n = source.map { max(0, $0.numberOfSections(in: self)) } ?? 0; parts = (0..<n).map(read); (sure, past) = (0, nil); (laidWidth, wasFree) = (bounds.width, free) } }
     /// All that is said of heights is asked again.
     private func renew() {
         guard parts != nil else { return }
@@ -321,6 +325,7 @@ import CoreGraphics
             let one = cells[i] ?? ready[i] ?? make(i)
             if cells[i] == nil { ready[i] = one }
             isMaking = true
+            if isUnder, cells[i] == nil { one.frame.origin = place(i).origin }
             var high: CGFloat = 0
             UIView.performWithoutAnimation { high = one.systemLayoutSizeFitting(CGSize(width: rowSpan.wide, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height }
             h = snap(high)
@@ -331,6 +336,10 @@ import CoreGraphics
         if h != was { moved(from: i.section) }
         return h != was
     }
+    /// Measured: a row on a card keeps clear of the top as it lies before anything is scrolled, and not of the bottom.
+    override var pane: CGRect { style == .insetGrouped ? CGRect(x: bounds.minX, y: 0, width: bounds.width, height: .greatestFiniteMagnitude) : bounds }
+    /// Its rows go under what is kept clear at the top and the bottom, and are higher there.
+    private var isUnder = false
     private func snap(_ v: CGFloat) -> CGFloat { let k = max(1, traitCollection.displayScale); return (v * k - 0.01).rounded(.up) / k }
     /// A row that is seen may have another height by now.
     func grew(_ c: UITableViewCell) {
@@ -345,7 +354,7 @@ import CoreGraphics
     /// Where a row comes from that is seen by a change, and how much of it is seen there
     var entering: ((IndexPath) -> (CGRect, CGFloat))?
     override var tilesItself: Bool { true }
-    override var usualMargins: NSDirectionalEdgeInsets { NSDirectionalEdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16) }
+    override var usualMargins: NSDirectionalEdgeInsets { let e: CGFloat = controller == nil ? 8 : 0; return NSDirectionalEdgeInsets(top: e, leading: 16, bottom: e, trailing: 16) }
     @_spi(Modules) open override func keyboardMoved() { super.keyboardMoved(); keysCame() }
     open override func layoutSubviews() {
         super.layoutSubviews()
@@ -356,7 +365,11 @@ import CoreGraphics
         let free = (left: free.left, right: free.right + sideRoom)
         if free != wasFree { for c in cells.values { c.setNeedsLayout() }; for h in Array(heads.values) + Array(feet.values) { h.setNeedsLayout() } }
         if bounds.width != laidWidth || free != wasFree { (laidWidth, wasFree) = (bounds.width, free); for s in parts!.indices { parts![s].rows.doubt(); dress(&parts![s], s) }; sure = 0 }
+        let under = handed(to: self) ?? .zero
+        isUnder = under.top + under.bottom > 0
         tile()
+        // Measured: a row that another one has pushed from there keeps its height until it goes somewhere else.
+        if isUnder { isMaking = true; for c in cells.values { c.clears(of: under) }; isMaking = false }
         indexed()
     }
     /// Brings the rows that are seen, and lets go of the others.
@@ -364,7 +377,7 @@ import CoreGraphics
         isTiling = true
         defer { isTiling = false }
         // What is at the top stays where it is for the eye, whatever turns out of the rows over it.
-        let anchor = entering == nil && contentOffset.y > -adjustedContentInset.top + 0.5 ? inOrder.first { place($0).maxY > bounds.minY && parts![$0.section].rows.isSure($0.row) } : nil
+        let anchor = entering == nil && contentOffset.y > -adjustedContentInset.top + 0.5 ? inOrder.first { place($0).maxY > bounds.minY } : nil
         for _ in 0..<8 {
             let was = anchor.map { place($0).minY }
             var again = false
@@ -525,6 +538,7 @@ import CoreGraphics
         clear()
         picked = []
         fetched = []
+        past = toldSays.has("tableView:heightForRowAt:") ? nil : parts?.map { var h = $0.rows; h.doubt(); return h }
         parts = nil
         sure = 0
         askedIndex = false

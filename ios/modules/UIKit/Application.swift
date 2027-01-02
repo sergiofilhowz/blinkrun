@@ -416,6 +416,7 @@ extension UIApplication {
         func part(_ n: CGFloat, _ off: CGFloat) -> CGFloat { max(0, min(n, n - off)) }
         return UIEdgeInsets(top: part(all.top, frame.minY), left: part(all.left, frame.minX), bottom: part(all.bottom, screen.maxY - frame.maxY), right: part(all.right, screen.maxX - frame.maxX))
     }
+    override func handed(to v: UIView) -> UIEdgeInsets? { v.controller == nil ? safeAreaInsets : rootInsets }
     /// The view of a controller keeps clear of the top wherever the window lies, and of the hour's height even without a scene.
     var rootInsets: UIEdgeInsets {
         var s = safeAreaInsets

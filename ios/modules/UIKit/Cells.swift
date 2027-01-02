@@ -352,6 +352,8 @@ final class Hairline: UIView {
     /// The margins that the table has for its rows.
     private var side: CGFloat { table?.style == .insetGrouped ? 20 : 16 }
     override var usualMargins: NSDirectionalEdgeInsets { NSDirectionalEdgeInsets(top: 15, leading: side, bottom: 15, trailing: side) }
+    /// What a row has over its words and under them stays, whatever it lies under.
+    open override var layoutMargins: UIEdgeInsets { get { var m = super.layoutMargins; if insetsLayoutMarginsFromSafeArea { let e = safeAreaInsets; m.top -= e.top; m.bottom -= e.bottom }; return m } set { super.layoutMargins = newValue } }
     open override func layoutSubviews() {
         super.layoutSubviews()
         measures = true

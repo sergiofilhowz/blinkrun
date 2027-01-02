@@ -450,6 +450,8 @@ private final class Pulls: UIGestureRecognizer {
 final class Panel: UIView {
     var corners: [CGFloat] = [0, 0, 0, 0] { didSet { layer.corners = corners } }
     var safe = UIEdgeInsets.zero { didSet { if safe != oldValue { clearChanged() } } }
+    /// It says by itself what is clear in it.
+    override func kept(of all: UIEdgeInsets) -> UIEdgeInsets { safe }
     /// The room that it leaves over a bar.
     var overBar: CGFloat = 0
 }
