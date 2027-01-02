@@ -139,9 +139,7 @@ const MOST_ROUNDS: u32 = 64
 // all.
 fn (v: mut View)->turn(template: web::Tab) {
     v.tab->know_template(template)
-    for let event = v.inbound->pop_first() {
-        v.tab->finish(own event)
-    }
+    v->take_what_came()
     if v.letters.len() > 0 {
         v.tab->receive(v.letters)
         v.letters->clear()
@@ -176,6 +174,12 @@ fn (v: mut View)->turn(template: web::Tab) {
     v->tell_parts()
     v->tell_focus()
     v->paint()
+}
+
+fn (v: mut View)->take_what_came() {
+    for let event = v.inbound->pop_first() {
+        v.tab->finish(own event)
+    }
 }
 
 // What the page has said and asked for since the last look.

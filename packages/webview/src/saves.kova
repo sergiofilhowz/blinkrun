@@ -56,7 +56,8 @@ fn (e: mut Engine)->save_action(store: u32, id: u32, number: u32) {
     e->answer(store, id, whole_answer(request.ask.url, own list, here.bytes.clone()))
 }
 
-// What has come of an answer is the beginning of the file. The page hears that it was interrupted.
+// What has come of an answer is the beginning of the file. The page hears that it was interrupted,
+// and the app hears that of the page at once: before anything of the file.
 fn (e: mut Engine)->save_answer(store: u32, id: u32, number: u32) {
     let flight: ?mut Flight = mut e->flight_mut(store, id)
     if flight == null {
@@ -68,6 +69,12 @@ fn (e: mut Engine)->save_answer(store: u32, id: u32, number: u32) {
     let held: List<web::IoEvent> = flight.held.clone()
     flight.held->clear()
     e->deliver(view, web::IoEvent.Failed{ id: id, text: INTERRUPTED.clone() })
+    if (
+        !e->in_page(view, fn(v: mut View) bool {
+            v->take_what_came()
+            return true
+        })
+    ) {}
     for event in held {
         e->give(store, id, event.clone())
     }
