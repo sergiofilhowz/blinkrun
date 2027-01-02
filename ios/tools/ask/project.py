@@ -3,7 +3,7 @@ ours. It runs on both machines, so it keeps to Python 3.9."""
 import json, os, re, shutil
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-KEYS = {"cases", "settle", "limit", "dark", "turn", "locale", "text", "args", "swift", "isolation", "project", "scheme", "only", "optimized", "scenes", "apart", "together", "quiet", "phone", "ios", "keyboard"}
+KEYS = {"cases", "settle", "limit", "dark", "turn", "locale", "text", "args", "swift", "isolation", "project", "scheme", "only", "optimized", "scenes", "apart", "together", "quiet", "phone", "ios", "keyboard", "keyboards"}
 SIZES = {"XS": "XS", "S": "S", "M": "M", "L": "L", "XL": "XL", "XXL": "XXL", "XXXL": "XXXL", "AX1": "AccessibilityM", "AX2": "AccessibilityL",
          "AX3": "AccessibilityXL", "AX4": "AccessibilityXXL", "AX5": "AccessibilityXXXL"}
 NOT_SOURCES = {"Ask.swift", "Tests.swift", "UITests.swift", "Resources", "Packages", "Project", "Info.plist", "settings.txt", "ready", "help.txt",
