@@ -211,7 +211,7 @@ open class PHPhotoLibrary: NSObject, @unchecked Sendable {
     open class func authorizationStatus(for l: PHAccessLevel) -> PHAuthorizationStatus { switch _Permissions.status(adds(l) ? "photos-add" : "photos") { case .undetermined: .notDetermined; case .denied: .denied; case .granted: .authorized } }
     open class func authorizationStatus() -> PHAuthorizationStatus { authorizationStatus(for: .readWrite) }
     private static func ask(_ l: PHAccessLevel, _ f: @escaping (Bool) -> Void) {
-        if adds(l) { _Permissions.ask("photos-add", "Would Like to Add to your Photos", reason: "NSPhotoLibraryAddUsageDescription", otherwise: true, f) }
+        if adds(l) { _Permissions.ask("photos-add", "Allow “%@” to add photos and videos to your photo library?", reason: "NSPhotoLibraryAddUsageDescription", otherwise: true, f) }
         else { _Permissions.ask("photos", "Would Like Full Access to Your Photo Library", reason: "NSPhotoLibraryUsageDescription", allow: "Allow Full Access", otherwise: true, f) }
     }
     /// Who only looks asks, too.

@@ -242,12 +242,34 @@ extension AVPictureInPictureControllerDelegate {
     public nonisolated class var pictureInPictureButtonStartImage: UIImage { UIImage(systemName: "pip.enter")! }
     public nonisolated class var pictureInPictureButtonStopImage: UIImage { UIImage(systemName: "pip.exit")! }
     open weak var delegate: (any AVPictureInPictureControllerDelegate)?
-    public let playerLayer: AVPlayerLayer
+    /// What the small window shows
+    public final class ContentSource: NSObject {
+        public let playerLayer: AVPlayerLayer?, sampleBufferDisplayLayer: AVSampleBufferDisplayLayer?, activeVideoCallContentViewController: AVPictureInPictureVideoCallViewController?
+        public private(set) weak var sampleBufferPlaybackDelegate: (any AVPictureInPictureSampleBufferPlaybackDelegate)?, activeVideoCallSourceView: UIView?
+        public init(playerLayer l: AVPlayerLayer) { (playerLayer, sampleBufferDisplayLayer, activeVideoCallContentViewController) = (l, nil, nil) }
+        public init(sampleBufferDisplayLayer l: AVSampleBufferDisplayLayer, playbackDelegate d: any AVPictureInPictureSampleBufferPlaybackDelegate) { (playerLayer, sampleBufferDisplayLayer, activeVideoCallContentViewController, sampleBufferPlaybackDelegate) = (nil, l, nil, d) }
+        public init(activeVideoCallSourceView v: UIView, contentViewController c: AVPictureInPictureVideoCallViewController) { (playerLayer, sampleBufferDisplayLayer, activeVideoCallContentViewController, activeVideoCallSourceView) = (nil, nil, c, v) }
+    }
+    open var contentSource: ContentSource?
+    open var playerLayer: AVPlayerLayer { contentSource?.playerLayer ?? AVPlayerLayer() }
     open var canStartPictureInPictureAutomaticallyFromInline = false, requiresLinearPlayback = false
     public init?(playerLayer: AVPlayerLayer) { return nil }
+    public init(contentSource c: ContentSource) { contentSource = c; super.init() }
     open var isPictureInPicturePossible: Bool { false }
     open var isPictureInPictureActive: Bool { false }
     open var isPictureInPictureSuspended: Bool { false }
+    open func invalidatePlaybackState() {}
+    /// It isn't possible, which isPictureInPicturePossible says.
     open func startPictureInPicture() {}
     open func stopPictureInPicture() {}
 }
+open class AVPictureInPictureVideoCallViewController: UIViewController {}
+@MainActor @preconcurrency public protocol AVPictureInPictureSampleBufferPlaybackDelegate: NSObjectProtocol {
+    func pictureInPictureController(_ c: AVPictureInPictureController, setPlaying: Bool)
+    func pictureInPictureControllerTimeRangeForPlayback(_ c: AVPictureInPictureController) -> CMTimeRange
+    func pictureInPictureControllerIsPlaybackPaused(_ c: AVPictureInPictureController) -> Bool
+    func pictureInPictureController(_ c: AVPictureInPictureController, didTransitionToRenderSize: CMVideoDimensions)
+    func pictureInPictureController(_ c: AVPictureInPictureController, skipByInterval: CMTime, completion: @escaping () -> Void)
+    func pictureInPictureControllerShouldProhibitBackgroundAudioPlayback(_ c: AVPictureInPictureController) -> Bool
+}
+extension AVPictureInPictureSampleBufferPlaybackDelegate { public func pictureInPictureControllerShouldProhibitBackgroundAudioPlayback(_ c: AVPictureInPictureController) -> Bool { false } }

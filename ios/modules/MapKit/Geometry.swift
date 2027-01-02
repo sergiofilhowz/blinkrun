@@ -4,7 +4,7 @@
 // The flat map: a square of 2^28 points that the earth is drawn on (Mercator), and what lies on it.
 
 public typealias MKZoomScale = CGFloat
-private let world = 268_435_456.0
+private let world = 268_435_456.0, radius = world / (2 * .pi)
 
 @_foreign public struct MKMapPoint: Sendable {
     public var x: Double, y: Double
@@ -12,11 +12,16 @@ private let world = 268_435_456.0
     public init(x: Double, y: Double) { (self.x, self.y) = (x, y) }
     public init(_ c: CLLocationCoordinate2D) {
         guard CLLocationCoordinate2DIsValid(c) else { (x, y) = (-1, -1); return }
-        let a = max(-85, min(85, c.latitude)) * .pi / 180
-        (x, y) = ((c.longitude + 180) / 360 * world, max(0, min(world, (0.5 - log(tan(.pi / 4 + a / 2)) / (2 * .pi)) * world)))
+        // Of all ways to write it these two are right to the last digit.
+        let s = sin(max(-85, min(85, c.latitude)) * .pi / 180)
+        (x, y) = ((c.longitude / 360 + 0.5) * world, max(0, min(world, world / 2 - 0.5 * log((1 + s) / (1 - s)) * radius)))
     }
-    public var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: (2 * atan(exp((0.5 - y / world) * 2 * .pi)) - .pi / 2) * 180 / .pi, longitude: x / world * 360 - 180) }
-    public func distance(to o: MKMapPoint) -> CLLocationDistance { let (a, b) = (coordinate, o.coordinate); return CLLocation(latitude: a.latitude, longitude: a.longitude).distance(from: CLLocation(latitude: b.latitude, longitude: b.longitude)) }
+    public var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: (.pi / 2 - 2 * atan(exp(-(world / 2 - y) / radius))) * (180 / .pi), longitude: (x / world - 0.5) * 360) }
+    /// On a ball, which is the smaller the farther from the equator it begins.
+    public func distance(to o: MKMapPoint) -> CLLocationDistance {
+        let (a, b) = (coordinate, o.coordinate), k = Double.pi / 180, h = pow(sin((b.latitude - a.latitude) * k / 2), 2) + cos(a.latitude * k) * cos(b.latitude * k) * pow(sin((b.longitude - a.longitude) * k / 2), 2)
+        return (6_378_160 - 21_000 * sin(abs(a.latitude) * k)) * 2 * asin(min(1, h.squareRoot()))
+    }
 }
 @_foreign public struct MKMapSize: Sendable {
     public var width: Double, height: Double
@@ -136,19 +141,24 @@ public final class MKDistanceFormatter: Formatter, @unchecked Sendable {
     @_foreign public enum Units: UInt, Sendable { case `default`, metric, imperial, imperialWithYards }
     @_foreign public enum DistanceUnitStyle: UInt, Sendable { case `default`, abbreviated, full }
     public var locale = Locale.current, units = Units.default, unitStyle = DistanceUnitStyle.default
-    /// Rounded as somebody would say it: 0.2 miles, 1,100 ft.
+    /// Rounded as somebody would say it: 0.2 miles, 350 ft.
     public func string(fromDistance d: CLLocationDistance) -> String {
         let isMetric = units == .metric || units == .default && locale.measurementSystem == .metric, yards = units == .imperialWithYards || units == .default && locale.measurementSystem == .uk
+        // Metres are short of themselves and the older units are not.
+        let isShort = unitStyle == .abbreviated || unitStyle == .default && isMetric
         func said(_ v: Double, _ u: UnitLength, _ digits: Int) -> String {
             let f = NumberFormatter()
-            (f.locale, f.numberStyle, f.maximumFractionDigits) = (locale, .decimal, digits)
+            (f.locale, f.numberStyle, f.minimumFractionDigits, f.maximumFractionDigits) = (locale, .decimal, digits, digits)
             let n = f.string(from: v as NSNumber) ?? "\(v)", full = [UnitLength.meters: "meter", .kilometers: "kilometer", .miles: "mile", .yards: "yard", .feet: "foot"][u]!
-            return n + " " + (unitStyle != .abbreviated ? n == "1" ? full : full == "foot" ? "feet" : full + "s" : u.symbol)
+            return n + " " + (!isShort ? n == "1" ? full : full == "foot" ? "feet" : full + "s" : u.symbol)
         }
-        func step(_ v: Double) -> Double { let s: Double = v < 50 ? 5 : v < 200 ? 10 : 50; return max(s, (v / s).rounded() * s) }
-        if isMetric { return d < 950 ? said(step(d), .meters, 0) : said(d / 1000, .kilometers, d < 9950 ? 1 : 0) }
-        let miles = d / 1609.344
-        if miles < 0.095 { return yards ? said(step(d / 0.9144), .yards, 0) : said(step(d / 0.3048), .feet, 0) }
+        func near(_ v: Double, _ s: Double) -> Double { (v / s).rounded() * s }
+        /// So short a way isn't said to be longer than it is.
+        func under(_ v: Double) -> Double { (v / 5).rounded(.down) * 5 }
+        if isMetric { return d < 950 ? said(near(d, d < 5 ? 1 : d < 30 ? 5 : d < 100 ? 10 : d < 500 ? 50 : 100), .meters, 0) : said(d / 1000, .kilometers, d < 9950 ? 1 : 0) }
+        let miles = d / 1609.344, v = d / (yards ? 0.9144 : 0.3048)
+        if yards, v < 333 { return said(v < 15 ? under(v) : near(v, 10), .yards, 0) }
+        if !yards, v < 950 { return said(v < 30 ? under(v) : near(v, v < 100 ? 10 : v < 500 ? 50 : 100), .feet, 0) }
         return said(miles, .miles, miles < 9.95 ? 1 : 0)
     }
     public override func string(for o: Any?) -> String? { (o as? Double).map { string(fromDistance: $0) } }

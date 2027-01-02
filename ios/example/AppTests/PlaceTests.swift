@@ -28,7 +28,7 @@ import XCTest
         XCTAssertEqual(MKMapPoint(CLLocationCoordinate2D(latitude: 0, longitude: 0)).x, MKMapSize.world.width / 2, accuracy: 1e-6)
     }
     func testTheMapShowsTheRegionAndWhatIsInIt() async throws {
-        let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
+        let map = MKMapView(frame: CGRect(x: 0, y: 100, width: 400, height: 400))
         window.rootViewController = UIViewController()
         window.rootViewController?.view.addSubview(map)
         window.makeKeyAndVisible()
@@ -66,9 +66,9 @@ import XCTest
         XCTAssertEqual(l.pointCount, 2)
         XCTAssertTrue(l.boundingMapRect.intersects(c.boundingMapRect))
     }
-    /// Both stand 30 points from the sides, with 50 more free over them.
+    /// A hundred metres around each, a tenth of the map free at the sides, and 50 points more over them
     func testAllThatStandOnItAreShown() {
-        let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 300, height: 400)), (a, b) = (MKPointAnnotation(), MKPointAnnotation())
+        let map = MKMapView(frame: CGRect(x: 0, y: 100, width: 300, height: 400)), (a, b) = (MKPointAnnotation(), MKPointAnnotation())
         window.rootViewController = UIViewController()
         window.rootViewController?.view.addSubview(map)
         window.makeKeyAndVisible()
@@ -76,9 +76,47 @@ import XCTest
         (a.coordinate, b.coordinate) = (paris, CLLocationCoordinate2D(latitude: 48.8606, longitude: 2.3376))
         map.showAnnotations([a, b], animated: false)
         let (p, q) = (map.convert(a.coordinate, toPointTo: map), map.convert(b.coordinate, toPointTo: map))
-        XCTAssertEqual(p.x, 30, accuracy: 0.01)
-        XCTAssertEqual(q.x, 270, accuracy: 0.01)
+        XCTAssertEqual(p.x, 37.157, accuracy: 0.01)
+        XCTAssertEqual(q.x, 262.843, accuracy: 0.01)
         XCTAssertEqual((p.y + q.y) / 2, 225, accuracy: 0.01)
+    }
+    /// What lies under its margins counts for neither the region nor the camera.
+    func testMarginsMoveTheMiddle() {
+        let map = MKMapView(frame: CGRect(x: 0, y: 100, width: 300, height: 400))
+        window.rootViewController = UIViewController()
+        window.rootViewController?.view.addSubview(map)
+        window.makeKeyAndVisible()
+        map.layoutMargins = UIEdgeInsets(top: 40, left: 20, bottom: 10, right: 0)
+        window.layoutIfNeeded()
+        map.setRegion(MKCoordinateRegion(center: paris, latitudinalMeters: 5000, longitudinalMeters: 5000), animated: false)
+        let c = map.convert(paris, toPointTo: map)
+        XCTAssertEqual(c.x, 160, accuracy: 0.001)
+        XCTAssertEqual(c.y, 215, accuracy: 0.001)
+        XCTAssertEqual(map.region.span.latitudeDelta, 0.056038, accuracy: 1e-5)
+        XCTAssertEqual(map.region.span.longitudeDelta, 0.068139, accuracy: 1e-5)
+    }
+    func testACameraLeansAsFarAsItsHeightAllows() {
+        let map = MKMapView(frame: CGRect(x: 0, y: 100, width: 300, height: 400))
+        window.rootViewController = UIViewController()
+        window.rootViewController?.view.addSubview(map)
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        for (far, leans) in [(100.0, 75.0), (500, 70), (1000, 60), (10000, 35)] {
+            map.camera = MKMapCamera(lookingAtCenter: paris, fromDistance: far, pitch: 80, heading: 0)
+            XCTAssertEqual(map.camera.pitch, leans, accuracy: 0.001)
+            XCTAssertEqual(map.camera.centerCoordinateDistance, far, accuracy: 0.001)
+        }
+    }
+    /// Each tool has its place at the edge, in whatever order it is written.
+    func testControlsStandInTheirOrder() async throws {
+        window.rootViewController = UIHostingController(rootView: Map(initialPosition: .camera(MapCamera(centerCoordinate: paris, distance: 4000, heading: 30, pitch: 0))).mapControls { MapCompass(); MapPitchToggle(); MapUserLocationButton() })
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        func compass(_ v: UIView) -> MKCompassButton? { v as? MKCompassButton ?? v.subviews.lazy.compactMap(compass).first }
+        for _ in 0..<40 where compass(window) == nil { try await Task.sleep(for: .milliseconds(25)) }
+        guard let c = compass(window) else { return } // Apple draws them with SwiftUI.
+        XCTAssertEqual(c.convert(c.bounds, to: nil), CGRect(x: window.bounds.width - 60, y: window.safeAreaInsets.top + 124, width: 44, height: 44))
+        XCTAssertEqual(c.accessibilityValue, "Heading: 30 degrees Northeast")
     }
     func testADistanceInWords() {
         let f = MKDistanceFormatter()

@@ -1935,6 +1935,9 @@ IN_A_ROW modules_AVFAudio_Voices_swift[] = {
 IN_A_ROW modules_AVFAudio_Tapes_swift[] = {
 #embed "../../ios/modules/AVFAudio/Tapes.swift" suffix(,)
 10};
+IN_A_ROW modules_AVFAudio_Session_swift[] = {
+#embed "../../ios/modules/AVFAudio/Session.swift" suffix(,)
+10};
 IN_A_ROW modules_AVFAudio_Notes_swift[] = {
 #embed "../../ios/modules/AVFAudio/Notes.swift" suffix(,)
 10};
@@ -3881,6 +3884,7 @@ static const struct {
     {"modules/AVFAudio/Files.swift", modules_AVFAudio_Files_swift, sizeof modules_AVFAudio_Files_swift - 1},
     {"modules/AVFAudio/Films.swift", modules_AVFAudio_Films_swift, sizeof modules_AVFAudio_Films_swift - 1},
     {"modules/AVFAudio/Notes.swift", modules_AVFAudio_Notes_swift, sizeof modules_AVFAudio_Notes_swift - 1},
+    {"modules/AVFAudio/Session.swift", modules_AVFAudio_Session_swift, sizeof modules_AVFAudio_Session_swift - 1},
     {"modules/AVFAudio/Tapes.swift", modules_AVFAudio_Tapes_swift, sizeof modules_AVFAudio_Tapes_swift - 1},
     {"modules/AVFAudio/Voices.swift", modules_AVFAudio_Voices_swift, sizeof modules_AVFAudio_Voices_swift - 1},
     {"modules/AVFoundation/AVFoundation.swift", modules_AVFoundation_AVFoundation_swift, sizeof modules_AVFoundation_AVFoundation_swift - 1},

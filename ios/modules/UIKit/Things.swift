@@ -145,7 +145,7 @@ final class AskedPiece: UIAccessibilityElement {
     }
     private static func inWindow(_ o: NSObject) -> CGRect { let c = ((o as? UIAccessibilityElement)?.accessibilityContainer as? UIView)?.window?.frame.origin ?? .zero; return o.accessibilityFrame.offsetBy(dx: -c.x, dy: -c.y) }
     /// What one of its buttons is found by
-    private static func answer(_ title: String) -> String { Board.service.map { $0 + (title == "Don’t Allow" ? "-deny-button" : "-allow-button") } ?? title }
+    private static func answer(_ title: String) -> String { Board.mark(title) ?? title }
     private static func isGone(_ o: NSObject) -> Bool { o.accessibilityElementsHidden || (o as? UIView).map { $0.isHidden || $0.alpha < 0.01 } == true }
     /// It, or what is in it where it is nothing by itself.
     static func of(_ o: NSObject, _ enabled: Bool) -> [Thing] {

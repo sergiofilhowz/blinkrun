@@ -114,3 +114,13 @@ ModelIO MDLCamera.*: the numbers of a lens, for who draws; Model I/O only keeps 
 ModelIO MDLAreaLight.*: the form of a light, for who draws; Model I/O only keeps it
 _AVFoundation_RealityKit VideoPlaybackController.preferredViewingMode: a phone has one eye's picture
 _AVFoundation_RealityKit VideoPlayerComponent.*: it can't be made, which it says
+MapKit MKAnnotationView.accessoryOffset: only CarPlay's callouts are moved by it
+MapKit MKMapView.showsPointsOfInterest: no map data here, and the console says so
+MapKit MKMapView.selectableMapFeatures: no map data here, and the console says so
+MapKit View.mapFeatureSelectionDisabled(): no map data here, and the console says so
+MapKit View.mapFeatureSelectionAccessory(): no map data here, and the console says so
+MapKit View.mapScope(): a control finds its map by the name alone, wherever they stand
+MapKit MKLocalSearch.regionPriority: starting a search is unready
+MapKit MKDirections.requestsAlternateRoutes: asking the way is unready
+MapKit MKDirections.tollPreference: asking the way is unready
+MapKit MKDirections.highwayPreference: asking the way is unready

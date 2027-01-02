@@ -40,7 +40,7 @@ public final class CNSaveRequest: NSObject, @unchecked Sendable {
 open class CNContactStore: NSObject, @unchecked Sendable {
     public override init() { super.init() }
     open class func authorizationStatus(for: CNEntityType) -> CNAuthorizationStatus { switch _Permissions.status("contacts") { case .undetermined: .notDetermined; case .denied: .denied; case .granted: .authorized } }
-    open func requestAccess(for e: CNEntityType, completionHandler f: @escaping (Bool, (any Error)?) -> Void) { _Permissions.ask("contacts", "Would Like to Access Your Contacts", reason: "NSContactsUsageDescription", otherwise: true) { yes in DispatchQueue.global().async { f(yes, yes ? nil : CNError(.authorizationDenied)) } } }
+    open func requestAccess(for e: CNEntityType, completionHandler f: @escaping (Bool, (any Error)?) -> Void) { _Permissions.ask("contacts", "Allow “%@” to access your contacts?", reason: "NSContactsUsageDescription", otherwise: true) { yes in DispatchQueue.global().async { f(yes, yes ? nil : CNError(.authorizationDenied)) } } }
     open func requestAccess(for e: CNEntityType) async throws -> Bool { try await withCheckedThrowingContinuation { c in requestAccess(for: e) { yes, error in if let error { c.resume(throwing: error) } else { c.resume(returning: yes) } } } }
     private func may() throws { guard Self.authorizationStatus(for: .contacts) == .authorized else { throw CNError(.authorizationDenied) } }
     private func people(_ p: NSPredicate?) -> [Person] {

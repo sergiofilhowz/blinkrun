@@ -19,7 +19,7 @@ public enum _Permissions {
     public static func forget(_ what: String, home: String) { var all = read(home); if all.removeValue(forKey: what) != nil { write(all, home) } }
     /// Whether it may, once somebody has said so. `reason`: the key in the app's Info.plist that says what for, without which an app may not
     /// even ask. `title`: with “%@” where the app's name is, or what comes after it. `otherwise`: what the person says where nobody can be asked
-    public static func ask(_ what: String, _ title: String, _ message: String? = nil, reason: String? = nil, allow: String = "Allow", otherwise: Bool, _ then: @escaping (Bool) -> Void) {
+    public static func ask(_ what: String, _ title: String, _ message: String? = nil, reason: String? = nil, allow: String = "Allow", deny: String = "Don’t Allow", otherwise: Bool, _ then: @escaping (Bool) -> Void) {
         let s = status(what)
         guard s == .undetermined else { return then(s == .granted) }
         guard let show else { set(what, otherwise ? .granted : .denied); return then(otherwise) }
@@ -35,6 +35,6 @@ public enum _Permissions {
         }
         lock.withLock { asking[what] = [then] }
         let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? ""
-        DispatchQueue.main.async { show(what, title.contains("%@") ? title.replacingOccurrences(of: "%@", with: name) : "“\(name)” \(title)", message, ["Don’t Allow", allow]) { end($0 == 1) } }
+        DispatchQueue.main.async { show(what, title.contains("%@") ? title.replacingOccurrences(of: "%@", with: name) : "“\(name)” \(title)", message, [deny, allow]) { end($0 == 1) } }
     }
 }
