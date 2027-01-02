@@ -145,8 +145,13 @@ extension UIScrollView {
         let d = isDirectionalLockEnabled ? panGestureRecognizer.whole : .zero
         lane = abs(d.x) > 2 * abs(d.y) ? .horizontal : abs(d.y) > 2 * abs(d.x) ? .vertical : []
         delegate?.scrollViewWillBeginDragging(self)
-        if keyboardDismissMode == .onDrag { _ = window?.first?.resignFirstResponder() }
+        switch keyboardDismissMode {
+        case .onDrag: _ = window?.first?.resignFirstResponder()
+        case .onDragWithAccessory: Keyboard.drops()
+        default: break
+        }
     }
+    private var pullsKeys: Bool { keyboardDismissMode == .interactive || keyboardDismissMode == .interactiveWithAccessory }
     func dragged(by d: CGPoint) {
         // Two fingers that make it larger move it by that too.
         if isZooming { return }
@@ -154,11 +159,15 @@ extension UIScrollView {
         let e = ends, g = gives, waits = refreshControl.map { !$0.isRefreshing } ?? false
         let to = snap(CGPoint(x: Self.give(pulled.x, e.x, bounds.width, g.x), y: Self.give(pulled.y, e.y, bounds.height, g.y, free: waits ? UIRefreshControl.room : 0)))
         if to != contentOffset { contentOffset = to }
+        if pullsKeys, Keyboard.isThere, panGestureRecognizer.numberOfTouches > 0 {
+            Keyboard.pulled(to: panGestureRecognizer.location(in: nil).y, early: sequence(first: self as UIView, next: \.superview).lazy.map(\.keysPadding).max() ?? 0)
+        }
         if waits, e.y.lowerBound - contentOffset.y >= UIRefreshControl.far { refreshControl?.pulled() }
     }
     /// The finger is gone, at a speed in points a second.
     func released(_ speed: CGPoint) {
         hand = false
+        if pullsKeys { Keyboard.released(withBar: keyboardDismissMode == .interactiveWithAccessory) }
         defer { if !isDecelerating { marks("Scroll_DraggingAndDeceleration", false) } }
         if isZoomBouncing { delegate?.scrollViewWillEndDragging(self, withVelocity: .zero, targetContentOffset: &bounds.origin); delegate?.scrollViewDidEndDragging(self, willDecelerate: false); return }
         let e = ends, g = gives, way = goes, rate = -1000 * log(decelerationRate.rawValue)
@@ -283,7 +292,7 @@ extension UIScrollView {
         func clear(_ corner: CGFloat, _ gap: CGFloat, _ side: CGFloat) -> CGFloat { max(0, corner - max(0, gap, side)) }
         func past(_ n: CGFloat, _ free: CGFloat) -> CGFloat { n > free + 0.5 || isOut ? n : 0 }
         let over = r.minY - whole.minY, left = r.minX - whole.minX, right = whole.maxX - r.maxX, under = whole.maxY - r.maxY, isOut = sheet == nil && min(over, left, right, under) < -0.5, lies = isRows || self is UITableView || self is UICollectionView, back = hasBarAtLeft
-        let bottom = isUnderTools ? 0 : max(past(i.bottom, safe.bottom), under < -0.5 && isOut ? safe.bottom : 0), side = part != nil ? 0 : max(past(i.right, safe.right), lies && !hasShownBars && !hasTools && abs(right) < 0.5 ? safe.right : 0) + own.right
+        let bottom = isUnderTools ? covered : max(past(i.bottom, safe.bottom), under < -0.5 && isOut ? safe.bottom : 0), side = part != nil ? 0 : max(past(i.right, safe.right), lies && !hasShownBars && !hasTools && abs(right) < 0.5 ? safe.right : 0) + own.right
         // The camera is in the middle of the upper edge, 126 points wide.
         let bar = r.maxX - side - 18, camera: CGFloat = sheet == nil && whole.height > whole.width && abs(bar - whole.midX) < 78 ? max(0, 50.667 - max(0, over)) : 0
         return (UIEdgeInsets(top: adds(own.top, i.top, max(past(i.top, safe.top), clear(high, over, back ? left : right), camera)), left: back ? past(i.left, safe.left) + own.left : 0, bottom: adds(own.bottom, i.bottom, max(bottom, clear(low, under, back ? left : right))), right: side),
@@ -293,5 +302,5 @@ extension UIScrollView {
     final var hasBarAtLeft: Bool { effectiveUserInterfaceLayoutDirection == .rightToLeft }
     /// Tools at the bottom float over what scrolls.
     @_spi(Modules) open var hasTools: Bool { isUnderTools }
-    private var isUnderTools: Bool { for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.navigationController.map { !$0.isToolbarHidden || $0.toolbar.seat != nil } == true } }; return false }
+    private var isUnderTools: Bool { for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.navigationController.map { !$0.isToolbarHidden || $0.toolbar.seat.map { $0.bar.seeker?.isInTabs != true } == true } == true } }; return false }
 }

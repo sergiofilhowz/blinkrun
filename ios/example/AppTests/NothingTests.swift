@@ -35,4 +35,35 @@ import UIKit
         v.layoutIfNeeded()
         XCTAssertFalse(words(v).contains("None"))
     }
+    /// Measured: what stands where, with a button that has a ground and one that has none
+    func testWhereItAllStands() {
+        var c = UIContentUnavailableConfiguration.empty()
+        XCTAssertEqual([c.imageToTextPadding, c.textToSecondaryTextPadding, c.textToButtonPadding, c.buttonToSecondaryButtonPadding], [15, 3, 20, 15])
+        XCTAssertEqual([c.textProperties.font.pointSize, c.secondaryTextProperties.font.pointSize], [22, 15])
+        (c.text, c.secondaryText) = ("Nothing is here", "What you add is shown in this place, and there is room for two lines of it.")
+        (c.button, c.secondaryButton) = (.borderedProminent(), .plain())
+        (c.button.title, c.secondaryButton.title) = ("Add One", "Learn More")
+        let v = UIContentUnavailableView(configuration: c)
+        XCTAssertFalse(v.isScrollEnabled)
+        XCTAssertEqual(v.intrinsicContentSize.height, 169, accuracy: 0.01)
+        XCTAssertEqual(v.sizeThatFits(CGSize(width: 402, height: 800)).width, 401, accuracy: 0.01)
+        XCTAssertEqual(v.systemLayoutSizeFitting(CGSize(width: 402, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height, 189, accuracy: 0.01)
+        v.frame = CGRect(x: 0, y: 0, width: 402, height: 800)
+        v.layoutIfNeeded()
+        let all = v.subviews[0].subviews.filter { $0 is UILabel || $0 is UIButton }
+        XCTAssertEqual(all.map { ($0.frame.minY * 3).rounded() / 3 }, [964, 1052, 1226, 1353].map { CGFloat($0) / 3 })
+    }
+    /// A picture that may not be that large is pressed into its room, and a wheel is as large as its sign would be.
+    func testItsPicture() {
+        var c = UIContentUnavailableConfiguration.empty()
+        c.image = UIGraphicsImageRenderer(size: CGSize(width: 90, height: 30)).image { $0.fill(CGRect(x: 0, y: 0, width: 90, height: 30)) }
+        c.imageProperties.maximumSize = CGSize(width: 40, height: 40)
+        let v = UIContentUnavailableView(configuration: c)
+        v.frame = CGRect(x: 0, y: 0, width: 402, height: 800)
+        v.layoutIfNeeded()
+        XCTAssertEqual(v.subviews[0].subviews.first { $0 is UIImageView }?.frame.size, CGSize(width: 40, height: 30))
+        v.configuration = UIContentUnavailableConfiguration.loading()
+        v.layoutIfNeeded()
+        XCTAssertEqual(v.subviews[0].subviews.first { $0 is UIActivityIndicatorView }?.frame.size, CGSize(width: 32, height: 32))
+    }
 }

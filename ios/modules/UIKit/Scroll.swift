@@ -152,6 +152,10 @@ extension UIScrollViewDelegate {
         delegate?.scrollViewDidChangeAdjustedContentInset(self)
     }
     private var wasInset = UIEdgeInsets.zero, wasBars: CGFloat = 0
+    /// Nothing that fits stays pushed up as its room changes.
+    final func sinks() { let i = restingInset; if going == .stands, contentSize.height + i.top + i.bottom <= bounds.height, contentOffset.y > -i.top { contentOffset.y = -i.top } }
+    /// Nobody knows yet how high it is: a list says so once it has laid itself out, and what an app has scrolled it to before stays.
+    var isUnmeasured: Bool { false }
     /// While a tap takes a bar away or brings it back: what is at the top goes up with it, and doesn't come down again. Measured
     static var isByHand = false
     /// What is at the top stays there when a bar comes or goes.
@@ -164,9 +168,9 @@ extension UIScrollViewDelegate {
         let i = restingInset, was = wasInset
         refreshControl?.place(in: self, top: i.top - loose.top)
         guard i != was else { return }
-        // Nothing that fits stays pushed up as its room changes.
-        defer { if going == .stands, contentSize.height + i.top + i.bottom <= bounds.height, contentOffset.y > -i.top { contentOffset.y = -i.top } }
-        guard contentInsetAdjustmentBehavior != .never else { if abs(contentOffset.x + was.left) < 0.5 { contentOffset.x = -i.left }; wasInset = i; return insetsChanged() }
+        defer { if !isUnmeasured { sinks() } }
+        // A side that was shut, as where a page has no other beside it, is no place to go along with.
+        guard contentInsetAdjustmentBehavior != .never else { if was.left >= 0, abs(contentOffset.x + was.left) < 0.5 { contentOffset.x = -i.left }; wasInset = i; return insetsChanged() }
         if Self.isByHand, i.top > was.top || abs(contentOffset.y + was.top) > 0.5 { (wasInset, wasBars) = (i, i.top - contentInset.top); return insetsChanged() }
         let bars = i.top - contentInset.top, had = wasBars
         (wasInset, wasBars) = (i, bars)
@@ -174,7 +178,7 @@ extension UIScrollViewDelegate {
         if abs(contentOffset.y + contentInset.top + had) < 0.5 { contentOffset.y = -i.top } else if abs(contentOffset.y + was.top) < 0.5 { contentOffset.y = max(-i.top, contentOffset.y + had - bars); if had == 0 { bar?.begins() } }
         // All else goes up or down with the bar too, unless it is a finger that moves both.
         else if going == .stands, had > 0, bars > 0, bars != had { let to = contentOffset.y + had - bars; contentOffset.y = bars < had ? max(contentOffset.y, min(to, ends.y.upperBound)) : to }
-        if abs(contentOffset.x + was.left) < 0.5 { contentOffset.x = -i.left }
+        if was.left >= 0, abs(contentOffset.x + was.left) < 0.5 { contentOffset.x = -i.left }
         insetsChanged()
     }
     open func setContentOffset(_ p: CGPoint, animated: Bool) {
@@ -183,6 +187,7 @@ extension UIScrollViewDelegate {
     }
     /// As what scrolls by itself does, however far it is: slowly, faster, slowly, half a wave of 0.3 s. Measured.
     @_spi(Modules) public func glides(says: Bool = true, done: (() -> Void)? = nil, to: @escaping () -> CGPoint?) { glide(0.3, along: { (1 - cos(.pi * $0 / 0.3)) / 2 }, says: says, to: to, done: done) }
+    private var tellsEnd = false
     private var gliding: Timer? { didSet { if gliding != nil { going = .glides } else if going == .glides { going = .stands } } }
     private var coasting: Timer? { didSet { if (coasting == nil) != (oldValue == nil) { marks("Scroll_Deceleration", coasting != nil); if coasting == nil, !hand { marks("Scroll_DraggingAndDeceleration", false) } } } }
     /// For a test that measures how long it moved
@@ -209,6 +214,8 @@ extension UIScrollViewDelegate {
     @_spi(Modules) open func went(from: Going, to: Going) {}
     /// Each thing in it is a row by itself.
     @_spi(Modules) open var isRows: Bool { false }
+    /// Whether its screen has a field to search in at the bottom
+    @_spi(Modules) open var isSearched: Bool { bar?.seeker.map { $0.searchBar.place == .low } == true }
     @_spi(Modules) open var isOfSwiftUI: Bool { false }
     /// Something to draw on: its bars are there with nothing in it.
     @_spi(Modules) open var isPaper: Bool { false }
@@ -237,10 +244,14 @@ extension UIScrollViewDelegate {
     /// Goes on for `seconds` to where `to` says, which may be another place at each step; `along`: how far it is, of 1. Whoever
     /// moves the content meanwhile moves the way that is left with it, but for a finger, which stops it.
     @_spi(Modules) public func glide(_ seconds: Double, along: @escaping (Double) -> Double, says: Bool = true, to: @escaping () -> CGPoint?, done: (() -> Void)? = nil) {
+        // One that is on its way is over when another begins. To where it is already it doesn't go, and nobody hears of it.
+        let ends = tellsEnd && gliding != nil
         stops()
+        if ends { delegate?.scrollViewDidEndScrollingAnimation(self) }
+        tellsEnd = says
         let began = CACurrentMediaTime()
         var from = contentOffset, last = from, goal = to() ?? from
-        guard goal != from else { DispatchQueue.main.async { if says { self.delegate?.scrollViewDidEndScrollingAnimation(self) }; done?() }; return }
+        guard goal != from else { if let done { DispatchQueue.main.async(execute: done) }; return }
         let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] t in
             MainActor.assumeIsolated {
                 guard let self, self.gliding === t else { return t.invalidate() }

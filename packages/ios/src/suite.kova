@@ -181,16 +181,44 @@ fn (o: Order).chosen(cases: []lang::TestCase, inside: usize) List<usize>!Failure
     return out
 }
 
-// Which tests go together: those of a class as long as they are few and short, the longest first.
-// Those that open the app themselves, from `inside` on, stay with their class: one may go on with
-// what the one before it left in the app's home.
-fn (b: App).jobs_of(chosen: []usize, past: Map<String, f64>) List<Job> {
+// The tests in their order, but those of a class all where its first one is: they may come from
+// more than one file.
+fn (b: App).by_class(chosen: []usize) List<usize> {
+    var classes = List<List<usize>>.new()
+    var at = Map<String, usize>.new()
+    for i in chosen {
+        var name: String = "${i}"
+        if !b.cases[i].new {
+            name = "${b.module_of(i)}.${b.cases[i].group}"
+        }
+        let known: ?usize = at.get(name)
+        if known == null {
+            at->put(own name, classes.len())
+            classes->push(List<usize>.from([i]))
+        } else {
+            classes[known]->push(i)
+        }
+    }
+    var out = List<usize>.new()
+    for one in classes {
+        for i in one {
+            out->push(i)
+        }
+    }
+    return out
+}
+
+// Which tests go together: as many as are few and short, the longest first. Those of one class
+// always do, as in Xcode: they may use the same files. One of those that open the app themselves,
+// from `inside` on, may go on with what the one before it left in the app's home.
+fn (b: App).jobs_of(given: []usize, past: Map<String, f64>) List<Job> {
     let cases: []lang::TestCase = b.cases
+    let chosen: List<usize> = b.by_class(given)
     var out = List<Job>.new()
     var job = Job{ tests: List<usize>.new(), seconds: 0, again: false }
     for i in chosen {
         var long: f64 = past.get(cases[i].name) ?? 0.01
-        var ends: bool = job.tests.len() == EACH || job.seconds + long > LONG
+        var ends: bool = job.tests.len() >= EACH || job.seconds + long > LONG
         if i >= b.inside {
             long = past.get(cases[i].name) ?? 5
             ends = job.tests.len() > 0 && cases[job.tests[0]].group != cases[i].group
@@ -198,6 +226,10 @@ fn (b: App).jobs_of(chosen: []usize, past: Map<String, f64>) List<Job> {
             // What a suite that is `.serialized` changes isn't for others to find: those of Apple's
             // run beside it, and have begun before it is through.
             ends = ends || cases[i].apart || cases[job.tests[0]].apart
+        }
+        if job.tests.len() > 0 && !cases[i].new {
+            let last: usize = job.tests[job.tests.len() - 1]
+            ends = ends && cases[last].group != cases[i].group
         }
         if job.tests.len() > 0 && (ends || b.module_of(job.tests[0]) != b.module_of(i)) {
             out->push(own job)

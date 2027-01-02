@@ -738,8 +738,8 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
 }
 @MainActor @preconcurrency public final class UIFocusSystem: NSObject {
     public weak var focusedItem: (any UIFocusItem)?
-    static let one = UIFocusSystem()
-    public class func focusSystem(for environment: any UIFocusEnvironment) -> UIFocusSystem? { one }
+    /// Nothing has the focus on a phone without a keyboard of its own.
+    public class func focusSystem(for environment: any UIFocusEnvironment) -> UIFocusSystem? { nil }
     public func requestFocusUpdate(to environment: any UIFocusEnvironment) {}
     public func updateFocusIfNeeded() {}
 }

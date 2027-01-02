@@ -414,6 +414,6 @@ extension UIGestureRecognizerDelegate {
     open var zOffset: CGFloat { 0 }
     open var altitudeAngle: CGFloat { .pi / 2 }
     open func azimuthAngle(in view: UIView?) -> CGFloat { 0 }
-    open func azimuthUnitVector(in view: UIView?) -> CGVector { CGVector(dx: 1, dy: 0) }
+    open func azimuthUnitVector(in view: UIView?) -> CGVector { .zero }
     open var rollAngle: CGFloat { 0 }
 }

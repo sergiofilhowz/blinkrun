@@ -516,18 +516,40 @@ fn (m: mut Mixing)->toned(g: Glass, from: usize, end: usize) {
         let chroma: f32x8 = f32x8.filled(g.chroma) - f32x8.filled(g.soft) * y
         let light: f32x8 = cubic(g.curve, y) * whole
         let grey: f32x8 = light - chroma * grey_of(r, gr, b)
-        (grey + chroma * r + f32x8.filled(g.add[0]) * whole).store(mut m.near[i..<(i + 8)])
-        (grey + chroma * gr + f32x8.filled(g.add[1]) * whole).store(
-            mut m.near[(n + i)..<(n + i + 8)],
-        )
-        (grey + chroma * b + f32x8.filled(g.add[2]) * whole).store(
-            mut m.near[(2 * n + i)..<(2 * n + i + 8)],
-        )
+        var r2: f32x8 = grey + chroma * r + f32x8.filled(g.add[0]) * whole
+        var g2: f32x8 = grey + chroma * gr + f32x8.filled(g.add[1]) * whole
+        var b2: f32x8 = grey + chroma * b + f32x8.filled(g.add[2]) * whole
+        if g.tint != null {
+            let t: Tint = g.tint
+            let none: f32x8 = f32x8.filled(0.0)
+            let one: f32x8 = f32x8.filled(1.0)
+            r2 = (r2 > whole).select(whole, (r2 < none).select(none, r2))
+            g2 = (g2 > whole).select(whole, (g2 < none).select(none, g2))
+            b2 = (b2 > whole).select(whole, (b2 < none).select(none, b2))
+            let bright: f32x8 = grey_of(r2, g2, b2)
+            let free: f32x8 = f32x8.filled(t.from) + f32x8.filled(t.way) * bright * unit
+            let part: f32x8 = (free < none).select(none, (free > one).select(one, free))
+            let share: f32x8 = f32x8.filled(t.share)
+            let more: f32x8 = f32x8.filled(t.chroma)
+            let over_r: f32x8 = from_to(t.low.r, t.high.r, part) * whole + more * (r2 - bright)
+            let over_g: f32x8 = from_to(t.low.g, t.high.g, part) * whole + more * (g2 - bright)
+            let over_b: f32x8 = from_to(t.low.b, t.high.b, part) * whole + more * (b2 - bright)
+            r2 += (over_r - r2) * share
+            g2 += (over_g - g2) * share
+            b2 += (over_b - b2) * share
+        }
+        r2.store(mut m.near[i..<(i + 8)])
+        g2.store(mut m.near[(n + i)..<(n + i + 8)])
+        b2.store(mut m.near[(2 * n + i)..<(2 * n + i + 8)])
         i += 8
     }
 }
 
 // Four numbers: a, b, c and d of a + b y + c y² + d y³
+fn from_to(a: f32, b: f32, part: f32x8) f32x8 {
+    return f32x8.filled(a) + f32x8.filled(b - a) * part
+}
+
 fn cubic(c: [4]f32, y: f32x8) f32x8 {
     let high: f32x8 = f32x8.filled(c[2]) + y * f32x8.filled(c[3])
     return f32x8.filled(c[0]) + y * (f32x8.filled(c[1]) + y * high)

@@ -779,18 +779,15 @@ public nonisolated final class UIImage: NSObject, NSSecureCoding, @unchecked Sen
     /// Another one that is the same
     convenience init(as i: UIImage) { self.init(i.own, points: i.points, scale: i.scale, orientation: i.imageOrientation, mode: i.renderingMode); (symbolLook, tint, edges, looks, named, more, isCopy) = (i.symbolLook, i.tint, i.edges, i.looks, i.named, i.more, true) }
     /// What few pictures have: Pictures.swift
-    struct More { var frames: [UIImage]?, lasts = 0.0, align: UIEdgeInsets?, base: CGFloat?, flips = false, said: SymbolConfiguration?, value: Double?, asset: UIImageAsset?, recipe: AnyObject?, label: String?, sign: String? }
+    struct More { var frames: [UIImage]?, lasts = 0.0, align: UIEdgeInsets?, base: CGFloat?, flips = false, said: SymbolConfiguration?, value: Double?, asset: UIImageAsset?, recipe: AnyObject?, label: String?, sign: String?, traits: UITraitCollection? }
     var more: More?
     func with(more change: (inout More) -> Void) -> UIImage { let i = with(); var m = more ?? More(); change(&m); i.more = m; return i }
-    /// What a catalogue has for light, for dark, and for both with more contrast, when they aren't the same
+    /// What a catalogue has for light, for dark, and for both with more contrast, when they aren't the same. It is one of them, and what an
+    /// app makes of it is of that one alone: it has no others.
     var looks: [UIImage]?
-    /// The same as it is where these hold
-    @_spi(Modules) public func seen(_ t: UITraitCollection) -> UIImage {
-        guard let looks else { return self }
-        let v = looks[Catalogue.look(t)], i = UIImage(v.own, points: v.points, scale: v.scale, orientation: v.imageOrientation, mode: renderingMode)
-        (i.symbolLook, i.tint, i.edges, i.named, i.more, i.isCopy) = (symbolLook, tint, edges ?? v.edges, named, more, isCopy)
-        return i
-    }
+    func with(traits t: UITraitCollection) { var m = more ?? More(); m.traits = t; more = m }
+    /// The one that a view shows where these hold
+    @_spi(Modules) public func seen(_ t: UITraitCollection) -> UIImage { looks?[Catalogue.look(t)] ?? more?.asset?.image(with: t) ?? self }
     /// Nil for a name that Apple has no symbol for. Its drawings are its own and aren't here: Symbols.swift has ours, and says how large each is.
     public convenience init?(systemName: String, withConfiguration c: Configuration?) { guard Symbol.isKnown(systemName) else { return nil }; self.init(.symbol(systemName), points: nil, scale: 3); if let c = c as? SymbolConfiguration { say(c) } }
     /// Two symbols are equal when nobody could see which is which.
@@ -822,8 +819,12 @@ public nonisolated final class UIImage: NSObject, NSSecureCoding, @unchecked Sen
     /// Its px as it is seen: a symbol has its colours and its room there.
     @_spi(Modules) public var seenImage: CGImage? { symbolName == nil ? cgImage : MainActor.assumeIsolated { pixels() } }
     public func withRenderingMode(_ m: RenderingMode) -> UIImage { m == renderingMode ? self : with(m) }
-    func with(_ m: RenderingMode? = nil, look: Symbol.Look? = nil) -> UIImage { let i = UIImage(own, points: points, scale: scale, orientation: imageOrientation, mode: m ?? renderingMode); (i.symbolLook, i.tint, i.edges, i.looks, i.named, i.more) = (look ?? symbolLook, tint, edges, looks, named, more); i.isCopy = true; return i }
-    public func withConfiguration(_ c: Configuration) -> UIImage { guard let c = c as? SymbolConfiguration else { return self }; let i = with(look: Symbol.Look()); i.more?.said = nil; i.say(c); return i }
+    func with(_ m: RenderingMode? = nil, look: Symbol.Look? = nil) -> UIImage { let i = UIImage(own, points: points, scale: scale, orientation: imageOrientation, mode: m ?? renderingMode); (i.symbolLook, i.tint, i.edges, i.looks, i.named, i.more) = (look ?? symbolLook, tint, edges, nil, named, more); i.more?.asset = nil; i.isCopy = true; return i }
+    public func withConfiguration(_ c: Configuration) -> UIImage {
+        let of = c.traitCollection.map(seen) ?? self
+        guard let c = c as? SymbolConfiguration else { let i = of.with(); if let t = c.traitCollection { i.with(traits: t) }; return i }
+        let i = of.with(look: Symbol.Look()); i.more?.said = nil; i.say(c); return i
+    }
     public func applyingSymbolConfiguration(_ c: SymbolConfiguration) -> UIImage? { let i = with(); i.say(c); return i }
     private(set) var edges: Edges?
     public var capInsets: UIEdgeInsets { edges?.caps ?? .zero }
@@ -870,7 +871,7 @@ public nonisolated final class UIImage: NSObject, NSSecureCoding, @unchecked Sen
         // Drawn by an app, one that looks the other way from right to left does that too.
         if UITraitCollection.current.layoutDirection == .rightToLeft, turns { list.mirror(in: r) }
         // A template is a shape for the colour that one fills with here.
-        write(into: list, in: r, tint: renderingMode == .alwaysTemplate ? ctx.pen.fill : nil, blend: blendMode, opacity: alpha, by: ctx.interpolationQuality.way, per: edges == nil || ctx.base.a <= 0 ? nil : ctx.base.a)
+        put(into: list, in: r, tint: renderingMode == .alwaysTemplate ? ctx.pen.fill : nil, blend: blendMode, opacity: alpha, by: ctx.interpolationQuality.way, per: edges == nil || ctx.base.a <= 0 ? nil : ctx.base.a)
         ctx.add(.list(list))
     }
     /// It looks the other way where one reads from the right.

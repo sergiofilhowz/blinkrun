@@ -79,7 +79,7 @@ import CoreGraphics
     open var view: UIView? { on }
     open var window: UIWindow? { on?.window }
     open var gestureRecognizers: [UIGestureRecognizer]? { hears }
-    open var majorRadius: CGFloat { 23.598 }
+    open var majorRadius: CGFloat { phase == .ended || phase == .cancelled ? 0 : 23.598 }
     open var force: CGFloat { 0 }
     open var maximumPossibleForce: CGFloat { 0 }
     open func location(in view: UIView?) -> CGPoint { view.map { $0.convert(now, from: nil) } ?? now }
@@ -98,7 +98,7 @@ import CoreGraphics
     open var estimationUpdateIndex: NSNumber? { nil }
     open var altitudeAngle: CGFloat { .pi / 2 }
     open func azimuthAngle(in view: UIView?) -> CGFloat { 0 }
-    open func azimuthUnitVector(in view: UIView?) -> CGVector { CGVector(dx: 1, dy: 0) }
+    open func azimuthUnitVector(in view: UIView?) -> CGVector { .zero }
     open var rollAngle: CGFloat { 0 }
     open var majorRadiusTolerance: CGFloat { 0 }
 }

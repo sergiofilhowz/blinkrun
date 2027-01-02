@@ -411,7 +411,7 @@ extension UIApplication {
     open weak var windowScene: UIWindowScene? { didSet { if oldValue !== windowScene { oldValue?.has(self, false); clearChanged() }; windowScene?.has(self, true); screens() } }
     /// One of the system's own, which shows without a scene
     var isSystems: Bool { false }
-    private func screens() { let on = !isHidden && (windowScene != nil || isSystems); if layer.isScreen != on { layer.isScreen = on; setNeedsLayout() } }
+    private func screens() { let can = windowScene != nil || isSystems, on = !isHidden && can; layer.isBehind = can && !on && (layer.isScreen || layer.isBehind); if layer.isScreen != on { layer.isScreen = on; setNeedsLayout() } }
     open var windowLevel = Level.normal
     open var screen: UIScreen { .main }
     open private(set) var isKeyWindow = false

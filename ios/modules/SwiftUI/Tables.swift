@@ -11,7 +11,7 @@ extension Never: SortComparator { public typealias Compared = Never; public var 
 /// A column as the table has it
 struct ColumnOf {
     let label: AnyView, cell: (Any) -> AnyView
-    var shows = Visibility.automatic, wide: (least: CGFloat, most: CGFloat) = (0, .infinity), aligns = TableColumnAlignment.automatic
+    var shows = Visibility.automatic, wide: (least: CGFloat, most: CGFloat) = (10, .infinity), aligns = TableColumnAlignment.automatic
     /// How its rows are put in order, and what the app calls it where it lets somebody change the columns
     var sorts: (any SortComparator)?, id: String?
 }
@@ -36,15 +36,17 @@ public struct TableColumn<RowValue: Identifiable, Sort: SortComparator, Content:
     public typealias TableColumnBody = Never
     let label: Label, content: (RowValue) -> Content
     let sorts: Sort?
-    var wide: (least: CGFloat, most: CGFloat) = (0, .infinity), aligns = TableColumnAlignment.automatic
+    var wide: (least: CGFloat, most: CGFloat) = (10, .infinity), aligns = TableColumnAlignment.automatic
     nonisolated init(own label: Label, sorts: Sort? = nil, _ content: @escaping (RowValue) -> Content) { (self.label, self.sorts, self.content) = (label, sorts, content) }
     var columns: [ColumnOf] { let f = content; return [ColumnOf(label: AnyView(label), cell: { AnyView(f($0 as! RowValue)) }, wide: wide, aligns: aligns, sorts: sorts)] }
-    public nonisolated func width(_ n: CGFloat? = nil) -> TableColumn<RowValue, Sort, Content, Label> { var c = self; c.wide = (n ?? 0, n ?? .infinity); return c }
-    public nonisolated func width(min: CGFloat? = nil, ideal: CGFloat? = nil, max: CGFloat? = nil) -> TableColumn<RowValue, Sort, Content, Label> { var c = self; c.wide = (min ?? 0, max ?? .infinity); return c }
+    public nonisolated func width(_ n: CGFloat? = nil) -> TableColumn<RowValue, Sort, Content, Label> { var c = self; c.wide = (n ?? 10, n ?? .infinity); return c }
+    public nonisolated func width(min: CGFloat? = nil, ideal: CGFloat? = nil, max: CGFloat? = nil) -> TableColumn<RowValue, Sort, Content, Label> { var c = self; c.wide = (min ?? 10, max ?? .infinity); return c }
     public nonisolated func alignment(_ a: TableColumnAlignment) -> TableColumn<RowValue, Sort, Content, Label> { var c = self; c.aligns = a; return c }
 }
 public struct TableColumnAlignment: Hashable, Sendable {
     let name: String
+    /// Where between the two sides of its column something is
+    var place: CGFloat { name == "center" ? 0.5 : name == "trailing" || name.hasPrefix("numeric") ? 1 : 0 }
     public static let automatic = Self(name: "automatic"), leading = Self(name: "leading"), center = Self(name: "center"), trailing = Self(name: "trailing"), numeric = Self(name: "numeric")
     public static func numeric(_ s: Locale.NumberingSystem) -> Self { Self(name: "numeric \(s.identifier)") }
 }
@@ -258,7 +260,7 @@ public struct DisclosureTableRow<Label: TableRowContent, Content: TableRowConten
     public nonisolated init<V: Identifiable>(_ v: V, isExpanded: Binding<Bool>? = nil, @TableRowBuilder<V> content: @escaping () -> Content) where Label == TableRow<V> { (label, open, self.content) = (TableRow(v), isExpanded, content) }
     func rows(_ c: @escaping CellOf) -> AnyView {
         let inner = { SwiftUI.rows(content(), c) }, l = SwiftUI.rows(label, c)
-        return AnyView(InOneColumn(own: open.map { AnyView(DisclosureGroup(isExpanded: $0, content: inner, label: { l })) } ?? AnyView(DisclosureGroup(content: inner, label: { l }))))
+        return open.map { AnyView(DisclosureGroup(isExpanded: $0, content: inner, label: { l })) } ?? AnyView(DisclosureGroup(content: inner, label: { l }))
     }
 }
 /// A row for each of some values
@@ -274,13 +276,7 @@ public struct TableOutlineGroupContent<Data: RandomAccessCollection>: OwnRows wh
     public typealias TableRowValue = Data.Element
     public typealias TableRowBody = Never
     let data: Data, children: KeyPath<Data.Element, Data?>
-    func rows(_ c: @escaping CellOf) -> AnyView { AnyView(InOneColumn(own: OutlineGroup(data, children: children) { c($0) })) }
-}
-/// Trees are told apart from rows only where there is one column.
-private struct InOneColumn<V: View>: View {
-    let own: V
-    @Environment(\.isInTable) private var isInTable
-    var body: some View { if isInTable { let _: Never = unready("a table whose rows open, where there is room for more than its first column") } else { own } }
+    func rows(_ c: @escaping CellOf) -> AnyView { AnyView(OutlineGroup(data, children: children) { c($0) }) }
 }
 public struct TupleTableRowContent<Value: Identifiable, T>: OwnRows {
     public typealias TableRowValue = Value
@@ -329,7 +325,7 @@ extension OutlineGroup: TableRowContent where Parent: TableRowContent, Parent ==
     public typealias TableRowBody = Never
     public var tableRowBody: Never { return fatalError() }
 }
-extension OutlineGroup: Rowed where Parent: TableRowContent, Parent == Leaf, Parent == Subgroup, Data.Element == Parent.TableRowValue { func rows(_ c: @escaping CellOf) -> AnyView { AnyView(InOneColumn(own: Self.tree(all, c))) } }
+extension OutlineGroup: Rowed where Parent: TableRowContent, Parent == Leaf, Parent == Subgroup, Data.Element == Parent.TableRowValue { func rows(_ c: @escaping CellOf) -> AnyView { AnyView(Self.tree(all, c)) } }
 extension OutlineGroup where Parent: TableRowContent, Parent == Leaf {
     fileprivate static func tree(_ all: [One], _ c: @escaping CellOf) -> AnyView {
         AnyView(ForEach(all) { one in
@@ -409,9 +405,11 @@ extension Table: Made {
         let all = columns(all).filter { c in let said = c.id.flatMap { custom?($0) } ?? .automatic; return (said == .automatic ? c.shows : said) != .hidden }
         if n.env.horizontalSizeClass == .regular {
             let heads = n.env.told("tableColumnHeaders") as Visibility? != .hidden
-            List<Value.ID, AnyView>(choice: choice, content: rows(own) { v in AnyView(TableLine(columns: all, value: v, id: (v as? Value)?.id, choice: choice)) })
-                .environment(\.isInTable, true).listStyle(TableLook())
-                .safeAreaBar(edge: .top, spacing: 0) { if heads { TableHead(columns: all, order: order) } }
+            List<Value.ID, _>(choice: choice, content: Group {
+                if heads { Section { EmptyView() } header: { TableHead(columns: all, order: order, asks: choice?.many == true) } }
+                rows(own) { v in AnyView(TableLine(columns: all, value: v, id: (v as? Value)?.id, choice: choice)) }
+            })
+            .environment(\.tableDepth, 0).listStyle(TableLook())
         } else { List<Value.ID, AnyView>(choice: choice, content: rows(own) { v in all.first?.cell(v) ?? AnyView(EmptyView()) }).listStyle(.plain) }
     }
 }
@@ -441,10 +439,12 @@ extension KeyPathComparator: OnPath { fileprivate var path: AnyKeyPath { keyPath
 
 /// Rows that are as wide as a card without one, with a pill behind those that are chosen
 struct TableLook: ListStyle {}
-private nonisolated(unsafe) let inTable = OwnKey(false)
-extension EnvironmentValues { var isInTable: Bool { get { self[own: inTable] } set { self[own: inTable] = newValue } } }
+private nonisolated(unsafe) let depth = OwnKey(Int?.none)
+/// How many others a row of a table is in, where that shows its columns
+extension EnvironmentValues { var tableDepth: Int? { get { self[own: depth] } set { self[own: depth] = newValue } } }
 
 /// What a table shows at the places of its columns, eight points apart: what may be wider is as wide as there is room, all of them alike.
+/// What needs more room than there is goes out at both sides.
 private struct Across: Layout {
     let columns: [ColumnOf]
     func widths(_ room: CGFloat) -> [CGFloat] {
@@ -461,9 +461,10 @@ private struct Across: Layout {
         return CGSize(width: w, height: zip(subviews, widths(w)).map { $0.sizeThatFits(ProposedViewSize(width: $1, height: nil)).height }.max() ?? 0)
     }
     func placeSubviews(in r: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = r.minX
-        for (i, w) in widths(r.width).enumerated() where i < subviews.count {
-            let how = columns[i].aligns.name, k: CGFloat = how == "center" ? 0.5 : how == "trailing" || how.hasPrefix("numeric") ? 1 : 0
+        let all = widths(r.width)
+        var x = r.minX + min(0, r.width - all.reduce(8 * CGFloat(all.count - 1), +)) / 2
+        for (i, w) in all.enumerated() where i < subviews.count {
+            let k = columns[i].aligns.place
             subviews[i].place(at: CGPoint(x: x + w * k, y: r.midY), anchor: UnitPoint(x: k, y: 0.5), proposal: ProposedViewSize(width: w, height: nil))
             x += w + 8
         }
@@ -471,32 +472,42 @@ private struct Across: Layout {
 }
 private struct TableLine: View {
     let columns: [ColumnOf], value: Any, id: Any?, choice: Choice?
+    @Environment(\.tableDepth) private var depth
+    @Environment(\.editMode) private var edits
     var body: some View {
-        let on = choice.map { c in id.flatMap { c.fits($0) }.map { c.now().contains($0) } ?? false } ?? false
-        Across(columns: columns) { ForEach(columns.indices, id: \.self) { i in HStack(spacing: 0) { columns[i].cell(value) }.foregroundStyle(i == 0 ? HierarchicalShapeStyle.primary : .secondary) } }
-            .foregroundStyle(on ? Color.white : .primary).fontWeight(on ? .medium : nil)
+        let on = choice.map { c in id.flatMap { c.fits($0) }.map { c.now().contains($0) } ?? false } ?? false, far = 20 * CGFloat(depth ?? 0)
+        Across(columns: columns) { ForEach(columns.indices, id: \.self) { i in HStack(spacing: 0) { columns[i].cell(value) }.padding(.leading, i == 0 ? far : 0).foregroundStyle(i == 0 ? HierarchicalShapeStyle.primary : .secondary) } }
+            .foregroundStyle(on ? Color.white : .primary).fontWeight(on && edits?.wrappedValue.isEditing != true ? .medium : nil).lineLimit(1)
             .environment(\.backgroundProminence, on ? .increased : .standard)
+            .alignmentGuide(.listRowSeparatorLeading) { _ in far }
     }
 }
 private struct AfterIt: LabelStyle { func makeBody(configuration c: Configuration) -> some View { HStack(spacing: 8) { c.title; c.icon } } }
 /// The names of the columns, which put the rows in order where those say how
 private struct TableHead: View {
-    let columns: [ColumnOf], order: Ordering?
+    let columns: [ColumnOf], order: Ordering?, asks: Bool
+    @Environment(\.editMode) private var edits
     var body: some View {
+        // Beside the circles of what can be chosen the first is as far in once more.
+        let far: CGFloat = asks && edits?.wrappedValue.isEditing == true ? 36 : 0
         Across(columns: columns) {
             ForEach(columns.indices, id: \.self) { i in
-                if let order, let c = columns[i].sorts {
-                    let way = order.way(c)
-                    Button { order.tap(c) } label: {
-                        Group { if let way { Label { columns[i].label } icon: { Image(systemName: way == .forward ? "chevron.up" : "chevron.down").imageScale(.small) }.labelStyle(AfterIt()) } else { columns[i].label } }
-                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain).foregroundStyle(.tint)
-                } else { HStack(spacing: 0) { columns[i].label } }
+                let k = columns[i].aligns.place
+                Group {
+                    if let order, let c = columns[i].sorts {
+                        let way = order.way(c)
+                        Button { order.tap(c) } label: {
+                            Group { if let way { Label { columns[i].label } icon: { Image(systemName: way == .forward ? "chevron.up" : "chevron.down").imageScale(.small) }.labelStyle(AfterIt()) } else { columns[i].label } }
+                                .frame(maxWidth: .infinity, alignment: Alignment(horizontal: k == 0 ? .leading : k == 1 ? .trailing : .center, vertical: .center)).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    } else { HStack(spacing: 0) { columns[i].label } }
+                }
+                .padding(.leading, i == 0 ? far : 0)
             }
         }
-        .font(.subheadline.weight(.semibold)).lineLimit(1)
-        .padding(.horizontal, 24).frame(height: 40)
+        .padding(.leading, far)
+        .font(.subheadline.weight(.semibold)).foregroundStyle(.tint).lineLimit(1)
     }
 }
 extension Table { public nonisolated init<Data: RandomAccessCollection>(_ data: Data, @TableColumnBuilder<Value, Never> columns: () -> Columns) where Rows == TableForEachContent<Data>, Value == Data.Element, Columns.TableColumnSortComparator == Never { (choice, own, all) = (nil, TableForEachContent(data), columns()) } }

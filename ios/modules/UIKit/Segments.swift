@@ -155,7 +155,7 @@ import CoreGraphics
             a[.font] = nil
             a[.foregroundColor] = nil
             if let t, !a.isEmpty { a[.font] = font; a[.foregroundColor] = ink; o.words.attributedText = NSAttributedString(string: t, attributes: a) }
-            o.picture.image = o.image.map { $0.renderingMode == .automatic ? $0.withRenderingMode(.alwaysTemplate) : $0 }
+            o.picture.image = o.image.map { $0.renderingMode == .automatic ? $0.seen(.current).withRenderingMode(.alwaysTemplate) : $0 }
             o.picture.tintColor = ink
             if o.image != nil, o.picture.superview == nil { o.addSubview(o.picture) } else if o.image == nil, o.picture.superview != nil { o.picture.removeFromSuperview() }
         }
