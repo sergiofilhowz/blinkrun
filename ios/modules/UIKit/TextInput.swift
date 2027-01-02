@@ -746,7 +746,7 @@ extension UITextViewDelegate {
     open override func useSelectionForFind(_ sender: Any?) { if picked.length > 0 { findInteraction?.searchText = (text as NSString).substring(with: picked) } }
     open override func copy(_ sender: Any?) { if picked.length > 0 { UIPasteboard.general.string = (text as NSString).substring(with: picked) } }
     open override func cut(_ sender: Any?) { copy(sender); if isEditable { put("", in: picked) } }
-    open override func paste(_ sender: Any?) { if isEditable, let s = UIPasteboard.general.string { insertText(s) } }
+    open override func paste(_ sender: Any?) { if isEditable, let all = UIPasteboard.general.strings, !all.isEmpty { insertText(apart(all, at: picked)) } }
     // Chosen in the menu, that one comes back.
     open override func selectAll(_ sender: Any?) { selectedRange = NSRange(location: 0, length: textStorage.length); if sender is UICommand { choosing.open() } }
     open override func select(_ sender: Any?) { move(to: choosing.word(picked.location)); if sender is UICommand { choosing.open() } }
@@ -1119,7 +1119,7 @@ extension UITextFieldDelegate {
     }
     open override func copy(_ sender: Any?) { if picked.length > 0 { UIPasteboard.general.string = text(in: Span(picked)) } }
     open override func cut(_ sender: Any?) { copy(sender); put("", in: picked) }
-    open override func paste(_ sender: Any?) { if let s = UIPasteboard.general.string { insertText(s.replacingOccurrences(of: "\n", with: " ")) } }
+    open override func paste(_ sender: Any?) { if let all = UIPasteboard.general.strings, !all.isEmpty { insertText(apart(all, at: picked).replacingOccurrences(of: "\n", with: " ")) } }
     open override func selectAll(_ sender: Any?) { move(to: NSRange(location: 0, length: words.utf16.count)); if sender is UICommand { choosing.open() } }
     open override func select(_ sender: Any?) { move(to: choosing.word(picked.location)); if sender is UICommand { choosing.open() } }
 
