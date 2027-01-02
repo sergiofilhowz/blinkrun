@@ -143,7 +143,7 @@ struct PageView: UIViewRepresentable {
         let web = WKWebView(frame: .zero, configuration: c)
         web.allowsBackForwardNavigationGestures = true
         web.uiDelegate = context.coordinator
-        web.loadHTMLString(["parts": Self.parts, "choices": Self.choices, "holds": Self.holds, "films": Self.films][UserDefaults.standard.string(forKey: "page") ?? ""] ?? Self.form, baseURL: URL(string: "pages://app/"))
+        web.loadHTMLString(["parts": Self.parts, "choices": Self.choices, "holds": Self.holds, "films": Self.films, "keys": Self.keys][UserDefaults.standard.string(forKey: "page") ?? ""] ?? Self.form, baseURL: URL(string: "pages://app/"))
         return web
     }
     func updateUIView(_ web: WKWebView, context: Context) {}
@@ -172,6 +172,21 @@ struct PageView: UIViewRepresentable {
         <script>
         for (const e of [fruit, many, day, file]) for (const k of ['input', 'change', 'blur'])
           e.addEventListener(k, () => said.textContent = (said.textContent == 'nothing' ? '' : said.textContent + ' ') + e.id + ' ' + k + (k == 'change' ? ' ' + [...(e.selectedOptions ?? [e])].map(o => o.value) : ''))
+        </script>
+        """
+    /// Fields where the phone's keys come, one of them with small letters, and what the page hears of the keys
+    private static let keys = """
+        <title>Keys</title><meta name=viewport content="width=device-width"><body style="font: 17px -apple-system">
+        <p style="position: fixed; top: 60px" id=said>whole</p>
+        <p style="margin-top: 650px"><input aria-label=Low style="font: 17px -apple-system"></p>
+        <p><input aria-label=Small style="font: 10px -apple-system"></p>
+        <p><iframe height=40 srcdoc="<input aria-label=Inner style='font: 17px -apple-system'>"></iframe></p>
+        <div contenteditable role=textbox aria-label=Grows style="font: 20px -apple-system">text</div>
+        <script>
+        // Its window stays as it is.
+        const tell = () => said.textContent = (visualViewport.height * visualViewport.scale < innerHeight - 200 ? 'less' : 'whole') + (visualViewport.scale > 1 ? ' and larger' : '')
+        visualViewport.onresize = tell
+        tell()
         </script>
         """
     /// What a finger that stays finds

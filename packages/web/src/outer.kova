@@ -74,6 +74,15 @@ pub struct AppHandler implements std::Equality {
     pub world: u32 = 0,
 }
 
+// The part of a page's window that is to be seen: fingers have made the page larger, or the phone's
+// keys are over it. `visualViewport` tells of it, and the page's layout knows nothing.
+pub struct SeenPart implements std::Equality {
+    // From the corner of the window, in px of the page as the size.
+    pub past: Point,
+    pub size: Size,
+    pub scale: f64,
+}
+
 // How a tab is. Every field can change later, with the function of its name.
 pub struct TabOptions {
     // How long the page may go on with its tasks before the outside has its turn, by the machine's
@@ -115,6 +124,8 @@ pub struct TabOptions {
     pub desktop_agent: String = "",
     // What bars and corners take of a page that goes on under them: see `css::Environment`.
     pub edges: [4]f32 = [0.0, 0.0, 0.0, 0.0],
+    // What the app shows of its window, null while that is all of it.
+    pub part: ?SeenPart = null,
     // Scripts open windows only for a user who has just done something.
     pub blocks_popups: bool = false,
     // No letters are smaller than this.

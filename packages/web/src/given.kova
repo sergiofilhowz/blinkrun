@@ -483,6 +483,8 @@ pub struct FieldAsks {
     pub enter: String,
     pub capitals: String,
     pub corrects: bool,
+    // How large its letters are: the app shows small ones larger.
+    pub font: f64,
 }
 
 pub fn (p: Page).field_asks(node: u32) FieldAsks {
@@ -498,6 +500,7 @@ pub fn (p: Page).field_asks(node: u32) FieldAsks {
         enter: lower_ascii(p.dom.attribute(node, names::ENTERKEYHINT) ?? ""),
         capitals: lower_ascii(p.dom.attribute(node, names::AUTOCAPITALIZE) ?? ""),
         corrects: lower_ascii(p.dom.attribute(node, names::AUTOCORRECT) ?? "") != "off",
+        font: f64(p.styled.engine.style(node).font_size),
     }
 }
 

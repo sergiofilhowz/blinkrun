@@ -66,6 +66,9 @@ pub struct ViewState implements std::Cleanup, std::Clone {
     moves: u64,
     // The size of the window changed since the last frame.
     resized: bool,
+    // What the app shows of the window did, or it is elsewhere in it.
+    part_resized: bool,
+    part_moved: bool,
     // Set while the document is laid out for paper.
     on_screen: ?OnScreen,
     layers: Layers,
@@ -93,6 +96,8 @@ pub fn ViewState.new() ViewState {
         placed: 0,
         moves: 0,
         resized: false,
+        part_resized: false,
+        part_moved: false,
         on_screen: null,
         layers: Layers.new(),
         boxes_seen: 0,

@@ -78,7 +78,7 @@ const HAS_COLOR: u8 = 8
 // What is chosen and where: for as long as something is, as the page may move it and take it back;
 // and of what has the keys also its caret.
 fn (v: mut View)->tell_chosen() {
-    let at: [2]u32 = v.focused()
+    let at: [2]u32 = v.tab.focused_place()
     var frame: u32 = v.chosen_in
     if at[1] != 0 {
         frame = at[0]
@@ -130,7 +130,7 @@ fn (v: mut View)->tell_chosen() {
 
 // In a field where one has the keys, else where something is chosen.
 fn (v: mut View)->edit(what: String) {
-    let at: [2]u32 = v.focused()
+    let at: [2]u32 = v.tab.focused_place()
     if at[1] != 0 {
         v.tab->app_edits(at[0], what)
     } else if v.chosen_in != 0 {

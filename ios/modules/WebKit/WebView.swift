@@ -192,12 +192,15 @@ struct Stand {
 
     private var pixels: CGFloat { let s = traitCollection.displayScale; return s > 0 ? s : UIScreen.main.scale }
     /// What the page calls its window: without what bars and the phone's corners take, unless it wants to be under them too.
-    private var windowSize: CGSize { let i = hasBars ? obscuredContentInsets : scroll.contentInsetAdjustmentBehavior == .never ? .zero : safeAreaInsets; return CGSize(width: max(0, bounds.width - i.left - i.right), height: max(0, bounds.height - i.top - i.bottom)) }
+    private var windowSize: CGSize { let i = hasBars ? obscuredContentInsets : scroll.contentInsetAdjustmentBehavior == .never ? .zero : clear; return CGSize(width: max(0, bounds.width - i.left - i.right), height: max(0, bounds.height - i.top - i.bottom)) }
     /// Between the window and what of the page is seen
     private var bars: UIEdgeInsets { hasBars ? obscuredContentInsets : scroll.adjustedContentInset }
     /// A page that goes on under the phone's bars and corners (`viewport-fit=cover`) hears how much they take: `env(safe-area-inset-top)`.
     private var isUnder = false
-    private var corners: UIEdgeInsets { isUnder ? safeAreaInsets : .zero }
+    private var corners: UIEdgeInsets { isUnder ? clear : .zero }
+    /// What the phone's bars and corners take. SwiftUI counts the keys to it, and a page has its window as it was before they came.
+    private var clear: UIEdgeInsets { var i = safeAreaInsets; if let calm { i.bottom = min(i.bottom, calm) }; return i }
+    private var calm: CGFloat?
     private func goesUnder(_ on: Bool) {
         guard on != isUnder else { return }
         isUnder = on
@@ -210,8 +213,15 @@ struct Stand {
         measures()
     }
     private var told: (CGSize, CGFloat, Bool, CGFloat, UIEdgeInsets)?
-    open override func layoutSubviews() { super.layoutSubviews(); measures() }
-    open override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); measures() }
+    open override func layoutSubviews() { super.layoutSubviews(); makesRoom(); measures() }
+    open override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        makesRoom()
+        if !Keyboard.isThere || safeAreaInsets.bottom < over { calm = safeAreaInsets.bottom }
+        measures()
+        if wasOver, !Keyboard.isThere { wasOver = false; staysWithin() }
+        looksElsewhere()
+    }
     open override func didMoveToWindow() { super.didMoveToWindow(); measures(); looksElsewhere() }
     open override var isOpaque: Bool { didSet { measures(); wears() } }
     func measures() {
@@ -237,16 +247,64 @@ struct Stand {
         let zoom = scroll.zoomScale, i = bars, b = scroll.bounds
         // The page is where the part is that no bar is over; its picture goes on under them.
         let at = CGRect(x: (b.minX + i.left) / zoom, y: (b.minY + i.top) / zoom, width: window == nil ? 0 : b.width / zoom, height: window == nil ? 0 : b.height / zoom)
-        guard seen != (at, zoom) else { return }
+        let open = CGSize(width: windowSize.width / zoom, height: max(0, min(windowSize.height, b.height - i.top - keys)) / zoom)
+        guard seen != (at, zoom) || open != self.open else { return }
         seen = (at, zoom)
-        tells(.scrolls) { n in n.long(at.minX); n.long(at.minY); n.long(at.width); n.long(at.height); n.real(zoom * pageZoom) }
+        self.open = open
+        tells(.scrolls) { n in n.long(at.minX); n.long(at.minY); n.long(at.width); n.long(at.height); n.real(zoom * pageZoom); n.long(open.width); n.long(open.height); n.real(zoom) }
     }
+    /// What is left of the page's window, which goes on under the keys (`visualViewport`)
+    private var open = CGSize.zero
+    /// How much of it the phone's keys are over, while somebody writes into the page or looks for words in it
+    private var keys: CGFloat = 0
+    @_spi(Modules) open override func keyboardMoved() { super.keyboardMoved(); makesRoom() }
+    private func makesRoom() {
+        let now = content.isFirstResponder || findInteraction?.isFindNavigatorVisible == true ? over : 0
+        guard now != keys else { return }
+        keys = now
+        scroll.covered = now
+        scroll.setNeedsLayout()
+        scroll.layoutIfNeeded()
+        wasOver = true
+        staysWithin()
+        looksElsewhere()
+    }
+    private var over: CGFloat { Keyboard.isThere && window != nil ? max(0, convert(bounds, to: nil).maxY - Keyboard.top(in: window)) : 0 }
+    /// Where it could only be for the keys it stays no longer than they do; SwiftUI takes back what it has given for them a bit later.
+    private func staysWithin() {
+        let i = scroll.adjustedContentInset, end = max(-i.top, scroll.contentSize.height + i.bottom - scroll.bounds.height)
+        if scroll.contentOffset.y > end, !scroll.isDragging { scroll.contentOffset.y = end }
+    }
+    private var wasOver = false
+    /// A field that somebody writes into is in the middle of what the keys leave, and its letters have 16 points at least where fingers could make them as large.
+    func goes(toField box: CGRect, caret: CGRect, _ font: CGFloat) {
+        let was = scroll.zoomScale, i = scroll.adjustedContentInset, page = content.bounds.size
+        let k = WKWebViewConfiguration.hasSmallScreen && font > 0 && range.least < range.most ? max(range.least, min(16 / (font * pageZoom), range.most)) : was
+        func place(_ box: (CGFloat, CGFloat), _ caret: (CGFloat, CGFloat), _ room: CGFloat, _ whole: CGFloat) -> CGFloat {
+            let middle = ((box.0 + box.1) * k - room) / 2, seen = max(caret.1 * k + 8 - room, min(middle, caret.0 * k - 8))
+            return max(0, min(seen, whole * k - room))
+        }
+        let x = place((box.minX, box.maxX), (caret.minX, caret.maxX), scroll.bounds.width - i.left - i.right, page.width), y = place((box.minY, box.maxY), (caret.minY, caret.maxY), scroll.bounds.height - i.top - i.bottom, page.height)
+        UIView.animate(withDuration: 0.25) { [self] in
+            if k != was { scroll.setZoomScale(k, animated: false) }
+            scroll.contentOffset = CGPoint(x: x - i.left, y: y - i.top)
+        }
+    }
+    /// The caret doesn't go under the keys as somebody writes.
+    func keepsSeen(_ caret: CGRect) {
+        guard !caret.isNull, keys > 0 else { return }
+        let k = scroll.zoomScale, i = scroll.adjustedContentInset, top = scroll.bounds.minY + i.top, end = scroll.bounds.maxY - i.bottom
+        if caret.maxY * k + 8 > end { scroll.contentOffset.y += caret.maxY * k + 8 - end } else if caret.minY * k < top { scroll.contentOffset.y -= top - caret.minY * k }
+    }
+    /// How large fingers may make the page, as it says itself
+    private var range: (least: CGFloat, most: CGFloat) = (1, 1)
     /// The page is as large as it says, at the scale that it says, as long as nobody has made it larger.
     private var scale: CGFloat = 1
     /// What the scroll view does on the way to another size is nothing that the page hears of.
     private var isResizing = false
     private func takesSize(_ r: inout Reader) {
-        let size = CGSize(width: r.long(), height: r.long()), scale = r.real(), told = (least: r.real(), most: r.real()), was = scroll.zoomScale
+        let size = CGSize(width: r.long(), height: r.long()), scale = r.real(), told = (least: CGFloat(r.real()), most: CGFloat(r.real())), was = scroll.zoomScale
+        range = told
         // The app may say that fingers make any page larger, up to five times.
         let least = configuration.ignoresViewportScaleLimits ? min(told.least, 1) : told.least, most = configuration.ignoresViewportScaleLimits ? max(told.most, 5) : told.most
         let stays = was != self.scale, i = bars, shown = CGPoint(x: (scroll.contentOffset.x + i.left) / was, y: (scroll.contentOffset.y + i.top) / was)
@@ -326,8 +384,10 @@ struct Stand {
             if isRead, stand.step == .committed, begun.duration(to: .now) > .milliseconds(100) { turns { $0.progress = max($0.progress, 0.8) } }
         case .size: takesSize(&r)
         case .scroll:
-            let i = bars, ends = scroll.adjustedContentInset, k = scroll.zoomScale
-            scroll.setContentOffset(CGPoint(x: max(-ends.left, r.long() * k - i.left), y: max(-ends.top, r.long() * k - i.top)), animated: false)
+            let i = bars, ends = scroll.adjustedContentInset, k = scroll.zoomScale, x = r.long(), y = r.long()
+            // For the caret of somebody who writes: the page doesn't know that keys are over its window.
+            if r.flag(), keys > 0, content.field != nil { seen = (.zero, 0); return looksElsewhere() }
+            scroll.setContentOffset(CGPoint(x: max(-ends.left, x * k - i.left), y: max(-ends.top, y * k - i.top)), animated: false)
         case .parts: content.takesParts(&r)
         case .action: decides(&r)
         case .response: shows(&r)

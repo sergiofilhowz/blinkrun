@@ -70,6 +70,8 @@ pub struct View {
     // The element with the focus that the app knows of, and whether a finger is at work.
     focus: [2]u32,
     is_by_finger: bool,
+    // Somebody has written since the app heard of it last: what the page scrolls is for the caret.
+    is_by_keys: bool,
     is_closed: bool,
     // What scrolls within the page, as the app was told of it, and when somebody looked last.
     parts: List<Part>,
@@ -258,15 +260,24 @@ fn (v: mut View)->obey(word: own List<u8>) {
         }
         APP_REPLIES => v->reply(mut r)
         APP_TOUCHES => v->touch(mut r)
-        APP_TYPES => v.tab->insert_text(r->text())
-        APP_PRESSES => v->press(r->text())
+        APP_TYPES => {
+            v.is_by_keys = true
+            v.tab->insert_text(r->text())
+        }
+        APP_PRESSES => {
+            v.is_by_keys = true
+            v->press(r->text())
+        }
         APP_FOCUSES => v->leave_focus()
         APP_SCROLLS_PART => v->scroll_part(mut r)
         APP_PANS => v->answer_pan(mut r)
         APP_CHOOSES => v->take_choice(mut r)
         APP_HOLDS => v->answer_hold(mut r)
         APP_PICKS => v->pick(mut r)
-        APP_EDITS => v->edit(r->text())
+        APP_EDITS => {
+            v.is_by_keys = true
+            v->edit(r->text())
+        }
         APP_HAS_COPIED => v->take_copied(mut r)
         APP_SNAPS => v->snap(mut r)
         APP_FINDS => v->find(mut r)
@@ -386,6 +397,14 @@ fn (v: mut View)->take_scroll(r: mut Reader) {
     v.zoom = r->real()
     v.tab->scrolled_to(at)
     v.at = v.tab.page.scroll_offset(v.tab.page.document)
+    // The phone's keys let the app scroll on where the page itself is at its end.
+    v.tab->shows_part(
+        web::SeenPart{
+            past: web::Point{ x: math::max(at.x - v.at.x, 0.0), y: math::max(at.y - v.at.y, 0.0) },
+            size: web::Size{ width: r->real(), height: r->real() },
+            scale: r->real(),
+        },
+    )
 }
 
 fn (v: mut View)->take_looks(r: mut Reader) {
@@ -484,7 +503,7 @@ fn (v: mut View)->press(text: String) {
 }
 
 fn (v: mut View)->leave_focus() {
-    let at: [2]u32 = v.focused()
+    let at: [2]u32 = v.tab.focused_place()
     if at[1] != 0 {
         v.tab->blur(at[0], at[1])
     }
@@ -720,6 +739,8 @@ fn (v: mut View)->tell_journey(knows_title: bool) {
 // The page has scrolled itself.
 fn (v: mut View)->tell_scroll() {
     let at: web::Point = v.tab.page.scroll_offset(v.tab.page.document)
+    let is_by_keys: bool = v.is_by_keys
+    v.is_by_keys = false
     if at == v.at {
         return
     }
@@ -727,40 +748,13 @@ fn (v: mut View)->tell_scroll() {
     var note: Note = Note.new(SAYS_SCROLL, v.id)
     note->real(at.x)
     note->real(at.y)
+    note->flag(is_by_keys)
     v.say(note)
 }
 
-// Another element has the focus, and the app shows its keys for it, or hides them. The element that
-// has the keys, and the frame that it is in.
-fn (v: View).focused() [2]u32 {
-    var frame: u32 = web::MAIN_FRAME
-    var node: u32 = v.tab.page.focused()
-    for node != 0 {
-        let at: u32 = frame
-        let around: u32 = node
-        let all: List<web::Frame> = v.tab.frames()
-        let i: ?usize = all.index_where(fn(it: web::Frame) bool {
-            return it.parent == at && it.owner == around && it.id != at
-        })
-        if i == null {
-            break
-        }
-        let page: ?web::Page = v.tab.frame(all[i].id)
-        if page == null {
-            break
-        }
-        let inner: u32 = page.focused()
-        if inner == 0 {
-            break
-        }
-        frame = all[i].id
-        node = inner
-    }
-    return [frame, node]
-}
-
+// Another element has the focus, and the app shows its keys for it, or hides them.
 fn (v: mut View)->tell_focus() {
-    let now: [2]u32 = v.focused()
+    let now: [2]u32 = v.tab.focused_place()
     let node: u32 = now[1]
     let is_by_finger: bool = v.is_by_finger
     v.is_by_finger = false
@@ -788,6 +782,13 @@ fn (v: mut View)->tell_focus() {
         note->text(field.enter)
         note->text(field.capitals)
         note->flag(field.corrects)
+        note->real(field.font)
+        let place: web::AppChosen = v.tab->app_chosen(now[0])
+        note->flag(place.is_written)
+        if place.is_written {
+            note->box(place.box)
+            note->box(place.caret ?? place.box)
+        }
     }
     v.say(note)
 }

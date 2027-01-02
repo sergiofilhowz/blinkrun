@@ -269,4 +269,40 @@ final class PageTests: XCTestCase {
         // The app hears that it is gone.
         XCTAssertTrue(app.buttons["Find"].waitForExistence(timeout: 5))
     }
+
+    /// A page makes room for the phone's keys: what is written into is over them, small letters are made larger, and the page hears how much of it is left.
+    func testFieldsAreOverTheKeys() {
+        open("keys", "whole")
+        func rests(_ e: XCUIElement, over keys: XCUIElement) {
+            for _ in 0 ..< 50 where e.frame.maxY > keys.frame.minY { Thread.sleep(forTimeInterval: 0.1) }
+            XCTAssertLessThan(e.frame.maxY, keys.frame.minY)
+        }
+        let low = page.textFields["Low"], small = page.textFields["Small"], grows = page.textViews["Grows"], done = app.toolbars.buttons["Done"], was = (low.frame, small.frame)
+        low.tap()
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        rests(low, over: done)
+        XCTAssertTrue(page.staticTexts["less"].waitForExistence(timeout: 5))
+        XCTAssertEqual(low.frame.width, was.0.width, accuracy: 1)
+        grows.tap()
+        for _ in 0 ..< 10 { grows.typeText("more\n") }
+        rests(grows, over: done)
+        done.tap()
+        XCTAssertTrue(page.staticTexts["whole"].waitForExistence(timeout: 5))
+        // One in a frame gets the keys too.
+        let inner = page.textFields["Inner"]
+        inner.tap()
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        rests(inner, over: done)
+        inner.typeText("within")
+        XCTAssertEqual(inner.value as? String, "within")
+        done.tap()
+        XCTAssertTrue(page.staticTexts["whole"].waitForExistence(timeout: 5))
+        small.tap()
+        XCTAssertTrue(page.staticTexts["less and larger"].waitForExistence(timeout: 5))
+        XCTAssertEqual(small.frame.width, was.1.width * 1.6, accuracy: 2)
+        app.toolbars.buttons["Previous"].tap()
+        XCTAssertTrue(page.staticTexts["less"].waitForExistence(timeout: 5))
+        app.typeText("up")
+        XCTAssertEqual(low.value as? String, "up")
+    }
 }

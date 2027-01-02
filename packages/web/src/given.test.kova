@@ -71,3 +71,35 @@ test "frames of a page in an app" {
         testing::expect(s.tab.page.document_state(s.tab.page.document).ready == "complete")
     }
 }
+
+// The phone's keys come over the page, or fingers make it larger: its window stays as it is.
+test "the part of the window that the app shows" {
+    var s = Stage.of("<div style='height:3000px'>")
+    let story = "visualViewport.width + ' ' + visualViewport.height + ' ' + visualViewport.scale + ' ' + visualViewport.offsetTop + ' ' + visualViewport.pageTop + ' ' + innerHeight"
+    let whole = SeenPart{
+        past: Point{ x: 0.0, y: 0.0 },
+        size: Size{ width: 800.0, height: 600.0 },
+        scale: 1.0,
+    }
+    s->said(
+        "globalThis.heard = []; for (const k of ['resize', 'scroll']) visualViewport.addEventListener(k, () => heard.push(k))",
+    )
+    s->said("scrollTo(0, 100)")
+    s.tab->shows_part(whole)
+    s.tab->render(1000.0)
+    testing::expect(s->said(story) == "800 600 1 0 100 720")
+    testing::expect(s->said("heard.join()") == "")
+    var less: SeenPart = whole
+    less.size.height = 250.0
+    s.tab->shows_part(less)
+    s.tab->shows_part(less)
+    s.tab->render(1016.0)
+    testing::expect(s->said(story) == "800 250 1 0 100 720")
+    testing::expect(s->said("heard.join()") == "resize")
+    less.past.y = 30.0
+    less.scale = 2.0
+    s.tab->shows_part(less)
+    s.tab->render(1032.0)
+    testing::expect(s->said(story) == "800 250 2 30 130 720")
+    testing::expect(s->said("heard.join()") == "resize,resize,scroll")
+}
