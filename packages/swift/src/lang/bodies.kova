@@ -783,6 +783,7 @@ fn (w: mut Program)->find_types(node: u32, type: u32) u32 {
         }
         let text: String = w.in_words(at, w.s.wrong.clone())
         w->say_wrong(at, text, node)
+        w->say_unfound(node)
         return T_ERROR
     }
     let begun: Mark = w.mark()
@@ -790,7 +791,7 @@ fn (w: mut Program)->find_types(node: u32, type: u32) u32 {
     var ready: bool = w->settle()
     var first_text = ""
     var first_node: u32 = 0
-    if !ready && w.s.numbers && !w.s.wrong_sure {
+    if !ready && w.s.numbers && w.s.unfound.len() == 0 {
         // `both(ints, anys)` of a `[T]` each fails before there is anything to choose.
         first_text = w.s.wrong.clone()
         first_node = w.s.wrong_node
@@ -805,7 +806,13 @@ fn (w: mut Program)->find_types(node: u32, type: u32) u32 {
     }
     let all: Mark = w.mark()
     var found: bool = ready && w->search()
-    if ready && !found && w.s.chain == 1 && !w.s.wrong_sure {
+    if w.s.unfound.len() > 0 {
+        w.s.best = null
+        w->undo(all)
+        w->say_unfound(node)
+        return T_ERROR
+    }
+    if ready && !found && w.s.chain == 1 {
         w->undo(all)
         w.s.wrong = ""
         w.s.solved->clear()
@@ -818,7 +825,7 @@ fn (w: mut Program)->find_types(node: u32, type: u32) u32 {
         w.s.wrong_node = first_node
     }
     var text: String = w.s.wrong.clone()
-    if ready && !found && w.s.numbers && !w.s.loose && !w.s.wrong_sure {
+    if ready && !found && w.s.numbers && !w.s.loose {
         // `(97..<123).map { Unicode.Scalar($0) }.filter { all.contains($0) }`: of `UInt8`
         let node_then: u32 = w.s.wrong_node
         w->undo(all)
@@ -845,7 +852,7 @@ fn (w: mut Program)->find_types(node: u32, type: u32) u32 {
         }
     }
     if !found || best == null {
-        if ready && text.len() > 0 && text != TOO_MUCH && !w.s.wrong_sure {
+        if ready && text.len() > 0 && text != TOO_MUCH {
             // Of ways that all fail, the one that got on the furthest knows best what is wrong.
             let first: u32 = w.s.wrong_node
             w->undo(all)
@@ -991,9 +998,24 @@ fn (w: mut Program)->say_wrong(node: u32, text: String, whole: u32) {
     let before: usize = w.problems.len()
     w->tell(node, text, whole)
     if w.problems.len() > before {
-        w.problems[before].sure = w.s.wrong_sure
         if w.s.wrong_itself {
             w.problems[before].follows = false
+        }
+    }
+}
+
+// Tells all names that aren't there, as Apple's compiler does.
+fn (w: mut Program)->say_unfound(whole: u32) {
+    var all: List<Unfound> = w.s.unfound.clone()
+    all->sort_by(fn(a: Unfound, b: Unfound) bool {
+        return w.node(a.node).at < w.node(b.node).at
+    })
+    for one in all {
+        let from: usize = w.problems.len()
+        w->tell(one.node, w.in_words(one.node, one.text.clone()), whole)
+        if w.problems.len() > from {
+            w.problems[from].sure = true
+            w.problems[from].follows = false
         }
     }
 }
@@ -1318,8 +1340,19 @@ fn (w: mut Program)->check_inside(
     var wrong = ""
     var wrong_node: u32 = 0
     var follows = false
-    var wrong_sure = false
+    var unfound = List<Unfound>.new()
     let inner: usize = w->said_in(problems, node)
+    var place: usize = inner
+    for place < w.problems.len() {
+        if w.problems[place].sure {
+            unfound->push(
+                Unfound{ node: w.problems[place].node, text: w.problems[place].text.clone() },
+            )
+            w.problems->remove_at(place)
+        } else {
+            place += 1
+        }
+    }
     if w.problems.len() > inner {
         var told: usize = inner
         for told + 1 < w.problems.len() && w.problems[told].follows {
@@ -1328,7 +1361,6 @@ fn (w: mut Program)->check_inside(
         wrong = w.problems[told].text.clone()
         wrong_node = w.problems[told].node
         follows = w.problems[told].follows
-        wrong_sure = w.problems[told].sure
         w.problems->keep_first(inner)
     }
     let notes: List<Note> = mem::replace(mut w.log, own log)
@@ -1343,7 +1375,7 @@ fn (w: mut Program)->check_inside(
             wrong: own wrong,
             wrong_node: wrong_node,
             follows: follows,
-            wrong_sure: wrong_sure,
+            unfound: own unfound,
             wraps: f.wraps,
             next: w.checked_at.get(key) ?? 0,
         },
@@ -2198,7 +2230,7 @@ fn (w: mut Program)->unwrap_locals(node: u32, scope: u32) {
             }
             let of: String = w.name_of(member).clone()
             var text: String = "var x: X { get { _${plain}.${of} }"
-            if (w.decl(decl).flags & D_SETTABLE) != 0 {
+            if (w.decl(decl).flags & (D_SETTABLE | D_LET)) == D_SETTABLE {
                 text->append(" set { _${plain}.${of} = newValue }")
             }
             text->append(" }")
@@ -2300,7 +2332,7 @@ fn (w: mut Program)->local_vars(node: u32, scope: u32) u32 {
             if b.b == 0 {
                 flags |= D_LATER
             }
-        } else {
+        } else if b.c == 0 || (w.accessor_flags(b.c) & D_COMPUTED) == 0 {
             flags |= D_SETTABLE
         }
         if type == 0 && b.b == 0 {

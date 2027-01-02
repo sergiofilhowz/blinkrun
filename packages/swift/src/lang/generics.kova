@@ -76,27 +76,14 @@ pub fn (w: mut Program)->generics_of(decl: u32) u32 {
         w->require_protocol(g, decl, at)
     }
     w.generics[usize(g)].heads = d.kind.is_type()
+    var done = List<bool>.new()
     for i in 0..<w.p.tree.count(params) {
-        let one: Node = w.node(w.p.tree.item(params, i))
-        if one.c == 2 && one.b == 0 {
-            let name: String = w.name_of(one.a).clone()
-            w->problem(
-                w.p.tree.item(params, i),
-                "value generic `${name}` must have an explicit value type declared",
-            )
-        } else if one.c == 2 {
-            let type: u32 = w->read_type(one.b, at)
-            if type != T_ERROR && !w.is_core(type, W_BIG_INT) {
-                let text: String = w->show_type(type)
-                w->problem(
-                    one.b,
-                    "`${text}` is not a supported value type for `${w.name_of(one.a)}`",
-                )
-            }
-        } else if one.b != 0 {
-            let type: u32 = w.types->make(Kd.Param, w.param_named(decl, one.a), [])
-            w->constrain(g, type, one.b, at)
-        }
+        done->push(
+            w.node(w.p.tree.item(params, i)).b == 0 && w.node(w.p.tree.item(params, i)).c != 2,
+        )
+    }
+    for i in 0..<w.p.tree.count(params) {
+        w->constrain_head(g, params, i, mut done, at)
     }
     w.generics[usize(g)].heads = false
     if params != 0 && d.kind != Dk.Alias && !d.kind.is_type() {
@@ -126,6 +113,43 @@ pub fn (w: mut Program)->generics_of(decl: u32) u32 {
     }
     w.generics[usize(g)].ready = true
     return g
+}
+
+// What is said of one of the parameters where they are declared, after what is said of those that
+// it names something of: `<Base: Bound<Path.Root>, Path: Case>`.
+fn (w: mut Program)->constrain_head(
+    g: u32,
+    params: u32,
+    i: usize,
+    done: mut List<bool>,
+    at: Where,
+) {
+    if done[i] {
+        return
+    }
+    done[i] = true
+    let one: Node = w.node(w.p.tree.item(params, i))
+    for k in 0..<w.p.tree.count(params) {
+        if !done[k] && w.names_within(one.b, 0, w.node(w.p.tree.item(params, k)).a) {
+            w->constrain_head(g, params, k, mut done, at)
+        }
+    }
+    if one.c == 2 && one.b == 0 {
+        let name: String = w.name_of(one.a).clone()
+        w->problem(
+            w.p.tree.item(params, i),
+            "value generic `${name}` must have an explicit value type declared",
+        )
+    } else if one.c == 2 {
+        let type: u32 = w->read_type(one.b, at)
+        if type != T_ERROR && !w.is_core(type, W_BIG_INT) {
+            let text: String = w->show_type(type)
+            w->problem(one.b, "`${text}` is not a supported value type for `${w.name_of(one.a)}`")
+        }
+    } else if one.b != 0 {
+        let type: u32 = w.types->make(Kd.Param, w.param_named(at.ctx, one.a), [])
+        w->constrain(g, type, one.b, at)
+    }
 }
 
 // What a written name stands for, with its arguments left out of it: `Outer.Name<X>`. Or 0
@@ -504,7 +528,9 @@ fn (w: mut Program)->require_one(g: u32, list: u32, i: usize, done: mut List<boo
     for k in 0..<w.p.tree.count(list) {
         if !done[k] {
             let bound: Node = w.node(w.p.tree.item(list, k))
-            if bound.c == 0 && (w.names_within(r.a, bound.a) || w.names_within(r.b, bound.a)) {
+            if (
+                bound.c == 0 && (w.names_within(r.a, bound.a, 0) || w.names_within(r.b, bound.a, 0))
+            ) {
                 w->require_one(g, list, k, mut done, at)
             }
         }
@@ -572,30 +598,62 @@ fn (w: Program).repeated_in(type: u32) u32 {
 }
 
 // Whether a type names something in what `path` names: `C.Element.ID` something in `C.Element`.
-fn (w: Program).names_within(node: u32, path: u32) bool {
+// Without a path it is a parameter's name.
+fn (w: Program).names_within(node: u32, path: u32, name: u32) bool {
+    if node == 0 {
+        return false
+    }
     let n: Node = w.node(node)
     match n.kind {
-        Nk.TypeArray, Nk.TypeOptional, Nk.TypeForced, Nk.TypeMarked, Nk.TypeMeta, Nk.TypeRepeat => {
-            return w.names_within(n.a, path)
+        Nk.TypeArray,
+        Nk.TypeOptional,
+        Nk.TypeForced,
+        Nk.TypeMarked,
+        Nk.TypeMeta,
+        Nk.TypeRepeat,
+        Nk.TypeAny,
+        Nk.TypeSome => return w.names_within(n.a, path, name)
+        Nk.TypeDictionary => {
+            return w.names_within(n.a, path, name) || w.names_within(n.b, path, name)
         }
-        Nk.TypeDictionary => return w.names_within(n.a, path) || w.names_within(n.b, path)
         Nk.TypeName => {
-            if n.c != 0 && (w.is_same_path(n.c, path) || w.names_within(n.c, path)) {
+            let first: Node = w.node(n.c)
+            if (
+                n.c != 0
+                && path == 0
+                && first.kind == Nk.TypeName
+                && first.c == 0
+                && first.a == name
+            ) {
+                return true
+            }
+            if (
+                n.c != 0
+                && ((path != 0 && w.is_same_path(n.c, path)) || w.names_within(n.c, path, name))
+            ) {
                 return true
             }
             for x in w.p.tree.items(n.b) {
-                if w.names_within(x, path) {
+                if w.names_within(x, path, name) {
+                    return true
+                }
+            }
+            return false
+        }
+        Nk.TypeAll => {
+            for x in w.p.tree.items(n.a) {
+                if w.names_within(x, path, name) {
                     return true
                 }
             }
             return false
         }
         Nk.TypeTuple, Nk.TypeFunction => {
-            if n.kind == Nk.TypeFunction && w.names_within(n.b, path) {
+            if n.kind == Nk.TypeFunction && w.names_within(n.b, path, name) {
                 return true
             }
             for x in w.p.tree.items(n.a) {
-                if w.names_within(w.node(x).b, path) {
+                if w.names_within(w.node(x).b, path, name) {
                     return true
                 }
             }
@@ -2072,6 +2130,16 @@ fn (w: mut Program)->named_as_asked(decl: u32, name: u32, param: u32, asker: u32
                 let found: u32 = w->infer_from(decl, decl, ask, pattern, wanted)
                 if found != 0 {
                     return found
+                }
+                // `extension Reducer where Body == Never { var body … }`, where it has none itself
+                if w->members_of(decl, w.decl(ask).name).len() == 0 {
+                    for one in w->finest_first(decl) {
+                        w->open(one)
+                        let more: u32 = w->infer_from(decl, one, ask, pattern, wanted)
+                        if more != 0 && !w.types.has(more, HAS_PARAM | HAS_ERROR) {
+                            return more
+                        }
+                    }
                 }
             }
         }

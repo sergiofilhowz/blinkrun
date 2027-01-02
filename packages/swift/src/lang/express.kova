@@ -2700,7 +2700,16 @@ fn (w: mut Program)->open_closure(node: u32, v: u32, into: u32, scope: u32) bool
             } else if shape.throws {
                 of = w->any_error()
             }
-            w->bind(thrown, of)
+            if said == 0 && w.s.loose && shape.throws {
+                w->add(Program.plain(Ck.Convert, of, thrown, 0, 0, node))
+            } else if said == 0 && w.s.loose {
+                // `take(Result { 4 })`, where a `Result<Int, any Error>` is taken: what throws
+                // nothing goes for all.
+                w->add(Program.plain(Ck.Element, thrown, of, 1, 0, node))
+            } else {
+                w.s.numbers = w.s.numbers || said == 0
+                w->bind(thrown, of)
+            }
         }
     }
     let type: u32 = w.types->make(Kd.Function, w.types.at(into).a, list)
@@ -2952,8 +2961,13 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
             if w.node(only).kind == Nk.Return {
                 only = w.node(only).a
             }
+            let fails: u32 = w.s.fails
             let given: u32 = w->visit(only)
             w.s.scope = scope
+            if w.s.fails != fails {
+                // What is wrong as it stands is so whatever is asked of it: a name that isn't there
+                return false
+            }
             let con: Con = Program.plain(Ck.Give, given, c.b, 0, 0, only)
             w->add(con)
             return true
@@ -3105,11 +3119,11 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
         // goes to an `S?`, an `S??` in there would be a way like any other.
         w->cost(SC_OPTIONAL)
     }
+    for one in made.unfound {
+        w->fail_surely(one.node, one.text)
+    }
     if made.wrong.len() > 0 {
         w.s.spoilt = w.s.spoilt || made.follows
-        if made.wrong_sure {
-            return w->fail_surely(made.wrong_node, made.wrong)
-        }
         return w->fail_inside(made.wrong_node, made.wrong)
     }
     if w->is_lost(made.result) {
