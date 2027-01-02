@@ -153,10 +153,32 @@ struct AuditedView: UIViewControllerRepresentable {
     }
     func updateUIViewController(_ c: UIViewController, context: Context) {}
 }
+/// A page whose words the phone's own bar finds
+struct FindingView: View {
+    @State private var page = WebPage()
+    @State private var finds = false
+    var body: some View {
+        NavigationStack {
+            WebView(page)
+                .findNavigator(isPresented: $finds)
+                .navigationTitle("Finding")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button(finds ? "Finding" : "Find") { finds.toggle() } }
+        }
+        .task { page.load(html: "<meta name=viewport content='width=device-width'><body style='font: 20px -apple-system'><p>A fox and another fox</p><p>Nobody else</p><p style='margin-top: 900px'>The last <b>fo</b>x</p>", baseURL: URL(string: "about:blank")!) }
+    }
+}
+
 /// A page with a form, and another behind a link.
 struct PageView: UIViewRepresentable {
     final class Pages: NSObject, WKURLSchemeHandler, WKUIDelegate {
         func webView(_ web: WKWebView, start task: any WKURLSchemeTask) {
+            if task.request.url!.pathExtension == "mp4" {
+                let film = SmallFilm.bytes(heard: true)
+                task.didReceive(HTTPURLResponse(url: task.request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "video/mp4", "Content-Length": "\(film.count)"])!)
+                task.didReceive(film)
+                return task.didFinish()
+            }
             task.didReceive(URLResponse(url: task.request.url!, mimeType: "text/html", expectedContentLength: -1, textEncodingName: "utf-8"))
             let isLast = task.request.url!.path == "/last"
             task.didReceive(Data((isLast ? "<title>Last</title><p>The last page</p>" : "<title>Other</title><p>Another page</p><p><a href=last>On</a></p><p><button onclick=\"navigator.clipboard.writeText('from a script').then(() => said.textContent = 'written')\">Write</button></p><p id=said></p><p><input aria-label=Field></p>").utf8))
@@ -176,10 +198,12 @@ struct PageView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let c = WKWebViewConfiguration()
         c.setURLSchemeHandler(context.coordinator, forURLScheme: "pages")
+        c.allowsInlineMediaPlayback = UserDefaults.standard.bool(forKey: "inline")
+        c.preferences.isElementFullscreenEnabled = true
         let web = WKWebView(frame: .zero, configuration: c)
         web.allowsBackForwardNavigationGestures = true
         web.uiDelegate = context.coordinator
-        web.loadHTMLString(["parts": Self.parts, "choices": Self.choices, "holds": Self.holds][UserDefaults.standard.string(forKey: "page") ?? ""] ?? Self.form, baseURL: nil)
+        web.loadHTMLString(["parts": Self.parts, "choices": Self.choices, "holds": Self.holds, "films": Self.films, "keys": Self.keys][UserDefaults.standard.string(forKey: "page") ?? ""] ?? Self.form, baseURL: URL(string: "pages://app/"))
         return web
     }
     func updateUIView(_ web: WKWebView, context: Context) {}
@@ -210,6 +234,21 @@ struct PageView: UIViewRepresentable {
           e.addEventListener(k, () => said.textContent = (said.textContent == 'nothing' ? '' : said.textContent + ' ') + e.id + ' ' + k + (k == 'change' ? ' ' + [...(e.selectedOptions ?? [e])].map(o => o.value) : ''))
         </script>
         """
+    /// Fields where the phone's keys come, one of them with small letters, and what the page hears of the keys
+    private static let keys = """
+        <title>Keys</title><meta name=viewport content="width=device-width"><body style="font: 17px -apple-system">
+        <p style="position: fixed; top: 60px" id=said>whole</p>
+        <p style="margin-top: 650px"><input aria-label=Low style="font: 17px -apple-system"></p>
+        <p><input aria-label=Small style="font: 10px -apple-system"></p>
+        <p><iframe height=40 srcdoc="<input aria-label=Inner style='font: 17px -apple-system'>"></iframe></p>
+        <div contenteditable role=textbox aria-label=Grows style="font: 20px -apple-system">text</div>
+        <script>
+        // Its window stays as it is.
+        const tell = () => said.textContent = (visualViewport.height * visualViewport.scale < innerHeight - 200 ? 'less' : 'whole') + (visualViewport.scale > 1 ? ' and larger' : '')
+        visualViewport.onresize = tell
+        tell()
+        </script>
+        """
     /// What a finger that stays finds
     private static let holds = """
         <title>Holds</title><meta name=viewport content="width=device-width">
@@ -221,6 +260,17 @@ struct PageView: UIViewRepresentable {
         <script>
         const tell = t => said.textContent += ' ' + t
         document.addEventListener('copy', () => tell('copy'))
+        </script>
+        """
+    /// What plays, and what fills the screen
+    private static let films = """
+        <title>Films</title><meta name=viewport content="width=device-width">
+        <p id=said>said</p>
+        <video id=film aria-label=Film src="pages://app/small.mp4" controls playsinline loop style="width: 100%"></video>
+        <div id=piece style="background: teal; color: white"><p>A part</p><button onclick="piece.requestFullscreen()">Fill</button></div>
+        <script>
+        const tell = t => said.textContent += ' ' + t
+        for (const n of ['play', 'pause', 'webkitbeginfullscreen', 'webkitendfullscreen', 'fullscreenchange']) document.addEventListener(n, e => tell(n == 'fullscreenchange' ? 'filled ' + !!document.fullscreenElement : n.replace('webkit', '')), true)
         </script>
         """
     private static let form = """

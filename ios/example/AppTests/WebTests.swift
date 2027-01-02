@@ -186,6 +186,117 @@ import Network
         #expect(colour(2, 2, of: shapes) == [0, 255, 0, 255] && colour(2, shapes.cgImage!.height - 2, of: shapes) == [0, 0, 255, 255])
     }
 
+    /// A page that says that it goes on under the phone's bars and corners is as large as the view, and hears how much they take.
+    @Test func whatBarsAndCornersTake() async throws {
+        let e = Ears(), host = UIViewController(), w = UIWindow(windowScene: UIApplication.shared.connectedScenes.first as! UIWindowScene)
+        host.additionalSafeAreaInsets = UIEdgeInsets(top: 11, left: 0, bottom: 5, right: 0)
+        w.rootViewController = host
+        w.isHidden = false
+        host.view.addSubview(e.web)
+        e.web.frame = host.view.bounds
+        host.view.layoutIfNeeded()
+        let taken = e.web.safeAreaInsets, all = e.web.bounds.height
+        #expect(taken.top >= 11 && taken.bottom >= 5)
+        let heard = "[innerHeight, parseFloat(getComputedStyle(p).paddingTop), parseFloat(getComputedStyle(p).paddingBottom), document.getElementById('end').getBoundingClientRect().bottom]"
+        func page(_ more: String) -> String { "<meta name=viewport content='width=device-width\(more)'><body style='margin: 0'><p id=p style='margin: 0; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom, 3px)'>words<b id=end style='position: fixed; bottom: 0'>end" }
+        await e.show(page(""))
+        #expect(try await e.web.evaluateJavaScript(heard) as? [CGFloat] == [all - taken.top - taken.bottom, 0, 0, all - taken.top - taken.bottom])
+        #expect(e.web.scrollView.contentOffset.y == -taken.top)
+        await e.show(page(", viewport-fit=cover"))
+        for _ in 0 ..< 400 where e.web.scrollView.contentOffset.y != 0 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(e.web.scrollView.contentOffset.y == 0 && e.web.scrollView.adjustedContentInset == .zero)
+        #expect(try await e.web.evaluateJavaScript(heard) as? [CGFloat] == [all, taken.top, taken.bottom, all])
+        // Another one that does has it from the start, and the next one doesn't say so.
+        await e.show(page(", viewport-fit=cover"))
+        #expect(try await e.web.evaluateJavaScript(heard) as? [CGFloat] == [all, taken.top, taken.bottom, all])
+        await e.show(page(""))
+        for _ in 0 ..< 400 where e.web.scrollView.contentOffset.y == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(try await e.web.evaluateJavaScript(heard) as? [CGFloat] == [all - taken.top - taken.bottom, 0, 0, all - taken.top - taken.bottom])
+        // The first page of a view, and one under the app's own bars, begin at their top too.
+        for (more, top) in [(", viewport-fit=cover", CGFloat(0)), ("", 120)] {
+            let first = Ears()
+            host.view.addSubview(first.web)
+            first.web.frame = host.view.bounds
+            if top != 0 { first.web.obscuredContentInsets.top = top }
+            host.view.layoutIfNeeded()
+            await first.show(page(more))
+            for _ in 0 ..< 400 where first.web.scrollView.contentOffset.y != -top { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(first.web.scrollView.contentOffset.y == -top)
+            #expect(try await first.web.evaluateJavaScript("scrollY") as? CGFloat == 0)
+        }
+        w.isHidden = true
+    }
+
+    /// The phone's own bar finds words in a page, in its frames too, and goes from one to the next.
+    @Test func wordsThatTheBarFinds() async throws {
+        let e = Ears(), host = UIViewController(), w = UIWindow(windowScene: UIApplication.shared.connectedScenes.first as! UIWindowScene)
+        w.rootViewController = host
+        w.makeKeyAndVisible()
+        host.view.addSubview(e.web)
+        e.web.frame = host.view.bounds
+        #expect(e.web.findInteraction == nil)
+        e.web.isFindInteractionEnabled = true
+        let i = try #require(e.web.findInteraction)
+        await e.show("<meta name=viewport content='width=device-width'><p>One one</p><p style='margin-top: 2000px'>alone</p><iframe srcdoc='<p>one more'></iframe>")
+        i.presentFindNavigator(showingReplace: true)
+        #expect(i.isFindNavigatorVisible)
+        let s = try #require(i.activeFindSession as? UITextSearchingFindSession)
+        #expect(!s.supportsReplacement)
+        func finds(_ q: String, _ n: Int) async throws -> Bool {
+            s.performSearch(query: q, options: nil)
+            for _ in 0 ..< 400 where s.resultCount != n { try await Task.sleep(for: .milliseconds(5)) }
+            return s.resultCount == n
+        }
+        #expect(try await finds("one", 4) && s.highlightedResultIndex == 0)
+        #expect(e.web.scrollView.contentOffset.y <= 0)
+        i.findNext()
+        i.findNext()
+        for _ in 0 ..< 400 where e.web.scrollView.contentOffset.y < 1000 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(s.highlightedResultIndex == 2 && e.web.scrollView.contentOffset.y > 1000)
+        #expect(try await finds("nowhere", 0) && s.highlightedResultIndex == NSNotFound)
+        // Another page ends it.
+        #expect(try await finds("more", 1))
+        await e.show("<p>one")
+        #expect(!i.isFindNavigatorVisible && i.activeFindSession == nil)
+        e.web.isFindInteractionEnabled = false
+        #expect(e.web.findInteraction == nil)
+        w.isHidden = true
+    }
+
+    /// The app's own bars: the page's window is what they leave, and the scroll view stays as the app has it.
+    @Test func barsOfTheApp() async throws {
+        let e = Ears()
+        e.web.scrollView.contentInset = UIEdgeInsets(top: 50, left: 0, bottom: 30, right: 0)
+        e.web.obscuredContentInsets = UIEdgeInsets(top: 50, left: 0, bottom: 30, right: 0)
+        await e.show("<meta name=viewport content='width=device-width'><body style='margin: 0; height: 2000px'><b id=end style='position: fixed; bottom: 0'>end")
+        let heard = "[innerHeight, scrollY, document.getElementById('end').getBoundingClientRect().bottom]"
+        #expect(try await e.web.evaluateJavaScript(heard) as? [CGFloat] == [400, 0, 400])
+        #expect(e.web.scrollView.contentOffset.y == -50 && e.web.scrollView.contentInset.top == 50)
+        _ = try await e.web.evaluateJavaScript("scrollTo(0, 300)")
+        for _ in 0 ..< 400 where e.web.scrollView.contentOffset.y != 250 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(e.web.scrollView.contentOffset.y == 250)
+        // A bar that goes away as one scrolls
+        e.web.obscuredContentInsets = UIEdgeInsets(top: 20, left: 0, bottom: 0, right: 0)
+        #expect(try await e.web.evaluateJavaScript(heard) as? [CGFloat] == [460, 270, 460])
+    }
+
+    /// As on a Mac: what it is told of who asks, and how wide it is.
+    @Test func aPageAsOnAMac() async throws {
+        let e = Ears()
+        let heard = "[navigator.userAgent, navigator.platform, String(innerWidth)]", page = "<meta name=viewport content='width=device-width'><p>words"
+        await e.show(page)
+        let phone = try #require(try await e.web.evaluateJavaScript(heard) as? [String])
+        #expect(phone[0].hasPrefix("Mozilla/5.0 (iPhone; CPU iPhone OS") && phone[0].hasSuffix(" Mobile/15E148") && Array(phone[1...]) == ["iPhone", "320"])
+        e.web.configuration.defaultWebpagePreferences.preferredContentMode = .desktop
+        let n = e.web.loadHTMLString(page, baseURL: nil)
+        await withCheckedContinuation { e.rests = $0 }
+        #expect(n?.effectiveContentMode == .desktop)
+        #expect(try await e.web.evaluateJavaScript(heard) as? [String] == ["Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)", "MacIntel", "980"])
+        e.web.configuration.defaultWebpagePreferences.preferredContentMode = .recommended
+        await e.show(page)
+        #expect(try await e.web.evaluateJavaScript(heard) as? [String] == phone)
+    }
+
     /// Variables of an app's scripts are out of the page's sight, and the other way round; the document is the same for both.
     @Test func worldsOfScripts() async throws {
         let mine = WKContentWorld.world(name: "mine")

@@ -284,7 +284,7 @@ extension Box {
         // A mask is only looked through. Neither it nor what cuts a view takes away from where that can be touched.
         case let m as Layered where (m.node as? any Told)?.toldName == "mask": return m.own.hit(p, e)
         case is TextBox, is PictureBox, is InkBox: return frame.contains(p) ? self : nil
-        case let h as HostedBox: return h.view.hitTest(canvas.map { h.view.convert(p, from: $0.view) } ?? p, with: e) != nil ? self : nil
+        case let h as HostedBox: return h.isHere && h.view.hitTest(canvas.map { h.view.convert(p, from: $0.view) } ?? p, with: e) != nil ? self : nil
         case let f as Filling: return f.covers(p) && !f.clear ? self : nil
         default: break
         }
@@ -294,7 +294,7 @@ extension Box {
     /// The view that gets a finger there: one of UIKit's, a scroll view's, or the one that all this is in.
     func under(_ p: CGPoint, _ v: UIView, _ e: UIEvent?) -> UIView? {
         let b = hit(p, e), p = b?.brought(p) ?? p
-        if let h = b as? HostedBox { return h.view.hitTest(h.view.convert(p, from: v), with: e) ?? v }
+        if let h = b as? HostedBox, h.isHere { return h.view.hitTest(h.view.convert(p, from: v), with: e) ?? v }
         if let s = (b as? ScrollNode.ScrollBox)?.node as? ScrollNode, let inner = s.scroll { return inner.hitTest(inner.convert(p, from: v), with: e) ?? v }
         return v
     }

@@ -20,6 +20,8 @@ struct Said implements std::Equality {
     scale: f64 = 0,
     least: f64 = 0,
     most: f64 = 0,
+    // The page wants to go on under bars.
+    covers: bool = false,
     // `theme-color` as RGBA, 0 for none
     theme: u32 = 0,
     // The origin of the page, "null" for one that nobody shares
@@ -68,6 +70,8 @@ pub struct View {
     // The element with the focus that the app knows of, and whether a finger is at work.
     focus: [2]u32,
     is_by_finger: bool,
+    // Somebody has written since the app heard of it last: what the page scrolls is for the caret.
+    is_by_keys: bool,
     is_closed: bool,
     // What scrolls within the page, as the app was told of it, and when somebody looked last.
     parts: List<Part>,
@@ -94,10 +98,16 @@ pub struct View {
     // The frame that a finger has chosen something in, 0 for none, and what the app knows of it.
     chosen_in: u32 = 0,
     chosen: List<u8> = List<u8>.new(),
-    // Whether the app has heard that an element fills the window.
+    // What the phone's own bar looks for: see seeking.kova.
+    sought: ?Sought = null,
+    // The app has been asked for room for an element, and has made it.
+    awaits_room: bool = false,
     is_filled: bool = false,
     // What was copied last that both sides know of.
     copied: u32 = 0,
+    // The film over the screen that the app knows of, and since when.
+    film: ?web::OverFilm = null,
+    film_at: f64 = 0,
 }
 
 fn (v: View).say(note: Note) {
@@ -181,8 +191,10 @@ fn (v: mut View)->turn(template: web::Tab) {
     v->tell_parts()
     v->tell_focus()
     v->tell_chosen()
+    v->tell_found()
     v->tell_copied()
-    v->tell_lacking()
+    v->tell_filling()
+    v->tell_film()
     v->paint()
 }
 
@@ -215,7 +227,15 @@ fn (v: mut View)->obey(word: own List<u8>) {
         APP_SCROLLS => v->take_scroll(mut r)
         APP_LOOKS => v->take_looks(mut r)
         APP_WAYS => {
-            v.tab->behave(r->text(), r->real(), r->flag())
+            v.tab->behave(
+                web::AppWays{
+                    user_agent: r->text(),
+                    desktop_agent: r->text(),
+                    least_font: r->real(),
+                    fills_window: r->flag(),
+                    films: r->film_ways(),
+                },
+            )
             v.judges = r->flag()
         }
         APP_LOADS => v->load(mut r)
@@ -240,19 +260,33 @@ fn (v: mut View)->obey(word: own List<u8>) {
         }
         APP_REPLIES => v->reply(mut r)
         APP_TOUCHES => v->touch(mut r)
-        APP_TYPES => v.tab->insert_text(r->text())
-        APP_PRESSES => v->press(r->text())
+        APP_TYPES => {
+            v.is_by_keys = true
+            v.tab->insert_text(r->text())
+        }
+        APP_PRESSES => {
+            v.is_by_keys = true
+            v->press(r->text())
+        }
         APP_FOCUSES => v->leave_focus()
         APP_SCROLLS_PART => v->scroll_part(mut r)
         APP_PANS => v->answer_pan(mut r)
         APP_CHOOSES => v->take_choice(mut r)
         APP_HOLDS => v->answer_hold(mut r)
         APP_PICKS => v->pick(mut r)
-        APP_EDITS => v->edit(r->text())
+        APP_EDITS => {
+            v.is_by_keys = true
+            v->edit(r->text())
+        }
         APP_HAS_COPIED => v->take_copied(mut r)
         APP_SNAPS => v->snap(mut r)
         APP_FINDS => v->find(mut r)
         APP_READS => v->read_aloud(r->word())
+        APP_SEEKS => v->seek(mut r)
+        APP_SHOWS_FOUND => v->show_sought(r->word())
+        APP_FILLS => v->take_room(r->flag())
+        APP_FILM => v->take_film(mut r)
+        APP_FILMS => v->take_films(mut r)
         _ => {}
     }
 }
@@ -347,9 +381,14 @@ fn (v: mut View)->take_size(r: mut Reader) {
     let size = web::Size{ width: r->real(), height: r->real() }
     v.screen_scale = r->real()
     v.is_opaque = r->flag()
+    v.tab->take_edges(r->edges())
     if size.width > 0 && size.height > 0 {
         v.tab->set_viewport(size)
     }
+}
+
+fn (r: mut Reader)->edges() [4]f32 {
+    return [f32(r->real()), f32(r->real()), f32(r->real()), f32(r->real())]
 }
 
 fn (v: mut View)->take_scroll(r: mut Reader) {
@@ -358,6 +397,14 @@ fn (v: mut View)->take_scroll(r: mut Reader) {
     v.zoom = r->real()
     v.tab->scrolled_to(at)
     v.at = v.tab.page.scroll_offset(v.tab.page.document)
+    // The phone's keys let the app scroll on where the page itself is at its end.
+    v.tab->shows_part(
+        web::SeenPart{
+            past: web::Point{ x: math::max(at.x - v.at.x, 0.0), y: math::max(at.y - v.at.y, 0.0) },
+            size: web::Size{ width: r->real(), height: r->real() },
+            scale: r->real(),
+        },
+    )
 }
 
 fn (v: mut View)->take_looks(r: mut Reader) {
@@ -456,7 +503,7 @@ fn (v: mut View)->press(text: String) {
 }
 
 fn (v: mut View)->leave_focus() {
-    let at: [2]u32 = v.focused()
+    let at: [2]u32 = v.tab.focused_place()
     if at[1] != 0 {
         v.tab->blur(at[0], at[1])
     }
@@ -476,6 +523,7 @@ fn (v: mut View)->hear(event: own web::PageEvent) {
                 if event.frame == web::MAIN_FRAME {
                     v.has_come = true
                     v.is_read = false
+                    v.sought = null
                     v.title_at = 0
                     v->tell_journey(v->tell_state(TitleNews.Anew))
                 }
@@ -610,6 +658,7 @@ fn (v: mut View)->tell_state(news: TitleNews) bool {
         let range: [2]f64 = v.tab.page.scale_range()
         now.least = range[0]
         now.most = range[1]
+        now.covers = v.tab.page.covers_edges()
     }
     if now == v.said {
         return is_last
@@ -621,6 +670,7 @@ fn (v: mut View)->tell_state(news: TitleNews) bool {
         || v.said.scale != before.scale
         || v.said.least != before.least
         || v.said.most != before.most
+        || v.said.covers != before.covers
     ) {
         var size: Note = Note.new(SAYS_SIZE, v.id)
         size->real(v.said.width)
@@ -628,6 +678,8 @@ fn (v: mut View)->tell_state(news: TitleNews) bool {
         size->real(v.said.scale)
         size->real(v.said.least)
         size->real(v.said.most)
+        size->flag(v.said.covers)
+        size->flag(news == TitleNews.Anew)
         v.say(size)
     }
     var note: Note = Note.new(SAYS_STATE, v.id)
@@ -687,6 +739,8 @@ fn (v: mut View)->tell_journey(knows_title: bool) {
 // The page has scrolled itself.
 fn (v: mut View)->tell_scroll() {
     let at: web::Point = v.tab.page.scroll_offset(v.tab.page.document)
+    let is_by_keys: bool = v.is_by_keys
+    v.is_by_keys = false
     if at == v.at {
         return
     }
@@ -694,40 +748,13 @@ fn (v: mut View)->tell_scroll() {
     var note: Note = Note.new(SAYS_SCROLL, v.id)
     note->real(at.x)
     note->real(at.y)
+    note->flag(is_by_keys)
     v.say(note)
 }
 
-// Another element has the focus, and the app shows its keys for it, or hides them. The element that
-// has the keys, and the frame that it is in.
-fn (v: View).focused() [2]u32 {
-    var frame: u32 = web::MAIN_FRAME
-    var node: u32 = v.tab.page.focused()
-    for node != 0 {
-        let at: u32 = frame
-        let around: u32 = node
-        let all: List<web::Frame> = v.tab.frames()
-        let i: ?usize = all.index_where(fn(it: web::Frame) bool {
-            return it.parent == at && it.owner == around && it.id != at
-        })
-        if i == null {
-            break
-        }
-        let page: ?web::Page = v.tab.frame(all[i].id)
-        if page == null {
-            break
-        }
-        let inner: u32 = page.focused()
-        if inner == 0 {
-            break
-        }
-        frame = all[i].id
-        node = inner
-    }
-    return [frame, node]
-}
-
+// Another element has the focus, and the app shows its keys for it, or hides them.
 fn (v: mut View)->tell_focus() {
-    let now: [2]u32 = v.focused()
+    let now: [2]u32 = v.tab.focused_place()
     let node: u32 = now[1]
     let is_by_finger: bool = v.is_by_finger
     v.is_by_finger = false
@@ -755,19 +782,41 @@ fn (v: mut View)->tell_focus() {
         note->text(field.enter)
         note->text(field.capitals)
         note->flag(field.corrects)
+        note->real(field.font)
+        let place: web::AppChosen = v.tab->app_chosen(now[0])
+        note->flag(place.is_written)
+        if place.is_written {
+            note->box(place.box)
+            note->box(place.caret ?? place.box)
+        }
     }
     v.say(note)
 }
 
-// What the phone would do outside of the web view, and nobody does yet.
-fn (v: mut View)->tell_lacking() {
-    let is_filled: bool = v.tab.is_filled()
-    if is_filled && !v.is_filled {
-        var note: Note = Note.new(SAYS_LACKS, v.id)
-        note->text("element over the whole screen")
-        v.say(note)
+// An element is to fill the window, or does so no more: the app makes room, and takes it back.
+fn (v: mut View)->tell_filling() {
+    let wants: bool = v.tab.needs_room()
+    if wants && v.is_filled {
+        v.tab->have_room()
+        return
     }
-    v.is_filled = is_filled
+    if (wants && !v.awaits_room) || (v.is_filled && !v.tab.is_filled()) {
+        var note: Note = Note.new(SAYS_FILLS, v.id)
+        note->flag(wants)
+        v.say(note)
+        v.awaits_room = wants
+        v.is_filled = false
+    }
+}
+
+fn (v: mut View)->take_room(has: bool) {
+    v.awaits_room = false
+    v.is_filled = has
+    if has {
+        v.tab->have_room()
+    } else {
+        v.tab->leave_window()
+    }
 }
 
 // ---- the picture -------------------------------------------------------------------------------
@@ -785,7 +834,7 @@ const AROUND: f64 = 1.0
 
 fn (v: mut View)->paint() {
     let scale: f64 = v.zoom * v.screen_scale
-    if !v.has_picture() || v.tiling.is_of(v.tab, scale, v.is_opaque) {
+    if !v.has_picture() || v.tiling.is_of(v.tab, v.seen, scale, v.is_opaque) {
         return
     }
     let near = web::Rect{
@@ -840,7 +889,7 @@ fn (v: mut View)->find(r: mut Reader) {
     var note: Note = Note.new(SAYS_ANSWER, 0)
     note->word(r->word())
     let words: String = r->text()
-    let how = web::FindAsk{ backwards: r->flag(), minds_case: r->flag(), wraps: r->flag() }
+    let how = web::FindAsk{ backwards: r->flag(), minds_case: r->flag(), wraps: r->flag(), .. }
     note->flag(v.tab->find_words(words, how))
     v.say(note)
 }
