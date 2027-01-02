@@ -65,6 +65,8 @@ struct Dye {
     }
     /// How opaque it is laid down: a colour has that in it.
     var share: CGFloat { if case .color = own { 1 } else { opacity } }
+    /// Whether it changes with the room that it is in.
+    var isSpread: Bool { if case .room = own { true } else { false } }
     /// The one colour of it, for what takes no other: the tint of a picture.
     var color: CGColor? { if case .color(let c) = own { c.copy(alpha: c.alpha * opacity) } else { nil } }
 }
@@ -741,8 +743,8 @@ extension TextBox {
             }
             return
         }
-        let isLayer = pen.lay(d, e)
-        text.write(lines.aligned(r.width, e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0), at: r.origin, font: e.words, ink: d.ink(r), tint: e.dye(TintShapeStyle()).color, apart: true, scale: pen.scale, into: pen.list)
+        let isLayer = pen.lay(d, e), lines = lines.aligned(r.width, e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0)
+        text.write(lines, at: r.origin, font: e.words, ink: d.ink(d.isSpread ? text.inked(lines, at: r.origin, font: e.words, apart: true, scale: pen.scale) : r), tint: e.dye(TintShapeStyle()).color, apart: true, scale: pen.scale, into: pen.list)
         if isLayer { pen.list.restore() }
     }
 }
@@ -918,8 +920,8 @@ extension GraphicsContext {
             case .text(let t, let r, let at, let anchor):
                 let size = r?.size ?? CGSize(width: CGFloat.infinity, height: .infinity), measured = t.measure(in: size)
                 let from = r?.origin ?? CGPoint(x: at.x - measured.width * anchor.x, y: at.y - measured.height * anchor.y), d = dye(t.shading, t.env), room = CGRect(origin: from, size: measured)
-                let (text, lines) = t.drawn(in: size), ink = d.ink(room)
-                list.shaded(d, e) { text.write(lines.aligned(measured.width, t.env.multilineTextAlignment == .center ? 0.5 : t.env.multilineTextAlignment == .trailing ? 1 : 0), at: from, font: t.env.words, ink: ink, apart: true, scale: pen.scale, into: list) }
+                let (text, laid) = t.drawn(in: size), lines = laid.aligned(measured.width, t.env.multilineTextAlignment == .center ? 0.5 : t.env.multilineTextAlignment == .trailing ? 1 : 0), ink = d.ink(d.isSpread ? text.inked(lines, at: from, font: t.env.words, apart: true, scale: pen.scale) : room)
+                list.shaded(d, e) { text.write(lines, at: from, font: t.env.words, ink: ink, apart: true, scale: pen.scale, into: list) }
             case .image(let i, let r, let at, let anchor):
                 let size = r?.size ?? i.size, to = CGRect(origin: r?.origin ?? CGPoint(x: at.x - size.width * anchor.x, y: at.y - size.height * anchor.y), size: size)
                 var e = i.env

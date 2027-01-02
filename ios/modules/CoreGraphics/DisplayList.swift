@@ -129,6 +129,8 @@ public final class DisplayList: @unchecked Sendable {
     /// What comes now is drawn by itself first: it can't be mixed with what is below all of it.
     public var isApart: Bool { !groups.isEmpty }
     public init() {}
+    /// If it isn't nil nothing but letters is asked for, and of those where they have ink: all of that together, which may be `.null`.
+    public var inked: CGRect?
     /// Layers written here are drawn as a context does it, and not as on a screen: pictures in its steps, and with the mean of all that a px covers.
     @_spi(Modules) public var isOfContext = false
     /// A part of another. `blend` is the word there that says how all of it is mixed with what is below, which is then left out, and so is the opacity after it unless `keeps`.
