@@ -200,7 +200,7 @@ extension UIEditMenuInteractionDelegate {
         }
     }
     /// What the system suggests by itself: all that it knows and that somebody from this view on says to be able to do
-    private static func usual(_ v: UIView) -> [UIMenuElement] {
+    static func usual(_ v: UIView) -> [UIMenuElement] {
         MenuMaker.asked(v, EditMenu.words(fills: false))
     }
     public func dismissMenu() { if open != nil { Menus.close() }; open = nil }

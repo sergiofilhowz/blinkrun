@@ -80,13 +80,14 @@ extension Phone {
     }
     /// While it is announced that the phone turns: how it was.
     fileprivate(set) static var wasLying: Bool?
+    /// And which way it stood, for as long as controllers are told
+    fileprivate(set) static var from: UIInterfaceOrientation?
     private static func turn(to new: UIInterfaceOrientation, _ animated: Bool) {
         let old = Phone.way
         guard new != old else { return }
         PageFinger.stop()
-        func tells(_ n: Notification.Name, _ o: UIInterfaceOrientation) { NotificationCenter.default.post(name: n, object: UIApplication.shared, userInfo: [UIApplication.statusBarOrientationUserInfoKey: o.rawValue]) }
-        tells(UIApplication.willChangeStatusBarOrientationNotification, new)
-        defer { tells(UIApplication.didChangeStatusBarOrientationNotification, old) }
+        // The notifications of before are told by nobody any more: measured.
+        defer { NotificationCenter.default.post(name: UIApplication.hasTurned, object: nil) }
         let quarter = old.isLandscape != new.isLandscape, windows = UIWindow.seen, was = UIScreen.main.bounds
         Phone.way = new
         let screen = UIScreen.main.bounds, side: CGFloat = new == .landscapeRight || old == .landscapeLeft ? 1 : -1
@@ -99,8 +100,9 @@ extension Phone {
             }
             // Everybody has the traits of before until they are told that they changed.
             if quarter { wasLying = old.isLandscape }
+            from = old
             each { $0.viewWillTransition(to: $0.viewIfLoaded?.superview === w || $0 === w.rootViewController ? size : $0.viewIfLoaded?.bounds.size ?? size, with: moves) }
-            wasLying = nil
+            (wasLying, from) = (nil, nil)
             func changes() {
                 if quarter { UITraitCollection.current = UIScreen.main.traitCollection; w.traitsMayHaveChanged() }
                 if w.frame == was { w.frame = screen }
@@ -115,6 +117,8 @@ extension Phone {
     }
 }
 
+@_spi(Modules) extension UIApplication { /// For the other modules: the app stands another way now.
+    public nonisolated static let hasTurned = Notification.Name("_hasTurned") }
 extension UIWindow {
     /// The controller that is over all others
     var topmost: UIViewController? { var at = rootViewController; while let c = at?.over { at = c }; return at }

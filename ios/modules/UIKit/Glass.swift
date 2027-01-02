@@ -27,7 +27,7 @@ import CoreGraphics
         return x >= n || y >= n || hypot(n - x, n - y) <= n
     }
     /// Who covers the screen says whether the hour is there, as for how it is drawn.
-    private static var showsClock: Bool { Phone.current.statusBar > 0 && UIWindow.seen.last { $0.windowLevel == .normal }?.front?.prefersStatusBarHidden != true }
+    private static var showsClock: Bool { Phone.current.statusBar > 0 && UIWindow.seen.last { $0.windowLevel == .normal }?.hidesHour != true }
     /// Where the camera is. It stays there when the phone is turned.
     private static var island: CGRect {
         let s = Phone.current.size, r = CGRect(x: s.width / 2 - 64, y: 14.5, width: 128, height: 217 / 6)

@@ -399,8 +399,10 @@ import CoreGraphics
     open func alignmentRect(forFrame r: CGRect) -> CGRect { r.inset(by: alignmentRectInsets) }
     open func frame(forAlignmentRect r: CGRect) -> CGRect { let e = alignmentRectInsets; return r.inset(by: UIEdgeInsets(top: -e.top, left: -e.left, bottom: -e.bottom, right: -e.right)) }
     /// Who has its first and its last line of words
-    open var forFirstBaselineLayout: UIView { self }
-    open var forLastBaselineLayout: UIView { self }
+    open var forFirstBaselineLayout: UIView { forLastBaselineLayout }
+    open var forLastBaselineLayout: UIView { forBaselineLayout() }
+    /// What was asked before there were two of them
+    open func forBaselineLayout() -> UIView { self }
     /// Where that line is: at a part of its height, and so much further down. `wide`: how wide words are that break.
     /// Whether it has words, whose line others can go by
     var hasLine: Bool { false }

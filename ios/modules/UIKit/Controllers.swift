@@ -58,7 +58,7 @@ import CoreGraphics
     open func viewDidLayoutSubviews() {}
     open func viewSafeAreaInsetsDidChange() {}
     /// The window turns, or the view gets another size otherwise. Those that it has hear it from here.
-    @objc(viewWillTransitionToSize:withTransitionCoordinator:) open func viewWillTransition(to size: CGSize, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.viewWillTransition(to: size, with: c) } }
+    @objc(viewWillTransitionToSize:withTransitionCoordinator:) open func viewWillTransition(to size: CGSize, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.viewWillTransition(to: size, with: c) }; turnsAsBefore(c) }
     @objc(willTransitionToTraitCollection:withTransitionCoordinator:) open func willTransition(to t: UITraitCollection, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.willTransition(to: t, with: c) } }
     open func updateViewConstraints() { view.updateConstraints() }
     /// What its view keeps free at the sides at least, unless it says that it doesn't want that. A phone that lies keeps what it keeps when it stands.
@@ -473,7 +473,7 @@ import CoreGraphics
     open func addKeyCommand(_ k: UIKeyCommand) { ownCommands.append(k) }
     open func removeKeyCommand(_ k: UIKeyCommand) { ownCommands.removeAll { $0 === k } }
 
-    open var interfaceOrientation: UIInterfaceOrientation { viewIfLoaded?.window?.windowScene?.interfaceOrientation ?? .portrait }
+    open var interfaceOrientation: UIInterfaceOrientation { Turning.from ?? viewIfLoaded?.window?.windowScene?.interfaceOrientation ?? .portrait }
     open var prefersInterfaceOrientationLocked: Bool { false }
     open var childViewControllerForInterfaceOrientationLock: UIViewController? { nil }
     open func setNeedsUpdateOfPrefersInterfaceOrientationLocked() { if seen { Turning.asksWhetherItStays() } }

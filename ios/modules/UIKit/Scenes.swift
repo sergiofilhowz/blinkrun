@@ -112,9 +112,11 @@ extension UIApplication {
     /// has scenes if that says so.
     public static func open(_ own: any UIApplicationDelegate) {
         shared.own = own
-        // Older SDKs let them, and there are many of them still.
-        if UISceneConfiguration.manifest == nil { NSLog("%@", "blinkrun opens this app, and an iPhone won't: UIScene life cycle is required for apps built with the SDK of iOS 27") }
-        open(scenes: UISceneConfiguration.manifest != nil) { scene in
+        // One that says what its scenes are has them, whatever its Info.plist says: measured. Older SDKs let apps be without, and there are many of them still.
+        var says = Says(own)
+        let scenes = UISceneConfiguration.manifest != nil || says.has("application:configurationForConnecting:options:")
+        if !scenes { NSLog("%@", "blinkrun opens this app, and an iPhone won't: UIScene life cycle is required for apps built with the SDK of iOS 27") }
+        open(scenes: scenes) { scene in
             // An app's own, where its Info.plist says nothing of scenes.
             let board = shared.hasScenes ? scene.session.configuration.storyboard : UISceneConfiguration.board(Bundle.main.infoDictionary?["UIMainStoryboardFile"])
             guard let board else { return nil }

@@ -66,7 +66,7 @@ open class CAAnimation: NSObject, NSCopying, CAAction, @unchecked Sendable {
     /// It was set going since the last picture; by the app itself, and not by something that it changed; and its delegate heard that it began.
     var isNew = false, isAsked = false, hasBegun = false
     nonisolated(unsafe) static var isRunning = false
-    func starts() { if !hasBegun { hasBegun = true; delegate?.animationDidStart(self) } }
+    func starts() { if !hasBegun { hasBegun = true; delegate?.animationDidStart(self); tally?.goes() } }
     func stops(_ whole: Bool) { starts(); delegate?.animationDidStop(self, finished: whole); tally?.leaves(whole); crowd?.leaves(); crowd = nil }
     /// Where a finger finds what moves: where it is going, or where it is seen, and there either it and what is in it, or it alone.
     @_spi(Modules) public enum Reach: Int, Sendable { case going, seen, alone }
@@ -91,6 +91,9 @@ open class CAAnimation: NSObject, NSCopying, CAAction, @unchecked Sendable {
     public private(set) var isUsed = false
     public init(_ f: @escaping (Bool) -> Void) { done = f }
     func lands() { open += 1; isUsed = true }
+    /// The first of them begins
+    public var begins: (() -> Void)?
+    func goes() { let f = begins; begins = nil; f?() }
     func leaves(_ whole: Bool) { open -= 1; self.whole = whole; if open == 0 { says() } }
     private func says() { nonisolated(unsafe) let f = done, w = whole; done = nil; if let f { DispatchQueue.main.async { f(w) } } }
 }

@@ -305,29 +305,32 @@ extension UIInputViewAudioFeedback { public var enableInputClicksWhenVisible: Bo
     public var menuItems: [UIMenuItem]?, arrowDirection = ArrowDirection.default
     public private(set) var isMenuVisible = false
     /// Where it is on the screen.
-    public var menuFrame: CGRect { isMenuVisible ? Menus.row : .zero }
+    public var menuFrame: CGRect { frame }
     private func tell(_ n: Notification.Name) { NotificationCenter.default.post(name: n, object: self) }
-    public func showMenu(from v: UIView, rect: CGRect) {
-        let all = (menuItems ?? []).filter { v.target(forAction: $0.action, withSender: self) != nil }
+    public func showMenu(from v: UIView, rect: CGRect) { shows(v, rect, animated: true) }
+    /// It is there as soon as it says that it will be, and what is told after that is told once it stands or is gone.
+    private func shows(_ v: UIView, _ rect: CGRect, animated: Bool) {
+        let own = (menuItems ?? []).filter { v.target(forAction: $0.action, withSender: self) != nil }.map { UICommand(title: $0.title, action: $0.action) }, all = UIEditMenuInteraction.usual(v) + own
         guard !all.isEmpty else { return }
-        tell(Self.willShowMenuNotification)
-        Menus.words(UIMenu(children: all.map { UICommand(title: $0.title, action: $0.action) }), at: rect, of: v, by: v, over: arrowDirection == .down ? true : arrowDirection == .up ? false : nil) { [weak self] in
+        Menus.words(UIMenu(children: all), at: rect, of: v, by: v, over: arrowDirection == .down ? true : arrowDirection == .up ? false : nil) { [weak self] in
             guard let self, isMenuVisible else { return }
             tell(Self.willHideMenuNotification)
-            isMenuVisible = false
-            tell(Self.didHideMenuNotification)
+            (isMenuVisible, frame) = (false, .zero)
+            later { $0.tell(Self.didHideMenuNotification) }
         }
-        isMenuVisible = true
-        tell(Self.menuFrameDidChangeNotification)
-        tell(Self.didShowMenuNotification)
+        (isMenuVisible, isAtOnce, frame) = (true, !animated, Menus.row)
+        tell(Self.willShowMenuNotification)
+        later { if $0.isMenuVisible { $0.tell(Self.didShowMenuNotification) } }
     }
+    private var frame = CGRect.zero, isAtOnce = false
+    private func later(_ f: @escaping (UIMenuController) -> Void) { if isAtOnce { f(self) } else { Frame.after(0.25) { f(self) } } }
     private weak var place: UIView?
     private var spot = CGRect.zero
     /// Where it is to come, before it is shown
     public func setTargetRect(_ r: CGRect, in v: UIView) { (spot, place) = (r, v) }
-    public func setMenuVisible(_ on: Bool, animated: Bool) { if on { if let place { showMenu(from: place, rect: spot) } } else { hideMenu() } }
+    public func setMenuVisible(_ on: Bool, animated: Bool) { if on { if let place { shows(place, spot, animated: animated) } } else { isAtOnce = !animated; if isMenuVisible { Menus.close() } } }
     public func hideMenu(from: UIView) { hideMenu() }
-    public func hideMenu() { if isMenuVisible { Menus.close() } }
+    public func hideMenu() { setMenuVisible(false, animated: true) }
     public func update() {}
 }
 @MainActor @preconcurrency public final class UITextInputMode: NSObject, NSSecureCoding { public let primaryLanguage: String?; init(_ l: String) { primaryLanguage = l }
