@@ -73,7 +73,7 @@
     @discardableResult func renew() -> Bool {
         guard !late.isEmpty else { return false }
         changes += 1
-        (motion, isStill, overrides, calm) = (late[0].how?.animation, late[0].how?.isStill == true, [:], [])
+        (motion, isStill, overrides, calm, aim) = (late[0].how?.animation, late[0].how?.isStill == true, [:], [], late[0].how?.anchor)
         turn += 1
         var turns = 0, all: [Node] = []
         while !late[0].nodes.isEmpty, turns < 10_000 {
@@ -92,6 +92,8 @@
     private(set) var turn = 0
     /// How what has changed since the last frame changes.
     private(set) var motion: Animation?
+    /// Where what is scrolled to now is to stand, if what changed says it.
+    private(set) var aim: UnitPoint?
     /// The keyboard comes or goes, and what it moves goes with it.
     var sways = false { didSet { if sways, busy { sway() } } }
     private func sway() { if sways, motion == nil { motion = .keys }; sways = false }
@@ -210,14 +212,15 @@
         match(new)
         guard stirs || flowing else { return }
         flowing = flowing || stirs
-        func visit(_ b: Box, _ by: Node?) {
+        // `within`: the group around it that is on its way.
+        func visit(_ b: Box, _ by: Node?, _ within: Box?) {
             guard b.canvas != nil else { return }
-            let group = (b as? Marked)?.name == "geometryGroup" && b.isElsewhere(self) ? b.node : nil
-            b.moved(self, by: by)
-            let by = by ?? group
-            for one in b.inside { visit(one, by) }
+            let isGroup = (b as? Marked)?.name == "geometryGroup", group = isGroup && b.isElsewhere(self) ? b.node : nil
+            b.moved(self, by: by, within: within)
+            let by = by ?? group, within = isGroup && b.going != nil ? b : within
+            for one in b.inside { visit(one, by, within) }
         }
-        visit(shown, nil)
+        visit(shown, nil, nil)
     }
     /// The screens of stacks that have just come. Apple's hear that they came before they have their size: a first screen has none yet, and one that is pushed all of the phone.
     /// So a `scrollTo` said there to what is in a lazy stack of a first screen leads nowhere, and whoever reads sizes reads those.
@@ -245,14 +248,16 @@
     private func go() {
         guard !busy else { return }
         busy = true
-        defer { busy = false; (motion, overrides, calm, isStill) = (nil, [:], [], false) }
+        defer { busy = false; (motion, overrides, calm, isStill, aim) = (nil, [:], [], false, nil) }
         turn += 1
         sway()
         // A menu that is open says what has changed too.
         var changed = false
         for round in 0..<60 {
             if renew() { changed = true }
-            let whole = view.bounds, all = whole.inset(by: safeInsets), keys = keysTop
+            let whole = view.bounds, i = safeInsets, keys = keysTop
+            // Where the margins are more than there is, what is clear begins after the first of them and is nothing.
+            let all = CGRect(x: whole.minX + i.left, y: whole.minY + i.top, width: max(0, whole.width - i.left - i.right), height: max(0, whole.height - i.top - i.bottom))
             // The keyboard takes from the room at the bottom; how far it would go without is kept for those who don't mind.
             let covered = keys.map { $0 < all.maxY } ?? false, safe = covered ? CGRect(x: all.minX, y: all.minY, width: all.width, height: max(0, keys! - all.minY)) : all, own = covered ? all.maxY : nil
             if unplaced_ || last.map({ $0 != (whole, safe, own) }) ?? true { unplaced_ = false; last = (whole, safe, own); place(whole, safe, own); stir() }
@@ -475,16 +480,21 @@ final class HostView: UIView, AskedHost {
     override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { host.finger(t, self, host.shown) }
     override var accessibilityElements: [Any]? { get { host.read() } set {} }
     override var part: AskedPart? { AskedPart(nil, Asked.isDeep ? [host.shown.shell(convert(bounds, to: nil), host.read(), byPlace: true)] : nil, byPlace: true) }
-    override func sizeThatFits(_ size: CGSize) -> CGSize { host.size(ProposedViewSize(size)) }
+    override func sizeThatFits(_ size: CGSize) -> CGSize { around(ProposedViewSize(size)) }
+    /// What it shows and the margins around that, which the bars, the hour and the app's own make.
+    private func around(_ p: ProposedViewSize) -> CGSize {
+        let i = host.safeInsets, s = host.size(ProposedViewSize(width: p.width.map { max(0, $0 - i.left - i.right) }, height: p.height.map { max(0, $0 - i.top - i.bottom) }))
+        return CGSize(width: s.width + i.left + i.right, height: s.height + i.top + i.bottom)
+    }
     override func takes(_ url: URL) -> Bool {
         var found = false
         func look(_ n: Node) { if let t = n as? any Told, t.toldName == "onOpenURL", let f = t.toldValues.first as? (URL) -> Void { found = true; f(url) }; n.kids.forEach(look) }
         look(host.root)
         return found
     }
-    override var intrinsicContentSize: CGSize { host.size(.unspecified) }
+    override var intrinsicContentSize: CGSize { around(.unspecified) }
     override func traitCollectionDidChange(_ old: UITraitCollection?) { super.traitCollectionDidChange(old); host.traitsChanged() }
-    override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); setNeedsLayout() }
+    override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); invalidateIntrinsicContentSize(); setNeedsLayout() }
     override func keyboardMoved() { super.keyboardMoved(); if Keyboard.sways, window != nil { host.sways = true }; setNeedsLayout() }
     override var inputAccessoryView: UIView? { host.overKeys }
     override func didMoveToWindow() { super.didMoveToWindow(); if window == nil { host.pass() } else { host.traitsChanged(); setNeedsLayout() } }
@@ -497,7 +507,7 @@ public struct UIHostingControllerSizingOptions: OptionSet, Sendable { public let
     /// For a class of an app's own that a storyboard makes: it says itself what it shows.
     public init?(coder: NSCoder, rootView: Content) { self.rootView = rootView; super.init(coder: coder) }
     private var hostView: HostView { loadViewIfNeeded(); return own }
-    private lazy var own = HostView(frame: UIScreen.main.bounds)
+    private lazy var own = HostView(frame: .zero)
     var tells: (inout EnvironmentValues) -> Void = { _ in } { didSet { if isViewLoaded { own.host.more = tells; own.host.traitsChanged() } } }
     open override func loadView() {
         own.host.controller = self
@@ -534,7 +544,7 @@ public struct UIHostingControllerSizingOptions: OptionSet, Sendable { public let
     public var sizingOptions: UIHostingControllerSizingOptions = []
     public var _disableSafeArea: Bool { get { safeAreaRegions == [] } set { safeAreaRegions = newValue ? [] : .all } }
     public var safeAreaRegions = SafeAreaRegions.all { didSet { if isViewLoaded { own.host.regions = safeAreaRegions; own.host.unplaced() } } }
-    open override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); scheme(); if sizingOptions.contains(.preferredContentSize) { let s = own.intrinsicContentSize; if s != preferredContentSize { preferredContentSize = s } } }
+    open override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); scheme(); if sizingOptions.contains(.preferredContentSize) { let s = own.host.size(.unspecified); if s != preferredContentSize { preferredContentSize = s } } }
 }
 final class HostContent: UIView, UIContentView {
     private lazy var host = Host(self)

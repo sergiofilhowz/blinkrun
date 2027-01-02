@@ -53,13 +53,24 @@ private enum FirstLine: AlignmentID { static func defaultValue(in d: ViewDimensi
 /// The middle of the capital letters of the first line of words; of what has none its own.
 enum FirstMiddle: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.height / 2 } }
 private enum LastLine: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.height } }
-public struct HorizontalAlignment: Equatable, @unchecked Sendable { let id: any AlignmentID.Type; public init(_ id: any AlignmentID.Type) { self.id = id }; public static func == (a: Self, b: Self) -> Bool { a.id == b.id }; public static let leading = Self(Start.self), center = Self(MiddleX.self), trailing = Self(EndX.self), listRowSeparatorLeading = Self(Start.self) }
+/// Where the line between two rows begins and ends, for what is in a row to say.
+enum LineStart: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { 0 } }
+enum LineEnd: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d.width } }
+public struct HorizontalAlignment: Equatable, @unchecked Sendable { let id: any AlignmentID.Type; public init(_ id: any AlignmentID.Type) { self.id = id }; public static func == (a: Self, b: Self) -> Bool { a.id == b.id }; public static let leading = Self(Start.self), center = Self(MiddleX.self), trailing = Self(EndX.self), listRowSeparatorLeading = Self(LineStart.self), listRowSeparatorTrailing = Self(LineEnd.self) }
 public struct VerticalAlignment: Equatable, @unchecked Sendable { let id: any AlignmentID.Type; public init(_ id: any AlignmentID.Type) { self.id = id }; public static func == (a: Self, b: Self) -> Bool { a.id == b.id }; public static let top = Self(Start.self), center = Self(MiddleY.self), bottom = Self(EndY.self), firstTextBaseline = Self(FirstLine.self), lastTextBaseline = Self(LastLine.self) }
+/// One line out of those that several views have: in the middle of them, but the first line of words is the highest and the last one the lowest.
+extension HorizontalAlignment { public func combineExplicit<S: Sequence>(_ all: S) -> CGFloat? where S.Element == CGFloat? { let all = all.compactMap { $0 }; return all.isEmpty ? nil : all.reduce(0, +) / CGFloat(all.count) } }
+extension VerticalAlignment {
+    public func combineExplicit<S: Sequence>(_ all: S) -> CGFloat? where S.Element == CGFloat? {
+        let all = all.compactMap { $0 }
+        return self == .firstTextBaseline ? all.min() : self == .lastTextBaseline ? all.max() : all.isEmpty ? nil : all.reduce(0, +) / CGFloat(all.count)
+    }
+}
 public struct Alignment: Equatable, Sendable {
     public var horizontal: HorizontalAlignment, vertical: VerticalAlignment
     public init(horizontal: HorizontalAlignment, vertical: VerticalAlignment) { (self.horizontal, self.vertical) = (horizontal, vertical) }
     public static let center = Self(horizontal: .center, vertical: .center), leading = Self(horizontal: .leading, vertical: .center), trailing = Self(horizontal: .trailing, vertical: .center), top = Self(horizontal: .center, vertical: .top), bottom = Self(horizontal: .center, vertical: .bottom), topLeading = Self(horizontal: .leading, vertical: .top), topTrailing = Self(horizontal: .trailing, vertical: .top), bottomLeading = Self(horizontal: .leading, vertical: .bottom), bottomTrailing = Self(horizontal: .trailing, vertical: .bottom)
-    public static let centerFirstTextBaseline = Self(horizontal: .center, vertical: .firstTextBaseline), leadingFirstTextBaseline = Self(horizontal: .leading, vertical: .firstTextBaseline), trailingFirstTextBaseline = Self(horizontal: .trailing, vertical: .firstTextBaseline), centerLastTextBaseline = Self(horizontal: .center, vertical: .lastTextBaseline), leadingLastTextBaseline = Self(horizontal: .leading, vertical: .lastTextBaseline)
+    public static let centerFirstTextBaseline = Self(horizontal: .center, vertical: .firstTextBaseline), leadingFirstTextBaseline = Self(horizontal: .leading, vertical: .firstTextBaseline), trailingFirstTextBaseline = Self(horizontal: .trailing, vertical: .firstTextBaseline), centerLastTextBaseline = Self(horizontal: .center, vertical: .lastTextBaseline), leadingLastTextBaseline = Self(horizontal: .leading, vertical: .lastTextBaseline), trailingLastTextBaseline = Self(horizontal: .trailing, vertical: .lastTextBaseline)
 }
 public enum TextAlignment: Int, CaseIterable, Hashable, Sendable { case leading, center, trailing }
 
@@ -75,6 +86,7 @@ extension ShapeStyle {
     public func opacity(_ o: Double) -> some ShapeStyle { ChangedStyle(own: self, name: "opacity", values: [o]) }
     public func blendMode(_ m: BlendMode) -> some ShapeStyle { ChangedStyle(own: self, name: "blendMode", values: [m]) }
     public func shadow(_ s: ShadowStyle) -> some ShapeStyle { ChangedStyle(own: self, name: "shadow", values: [s]) }
+    public func `in`(_ rect: CGRect) -> some ShapeStyle { ChangedStyle(own: self, name: "in", values: [rect]) }
 }
 /// The ink that is there, changed.
 extension ShapeStyle where Self == AnyShapeStyle {

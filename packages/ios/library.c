@@ -702,6 +702,9 @@ IN_A_ROW modules_SwiftUI_Wheels_swift[] = {
 IN_A_ROW modules_SwiftUI_Views_swift[] = {
 #embed "../../ios/modules/SwiftUI/Views.swift" suffix(,)
 10};
+IN_A_ROW modules_SwiftUI_Variants_swift[] = {
+#embed "../../ios/modules/SwiftUI/Variants.swift" suffix(,)
+10};
 IN_A_ROW modules_SwiftUI_Values_swift[] = {
 #embed "../../ios/modules/SwiftUI/Values.swift" suffix(,)
 10};
@@ -731,6 +734,9 @@ IN_A_ROW modules_SwiftUI_SystemFormats_swift[] = {
 10};
 IN_A_ROW modules_SwiftUI_Symbols_swift[] = {
 #embed "../../ios/modules/SwiftUI/Symbols.swift" suffix(,)
+10};
+IN_A_ROW modules_SwiftUI_Surroundings_swift[] = {
+#embed "../../ios/modules/SwiftUI/Surroundings.swift" suffix(,)
 10};
 IN_A_ROW modules_SwiftUI_Styles_swift[] = {
 #embed "../../ios/modules/SwiftUI/Styles.swift" suffix(,)
@@ -770,6 +776,9 @@ IN_A_ROW modules_SwiftUI_Searching_swift[] = {
 10};
 IN_A_ROW modules_SwiftUI_Scrolling_swift[] = {
 #embed "../../ios/modules/SwiftUI/Scrolling.swift" suffix(,)
+10};
+IN_A_ROW modules_SwiftUI_SavedPath_swift[] = {
+#embed "../../ios/modules/SwiftUI/SavedPath.swift" suffix(,)
 10};
 IN_A_ROW modules_SwiftUI_Rows_swift[] = {
 #embed "../../ios/modules/SwiftUI/Rows.swift" suffix(,)
@@ -852,6 +861,9 @@ IN_A_ROW modules_SwiftUI_Keys_swift[] = {
 IN_A_ROW modules_SwiftUI_Keeping_swift[] = {
 #embed "../../ios/modules/SwiftUI/Keeping.swift" suffix(,)
 10};
+IN_A_ROW modules_SwiftUI_ItemMenus_swift[] = {
+#embed "../../ios/modules/SwiftUI/ItemMenus.swift" suffix(,)
+10};
 IN_A_ROW modules_SwiftUI_Inputs_swift[] = {
 #embed "../../ios/modules/SwiftUI/Inputs.swift" suffix(,)
 10};
@@ -881,6 +893,9 @@ IN_A_ROW modules_SwiftUI_Finer_swift[] = {
 10};
 IN_A_ROW modules_SwiftUI_Filing_swift[] = {
 #embed "../../ios/modules/SwiftUI/Filing.swift" suffix(,)
+10};
+IN_A_ROW modules_SwiftUI_Editable_swift[] = {
+#embed "../../ios/modules/SwiftUI/Editable.swift" suffix(,)
 10};
 IN_A_ROW modules_SwiftUI_Edges_swift[] = {
 #embed "../../ios/modules/SwiftUI/Edges.swift" suffix(,)
@@ -4376,6 +4391,7 @@ static const struct {
     {"modules/SwiftUI/Dragging.swift", modules_SwiftUI_Dragging_swift, sizeof modules_SwiftUI_Dragging_swift - 1},
     {"modules/SwiftUI/Drawing.swift", modules_SwiftUI_Drawing_swift, sizeof modules_SwiftUI_Drawing_swift - 1},
     {"modules/SwiftUI/Edges.swift", modules_SwiftUI_Edges_swift, sizeof modules_SwiftUI_Edges_swift - 1},
+    {"modules/SwiftUI/Editable.swift", modules_SwiftUI_Editable_swift, sizeof modules_SwiftUI_Editable_swift - 1},
     {"modules/SwiftUI/Filing.swift", modules_SwiftUI_Filing_swift, sizeof modules_SwiftUI_Filing_swift - 1},
     {"modules/SwiftUI/Finer.swift", modules_SwiftUI_Finer_swift, sizeof modules_SwiftUI_Finer_swift - 1},
     {"modules/SwiftUI/Focusing.swift", modules_SwiftUI_Focusing_swift, sizeof modules_SwiftUI_Focusing_swift - 1},
@@ -4386,6 +4402,7 @@ static const struct {
     {"modules/SwiftUI/Host.swift", modules_SwiftUI_Host_swift, sizeof modules_SwiftUI_Host_swift - 1},
     {"modules/SwiftUI/Hosted.swift", modules_SwiftUI_Hosted_swift, sizeof modules_SwiftUI_Hosted_swift - 1},
     {"modules/SwiftUI/Inputs.swift", modules_SwiftUI_Inputs_swift, sizeof modules_SwiftUI_Inputs_swift - 1},
+    {"modules/SwiftUI/ItemMenus.swift", modules_SwiftUI_ItemMenus_swift, sizeof modules_SwiftUI_ItemMenus_swift - 1},
     {"modules/SwiftUI/Keeping.swift", modules_SwiftUI_Keeping_swift, sizeof modules_SwiftUI_Keeping_swift - 1},
     {"modules/SwiftUI/Keys.swift", modules_SwiftUI_Keys_swift, sizeof modules_SwiftUI_Keys_swift - 1},
     {"modules/SwiftUI/Layout.swift", modules_SwiftUI_Layout_swift, sizeof modules_SwiftUI_Layout_swift - 1},
@@ -4413,6 +4430,7 @@ static const struct {
     {"modules/SwiftUI/Reshaped.swift", modules_SwiftUI_Reshaped_swift, sizeof modules_SwiftUI_Reshaped_swift - 1},
     {"modules/SwiftUI/Resources.swift", modules_SwiftUI_Resources_swift, sizeof modules_SwiftUI_Resources_swift - 1},
     {"modules/SwiftUI/Rows.swift", modules_SwiftUI_Rows_swift, sizeof modules_SwiftUI_Rows_swift - 1},
+    {"modules/SwiftUI/SavedPath.swift", modules_SwiftUI_SavedPath_swift, sizeof modules_SwiftUI_SavedPath_swift - 1},
     {"modules/SwiftUI/Scrolling.swift", modules_SwiftUI_Scrolling_swift, sizeof modules_SwiftUI_Scrolling_swift - 1},
     {"modules/SwiftUI/Searching.swift", modules_SwiftUI_Searching_swift, sizeof modules_SwiftUI_Searching_swift - 1},
     {"modules/SwiftUI/Sessions.swift", modules_SwiftUI_Sessions_swift, sizeof modules_SwiftUI_Sessions_swift - 1},
@@ -4426,6 +4444,7 @@ static const struct {
     {"modules/SwiftUI/Stacks.swift", modules_SwiftUI_Stacks_swift, sizeof modules_SwiftUI_Stacks_swift - 1},
     {"modules/SwiftUI/State.swift", modules_SwiftUI_State_swift, sizeof modules_SwiftUI_State_swift - 1},
     {"modules/SwiftUI/Styles.swift", modules_SwiftUI_Styles_swift, sizeof modules_SwiftUI_Styles_swift - 1},
+    {"modules/SwiftUI/Surroundings.swift", modules_SwiftUI_Surroundings_swift, sizeof modules_SwiftUI_Surroundings_swift - 1},
     {"modules/SwiftUI/Symbols.swift", modules_SwiftUI_Symbols_swift, sizeof modules_SwiftUI_Symbols_swift - 1},
     {"modules/SwiftUI/SystemFormats.swift", modules_SwiftUI_SystemFormats_swift, sizeof modules_SwiftUI_SystemFormats_swift - 1},
     {"modules/SwiftUI/TabContents.swift", modules_SwiftUI_TabContents_swift, sizeof modules_SwiftUI_TabContents_swift - 1},
@@ -4436,6 +4455,7 @@ static const struct {
     {"modules/SwiftUI/Touching.swift", modules_SwiftUI_Touching_swift, sizeof modules_SwiftUI_Touching_swift - 1},
     {"modules/SwiftUI/Tree.swift", modules_SwiftUI_Tree_swift, sizeof modules_SwiftUI_Tree_swift - 1},
     {"modules/SwiftUI/Values.swift", modules_SwiftUI_Values_swift, sizeof modules_SwiftUI_Values_swift - 1},
+    {"modules/SwiftUI/Variants.swift", modules_SwiftUI_Variants_swift, sizeof modules_SwiftUI_Variants_swift - 1},
     {"modules/SwiftUI/Views.swift", modules_SwiftUI_Views_swift, sizeof modules_SwiftUI_Views_swift - 1},
     {"modules/SwiftUI/Wheels.swift", modules_SwiftUI_Wheels_swift, sizeof modules_SwiftUI_Wheels_swift - 1},
     {"modules/SwiftUI/Words.swift", modules_SwiftUI_Words_swift, sizeof modules_SwiftUI_Words_swift - 1},

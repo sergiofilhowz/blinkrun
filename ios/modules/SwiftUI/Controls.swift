@@ -48,7 +48,7 @@ extension PrimitiveButtonStyle where Self == PlainButtonStyle { public nonisolat
 extension PrimitiveButtonStyle where Self == BorderlessButtonStyle { public nonisolated static var borderless: Self { Self() } }
 extension PrimitiveButtonStyle where Self == BorderedButtonStyle { public nonisolated static var bordered: Self { Self() } }
 extension PrimitiveButtonStyle where Self == BorderedProminentButtonStyle { public nonisolated static var borderedProminent: Self { Self() } }
-public struct ButtonBorderShape: Equatable, Sendable { let own: Int, radius: CGFloat?; public static let automatic = Self(own: 0, radius: nil), capsule = Self(own: 1, radius: nil), roundedRectangle = Self(own: 2, radius: nil), circle = Self(own: 3, radius: nil); public static func roundedRectangle(radius: CGFloat) -> Self { Self(own: 2, radius: radius) } }
+public struct ButtonBorderShape: Equatable, InsettableShape, Sendable { let own: Int, radius: CGFloat?; public static let automatic = Self(own: 0, radius: nil), capsule = Self(own: 1, radius: nil), roundedRectangle = Self(own: 2, radius: nil), circle = Self(own: 3, radius: nil); public static func roundedRectangle(radius: CGFloat) -> Self { Self(own: 2, radius: radius) } }
 public enum ControlSize: CaseIterable, Sendable { case mini, small, regular, large, extraLarge }
 
 public struct Label<Title: View, Icon: View>: Basic { let title: Title, icon: Icon; public nonisolated init(@ViewBuilder title: () -> Title, @ViewBuilder icon: () -> Icon) { (self.title, self.icon) = (title(), icon()) } }
@@ -79,18 +79,44 @@ public struct ToggleStyleConfiguration { public typealias Label = Given; public 
 @MainActor @preconcurrency public protocol ToggleStyle { associatedtype Body: View; typealias Configuration = ToggleStyleConfiguration; @ViewBuilder @MainActor @preconcurrency func makeBody(configuration: Configuration) -> Body }
 public struct SwitchToggleStyle: ToggleStyle { let tint: Color?; public nonisolated init() { tint = nil }; public nonisolated init(tint: Color) { self.tint = tint }; public func makeBody(configuration c: Configuration) -> some View { c.label } }
 public struct ButtonToggleStyle: ToggleStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { c.label } }
-extension ToggleStyle where Self == SwitchToggleStyle { public nonisolated static var `switch`: Self { Self() }; public nonisolated static var automatic: Self { Self() } }
+extension ToggleStyle where Self == SwitchToggleStyle { public nonisolated static var `switch`: Self { Self() } }
 extension ToggleStyle where Self == ButtonToggleStyle { public nonisolated static var button: Self { Self() } }
 
-public struct Picker<Label: View, SelectionValue: Hashable, Content: View>: Basic { let selection: Binding<SelectionValue>, content: Content, label: Label; public nonisolated init(selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { (self.selection, self.content, self.label) = (selection, content(), label()) } }
+public struct Picker<Label: View, SelectionValue: Hashable, Content: View>: Basic { let selection: Binding<SelectionValue>, content: Content, label: Label; var now: AnyView? = nil, isMixed = false; public nonisolated init(selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { (self.selection, self.content, self.label) = (selection, content(), label()) } }
 extension Picker where Label == Text { public nonisolated init(_ k: LocalizedStringKey, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) { self.init(selection: selection, content: content) { Text(k) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) { self.init(selection: selection, content: content) { Text(s) } } }
 public protocol PickerStyle {}
 public struct DefaultPickerStyle: PickerStyle { public nonisolated init() {} }; public struct SegmentedPickerStyle: PickerStyle { public nonisolated init() {} }; public struct MenuPickerStyle: PickerStyle { public nonisolated init() {} }; public struct WheelPickerStyle: PickerStyle { public nonisolated init() {} }; public struct InlinePickerStyle: PickerStyle { public nonisolated init() {} }
+extension Shape where Self == ButtonBorderShape { public nonisolated static var buttonBorder: Self { .automatic } }
+extension ButtonBorderShape {
+    /// What a button has where it is drawn, if it says none itself: what was said around it, or round ends.
+    private nonisolated func real(_ r: CGRect) -> any InsettableShape {
+        var s = self, large = false, small = false
+        if let now = Within.now {
+            MainActor.assumeIsolated {
+                let e = now.box.env
+                (small, large) = (e.controlSize == .mini || e.controlSize == .small, e.controlSize == .large || e.controlSize == .extraLarge)
+                if s == .automatic, let said: ButtonBorderShape = e.told("buttonBorderShape") { s = said }
+            }
+        }
+        return s.own == 3 ? Circle() : s.own == 2 ? RoundedRectangle(cornerRadius: s.radius ?? (small ? 5 : large ? 9 : 7), style: .continuous) : Capsule()
+    }
+    public nonisolated func path(in r: CGRect) -> Path { real(r).path(in: r) }
+    public nonisolated func inset(by n: CGFloat) -> some InsettableShape { Less(of: self, by: n) }
+    private struct Less: InsettableShape {
+        let of: ButtonBorderShape, by: CGFloat
+        nonisolated func path(in r: CGRect) -> Path { of.real(r).inset(by: by).path(in: r) }
+        nonisolated func inset(by n: CGFloat) -> Less { Less(of: of, by: by + n) }
+    }
+}
 extension PickerStyle where Self == DefaultPickerStyle { public static var automatic: Self { Self() } }
 extension PickerStyle where Self == SegmentedPickerStyle { public static var segmented: Self { Self() } }
 extension PickerStyle where Self == MenuPickerStyle { public static var menu: Self { Self() } }
 extension PickerStyle where Self == WheelPickerStyle { public static var wheel: Self { Self() } }
 extension PickerStyle where Self == InlinePickerStyle { public static var inline: Self { Self() } }
+public struct NavigationLinkPickerStyle: PickerStyle { public nonisolated init() {} }
+extension PickerStyle where Self == NavigationLinkPickerStyle { public static var navigationLink: Self { Self() } }
+public struct TabsPickerStyle: PickerStyle { public nonisolated init() {} }
+extension PickerStyle where Self == TabsPickerStyle { public static var tabs: Self { Self() } }
 
 public struct DatePickerComponents: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let hourAndMinute = Self(rawValue: 1), date = Self(rawValue: 2) }
 public struct DatePicker<Label: View>: Basic {
@@ -258,6 +284,8 @@ public struct ProgressView<Label: View, CurrentValueLabel: View>: Basic {
     let value: Double?, total: Double, label: Label?, now: CurrentValueLabel?
     /// One that says itself how far it is, and in which words
     var own: Progress?
+    /// From one time to another, and whether it gets emptier
+    var span: (ClosedRange<Date>, Bool)?
 }
 extension ProgressView {
     public nonisolated init<V: BinaryFloatingPoint>(value: V?, total: V = 1, @ViewBuilder label: () -> Label, @ViewBuilder currentValueLabel: () -> CurrentValueLabel) { (self.value, self.total, self.label, now) = (value.map { Double($0) }, Double(total), label(), currentValueLabel()) }

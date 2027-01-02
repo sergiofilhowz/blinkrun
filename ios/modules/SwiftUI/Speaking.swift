@@ -308,7 +308,7 @@ extension [NSObject] {
     fileprivate var lone: NSObject? { count == 1 && (self[0] is UIScrollView || (self[0] as? Voiced)?.more?.isLone == true) ? self[0] : nil }
     /// The dots of pages are what a screen has last, and what a scroll view has.
     var dotsLast: [NSObject] {
-        func isDots(_ o: NSObject) -> Bool { (o as? Voiced)?.more?.kind == .pageIndicator }
+        func isDots(_ o: NSObject) -> Bool { (o as? Voiced)?.more?.kind == .pageIndicator || o is UIPageControl }
         return contains(where: isDots) ? filter { !isDots($0) } + filter(isDots) : self
     }
 }

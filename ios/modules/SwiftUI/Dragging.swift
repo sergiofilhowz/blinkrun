@@ -137,7 +137,7 @@ extension HostView: DropPlaces {
             }
         }
         Offer.watched(d, gift.ids, Array(all[i...]))
-        if let m = all.first(where: { $0.box.name == "contextMenu" && $0.box.env.isEnabled })?.box ?? row?.menu { d.menu = m.menuOpens(row) }
+        if let m = all.first(where: { $0.box.name == "contextMenu" && $0.box.env.isEnabled })?.box ?? row?.menu { d.menu = m.menuOpens(row) } else if let row, let open = (row.node as? ListNode)?.menuOpens(row) { d.menu = open }
         return d
     }
     /// A view of the app's that isn't on the screen.
