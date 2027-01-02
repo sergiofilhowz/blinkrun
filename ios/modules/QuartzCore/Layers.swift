@@ -482,6 +482,8 @@ extension CALayerDelegate {
     /// How often anything was asked to lay itself out.
     nonisolated(unsafe) private static var asks = 0
     open func setNeedsLayout() { layout_ = true; Self.asks += 1; Frame.ask() }
+    /// What was asked for up to now is done by what its view does next.
+    @_spi(Modules) public final func answersLayout() { layout_ = false }
     open func needsLayout() -> Bool { layout_ }
     open func layoutIfNeeded() {
         if let superlayer, superlayer.layout_, !superlayer.isLaying { return superlayer.layoutIfNeeded() }

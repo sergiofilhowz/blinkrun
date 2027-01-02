@@ -206,13 +206,16 @@ final class Hairline: UIView {
         if other !== own { other?.removeFromSuperview() }
         for e in ends { e.removeFromSuperview() }
         ends = []
-        if let own { if own.superview !== self { addSubview(own) } } else {
+        if let own { if own.superview !== self { addSubview(own); newcomers.append(own) } } else {
             let kinds: [RowSizes.Sign] = switch type { case .none: []; case .disclosureIndicator: [.chevron]; case .detailDisclosureButton: [.chevron, .info]; case .checkmark: [.check]; case .detailButton: [.info] }
             ends = kinds.map { EndSign($0, self) }
             for e in ends { addSubview(e) }
+            newcomers += ends
         }
         setNeedsLayout()
     }
+    /// What has just come to its end: it is at its place at once, also while all else goes to another.
+    private var newcomers: [UIView] = []
     /// A chevron, a check mark, or the button that tells more.
     final class EndSign: UIView {
         let kind: RowSizes.Sign
@@ -256,14 +259,16 @@ final class Hairline: UIView {
     open var isEditing: Bool { get { edits } set { setEditing(newValue, animated: false) } }
     open func setEditing(_ e: Bool, animated: Bool) {
         guard e != edits else { return }
+        let moves = animated && window != nil && UIView.areAnimationsEnabled
+        if moves { layoutIfNeeded() }
         let m: StateMask = e ? .showingEditControl : []
         willTransition(to: m)
         edits = e
         furnish()
         setNeedsUpdateConfiguration()
-        if animated, window != nil, UIView.areAnimationsEnabled {
-            layoutIfNeeded()
+        if moves {
             signPart.go(e ? 1 : 0)
+            UIView.animate(springDuration: 0.3, bounce: 0) { layoutIfNeeded() }
         } else { signPart = Chase(e ? 1 : 0) }
         setNeedsDisplay()
         didTransition(to: m)
@@ -394,7 +399,11 @@ final class Hairline: UIView {
     private func arrange(_ size: CGSize) {
         let flip = flips, w = size.width, h = size.height, px = max(1, traitCollection.displayScale)
         func snap(_ v: CGFloat) -> CGFloat { (v * px - 0.01).rounded() / px }
-        func put(_ v: UIView, _ r: CGRect) { let r = flip ? CGRect(x: w - r.maxX, y: r.minY, width: r.width, height: r.height) : r; if v.frame != r { v.frame = r } }
+        func put(_ v: UIView, _ r: CGRect) {
+            let r = flip ? CGRect(x: w - r.maxX, y: r.minY, width: r.width, height: r.height) : r
+            if v.frame != r { if newcomers.contains(where: { $0 === v }) { UIView.performWithoutAnimation { v.frame = r } } else { v.frame = r } }
+        }
+        defer { newcomers = [] }
         let free = clear
         let sizes = RowSizes(traitCollection)
         var end = w - free.end - (hasHandle ? sizes.handle + 20 : 0), held = hasHandle

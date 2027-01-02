@@ -413,7 +413,7 @@ final class MenuStage: UIView {
         if let a = e as? UIAction { a.from = who; a.handler(a) }
         if let c = e as? SystemCommand { c.goes() }
         // From who the menu is of, if nobody that has the focus does it.
-        if let c = e as? UICommand, let action = c.action { UIApplication.shared.sendAction(action, to: window?.first?.target(forAction: action, withSender: c) ?? (who as? UIResponder)?.target(forAction: action, withSender: c), from: c, for: nil) }
+        if let c = e as? UICommand { let action = c.action; UIApplication.shared.sendAction(action, to: window?.first?.target(forAction: action, withSender: c) ?? (who as? UIResponder)?.target(forAction: action, withSender: c), from: c, for: nil) }
     }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard let lift else { return }

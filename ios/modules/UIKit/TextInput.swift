@@ -681,8 +681,8 @@ extension UIView {
         for (r, f) in all { textStorage.addAttribute(.font, value: f, range: r) }
         if let f = font?.again(traitCollection) { typing[.font] = f }
     }
-    override func traitsMayHaveChanged() {
-        super.traitsMayHaveChanged()
+    override func traitsMayHaveChanged(deep: Bool) {
+        super.traitsMayHaveChanged(deep: deep)
         grow()
         let own = traitCollection.resolvesNaturalAlignmentWithBaseWritingDirection
         if own != sides { sides = own; textLayoutManager?.resolvesNaturalAlignmentWithBaseWritingDirection = own }
@@ -1437,7 +1437,7 @@ extension UITextFieldDelegate {
     }
     open var adjustsFontForContentSizeCategory = false { didSet { grow() } }
     private func grow() { if adjustsFontForContentSizeCategory, let f = givenFont?.again(traitCollection) { font = f } }
-    override func traitsMayHaveChanged() { super.traitsMayHaveChanged(); grow() }
+    override func traitsMayHaveChanged(deep: Bool) { super.traitsMayHaveChanged(deep: deep); grow() }
     override var hasLine: Bool { true }
     override func line(last: Bool, wide: CGFloat?) -> (part: CGFloat, more: CGFloat) { (font ?? .systemFont(ofSize: 17)).middle(traitCollection.displayScale) }
     open var clearButtonMode = ViewMode.never, leftView: UIView?, leftViewMode = ViewMode.never, rightView: UIView?, rightViewMode = ViewMode.never

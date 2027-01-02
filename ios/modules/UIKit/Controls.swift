@@ -63,8 +63,8 @@ private extension UIButton.ButtonType {
     open var role = Role.normal { didSet { if look != nil { setNeedsUpdateConfiguration() } } }
     open var changesSelectionAsPrimaryAction = false { didSet { if look != nil { changed() } } }
     private var textSize: UIContentSizeCategory?
-    override func traitsMayHaveChanged() {
-        super.traitsMayHaveChanged()
+    override func traitsMayHaveChanged(deep: Bool) {
+        super.traitsMayHaveChanged(deep: deep)
         guard look != nil else { return }
         let now = traitCollection.preferredContentSizeCategory
         if now != textSize { let first = textSize == nil && now == .large; textSize = now; if !first { setNeedsUpdateConfiguration(); invalidateIntrinsicContentSize() } }

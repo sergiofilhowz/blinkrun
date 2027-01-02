@@ -56,6 +56,10 @@ import CoreGraphics
     public var attached = false
     /// In a table the line over the row isn't theirs.
     var isOfTable = false
+    /// Where one reads from the right, a picture stands at the right of its words.
+    public var isTurned = false
+    /// What is at both sides of a picture and its words, without what is between them: a table's is less where one reads from the right.
+    private var sides: CGFloat { isOfTable ? isTurned ? 23 : 28.667 : isFull ? 28.333 : 24 }
     /// `done`: once nobody can press one any more.
     public init(_ key: ObjectIdentifier, right: Bool, full: Bool, _ b: [Button], done: @escaping () -> Void = {}) {
         (self.key, self.right, self.full, buttons, self.done) = (key, right, full, b, done)
@@ -79,14 +83,14 @@ import CoreGraphics
         // Of a list's only those with words alone.
         if !isOfTable, !isOfWords { return own(b, r) }
         let most = buttons.reduce(0) { max($0, own($1, r)) }
-        return most <= 100 ? most : own(b, r)
+        return most <= (isTurned && buttons.contains { $0.hasPicture && !$0.title.isEmpty } ? 283 / 3.0 : 100) ? most : own(b, r)
     }
     private func own(_ b: Button, _ r: CGRect) -> CGFloat {
         if isTall(r) { return broad }
         if b.title.isEmpty { return 60 }
         let w = (words(b).1.size.width * 3 - 0.01).rounded(.up) / 3, p = b.size(Self.look).width
-        if !isOfTable, !isOfWords { return max(44, (isFull ? 28.333 : 24) + w + p + (p > 0 ? 5 : 0)) }
-        return p > 0 ? 28.667 + w + p + 5 : 24 + w
+        if !isOfTable, !isOfWords { return max(44, sides + w + p + (p > 0 ? 5 : 0)) }
+        return p > 0 ? sides + w + p + 5 : 24 + w
     }
     /// What is between the edge and the first.
     private var edge: CGFloat { isOfTable ? 10 : 31 / 3.0 }
@@ -151,8 +155,8 @@ import CoreGraphics
         zip(buttons, places(r)).map { b, place in
             let s = words(b).1.size
             if isTall(r) { let high = (broad / 1.5).rounded(.down); return CGRect(x: place.midX - s.width / 2, y: place.midY + (high - 4.333 - s.height) / 2 + 3.667, width: s.width, height: s.height) }
-            let p = b.size(Self.look).width, x = place.midX - s.width / 2 + (b.hasPicture ? (p + 5) / 2 : 0)
-            return CGRect(x: x, y: place.midY - s.height / 2, width: s.width, height: s.height)
+            let p = b.size(Self.look).width, more = b.hasPicture ? (p + 5) / 2 : 0, x = place.midX - s.width / 2 + (isTurned ? 0.5 - more : more), h = s.height + UIFont.room(.footnote, size: 13)
+            return CGRect(x: x, y: place.midY - h / 2, width: s.width, height: h)
         }
     }
     public func button(at p: CGPoint, _ r: CGRect) -> Int? { places(r).firstIndex { $0.insetBy(dx: -5, dy: -4).contains(p) } }
@@ -182,7 +186,7 @@ import CoreGraphics
             } else {
                 let w = size.width + (b.title.isEmpty ? 0 : l.size.width + (b.hasPicture ? 5 : 0)), mid = place.midX - w / 2, end = right ? place.minX + 16 : place.maxX - 16 - w
                 var x = i == 0 ? mid + (end - mid) * far : mid
-                if b.hasPicture { b.write(into: list, in: CGRect(origin: CGPoint(x: snap(x), y: snap(place.midY - size.height / 2 - 0.667)), size: size), look: look, white); x += size.width + 5 }
+                if b.hasPicture, isTurned { b.write(into: list, in: CGRect(origin: CGPoint(x: snap(x + w - size.width + 0.5), y: snap(place.midY - size.height / 2 - 0.667)), size: size), look: look, white); x += 0.5 } else if b.hasPicture { b.write(into: list, in: CGRect(origin: CGPoint(x: snap(x), y: snap(place.midY - size.height / 2 - 0.667)), size: size), look: look, white); x += size.width + 5 }
                 s.write(l, at: CGPoint(x: x, y: place.midY - l.size.height / 2 - 0.667), font: Self.font, color: white, into: list)
             }
             list.restore()

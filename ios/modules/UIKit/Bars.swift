@@ -284,8 +284,8 @@ final class BarButton: UIControl {
     static var high: CGFloat { BarSize.top }
     private var big: CGFloat { BarSize.large(traitCollection) }
     private var wordSize: UIContentSizeCategory?
-    override func traitsMayHaveChanged() {
-        super.traitsMayHaveChanged()
+    override func traitsMayHaveChanged(deep: Bool) {
+        super.traitsMayHaveChanged(deep: deep)
         let now = traitCollection.preferredContentSizeCategory
         if let wordSize, wordSize != now { dressed = false; setNeedsLayout(); superview?.setNeedsLayout() }
         wordSize = now

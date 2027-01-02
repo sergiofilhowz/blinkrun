@@ -50,13 +50,14 @@ final class HostedBox: Box {
     }
 }
 extension Box {
-    /// Tells a view of what the environment here has other than the view that it goes in.
-    func surround(_ v: UIView, _ g: Ground) {
-        let e = env, around = g.canvas.view.traitCollection, style: UIUserInterfaceStyle = e.colorScheme == .dark ? .dark : .light, way: UITraitEnvironmentLayoutDirection = e.isTurned ? .rightToLeft : .leftToRight
-        v.surroundings = around.userInterfaceStyle == .unspecified || around.userInterfaceStyle == style && around.layoutDirection == way ? nil : UIView.Surroundings(style, way)
-    }
+    func surround(_ v: UIView, _ g: Ground) { v.stands(in: env, g.canvas.view) }
 }
 extension UIView {
+    /// Tells it of what the environment has other than the view that it goes in.
+    func stands(in e: EnvironmentValues, _ v: UIView) {
+        let around = v.traitCollection, style: UIUserInterfaceStyle = e.colorScheme == .dark ? .dark : .light
+        surroundings = around.userInterfaceStyle == style && (around.layoutDirection == .rightToLeft) == e.isTurned ? nil : Surroundings(style, e.isTurned ? .rightToLeft : .leftToRight)
+    }
     /// What it takes of a proposal by its own size and by how it holds on to it.
     func taken(_ p: ProposedViewSize) -> CGSize {
         let own = intrinsicContentSize
@@ -89,6 +90,8 @@ final class ViewNode<V: UIViewRepresentable>: Node {
                 own = v.makeUIView(context: context)
                 own!.tellsOfSize { [weak self] in if let self, host?.isBusy == false { resize() } }
             }
+            // It is in its place, and like it, before it is told what to show: measured.
+            if let host { own!.stands(in: env, host.view) }
             v.updateUIView(own!, context: context)
         }
         view = v
@@ -115,6 +118,7 @@ final class ControllerNode<V: UIViewControllerRepresentable>: Node {
         guard var v = view else { return }
         ask(&v, &slots) { v in
             if own == nil { coordinator = v.makeCoordinator(); own = v.makeUIViewController(context: context); own!.stack = ups().lazy.compactMap { ($0 as? any Stacked)?.controller }.first { _ in true }; if let c = host?.controller { c.addChild(own!); own!.didMove(toParent: c) } }
+            if let host { own!.viewIfLoaded?.stands(in: env, host.view) }
             v.updateUIViewController(own!, context: context)
         }
         view = v

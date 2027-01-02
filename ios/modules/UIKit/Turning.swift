@@ -120,6 +120,15 @@ extension Phone {
 @_spi(Modules) extension UIApplication { /// For the other modules: the app stands another way now.
     public nonisolated static let hasTurned = Notification.Name("_hasTurned") }
 extension UIWindow {
+    /// Something else is said of how all in it look. Its controllers hear of that beforehand, and what they want done along with it is done once everybody has heard: measured.
+    func turns(_ new: UITraitCollection, hasDyes: Bool) -> (() -> Void)? {
+        guard rootViewController != nil else { return nil }
+        let moves = Coordinator(self, lasts: 0)
+        var at = rootViewController
+        while let c = at { c.willTransition(to: new, with: moves); at = c.over }
+        if hasDyes { tintTurned() }
+        return { moves.goesAlong(); moves.ends() }
+    }
     /// The controller that is over all others
     var topmost: UIViewController? { var at = rootViewController; while let c = at?.over { at = c }; return at }
 }

@@ -16,8 +16,8 @@ extension UIView {
     private func rarely<T>(_ k: ReferenceWritableKeyPath<Rare, T>, _ v: T) { if rare == nil { rare = Rare() }; rare![keyPath: k] = v }
 
     // MARK: How large words get in it
-    public var minimumContentSizeCategory: UIContentSizeCategory? { get { rare?.least } set { rarely(\.least, newValue); traitsMayHaveChanged() } }
-    public var maximumContentSizeCategory: UIContentSizeCategory? { get { rare?.most } set { rarely(\.most, newValue); traitsMayHaveChanged() } }
+    public var minimumContentSizeCategory: UIContentSizeCategory? { get { rare?.least } set { rarely(\.least, newValue); has { _ in } } }
+    public var maximumContentSizeCategory: UIContentSizeCategory? { get { rare?.most } set { rarely(\.most, newValue); has { _ in } } }
     public var appliedContentSizeCategoryLimitsDescription: String { sequence(first: self) { $0.superview }.filter { $0.rare?.least != nil || $0.rare?.most != nil }.map { "\(type(of: $0)): \($0.rare?.least?.rawValue ?? "-") to \($0.rare?.most?.rawValue ?? "-")" }.joined(separator: "\n") }
 
     // MARK: Corners
@@ -124,9 +124,9 @@ extension UIView {
         return v
     }
     /// What changed of the traits is told at once.
-    public func updateTraitsIfNeeded() { traitsMayHaveChanged() }
+    public func updateTraitsIfNeeded() { UIView.tellTraits() }
 }
-extension UIViewController { public func updateTraitsIfNeeded() { viewIfLoaded?.traitsMayHaveChanged() } }
+extension UIViewController { public func updateTraitsIfNeeded() { UIView.tellTraits() } }
 
 // MARK: Corners
 

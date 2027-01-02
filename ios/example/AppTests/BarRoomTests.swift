@@ -51,6 +51,22 @@ import XCTest
         XCTAssertEqual(all[2].frame.width, 70)
         XCTAssertEqual(all[3].frame, CGRect(x: 346, y: 66, width: 36, height: 36))
     }
+    /// Save and Done stand out by themselves, and not once the app says otherwise.
+    func testWhatStandsOutByItself() {
+        func style(_ k: UIBarButtonItem.SystemItem) -> UIBarButtonItem.Style { UIBarButtonItem(barButtonSystemItem: k, target: nil, action: nil).style }
+        XCTAssertEqual([style(.save), style(.done), style(.add), UIBarButtonItem(systemItem: .save).style], [.done, .done, .plain, .done])
+        func wide(_ t: UIBarButtonItem.Style?) -> CGFloat {
+            let b = UIBarButtonItem(barButtonSystemItem: .save, target: nil, action: nil), c = UIViewController(), w = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+            if let t { b.style = t }
+            c.navigationItem.leftBarButtonItem = b
+            w.rootViewController = UINavigationController(rootViewController: c); w.isHidden = false; w.layoutIfNeeded()
+            defer { w.isHidden = true }
+            func look(_ v: NSObject) -> CGFloat? { v.accessibilityLabel == "Save" && v.accessibilityFrame.width > 0 ? v.accessibilityFrame.width : ((v.accessibilityElements ?? []) + ((v as? UIView)?.subviews ?? [])).lazy.compactMap { ($0 as? NSObject).flatMap(look) }.first }
+            return look(w) ?? 0
+        }
+        XCTAssertEqual(wide(nil), 187 / 3, accuracy: 0.2)
+        XCTAssertEqual(wide(.plain), 185 / 3, accuracy: 0.2)
+    }
     /// An editor's title is at the side, and what it has for the middle is in the menu.
     func testTheBarOfAnEditor() async {
         let all = await bar {
@@ -114,7 +130,7 @@ import XCTest
     func testPlatesOfADateGrowWithTheText() {
         let p = UIDatePicker(); p.preferredDatePickerStyle = .compact; p.locale = Locale(identifier: "en_US")
         XCTAssertEqual(p.sizeThatFits(CGSize(width: 402, height: 100)), CGSize(width: 402, height: 36))
-        p.traitOverrides.preferredContentSizeCategory = .accessibilityMedium
+        p.traitOverrides.preferredContentSizeCategory = .accessibilityMedium; p.updateTraitsIfNeeded()
         XCTAssertEqual(p.sizeThatFits(CGSize(width: 402, height: 100)).height, 298 / 3.0, accuracy: 0.01)
     }
     /// The half of the day is last in English, where the form has an "at" before the hour, and minutes are said with both digits.

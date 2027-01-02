@@ -407,7 +407,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         (DateFormatter.dateFormat(fromTemplate: template, options: 0, locale: own.locale ?? .current) ?? template).split(separator: "'", omittingEmptySubsequences: false).enumerated().map { $0.offset % 2 == 0 ? String($0.element) : " " }.joined()
     }
     private var wasTurned = false
-    override func traitsMayHaveChanged() { super.traitsMayHaveChanged(); if hasWheels, isTurned != wasTurned { build() } }
+    override func traitsMayHaveChanged(deep: Bool) { super.traitsMayHaveChanged(deep: deep); if hasWheels, isTurned != wasTurned { build() } }
     private var isTurned: Bool { effectiveUserInterfaceLayoutDirection == .rightToLeft }
     private func number(_ n: Int, pads: Bool = false) -> String { Digits.write(n, pads: pads, own.locale) }
     /// The digits of a clock are as wide as each other; those of a day and of a timer aren't.

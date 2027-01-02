@@ -61,7 +61,7 @@ extension UIAction {
 extension UICommand {
     public var sender: Any? { of }
     public var presentationSourceItem: (any UIPopoverPresentationControllerSourceItem)? { of as? any UIPopoverPresentationControllerSourceItem }
-    open func performWithSender(_ sender: Any?, target: Any?) { if let action { UIApplication.shared.sendAction(action, to: target, from: sender ?? self, for: nil) } }
+    open func performWithSender(_ sender: Any?, target: Any?) { UIApplication.shared.sendAction(action, to: target, from: sender ?? self, for: nil) }
     public convenience init(title: String = "", subtitle: String? = nil, image: UIImage? = nil, selectedImage: UIImage? = nil, preferredImageVisibility: ImageVisibility = .automatic, action: Selector, propertyList: Any? = nil, alternates: [UICommandAlternate] = [], discoverabilityTitle: String? = nil, attributes: UIMenuElement.Attributes = [], state: UIMenuElement.State = .off) {
         self.init(title: title, image: image, action: action, propertyList: propertyList)
         (self.selectedImage, self.alternates, self.discoverabilityTitle, self.attributes, self.state) = (selectedImage, alternates, discoverabilityTitle, attributes, state)
@@ -156,7 +156,8 @@ public nonisolated let UICommandTagShare = "com.apple.command-tag.share"
         func kept(_ all: [UIMenuElement]) -> [UIMenuElement] {
             all.compactMap { e in
                 if let i = e as? UIMenu { let k = kept(i.children); return k.isEmpty ? nil : i.replacingChildren(k) }
-                guard let c = e as? UICommand, let a = c.action else { return e }
+                guard let c = e as? UICommand else { return e }
+                let a = c.action
                 guard !but.contains(a.name), let who = target(a, c) else { return nil }
                 if a.name != "promptForReplace:" { who.validate(c) }
                 return c

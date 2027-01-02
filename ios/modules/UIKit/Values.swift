@@ -45,18 +45,19 @@
 
 public nonisolated protocol UITraitDefinition { associatedtype Value; static var defaultValue: Value { get }; static var identifier: String { get }; static var name: String { get }; static var affectsColorAppearance: Bool { get } }
 extension UITraitDefinition { public static var identifier: String { "\(Self.self)" }; public static var name: String { "\(Self.self)" }; public static var affectsColorAppearance: Bool { false } }
-public nonisolated enum UITraitUserInterfaceStyle: UITraitDefinition { public static let defaultValue = UIUserInterfaceStyle.light }
+// Where nothing is said of one of the system's, it is none of its values: measured.
+public nonisolated enum UITraitUserInterfaceStyle: UITraitDefinition { public static let defaultValue = UIUserInterfaceStyle.unspecified }
 public nonisolated enum UITraitDisplayScale: UITraitDefinition { public static let defaultValue: CGFloat = 0 }
-public nonisolated enum UITraitPreferredContentSizeCategory: UITraitDefinition { public static let defaultValue = UIContentSizeCategory.large }
-public nonisolated enum UITraitHorizontalSizeClass: UITraitDefinition { public static let defaultValue = UIUserInterfaceSizeClass.compact }
-public nonisolated enum UITraitVerticalSizeClass: UITraitDefinition { public static let defaultValue = UIUserInterfaceSizeClass.regular }
-public nonisolated enum UITraitUserInterfaceIdiom: UITraitDefinition { public static let defaultValue = UIUserInterfaceIdiom.phone }
+public nonisolated enum UITraitPreferredContentSizeCategory: UITraitDefinition { public static let defaultValue = UIContentSizeCategory.unspecified }
+public nonisolated enum UITraitHorizontalSizeClass: UITraitDefinition { public static let defaultValue = UIUserInterfaceSizeClass.unspecified }
+public nonisolated enum UITraitVerticalSizeClass: UITraitDefinition { public static let defaultValue = UIUserInterfaceSizeClass.unspecified }
+public nonisolated enum UITraitUserInterfaceIdiom: UITraitDefinition { public static let defaultValue = UIUserInterfaceIdiom.unspecified }
 public nonisolated enum UITraitLayoutDirection: UITraitDefinition { public static let defaultValue = UITraitEnvironmentLayoutDirection.unspecified }
-public nonisolated enum UITraitAccessibilityContrast: UITraitDefinition { public static let defaultValue = UIAccessibilityContrast.normal }
-public nonisolated enum UITraitUserInterfaceLevel: UITraitDefinition { public static let defaultValue = UIUserInterfaceLevel.base }
-public nonisolated enum UITraitListEnvironment: UITraitDefinition { public static let defaultValue = UIListEnvironment.none }
-public nonisolated enum UITraitTabAccessoryEnvironment: UITraitDefinition { public static let defaultValue = UITabAccessory.Environment.none }
-public nonisolated enum UITraitLegibilityWeight: UITraitDefinition { public static let defaultValue = UILegibilityWeight.regular }
+public nonisolated enum UITraitAccessibilityContrast: UITraitDefinition { public static let defaultValue = UIAccessibilityContrast.unspecified }
+public nonisolated enum UITraitUserInterfaceLevel: UITraitDefinition { public static let defaultValue = UIUserInterfaceLevel.unspecified }
+public nonisolated enum UITraitListEnvironment: UITraitDefinition { public static let defaultValue = UIListEnvironment.unspecified }
+public nonisolated enum UITraitTabAccessoryEnvironment: UITraitDefinition { public static let defaultValue = UITabAccessory.Environment.unspecified }
+public nonisolated enum UITraitLegibilityWeight: UITraitDefinition { public static let defaultValue = UILegibilityWeight.unspecified }
 
 public nonisolated protocol UIMutableTraits {
     subscript<T: UITraitDefinition>(trait: T.Type) -> T.Value { get set }
@@ -76,18 +77,24 @@ private nonisolated struct TraitValues: UIMutableTraits {
     var own: [ObjectIdentifier: Any] = [:]
     subscript<T: UITraitDefinition>(trait: T.Type) -> T.Value { get { own[ObjectIdentifier(trait)] as? T.Value ?? T.defaultValue } set { own[ObjectIdentifier(trait)] = newValue } }
 }
-public nonisolated final class UITraitCollection: NSObject, NSCopying, @unchecked Sendable {
+public nonisolated final class UITraitCollection: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     public func copy(with zone: NSZone? = nil) -> Any { self }
     private let values: TraitValues
     private init(_ values: TraitValues) { self.values = values }
     public override convenience init() { self.init(TraitValues()) }
+    /// One trait, or none if nothing is said of it
+    convenience init<T: UITraitDefinition>(_ t: T.Type, _ v: T.Value) where T.Value: Equatable { var all = TraitValues(); if v != T.defaultValue { all[t] = v }; self.init(all) }
     public convenience init(mutations: (inout any UIMutableTraits) -> Void) { var all: any UIMutableTraits = TraitValues(); mutations(&all); self.init(all as! TraitValues) }
-    public convenience init(userInterfaceStyle s: UIUserInterfaceStyle) { self.init { $0.userInterfaceStyle = s } }
-    public convenience init(preferredContentSizeCategory c: UIContentSizeCategory) { self.init { $0.preferredContentSizeCategory = c } }
-    public convenience init(displayScale s: CGFloat) { self.init { $0.displayScale = s } }
-    public convenience init(horizontalSizeClass c: UIUserInterfaceSizeClass) { self.init { $0.horizontalSizeClass = c } }
+    public convenience init(userInterfaceStyle s: UIUserInterfaceStyle) { self.init(UITraitUserInterfaceStyle.self, s) }
+    public convenience init(preferredContentSizeCategory c: UIContentSizeCategory) { self.init(UITraitPreferredContentSizeCategory.self, c) }
+    public convenience init(displayScale s: CGFloat) { self.init(UITraitDisplayScale.self, s) }
+    public convenience init(horizontalSizeClass c: UIUserInterfaceSizeClass) { self.init(UITraitHorizontalSizeClass.self, c) }
     public convenience init(traitsFrom all: [UITraitCollection]) { self.init(TraitValues(own: all.reduce(into: [:]) { $0.merge($1.values.own) { $1 } })) }
-    public func modifyingTraits(_ change: (inout any UIMutableTraits) -> Void) -> UITraitCollection { var all: any UIMutableTraits = values; change(&all); return UITraitCollection(all as! TraitValues) }
+    /// Out of an archive: what the system's own traits say there. An app's own aren't in it.
+    public static var supportsSecureCoding: Bool { true }
+    public convenience init?(coder c: NSCoder) { var all = TraitValues(); for t in Self.kept { t.take(c, &all.own) }; self.init(all) }
+    public func encode(with c: NSCoder) { for t in Self.kept { t.write(c, values.own) } }
+    public func modifyingTraits(_ change: (inout any UIMutableTraits) -> Void) -> UITraitCollection { var all: any UIMutableTraits = values; change(&all); let t = UITraitCollection(all as! TraitValues); t.isWhole = isWhole; return t }
     public subscript<T: UITraitDefinition>(trait: T.Type) -> T.Value { values[trait] }
     public var userInterfaceStyle: UIUserInterfaceStyle { values.userInterfaceStyle }
     public var displayScale: CGFloat { values.displayScale }
@@ -102,34 +109,60 @@ public nonisolated final class UITraitCollection: NSObject, NSCopying, @unchecke
     public var listEnvironment: UIListEnvironment { values[UITraitListEnvironment.self] }
     public var tabAccessoryEnvironment: UITabAccessory.Environment { values[UITraitTabAccessoryEnvironment.self] }
     public func hasDifferentColorAppearance(comparedTo other: UITraitCollection?) -> Bool { userInterfaceStyle != other?.userInterfaceStyle || accessibilityContrast != other?.accessibilityContrast || userInterfaceLevel != other?.userInterfaceLevel }
-    /// Where no view is being drawn or laid out it is the screen's, in tests without an app too.
+    /// Where no view is being drawn or laid out it is the screen's, in tests without an app too. Each thread has its own.
     public nonisolated static var current: UITraitCollection {
-        get { now ?? (Thread.isMainThread ? MainActor.assumeIsolated { UIScreen.main.traitCollection } : UITraitCollection()) }
-        set { now = newValue }
+        get { Thread.isMainThread ? now ?? MainActor.assumeIsolated { UIScreen.main.traitCollection } : Thread.current.threadDictionary[place] as? UITraitCollection ?? usual }
+        set { if Thread.isMainThread { now = newValue.whole } else { Thread.current.threadDictionary[place] = newValue.whole } }
     }
     nonisolated(unsafe) private static var now: UITraitCollection?
+    private static let place = "UITraitCollection", usual = UITraitCollection().whole
+    /// Whoever asks what is current hears how it looks, which way one reads and how large and how sharp things are, also where `self` says nothing of that: measured.
+    private var whole: UITraitCollection {
+        if isWhole { return self }
+        var all = values, isSame = true
+        func least<T: UITraitDefinition>(_ t: T.Type, _ v: T.Value) where T.Value: Equatable { if all[t] == T.defaultValue { all[t] = v; isSame = false } }
+        least(UITraitUserInterfaceStyle.self, .light)
+        least(UITraitPreferredContentSizeCategory.self, .large)
+        least(UITraitLayoutDirection.self, .leftToRight)
+        least(UITraitDisplayScale.self, Phone.current.scale)
+        least(UITraitUserInterfaceLevel.self, .base)
+        let t = isSame ? self : UITraitCollection(all)
+        t.isWhole = true
+        return t
+    }
+    nonisolated(unsafe) private var isWhole = false
+    /// Does something while this is current.
+    func asCurrent<T>(_ body: () -> T) -> T {
+        guard Thread.isMainThread else { let was = Self.current; Self.current = self; defer { Self.current = was }; return body() }
+        let was = Self.now
+        Self.now = whole
+        defer { Self.now = was }
+        return body()
+    }
     /// Whether all that the other one says is so here too
     public func containsTraits(in t: UITraitCollection?) -> Bool { (t?.values.own ?? [:]).allSatisfy { k, v in values.own[k].map { same($0, v) } ?? false } }
     public func replacing<T: UITraitDefinition>(_ t: T.Type, value v: T.Value) -> UITraitCollection { var all = values; all[t] = v; return UITraitCollection(all) }
     /// What is said otherwise there, of the system's own traits and of those that an app looks for
     public func changedTraits(from t: UITraitCollection?) -> Set<ObjectIdentifier> { Set(values.own.keys).union((t?.values.own ?? [:]).keys).filter { k in !same(values.own[k] as Any, t?.values.own[k] as Any) } }
     private func same(_ a: Any, _ b: Any) -> Bool { if let a = a as? AnyHashable, let b = b as? AnyHashable { return a == b }; return "\(a)" == "\(b)" }
+    func says(_ t: any UITraitDefinition.Type, otherThan o: UITraitCollection) -> Bool { !same(values.own[ObjectIdentifier(t)] as Any, o.values.own[ObjectIdentifier(t)] as Any) }
     public override func isEqual(_ o: Any?) -> Bool { guard let o = o as? UITraitCollection else { return false }; return o === self || containsTraits(in: o) && o.containsTraits(in: self) }
     public override var hash: Int { values.own.count }
-    public func performAsCurrent(_ body: () -> Void) { let was = Self.current; Self.current = self; defer { Self.current = was }; body() }
+    public func performAsCurrent(_ body: () -> Void) { asCurrent(body) }
     public static var systemTraitsAffectingColorAppearance: [any UITraitDefinition.Type] { [UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self, UITraitUserInterfaceLevel.self] }
 }
-@MainActor @preconcurrency public protocol UITraitEnvironment: AnyObject { var traitCollection: UITraitCollection { get } }
-@MainActor @preconcurrency public protocol UITraitChangeRegistration {}
-@MainActor @preconcurrency public final class TraitWatch: UITraitChangeRegistration { let traits: [any UITraitDefinition.Type], told: (AnyObject, UITraitCollection) -> Void; init(_ t: [any UITraitDefinition.Type], _ told: @escaping (AnyObject, UITraitCollection) -> Void) { (traits, self.told) = (t, told) } }
+@MainActor @preconcurrency public protocol UITraitEnvironment: NSObjectProtocol { var traitCollection: UITraitCollection { get }; func traitCollectionDidChange(_ previous: UITraitCollection?) }
+@MainActor @preconcurrency public protocol UITraitChangeRegistration: NSObjectProtocol, NSCopying {}
+@MainActor @preconcurrency public final class TraitWatch: NSObject, UITraitChangeRegistration { public nonisolated func copy(with zone: NSZone? = nil) -> Any { self }; let traits: [any UITraitDefinition.Type], told: (AnyObject, UITraitCollection) -> Void; init(_ t: [any UITraitDefinition.Type], _ told: @escaping (AnyObject, UITraitCollection) -> Void) { (traits, self.told) = (t, told) } }
 /// A view, or a controller, that says when something around it is another.
 @MainActor @preconcurrency public protocol UITraitChangeObservable: AnyObject {
     @_spi(Modules) func watch(_ w: TraitWatch)
     @_spi(Modules) func unwatch(_ r: any UITraitChangeRegistration)
 }
 extension UITraitChangeObservable {
-    @discardableResult public func registerForTraitChanges<T: UITraitChangeObservable>(_ traits: [any UITraitDefinition.Type], handler: @escaping (T, UITraitCollection) -> Void) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { handler($0 as! T, $1) }; watch(w); return w }
-    @discardableResult public func registerForTraitChanges(_ traits: [any UITraitDefinition.Type], handler: @escaping (Self, UITraitCollection) -> Void) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { handler($0 as! Self, $1) }; watch(w); return w }
+    public typealias TraitChangeHandler<TraitEnvironment> = (_ traitEnvironment: TraitEnvironment, _ previousTraitCollection: UITraitCollection) -> Void
+    @discardableResult public func registerForTraitChanges<T: UITraitChangeObservable>(_ traits: [any UITraitDefinition.Type], handler: @escaping TraitChangeHandler<T>) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { handler($0 as! T, $1) }; watch(w); return w }
+    @discardableResult public func registerForTraitChanges(_ traits: [any UITraitDefinition.Type], handler: @escaping TraitChangeHandler<Self>) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { handler($0 as! Self, $1) }; watch(w); return w }
     @discardableResult public func registerForTraitChanges(_ traits: [any UITraitDefinition.Type], action: Selector) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { on, was in action.send(to: on, on, was) }; watch(w); return w }
     @discardableResult public func registerForTraitChanges(_ traits: [any UITraitDefinition.Type], target: Any, action: Selector) -> any UITraitChangeRegistration { let w = TraitWatch(traits) { [weak to = target as AnyObject] on, was in if let to { action.send(to: to, on, was) } }; watch(w); return w }
     public func unregisterForTraitChanges(_ r: any UITraitChangeRegistration) { unwatch(r) }
@@ -175,7 +208,8 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
     public convenience init?(coder: NSCoder) { let c = ["r", "g", "b", "a"].map { CGFloat(coder.decodeDouble(forKey: $0)) }; self.init(red: c[0], green: c[1], blue: c[2], alpha: c[3]) }
     public func copy(with zone: NSZone? = nil) -> Any { self }
 
-    public func resolvedColor(with traits: UITraitCollection) -> UIColor { asked.map { $0(traits).resolvedColor(with: traits) } ?? self }
+    /// Whoever says it is given what it was asked for, and finds that as what is current: measured.
+    public func resolvedColor(with traits: UITraitCollection) -> UIColor { asked.map { say in traits.asCurrent { say(traits) }.resolvedColor(with: traits) } ?? self }
     public var cgColor: CGColor { own ?? resolvedColor(with: .current).cgColor }
     public func withAlphaComponent(_ a: CGFloat) -> UIColor { asked.map { asked in UIColor(.paler(self, a)) { asked($0).withAlphaComponent(a) } } ?? UIColor(own!.copy(alpha: a)!, kind) }
     @discardableResult public func getRed(_ r: UnsafeMutablePointer<CGFloat>?, green g: UnsafeMutablePointer<CGFloat>?, blue b: UnsafeMutablePointer<CGFloat>?, alpha a: UnsafeMutablePointer<CGFloat>?) -> Bool {

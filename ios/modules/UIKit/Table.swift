@@ -47,7 +47,7 @@ import CoreGraphics
     private func begins() {
         alwaysBounceVertical = true
         if backgroundColor == nil { backgroundColor = style == .plain ? .systemBackground : .systemGroupedBackground }
-        traitOverrides.listEnvironment = style == .plain ? .plain : style == .grouped ? .grouped : .insetGrouped
+        has { $0.listEnvironment = style == .plain ? .plain : style == .grouped ? .grouped : .insetGrouped }
         _ = (sides, carrier)
     }
     public override convenience init(frame: CGRect) { self.init(frame: frame, style: .plain) }
@@ -344,7 +344,7 @@ import CoreGraphics
             guard let source else { fatalError("a table without a data source has no cells") }
             let was = Self.asking
             Self.asking = self
-            c = source.tableView(self, cellForRowAt: i)
+            c = UIView.cradled(traitCollection) { source.tableView(self, cellForRowAt: i) }
             Self.asking = was
             c.table = self
             if semanticContentAttribute != .unspecified, c.semanticContentAttribute == .unspecified { c.semanticContentAttribute = semanticContentAttribute }
@@ -822,7 +822,7 @@ import CoreGraphics
             ready[i] = c
             measure(i)
             ready[i] = nil
-            UIView.performWithoutAnimation { c.frame = CGRect(origin: .zero, size: place(i).size); c.isLast = style == .insetGrouped && i.row == parts![i.section].rows.count - 1; c.layoutIfNeeded() }
+            UIView.performWithoutAnimation { c.frame = CGRect(origin: .zero, size: place(i).size); c.isLast = style == .insetGrouped && i.row == parts![i.section].rows.count - 1; c.setNeedsLayout(); c.layoutIfNeeded() }
             out[i] = FarRow(c, i, self)
             put(away: c)
         }

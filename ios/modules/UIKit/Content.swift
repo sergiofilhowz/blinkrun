@@ -267,7 +267,7 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
         if words.clipsToBounds != (over > 0) { words.clipsToBounds = over > 0 }
         (picture.frame, words.frame, more.frame) = (snap(p.image), snap(text), snap(p.more))
     }
-    override func traitsMayHaveChanged() { super.traitsMayHaveChanged(); if words.superview != nil, size != traitCollection.preferredContentSizeCategory { show() } }
+    override func traitsMayHaveChanged(deep: Bool) { super.traitsMayHaveChanged(deep: deep); if words.superview != nil, size != traitCollection.preferredContentSizeCategory { show() } }
     open override func layoutMarginsDidChange() { super.layoutMarginsDidChange(); setNeedsLayout() }
     /// No lower than a row of its kind, with all that isn't clear of it
     private func tall(_ width: CGFloat) -> CGFloat { max(own.least(traitCollection), places(width).high) }

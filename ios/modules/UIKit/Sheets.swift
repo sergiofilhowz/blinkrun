@@ -20,7 +20,7 @@ final class Stage: UIView {
         plate.layer.masksToBounds = true
         plate.layer.cornerCurve = .continuous
         // What is over something else is a little lighter in the dark.
-        plate.traitOverrides.userInterfaceLevel = .elevated
+        plate.has { $0.userInterfaceLevel = .elevated }
         plate.addSubview(c.view)
         plate.addSubview(grabber)
         if way == .sheet { addGestureRecognizer(Pulls(self)) }
