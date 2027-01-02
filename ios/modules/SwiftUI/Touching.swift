@@ -16,6 +16,13 @@
         return s == .local ? CGPoint(x: p.x - own.minX, y: p.y - own.minY) : CGPoint(x: p.x - own.minX + there.minX, y: p.y - own.minY + there.minY)
     }
 }
+extension Point {
+    /// The other way round: a place of one of these spaces, in the window
+    func inWindow(_ q: CGPoint, _ s: CoordinateSpace) -> CGPoint {
+        let there = box.frame(in: s), all = box.frame(in: .global)
+        return s == .local ? CGPoint(x: q.x + all.minX, y: q.y + all.minY) : CGPoint(x: q.x - there.minX + all.minX, y: q.y - there.minY + all.minY)
+    }
+}
 /// How fast a finger is: as its last step, by a fourth, and for the rest as the one before.
 struct Pace {
     private(set) var speed = CGSize.zero
@@ -169,6 +176,17 @@ extension Heard: Felt {
 }
 extension MappedGesture: Felt {
     func feel() -> Feel<Value> { let inner = own.felt(), map = map; return Following(wants: { inner.wants }, sure: { inner.sure }, drags: { inner.drags($0) }, pairs: inner.pairs, taps: inner.taps, end: { inner.stop() }) { p in switch inner.follow(p) { case .waiting: .waiting; case .failed: .failed; case .changed(let v): .changed(map(v)); case .ended(let v): .ended(map(v)) } } }
+}
+extension AimedGesture: Felt {
+    func feel() -> Feel<Value> {
+        let inner = own.felt(), aim = aim, join = join
+        var at: Any?, hasLooked = false
+        return Following(wants: { inner.wants }, sure: { inner.sure }, drags: { at != nil && inner.drags($0) }, pairs: inner.pairs, taps: inner.taps, end: { inner.stop() }) { p in
+            if !hasLooked { hasLooked = true; at = aim(p.place(p.start, .global)) }
+            guard let at else { return .failed }
+            switch inner.follow(p) { case .waiting: return .waiting; case .failed: return .failed; case .changed(let v): return .changed(join(v, at, p.inWindow)); case .ended(let v): return .ended(join(v, at, p.inWindow)) }
+        }
+    }
 }
 extension GestureStateGesture: Felt {
     func feel() -> Feel<Value> {
