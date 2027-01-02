@@ -13,7 +13,7 @@ extension CTFont: SizedFont {
     }
     public var listTitle: String { file?.postScript ?? "SFUI-Regular" }
     public func listPicture(_ text: String) -> CGRect? {
-        guard file == nil, let c = text.unicodeScalars.first?.value, c > 0x20, isPicture(c) || text.unicodeScalars.dropFirst().first?.value == 0xFE0F && Self.mayBePicture(c) else { return nil }
+        guard file == nil, let c = text.unicodeScalars.first?.value, c > 0x20, isPicture(c, then: text.unicodeScalars.dropFirst().first?.value ?? 0) else { return nil }
         return pictureBox
     }
     public var listKind: UInt32 { file != nil ? 0 : face != nil ? System.serif.rawValue : system.rawValue }
@@ -84,6 +84,7 @@ extension CTFont: SizedFont {
     func advance(ofLetter text: String) -> CGFloat {
         if text.utf16.count == 1 { return advance(text.unicodeScalars.first!.value) }
         if let c = text.unicodeScalars.first, Self.mayBePicture(c.value), text.unicodeScalars.contains(where: { $0.value == 0xFE0F }) { return picture.advance }
+        if let c = text.unicodeScalars.first?.value, text.unicodeScalars.dropFirst().first?.value == 0xFE0E { return advance(c, then: 0xFE0E) }
         return text.precomposedStringWithCanonicalMapping.unicodeScalars.reduce(0) { max($0, advance($1.value)) }
     }
     /// The line under words: how far its middle is below the one they stand on, as a number below zero, and how thick it is.

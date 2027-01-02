@@ -55,7 +55,7 @@ extension CTFont {
     @_spi(Modules) public func writer(of c: UInt32, then next: UInt32?) -> String? {
         let has = having(c)
         guard has.isSystem else { return has === self || has === rest.first ? "" : has.names.postScript }
-        if has.file == nil, has.isPicture(c) || next == 0xFE0F && Self.mayBePicture(c) { return Writers.pictures }
+        if has.file == nil, has.isPicture(c, then: next ?? 0) { return Writers.pictures }
         return Writers.name(of: c).map { $0.isEmpty && has !== self ? ".SFUI" : $0 }
     }
     /// This font under the name of the one that writes some letters for it.

@@ -616,7 +616,7 @@ import CoreGraphics
                 if let w = arabic[at] { out[at] = w == 0 ? 0 : w + run.kern; (last, after, flag, picture) = (nil, false, false, false); at += 1; continue }
                 if c & 0xFC00 == 0xD800, at + 1 < units.count, units[at + 1] & 0xFC00 == 0xDC00 {
                     let letter = 0x10000 + (UInt32(c & 0x3FF) << 10 | UInt32(units[at + 1] & 0x3FF)), pair = (0x1F1E6...0x1F1FF).contains(letter)
-                    out[at] = after || pair && flag ? 0 : run.font.advance(letter) + run.kern
+                    out[at] = after || pair && flag ? 0 : run.font.advance(letter, then: at + 2 < units.count ? UInt32(units[at + 2]) : 0) + run.kern
                     flag = pair && !flag; after = false; picture = run.font.isPicture(letter); at += 2; last = nil
                     continue
                 }
