@@ -35,6 +35,8 @@ import CoreGraphics
         public static let curveEaseInOut = Self([]), curveEaseIn = Self(rawValue: 1 << 16), curveEaseOut = Self(rawValue: 2 << 16), curveLinear = Self(rawValue: 3 << 16)
         public static let transitionFlipFromLeft = Self(rawValue: 1 << 20), transitionFlipFromRight = Self(rawValue: 2 << 20), transitionCurlUp = Self(rawValue: 3 << 20), transitionCurlDown = Self(rawValue: 4 << 20), transitionCrossDissolve = Self(rawValue: 5 << 20)
         public static let transitionFlipFromTop = Self(rawValue: 6 << 20), transitionFlipFromBottom = Self(rawValue: 7 << 20), preferredFramesPerSecond60 = Self(rawValue: 3 << 24), preferredFramesPerSecond30 = Self(rawValue: 7 << 24)
+        /// What is due is done before a change goes in and before it is over.
+        public static let flushUpdates = Self(rawValue: 1 << 29)
     }
     /// The seventh has no name: what the keyboard goes by, and a hand that lets go.
     @_foreign public nonisolated enum AnimationCurve: Int, Sendable { case easeInOut, easeIn, easeOut, linear, _keys = 7 }
@@ -218,12 +220,12 @@ import CoreGraphics
     /// Who it is the mask of: in no window itself, it moves where that one is in one.
     private weak var masks: UIView?
     private var showsSomewhere: Bool { window != nil || sequence(first: self, next: \.superview).contains { $0.masks?.showsSomewhere == true } }
-    open var effectiveUserInterfaceLayoutDirection: UIUserInterfaceLayoutDirection { Self.userInterfaceLayoutDirection(for: semanticContentAttribute, relativeTo: traitCollection.layoutDirection) }
+    open var effectiveUserInterfaceLayoutDirection: UIUserInterfaceLayoutDirection { Self.userInterfaceLayoutDirection(for: semanticContentAttribute, relativeTo: traitCollection.layoutDirection == .rightToLeft ? .rightToLeft : .leftToRight) }
     /// Where a room in it is, that was counted from where words begin: what has to do with the way one reads is laid out from the left, and turned over here.
     final func mirrored(_ r: CGRect, in all: CGRect? = nil) -> CGRect { effectiveUserInterfaceLayoutDirection == .rightToLeft ? { CGRect(x: $0.minX + $0.maxX - r.maxX, y: r.minY, width: r.width, height: r.height) }(all ?? bounds) : r }
     /// A picture looks the other way where one reads from the other side, if it means to.
     final func turns(_ i: UIImage?) -> Bool { i?.turns == true && effectiveUserInterfaceLayoutDirection == .rightToLeft }
-    open class func userInterfaceLayoutDirection(for a: UISemanticContentAttribute) -> UIUserInterfaceLayoutDirection { userInterfaceLayoutDirection(for: a, relativeTo: UIScreen.main.traitCollection.layoutDirection) }
+    open class func userInterfaceLayoutDirection(for a: UISemanticContentAttribute) -> UIUserInterfaceLayoutDirection { userInterfaceLayoutDirection(for: a, relativeTo: UIApplication.way) }
     open class func userInterfaceLayoutDirection(for a: UISemanticContentAttribute, relativeTo d: UIUserInterfaceLayoutDirection) -> UIUserInterfaceLayoutDirection { switch a { case .unspecified: d; case .forceRightToLeft: .rightToLeft; default: .leftToRight } }
     open func setNeedsDisplay() { layer.setNeedsDisplay() }
     open func setNeedsDisplay(_ r: CGRect) { layer.setNeedsDisplay(r) }
@@ -432,7 +434,7 @@ import CoreGraphics
     open var insetsLayoutMarginsFromSafeArea = true { didSet { if insetsLayoutMarginsFromSafeArea != oldValue { marginsChanged() } } }
     /// Before somebody says something else
     var usualMargins: NSDirectionalEdgeInsets { controller == nil ? NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8) : .zero }
-    private func marginsChanged() { layoutMarginsDidChange(); if tied?.ties != nil || tied?.held.isEmpty == false { tiesChanged() }; for v in subviews where v.preservesSuperviewLayoutMargins { v.marginsChanged() } }
+    private func marginsChanged() { layoutMarginsDidChange(); controller?.viewLayoutMarginsDidChange(); if tied?.ties != nil || tied?.held.isEmpty == false { tiesChanged() }; for v in subviews where v.preservesSuperviewLayoutMargins { v.marginsChanged() } }
     open func layoutMarginsDidChange() { setNeedsLayout() }
     /// The part of what is kept clear at the edges of who it is in that falls on this view: never more than that, wherever it lies.
     open var safeAreaInsets: UIEdgeInsets { clearHere ?? .zero }
@@ -554,8 +556,8 @@ import CoreGraphics
     final var rare: Rare?
     /// Where it is in SwiftUI's tree other colours may hold, or words may go the other way, than in the view it is in.
     @_spi(Modules) public struct Surroundings: Equatable {
-        let style: UIUserInterfaceStyle, way: UIUserInterfaceLayoutDirection
-        public init(_ s: UIUserInterfaceStyle, _ w: UIUserInterfaceLayoutDirection) { (style, way) = (s, w) }
+        let style: UIUserInterfaceStyle, way: UITraitEnvironmentLayoutDirection
+        public init(_ s: UIUserInterfaceStyle, _ w: UITraitEnvironmentLayoutDirection) { (style, way) = (s, w) }
     }
     @_spi(Modules) public final var surroundings: Surroundings? { didSet { if oldValue != surroundings { traitsMayHaveChanged(); setNeedsDisplay() } } }
     private var lastTraits: UITraitCollection?, watches: [TraitWatch] = []
@@ -588,7 +590,14 @@ import CoreGraphics
         guard let m = Motion.now, Self.areAnimationsEnabled, showsSomewhere, let a = m.action(event, on: layer) else { return NSNull() }
         return a
     }
-    public class func performWithoutAnimation(_ actions: () -> Void) { let was = areAnimationsEnabled; areAnimationsEnabled = false; actions(); areAnimationsEnabled = was }
+    public class func performWithoutAnimation(_ actions: () -> Void) {
+        let was = areAnimationsEnabled, flushes = was && Motion.now?.flushes == true
+        if flushes { Motion.flush() }
+        areAnimationsEnabled = false
+        actions()
+        if flushes { Motion.flush() }
+        areAnimationsEnabled = was
+    }
     public private(set) static var areAnimationsEnabled = true
     public class func setAnimationsEnabled(_ on: Bool) { areAnimationsEnabled = on }
 

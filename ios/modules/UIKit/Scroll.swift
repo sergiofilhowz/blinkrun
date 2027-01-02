@@ -67,7 +67,16 @@ extension UIScrollViewDelegate {
         super.didMoveToWindow()
         if window != nil, let c = sequence(first: self as UIResponder, next: \.next).lazy.compactMap({ $0 as? UIViewController }).first(where: { _ in true }) { c.navigationController?.outermost.viewIfLoaded?.setNeedsLayout() }
     }
-    open var contentSize = CGSize.zero { didSet { changed(\UIScrollView.contentSize, from: oldValue, to: contentSize); bars?.place() } }
+    /// Where what is smaller than it stands in it: from 0, its start, to 1, its end, in both directions
+    open var contentAlignmentPoint = CGPoint.zero { didSet { if contentAlignmentPoint != oldValue { setNeedsLayout() } } }
+    /// Puts it there, as long as nobody moves it.
+    private func aligns() {
+        guard contentAlignmentPoint != .zero, going == .stands else { return }
+        let e = ends
+        let to = CGPoint(x: min(max(contentOffset.x, e.x.lowerBound), e.x.upperBound), y: min(max(contentOffset.y, e.y.lowerBound), e.y.upperBound))
+        if contentOffset != to { contentOffset = to }
+    }
+    open var contentSize = CGSize.zero { didSet { changed(\UIScrollView.contentSize, from: oldValue, to: contentSize); bars?.place(); if contentAlignmentPoint != .zero { setNeedsLayout() } } }
     open var contentInset = UIEdgeInsets.zero { didSet { if contentInset != oldValue { if Keyboard.place != nil { wasTouched = true }; insetsChanged() } } }
     open var contentInsetAdjustmentBehavior = ContentInsetAdjustmentBehavior.automatic
     open var adjustedContentInset: UIEdgeInsets { var i = restingInset; if refreshControl?.isRefreshing == true { i.top += UIRefreshControl.room }; return i }
@@ -137,6 +146,7 @@ extension UIScrollViewDelegate {
     open override func layoutSubviews() {
         super.layoutSubviews()
         handsOn()
+        defer { aligns() }
         if let edges, edges.veils.count > 0 { edges.veils.allObjects.forEach { $0.goes() } }
         let i = restingInset, was = wasInset
         refreshControl?.place(in: self, top: i.top - loose.top)

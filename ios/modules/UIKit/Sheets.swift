@@ -167,7 +167,7 @@ final class Stage: UIView {
         let safe = edges, most = bounds.height - safe.top - safe.bottom, full = full
         if let panel { return (fills ? [] : [(panel.low(bounds.width - 18), s.detents[0])]) + (panel.hasMore || fills ? [(full, s.detents.last!)] : []) }
         if fills { return [(full, s.now ?? .large())] }
-        return s.detents.map { d in let own = d.height(most); return (own < most ? own + safe.bottom : full, d) }.sorted { $0.0 < $1.0 }
+        return s.detents.map { d in let own = d.height(most, in: hall?.traitCollection); return (own < most ? own + safe.bottom : full, d) }.sorted { $0.0 < $1.0 }
     }
     /// What it is taken by, in its own places, if it can be.
     private var grab: CGRect? { guard way == .sheet, !fills, panel == nil, let s = shown?.sheet, s.detents.count > 1 || s.prefersGrabberVisible else { return nil }; return CGRect(x: bounds.midX - 50, y: -4, width: 100, height: 24) }
@@ -519,7 +519,7 @@ extension UIViewController {
 extension UISheetPresentationController {
     /// The detent that it stands at.
     var now: Detent? { detents.first { $0.identifier == selectedDetentIdentifier } ?? detents.min { $0.height(1000) < $1.height(1000) } }
-    func height(_ most: CGFloat) -> CGFloat { min(most, now?.height(most) ?? most) }
+    func height(_ most: CGFloat) -> CGFloat { min(most, now?.height(most, in: containerView?.traitCollection) ?? most) }
 }
 
 extension UIPopoverPresentationController {

@@ -40,7 +40,7 @@ import CoreGraphics
         let goesOn = first != nil && first !== holder
         holder = first
         defer { if goesOn { (first as? UIView)?.nearest(UITableView.self)?.keysCame() }; UITextInteraction.look() }
-        let own = first?.inputView ?? first?.inputViewController?.view, giver = first.flatMap { r in sequence(first: r, next: \.next).first { $0.inputAccessoryView != nil } }, over = giver?.inputAccessoryView
+        let own = first?.inputView ?? first?.inputViewController?.view, giver = first.flatMap { r in sequence(first: r, next: \.next).first { $0.inputAccessoryView != nil || $0.inputAccessoryViewController != nil } }, over = giver?.inputAccessoryView ?? giver?.inputAccessoryViewController?.view
         // Text that is only read can be chosen, and asks for no keys.
         let takes = (first as? UITextView)?.isEditable == false ? nil : first as? any UIKeyInput
         (takes as? any UITextInput)?.inputDelegate = stand.ears

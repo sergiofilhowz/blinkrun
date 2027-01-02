@@ -39,7 +39,7 @@ extension UIMutableTraits {
     public var typesettingLanguage: Locale.Language? { get { self[UITraitTypesettingLanguage.self] } set { self[UITraitTypesettingLanguage.self] = newValue } }
     public var imageDynamicRange: UIImage.DynamicRange { get { self[UITraitImageDynamicRange.self] } set { self[UITraitImageDynamicRange.self] = newValue } }
     public var userInterfaceIdiom: UIUserInterfaceIdiom { get { self[UITraitUserInterfaceIdiom.self] } set { self[UITraitUserInterfaceIdiom.self] = newValue } }
-    public var layoutDirection: UIUserInterfaceLayoutDirection { get { self[UITraitLayoutDirection.self] } set { self[UITraitLayoutDirection.self] = newValue } }
+    public var layoutDirection: UITraitEnvironmentLayoutDirection { get { self[UITraitLayoutDirection.self] } set { self[UITraitLayoutDirection.self] = newValue } }
     public var accessibilityContrast: UIAccessibilityContrast { get { self[UITraitAccessibilityContrast.self] } set { self[UITraitAccessibilityContrast.self] = newValue } }
     public var legibilityWeight: UILegibilityWeight { get { self[UITraitLegibilityWeight.self] } set { self[UITraitLegibilityWeight.self] = newValue } }
 }
@@ -74,7 +74,7 @@ extension UITraitCollection {
     public convenience init(systemPrefersReducedResourceUsage v: Bool) { self.init { $0[UITraitSystemPrefersReducedResourceUsage.self] = v } }
     public convenience init(userInterfaceIdiom v: UIUserInterfaceIdiom) { self.init { $0.userInterfaceIdiom = v } }
     public convenience init(verticalSizeClass v: UIUserInterfaceSizeClass) { self.init { $0.verticalSizeClass = v } }
-    public convenience init(layoutDirection v: UIUserInterfaceLayoutDirection) { self.init { $0.layoutDirection = v } }
+    public convenience init(layoutDirection v: UITraitEnvironmentLayoutDirection) { self.init { $0.layoutDirection = v } }
     public convenience init(accessibilityContrast v: UIAccessibilityContrast) { self.init { $0.accessibilityContrast = v } }
     public convenience init(userInterfaceLevel v: UIUserInterfaceLevel) { self.init { $0.userInterfaceLevel = v } }
     public convenience init(legibilityWeight v: UILegibilityWeight) { self.init { $0.legibilityWeight = v } }

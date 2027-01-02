@@ -157,14 +157,15 @@ extension UISplitViewControllerDelegate {
             let eaten = delegate?.splitViewController(self, collapseSecondary: old[1], onto: all) == true
             if !eaten { ((old[1] as? UINavigationController)?.viewControllers.first ?? old[1]).loadViewIfNeeded() }
             delegate?.splitViewController(self, willShow: .primary)
-            if !eaten, let n = all as? UINavigationController {
-                (stacks[.primary], stacks[.secondary], n.columns) = (n, old[1] as? UINavigationController, self)
-                delegate?.splitViewController(self, willHide: .primary)
-                delegate?.splitViewController(self, willShow: .secondary)
-                quietly { n.viewControllers += [old[1]] }
-            }
+            if !eaten { all.collapseSecondaryViewController(old[1], for: self) }
         }
         takes(all)
+    }
+    func goes(_ second: UIViewController, onto n: UINavigationController) {
+        (stacks[.primary], stacks[.secondary], n.columns) = (n, second as? UINavigationController, self)
+        delegate?.splitViewController(self, willHide: .primary)
+        delegate?.splitViewController(self, willShow: .secondary)
+        quietly { n.viewControllers += [second] }
     }
     private func mode() { if displayMode != .oneBesideSecondary { delegate?.splitViewController(self, willChangeTo: .oneBesideSecondary); displayMode = .oneBesideSecondary } }
 

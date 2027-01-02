@@ -158,7 +158,7 @@ extension UIWindowScene {
     public func displayLink(action f: @escaping @Sendable (CADisplayLink) -> Void) -> CADisplayLink? { screen.displayLink(withTarget: Beat(f), selector: #selector(Beat.beats(_:))) }
 }
 private final class Beat: NSObject { let f: @Sendable (CADisplayLink) -> Void; init(_ g: @escaping @Sendable (CADisplayLink) -> Void) { f = g }; @objc func beats(_ l: CADisplayLink) { f(l) } }
-extension UIWindowScene.Geometry { public var isInterfaceOrientationLocked: Bool { UIApplication.shared.keyWindow?.front?.prefersInterfaceOrientationLocked == true } }
+extension UIWindowScene.Geometry { public var isInterfaceOrientationLocked: Bool { UIApplication.shared.keyWindow?.topmost?.staysTurned == true } }
 @MainActor @preconcurrency public protocol UIActivityItemsConfigurationProviding: AnyObject { var activityItemsConfiguration: (any UIActivityItemsConfigurationReading)? { get } }
 
 // MARK: What a second screen shows, or the one beside a camera

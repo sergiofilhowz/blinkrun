@@ -52,7 +52,7 @@ extension UIView {
 
     // MARK: The rooms that the system leaves in it
     public nonisolated struct LayoutRegion: Hashable, Sendable {
-        /// Which way it gives way to the round corners and what the system has in them: on a phone nothing is there
+        /// Which way it gives way to the round corners, and to what the system has in them
         public enum AdaptivityAxis: Int, Sendable { case horizontal, vertical }
         enum Kind: Hashable, Sendable { case safe, margins, readable, bar }
         let kind: Kind, corner: AdaptivityAxis?
@@ -65,14 +65,30 @@ extension UIView {
         public static func bar(onEdge e: NSDirectionalRectEdge) -> Self { Self(kind: .bar, corner: nil) }
         public static func bar(onEdge e: NSDirectionalRectEdge, extent: CGFloat) -> Self { Self(kind: .bar, corner: nil) }
     }
-    public func layoutGuide(for r: LayoutRegion) -> UILayoutGuide { switch r.kind { case .safe: safeAreaLayoutGuide; case .margins: layoutMarginsGuide; case .readable: readableContentGuide; case .bar: unready("the place of a bar at an edge") } }
+    public func layoutGuide(for r: LayoutRegion) -> UILayoutGuide {
+        switch (r.kind, r.corner) {
+        case (.bar, _): unready("the place of a bar at an edge")
+        case (.safe, nil): safeAreaLayoutGuide
+        case (.margins, nil): layoutMarginsGuide
+        case (.readable, nil): readableContentGuide
+        case (let k, let c?): guide("UIView-\(k)-\(c)") { $0.edgeInsets(for: r) }
+        }
+    }
     public func edgeInsets(for r: LayoutRegion) -> UIEdgeInsets {
+        let i: UIEdgeInsets
         switch r.kind {
-        case .safe: return safeAreaInsets
-        case .margins: return layoutMargins
-        case .readable: let f = readableContentGuide.layoutFrame; return UIEdgeInsets(top: f.minY - bounds.minY, left: f.minX - bounds.minX, bottom: bounds.maxY - f.maxY, right: bounds.maxX - f.maxX)
+        case .safe: i = safeAreaInsets
+        case .margins: i = layoutMargins
+        case .readable: let f = readableContentGuide.layoutFrame; i = UIEdgeInsets(top: f.minY - bounds.minY, left: f.minX - bounds.minX, bottom: bounds.maxY - f.maxY, right: bounds.maxX - f.maxX)
         case .bar: unready("the place of a bar at an edge")
         }
+        guard let c = r.corner, window != nil else { return i }
+        // Measured: what lies in a corner stays as far from its edge as the round of it goes in at its middle, with the radius that is left there, or that of half of the view.
+        func deep(_ at: UIRectCorner) -> CGFloat { let s = traitCollection.displayScale; return (min(around(at, bounds), bounds.width / 2, bounds.height / 2) * (1 - 0.5.squareRoot()) * s).rounded() / s }
+        let (tl, tr, bl, br) = (deep(.topLeft), deep(.topRight), deep(.bottomLeft), deep(.bottomRight)), s = safeAreaInsets
+        var more = UIEdgeInsets.zero
+        if c == .vertical { (more.top, more.bottom) = (max(0, max(tl, tr) - s.top), max(0, max(bl, br) - s.bottom)) } else { (more.left, more.right) = (max(0, max(tl, bl) - s.left), max(0, max(tr, br) - s.right)) }
+        return UIEdgeInsets(top: i.top + more.top, left: i.left + more.left, bottom: i.bottom + more.bottom, right: i.right + more.right)
     }
     public func directionalEdgeInsets(for r: LayoutRegion) -> NSDirectionalEdgeInsets { let i = edgeInsets(for: r), turned = effectiveUserInterfaceLayoutDirection == .rightToLeft; return NSDirectionalEdgeInsets(top: i.top, leading: turned ? i.right : i.left, bottom: i.bottom, trailing: turned ? i.left : i.right) }
 

@@ -345,6 +345,9 @@ IN_A_ROW modules_UIKit_Search_swift[] = {
 IN_A_ROW modules_UIKit_Scroll_swift[] = {
 #embed "../../ios/modules/UIKit/Scroll.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_ScreensMore_swift[] = {
+#embed "../../ios/modules/UIKit/ScreensMore.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_ScenesMore_swift[] = {
 #embed "../../ios/modules/UIKit/ScenesMore.swift" suffix(,)
 10};
@@ -410,6 +413,9 @@ IN_A_ROW modules_UIKit_OpenApp_swift[] = {
 10};
 IN_A_ROW modules_UIKit_OldNames_swift[] = {
 #embed "../../ios/modules/UIKit/OldNames.swift" suffix(,)
+10};
+IN_A_ROW modules_UIKit_MessagesAccessibility_swift[] = {
+#embed "../../ios/modules/UIKit/MessagesAccessibility.swift" suffix(,)
 10};
 IN_A_ROW modules_UIKit_Messages_swift[] = {
 #embed "../../ios/modules/UIKit/Messages.swift" suffix(,)
@@ -4413,6 +4419,7 @@ static const struct {
     {"modules/UIKit/MenuMore.swift", modules_UIKit_MenuMore_swift, sizeof modules_UIKit_MenuMore_swift - 1},
     {"modules/UIKit/Menus.swift", modules_UIKit_Menus_swift, sizeof modules_UIKit_Menus_swift - 1},
     {"modules/UIKit/Messages.swift", modules_UIKit_Messages_swift, sizeof modules_UIKit_Messages_swift - 1},
+    {"modules/UIKit/MessagesAccessibility.swift", modules_UIKit_MessagesAccessibility_swift, sizeof modules_UIKit_MessagesAccessibility_swift - 1},
     {"modules/UIKit/OldNames.swift", modules_UIKit_OldNames_swift, sizeof modules_UIKit_OldNames_swift - 1},
     {"modules/UIKit/OpenApp.swift", modules_UIKit_OpenApp_swift, sizeof modules_UIKit_OpenApp_swift - 1},
     {"modules/UIKit/OwnDocuments.swift", modules_UIKit_OwnDocuments_swift, sizeof modules_UIKit_OwnDocuments_swift - 1},
@@ -4435,6 +4442,7 @@ static const struct {
     {"modules/UIKit/Rtf.swift", modules_UIKit_Rtf_swift, sizeof modules_UIKit_Rtf_swift - 1},
     {"modules/UIKit/Scenes.swift", modules_UIKit_Scenes_swift, sizeof modules_UIKit_Scenes_swift - 1},
     {"modules/UIKit/ScenesMore.swift", modules_UIKit_ScenesMore_swift, sizeof modules_UIKit_ScenesMore_swift - 1},
+    {"modules/UIKit/ScreensMore.swift", modules_UIKit_ScreensMore_swift, sizeof modules_UIKit_ScreensMore_swift - 1},
     {"modules/UIKit/Scroll.swift", modules_UIKit_Scroll_swift, sizeof modules_UIKit_Scroll_swift - 1},
     {"modules/UIKit/Search.swift", modules_UIKit_Search_swift, sizeof modules_UIKit_Search_swift - 1},
     {"modules/UIKit/SearchTokens.swift", modules_UIKit_SearchTokens_swift, sizeof modules_UIKit_SearchTokens_swift - 1},

@@ -52,7 +52,7 @@ public nonisolated struct Phone: Sendable {
     public var traitCollection: UITraitCollection {
         let tall = (Turning.wasLying ?? Phone.current.isLying) && Phone.current.idiom != .pad ? UIUserInterfaceSizeClass.compact : .regular
         if let made, made.userInterfaceStyle == style, made.verticalSizeClass == tall, made.preferredContentSizeCategory == words { return made }
-        let new = UITraitCollection { $0.userInterfaceStyle = self.style; $0.displayScale = self.scale; $0.preferredContentSizeCategory = self.words; $0.horizontalSizeClass = Phone.current.idiom == .pad ? .regular : .compact; $0.verticalSizeClass = tall; $0[UITraitUserInterfaceIdiom.self] = Phone.current.idiom; $0.layoutDirection = UIApplication.way }
+        let new = UITraitCollection { $0.userInterfaceStyle = self.style; $0.displayScale = self.scale; $0.preferredContentSizeCategory = self.words; $0.horizontalSizeClass = Phone.current.idiom == .pad ? .regular : .compact; $0.verticalSizeClass = tall; $0[UITraitUserInterfaceIdiom.self] = Phone.current.idiom; $0.layoutDirection = UITraitEnvironmentLayoutDirection(UIApplication.way) }
         made = new
         return new
     }
@@ -122,6 +122,15 @@ private final class ScreenSpace: NSObject, UICoordinateSpace {
     func application(_ a: UIApplication, handleEventsForBackgroundURLSession: String, completionHandler: @escaping () -> Void)
     func application(_ a: UIApplication, didDiscardSceneSessions: Set<UISceneSession>)
     func applicationSignificantTimeChange(_ a: UIApplication)
+    func application(_ a: UIApplication, shouldSaveSecureApplicationState: NSCoder) -> Bool
+    func application(_ a: UIApplication, shouldRestoreSecureApplicationState: NSCoder) -> Bool
+    func application(_ a: UIApplication, viewControllerWithRestorationIdentifierPath: [String], coder: NSCoder) -> UIViewController?
+    func application(_ a: UIApplication, willEncodeRestorableStateWith: NSCoder)
+    func application(_ a: UIApplication, didDecodeRestorableStateWith: NSCoder)
+    func application(_ a: UIApplication, handleWatchKitExtensionRequest: [AnyHashable: Any]?, reply: @escaping ([AnyHashable: Any]?) -> Void)
+    func applicationShouldRequestHealthAuthorization(_ a: UIApplication)
+    func application(_ a: UIApplication, shouldAllowExtensionPointIdentifier: UIApplication.ExtensionPointIdentifier) -> Bool
+    func applicationShouldAutomaticallyLocalizeKeyCommands(_ a: UIApplication) -> Bool
     func applicationProtectedDataDidBecomeAvailable(_ a: UIApplication)
     func applicationProtectedDataWillBecomeUnavailable(_ a: UIApplication)
 }
@@ -150,6 +159,15 @@ extension UIApplicationDelegate {
     public func application(_ a: UIApplication, handleEventsForBackgroundURLSession: String, completionHandler: @escaping () -> Void) {}
     public func application(_ a: UIApplication, didDiscardSceneSessions: Set<UISceneSession>) {}
     public func applicationSignificantTimeChange(_ a: UIApplication) {}
+    public func application(_ a: UIApplication, shouldSaveSecureApplicationState: NSCoder) -> Bool { false }
+    public func application(_ a: UIApplication, shouldRestoreSecureApplicationState: NSCoder) -> Bool { false }
+    public func application(_ a: UIApplication, viewControllerWithRestorationIdentifierPath: [String], coder: NSCoder) -> UIViewController? { nil }
+    public func application(_ a: UIApplication, willEncodeRestorableStateWith: NSCoder) {}
+    public func application(_ a: UIApplication, didDecodeRestorableStateWith: NSCoder) {}
+    public func application(_ a: UIApplication, handleWatchKitExtensionRequest: [AnyHashable: Any]?, reply: @escaping ([AnyHashable: Any]?) -> Void) {}
+    public func applicationShouldRequestHealthAuthorization(_ a: UIApplication) {}
+    public func application(_ a: UIApplication, shouldAllowExtensionPointIdentifier: UIApplication.ExtensionPointIdentifier) -> Bool { true }
+    public func applicationShouldAutomaticallyLocalizeKeyCommands(_ a: UIApplication) -> Bool { true }
     public func applicationProtectedDataDidBecomeAvailable(_ a: UIApplication) {}
     public func applicationProtectedDataWillBecomeUnavailable(_ a: UIApplication) {}
 }
@@ -258,7 +276,20 @@ extension UISceneDelegate {
     public func scene(_ s: UIScene, restoreInteractionStateWith: NSUserActivity) {}
     public func scene(_ s: UIScene, didUpdate: NSUserActivity) {}
 }
-@objc @MainActor @preconcurrency public protocol UIWindowSceneDelegate: UISceneDelegate { @objc optional var window: UIWindow? { get set } }
+@objc @MainActor @preconcurrency public protocol UIWindowSceneDelegate: UISceneDelegate {
+    @objc optional var window: UIWindow? { get set }
+    func windowScene(_ s: UIWindowScene, didUpdateEffectiveGeometry: UIWindowScene.Geometry)
+    func windowScene(_ s: UIWindowScene, performActionFor: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void)
+    func supportedInterfaceOrientations(for s: UIWindowScene) -> UIInterfaceOrientationMask
+    func preferredWindowingControlStyle(for s: UIWindowScene) -> UIWindowScene.WindowingControlStyle
+}
+extension UIWindowSceneDelegate {
+    public func windowScene(_ s: UIWindowScene, didUpdateEffectiveGeometry: UIWindowScene.Geometry) {}
+    public func windowScene(_ s: UIWindowScene, performActionFor: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void) {}
+    /// As the app has it of itself
+    public func supportedInterfaceOrientations(for s: UIWindowScene) -> UIInterfaceOrientationMask { let a = UIApplication.shared; return a.delegate?.application(a, supportedInterfaceOrientationsFor: s.keyWindow) ?? Turning.said }
+    public func preferredWindowingControlStyle(for s: UIWindowScene) -> UIWindowScene.WindowingControlStyle { .automatic }
+}
 
 // MARK: An app that is open
 
@@ -315,7 +346,7 @@ extension UIApplication {
 @MainActor @preconcurrency public final class UIStatusBarManager: NSObject { public var statusBarFrame: CGRect { CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: Phone.current.statusBar) }; public var isStatusBarHidden: Bool { Phone.current.isLying || UIApplication.shared.keyWindow?.front?.prefersStatusBarHidden == true }; public var statusBarStyle = UIStatusBarStyle.default }
 @MainActor @preconcurrency open class UIWindowScene: UIScene, UITraitEnvironment {
     public class GeometryPreferences: NSObject { public final class iOS: GeometryPreferences { public var interfaceOrientations: UIInterfaceOrientationMask?; public override init() { super.init() }; public init(interfaceOrientations: UIInterfaceOrientationMask) { self.interfaceOrientations = interfaceOrientations; super.init() } } }
-    public final class Geometry: NSObject { public var interfaceOrientation: UIInterfaceOrientation { Phone.way }; public var coordinateSpace: any UICoordinateSpace { UIScreen.main.coordinateSpace }; public var isInteractivelyResizing: Bool { false } }
+    public final class Geometry: NSObject { private let was: UIInterfaceOrientation?; init(_ w: UIInterfaceOrientation? = nil) { was = w }; public var interfaceOrientation: UIInterfaceOrientation { was ?? Phone.way }; public var coordinateSpace: any UICoordinateSpace { UIScreen.main.coordinateSpace }; public var isInteractivelyResizing: Bool { false } }
     public let screen = UIScreen.main, effectiveGeometry = Geometry(), statusBarManager: UIStatusBarManager? = UIStatusBarManager()
     /// Whoever made a window keeps it: one that nobody has is gone, here too.
     private struct There { weak var window: UIWindow? }
