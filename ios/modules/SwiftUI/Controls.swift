@@ -412,4 +412,12 @@ public struct PasteButton: Basic { let types: [UTType], given: ([NSItemProvider]
     public nonisolated init<T: Transferable>(payloadType: T.Type, onPaste: @escaping ([T]) -> Void) { types = T.importedTypes; given = { Loading($0.filter { $0.carries(T.self) }, onPaste).start() } }
 }
 public struct ColorPicker<Label: View>: Basic { let selection: Binding<Color>, supportsOpacity: Bool, label: Label; public nonisolated init(selection: Binding<Color>, supportsOpacity: Bool = true, @ViewBuilder label: () -> Label) { (self.selection, self.supportsOpacity, self.label) = (selection, supportsOpacity, label()) } }
+extension ColorPicker {
+    public nonisolated init(selection: Binding<CGColor>, supportsOpacity: Bool = true, @ViewBuilder label: () -> Label) { self.init(selection: Binding<Color>(get: { Color(cgColor: selection.wrappedValue) }, set: { selection.wrappedValue = UIColor($0).cgColor }), supportsOpacity: supportsOpacity, label: label) }
+}
+extension ColorPicker where Label == Text {
+    public nonisolated init(_ k: LocalizedStringKey, selection: Binding<CGColor>, supportsOpacity: Bool = true) { self.init(selection: selection, supportsOpacity: supportsOpacity) { Text(k) } }
+    @_disfavoredOverload public nonisolated init(_ r: LocalizedStringResource, selection: Binding<CGColor>, supportsOpacity: Bool = true) { self.init(selection: selection, supportsOpacity: supportsOpacity) { Text(r) } }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, selection: Binding<CGColor>, supportsOpacity: Bool = true) { self.init(selection: selection, supportsOpacity: supportsOpacity) { Text(s) } }
+}
 extension ColorPicker where Label == Text { public nonisolated init(_ k: LocalizedStringKey, selection: Binding<Color>, supportsOpacity: Bool = true) { self.init(selection: selection, supportsOpacity: supportsOpacity) { Text(k) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, selection: Binding<Color>, supportsOpacity: Bool = true) { self.init(selection: selection, supportsOpacity: supportsOpacity) { Text(s) } } }

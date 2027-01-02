@@ -81,7 +81,9 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @
         public mutating func appendInterpolation(timerInterval r: ClosedRange<Date>, pauseTime: Date? = nil, countsDown: Bool = true, showsHours: Bool = true) { pieces.append(.text(Text(timerInterval: r, pauseTime: pauseTime, countsDown: countsDown, showsHours: showsHours))) }
         public mutating func appendInterpolation<T>(_ v: T) { if let n = Between.number(v) { pieces.append(.value(n.mark, n.held)) } else { say("\(v)") } }
         public mutating func appendInterpolation<T>(_ v: T, specifier: String) { if let n = Between.number(v) { pieces.append(.value(specifier, n.held)) } else { say((v as? any CVarArg).map { String(format: specifier, $0) } ?? "\(v)") } }
-        public mutating func appendInterpolation<T>(_ v: T, formatter: Formatter) { if let f = formatter as? NumberFormatter { pieces.append(.formed(Formed(v, f))) } else { say(formatter.string(for: v) ?? "\(v)") } }
+        public mutating func appendInterpolation<T: NSObject>(_ v: T, formatter: Formatter? = nil) { if let formatter { form(v, formatter) } else { say("\(v)") } }
+        public mutating func appendInterpolation<T: ReferenceConvertible>(_ v: T, formatter: Formatter? = nil) { if let formatter { form(v, formatter) } else { say("\(v)") } }
+        private mutating func form<T>(_ v: T, _ formatter: Formatter) { if let f = formatter as? NumberFormatter { pieces.append(.formed(Formed(v, f))) } else { say(formatter.string(for: v) ?? "\(v)") } }
         public mutating func appendInterpolation<F: FormatStyle>(_ v: F.FormatInput, format: F) where F.FormatOutput == String { pieces.append(.formed(Formed(v, format))) }
         public mutating func appendInterpolation<F: FormatStyle>(_ v: F.FormatInput, format: F) where F.FormatOutput == AttributedString { pieces.append(.text(Text(format.format(v)))) }
     }

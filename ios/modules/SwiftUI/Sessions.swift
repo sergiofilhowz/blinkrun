@@ -93,6 +93,9 @@ extension View {
     public nonisolated func dragContainer<ItemID: Hashable & Sendable, Item: Transferable, Data: Collection<Item>>(for: Item.Type = Item.self, itemID: KeyPath<Item, ItemID>, in space: Namespace.ID? = nil, _ payload: @escaping ([ItemID]) -> Data) -> some View {
         kept("dragContainer", Crate(of: ItemID.self, space: space) { let all = payload($0.compactMap { $0.base as? ItemID }); return Gift(items: all.map(carried), ids: all.map { $0[keyPath: itemID] }) })
     }
+    /// Asked of each that is taken up.
+    public nonisolated func dragContainer<Item: Transferable & Identifiable, Data: Collection<Item>>(for t: Item.Type = Item.self, in space: Namespace.ID? = nil, _ payload: @escaping (Item.ID) -> Data) -> some View where Item.ID: Sendable { dragContainer(for: t, itemID: \.id, in: space, payload) }
+    public nonisolated func dragContainer<ItemID: Hashable & Sendable, Item: Transferable, Data: Collection<Item>>(for t: Item.Type = Item.self, itemID: KeyPath<Item, ItemID>, in space: Namespace.ID? = nil, _ payload: @escaping (ItemID) -> Data) -> some View { dragContainer(for: t, itemID: itemID, in: space) { (all: [ItemID]) in all.flatMap { Array(payload($0)) } } }
     public nonisolated func dragContainerSelection<ItemID: Hashable & Sendable>(_ all: @autoclosure @escaping () -> [ItemID], containerNamespace: Namespace.ID? = nil) -> some View { kept("dragContainerSelection", Crated(of: ItemID.self, space: containerNamespace) { all() }) }
 
     public nonisolated func dragConfiguration(_ c: DragConfiguration) -> some View { kept("dragConfiguration", c) }

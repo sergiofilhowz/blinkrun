@@ -94,7 +94,8 @@ class Said:
         if k >= 0: d.result, s = s[k + 2:].strip(), s[:k].strip()
         d.effects = s.replace("rethrows", "throws")
     def arg(d, a):
-        """(label, what it is given as, its type, whether it has a value of its own)"""
+        """(its label, its type, the value of its own, if it has one, whether it is built of views)"""
+        built = (m := re.match(r"(@\w+ )*@(ContentBuilder|TableColumnBuilder<\w+, (\w+)>)", a)) and (m[3] or True)
         while a.startswith("@"):
             m = re.match(r"@[\w.]+", a); a = a[m.end():]
             if a.startswith("<"): a = a[closes(a, 0) + 1:]
@@ -108,37 +109,51 @@ class Said:
         elif d.kind != "case": raise ValueError("an argument without a name")
         if label == "_": label = None
         k = find(a, " = ")
-        has = k >= 0
-        if has: a = a[:k]
-        return label, a.strip(), has
+        own = a[k + 3:].strip() if k >= 0 else None
+        if k >= 0: a = a[:k]
+        return label, a.strip(), own, built
 
 def given(a, n):
     """How it is written as a parameter of ours, and what is passed on"""
-    _, t, _ = a
+    t = a[1]
+    if t.startswith("repeat "): return f"a{n}: {t}", f"repeat each a{n}"
     if t.endswith("..."): return f"a{n}: {t[:-3]}", f"a{n}"
     if re.search(r"@autoclosure", t): return f"a{n}: {t}", f"a{n}()"
     if t.startswith("inout "): return f"a{n}: {t}", f"&a{n}"
     return f"a{n}: {t}", f"a{n}"
 
-def told(d):
+def told(d, module):
     """The constraints of the extension that it stands in, which its declaration doesn't show"""
     out, c = [], d["metadata"].get("conformance", {}).get("constraints", [])
     for i in range(1, len(c) - 1):
         if c[i].get("type") == "text" and "code" in c[i - 1] and "code" in c[i + 1]:
             t = c[i]["text"].strip()
+            # (Inside of it, a parameter goes by the name of the type that it is.)
+            to = re.sub(rf"(?<![\w.]){re.escape(c[i - 1]['code'])}<", f"{module}.{c[i - 1]['code']}<", c[i + 1]["code"])
             if t in ("conforms to", "inherits"): out.append(f"{c[i - 1]['code']}: {c[i + 1]['code']}")
-            elif t == "is": out.append(f"{c[i - 1]['code']} == {c[i + 1]['code']}")
+            elif t == "is": out.append(f"{c[i - 1]['code']} == {to}")
     return out
 
-def asks(owner, kind, said, more):
+def asks(owner, kind, said, more, module):
     """The lines that call it"""
     isStatic = bool(said.words & {"static", "class"})
-    me = "Self" if kind == "protocol" else owner.split(".")[-1]
+    me = "Self" if kind in ("protocol", "struct", "enum") else owner
     free = owner == ""
     lines = []
     alone = "nonisolated " if "nonisolated" in said.words else "@MainActor "
     calls = [said.args]
-    if any(a[2] for a in said.args): calls.append([a for a in said.args if not a[2]])
+    if any(a[2] for a in said.args):
+        left = [a for a in said.args if not a[2]]
+        speaks = " ".join([a[1] for a in left] + [said.result or ""])
+        # (Without labels, what is given is for the first ones; and of a type that only says what it has in it, nobody knows which it is.)
+        bare = [i for i, a in enumerate(said.args) if a[0] is None]
+        moved = any(said.args[i][2] and any(not said.args[j][2] for j in bare if j > i) for i in bare)
+        hidden = any((n := re.match(r"(?:each )?(\w+)", g)[1]) and re.search(rf"\b{n}\.", speaks) and not re.search(rf"\b{n}\b(?!\.)", speaks) for g in said.generics)
+        if not moved and not hidden: calls.append(left)
+    # What a builder of views is to make is a view: the declaration leaves that to the builder.
+    sorts = [f"{m[1]}.TableColumnSortComparator == {a[3]}" for a in said.args if isinstance(a[3], str) and (m := re.search(r"-> (\w+)$", a[1]))]
+    made = [m[1] for a in said.args if a[3] is True and (m := re.search(r"-> (\w+)$", a[1]))]
+    views = [f"{x}: View" for x in dict.fromkeys(made) if x not in ("View", "Void") and not any(re.match(rf"{x} (:|==)|{x}:", w) for w in said.where + said.generics + more)] + sorts
     for args in calls:
         ins = [given(a, n) for n, a in enumerate(args)]
         put = ", ".join((f"{a[0]}: " if a[0] else "") + i[1] for a, i in zip(args, ins))
@@ -167,16 +182,28 @@ def asks(owner, kind, said, more):
             takes.append("new: " + ("@escaping " if re.match(r"(@\w+ )*\(.*->", r) else "") + r)
             body += f"; {call} = new"
         needs = "" if free or isStatic or said.kind in ("init", "case") else "var me = self; _ = me; "
-        g = f"<{', '.join(said.generics)}>" if said.generics else ""
-        where = list(said.where)
+        g = ""
+        # What only comes back speaks of is known by whoever asks for it.
+        returns = ""
+        if body.startswith("let _: ") and any(not re.search(rf"\b{re.match(r'(?:each )?(\w+)', x)[1]}\b", " ".join(takes)) for x in said.generics): returns, body = f" -> {r}", body.replace(f"let _: {r} =", "return", 1)
+        # What nothing that is given speaks of has a value of its own too.
+        uses = " ".join(takes + ([r] if r and said.kind != "init" and not opaque and len(args) == len(said.args) else []))
+        names = [re.match(r"(?:each )?(\w+)", x)[1] for x in said.generics]
+        out = {x for x in names if not re.search(rf"\b{x}\b", uses)} if len(args) < len(said.args) else set()
+        gone = re.compile(r"\b(" + "|".join(out) + r")\b") if out else None
+        generics = [x for x, y in zip(said.generics, names) if y not in out]
+        where = [x for x in said.where if not (gone and gone.search(x))]
+        inner = [re.sub(rf"^(\w+) == \1<", rf"\1 == {module}.\1<", x) for x in where]
+        where = inner + [x for x in views if not (gone and gone.search(x))] + [f"{m[1]} == EmptyView" for a in said.args if a not in args and a[2] == "{ EmptyView() }" and (m := re.search(r"-> (\w+)$", a[1])) and m[1] not in out]
         # (What has an ID can be told apart, which its declaration takes as said.)
         for t in dict.fromkeys(re.findall(r"(?<![\w.])([\w.]+)\.ID\b", " ".join(where + [a[1] for a in args]))):
-            if t in " ".join(said.generics) and not any(re.match(re.escape(t) + r"\s*:\s*Identifiable", x) for x in where + said.generics): where.append(f"{t}: Identifiable")
+            if t in " ".join(generics) and not any(re.match(re.escape(t) + r"\s*:\s*Identifiable", x) for x in where + generics): where.append(f"{t}: Identifiable")
         w = f" where {', '.join(where)}" if where else ""
         more = more + [f"{t}: Identifiable" for t in dict.fromkeys(re.findall(r"(?<![\w.])([\w.]+)\.ID\b", " ".join(more))) if not any(re.match(re.escape(t) + r"\s*:\s*Identifiable", x) for x in more)]
+        g = f"<{', '.join(generics)}>" if generics else ""
         effects = (" async" if "async" in said.effects else "") + (" throws" if "throws" in said.effects else "")
         static = "static " if not free and (isStatic or said.kind in ("init", "case")) else ""
-        one = f"{alone}{static}func t_{g}({', '.join(takes)}){effects}{w} {{ {needs}{body} }}"
+        one = f"{alone}{static}func t_{g}({', '.join(takes)}){effects}{returns}{w} {{ {needs}{body} }}"
         lines.append(one if free else f"extension {owner}{' where ' + ', '.join(more) if more else ''} {{ {one} }}")
     return lines
 
@@ -223,11 +250,12 @@ def main():
         d = read(p)
         if d is None: blind += 1; continue
         if newer(d) or not decls(d): continue
+        home = [m["name"] for m in d["metadata"].get("modules", [])]
         text = "".join(t["text"] for t in decls(d)[0]["tokens"])
         owner, kind = owners.get(o, ("", ""))
-        try: new = asks(owner, kind, Said(text), told(d))
-        except (ValueError, AttributeError, IndexError): odd += 1; continue
-        for n, l in enumerate(new): lines.append(l); whose.append((p, owner, " ".join(text.split()), n))
+        try: new = asks(owner, kind, Said(text), told(d, module), module)
+        except (ValueError, AttributeError, IndexError, TypeError): odd += 1; continue
+        for n, l in enumerate(new): lines.append(l); whose.append((p, owner if not home or module in home else f"{owner} (of {home[0]})", " ".join(text.split()), n))
     check = os.environ.get("CHECK") or os.path.join(ROOT, "../packages/swift/kova-out/release/check")
     both = [m for d in sorted(os.listdir(ROOT + "/modules")) if d.startswith("_") and module in d.split("_") for m in d.split("_")[1:]] + public.users(module)
     with tempfile.TemporaryDirectory() as folder:
