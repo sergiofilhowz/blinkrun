@@ -3,6 +3,7 @@ import dom::names
 import gfx
 import jsvm
 import paint
+import std
 import std::math
 
 // A finger that stays on a page in a web view of an app: on a link or a picture the phone shows a
@@ -23,7 +24,7 @@ pub struct AppHeld {
 }
 
 // What a finger does to what is chosen.
-pub enum AppChoice {
+pub enum AppChoice implements std::Equality {
     // The word there, and with it all up to another one.
     Word,
     OnToWord,
@@ -32,8 +33,9 @@ pub enum AppChoice {
     End,
     All,
     Nothing,
-    // The caret of what has the keys.
+    // The caret of what has the keys, and that of a tap, which goes to an end of the word.
     Caret,
+    Tap,
 }
 
 pub struct AppChosen {
@@ -159,12 +161,16 @@ fn (p: mut Page)->choose_by_finger(vm: mut jsvm::Vm, how: AppChoice, at: Point) 
             p->choose_word(mut vm, at)
             return
         }
-        AppChoice.Caret => {
+        AppChoice.Caret, AppChoice.Tap => {
             let root: u32 = p.written_into()
-            let place: Position = p.pointed_place(at, root)
-            if root != 0 && place.node != 0 {
-                p->choose(place, place)
+            var place: Position = p.pointed_place(at, root)
+            if root == 0 || place.node == 0 {
+                return
             }
+            if how == AppChoice.Tap {
+                place = p.end_of_word(place)
+            }
+            p->choose(place, place)
             return
         }
         _ => {}
@@ -197,6 +203,18 @@ fn (p: mut Page)->choose_by_finger(vm: mut jsvm::Vm, how: AppChoice, at: Point) 
             }
         }
     }
+}
+
+// The end of the word around a place that is nearer: `wordBoundaryForPositionWithoutCrossingLine`.
+fn (p: Page).end_of_word(place: Position) Position {
+    let word: PlaceRange = p.word_around(place)
+    if word.start.node != place.node || word.end.node != place.node {
+        return place
+    }
+    if place.offset - word.start.offset < word.end.offset - place.offset {
+        return word.start
+    }
+    return word.end
 }
 
 fn (p: mut Page)->choose_word(vm: mut jsvm::Vm, at: Point) {

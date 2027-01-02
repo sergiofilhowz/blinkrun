@@ -35,7 +35,7 @@ struct UnderFinger {
         let p = g.location(in: page)
         switch g.state {
         case .began:
-            does = .nothing
+            (does, tap) = (.nothing, nil)
             let n = Pages.number()
             var o = Note(.holds, web.id)
             o.zoom = web.pageZoom
@@ -132,7 +132,7 @@ struct UnderFinger {
 
     // MARK: Words
 
-    enum Pick: UInt8 { case word, onToWord, start, end, all, nothing, caret }
+    enum Pick: UInt8 { case word, onToWord, start, end, all, nothing, caret, tap }
     private var frame: UInt32 = 0
     /// What the page has said last: what is chosen, and its lines in the page; and of what is written into the caret and the words before that.
     struct Chosen {
@@ -188,10 +188,17 @@ struct UnderFinger {
 
     // MARK: The menu of words
 
-    /// A tap has been the page's already. Another one where the caret is opens the menu, or closes it, and two choose a word of a field.
-    func tapped(_ p: CGPoint, _ count: Int) {
-        guard writes(at: p) else { return }
+    /// Where the finger came down, until it is more than a tap
+    private var tap: CGPoint?
+    func begins(_ p: CGPoint) { tap = p }
+    func left(_ t: UITouch) {
+        let to = t.location(in: nil), p = t.location(in: page)
+        if let tap, hypot(to.x - tap.x, to.y - tap.y) < 10, writes(at: p) { tapped(p, t.tapCount) }
+    }
+    /// A tap has been the page's already, which puts the caret at a letter; of a field that had the keys it goes to an end of the word. Another one where the caret is opens the menu, or closes it, and two choose a word of a field.
+    private func tapped(_ p: CGPoint, _ count: Int) {
         if count == 2 { return picks(.word, p, thenOffers: true) }
+        if count == 1, !now.box.isNull { picks(.tap, p) }
         let was = now.caret, isShut = CACurrentMediaTime() - shut < 0.6
         guard !was.isNull, count == 1, !isOpen, !isShut else { return }
         // By then the page has said where it is now.

@@ -62,7 +62,10 @@ final class PageFingers: UIGestureRecognizer {
         }
     }
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        if all.isEmpty { (said, isQuiet) = ([:], web?.isCoasting ?? false) }
+        if all.isEmpty {
+            (said, isQuiet) = ([:], web?.isCoasting ?? false)
+            (view as? WKContentView)?.holds.begins(touches.first?.location(in: nil) ?? .zero)
+        }
         all += touches.sorted { $0.timestamp < $1.timestamp }
         web?.givesPasteboard()
         tells(0)
@@ -79,7 +82,7 @@ final class PageFingers: UIGestureRecognizer {
         guard !all.isEmpty else { return }
         tells(kind)
         all.removeAll { touches.contains($0) }
-        if kind == 2, all.isEmpty, let t = touches.first, t.tapCount > 0 { (view as? WKContentView)?.holds.tapped(t.location(in: view), t.tapCount) }
+        if kind == 2, all.isEmpty, let t = touches.first { (view as? WKContentView)?.holds.left(t) }
     }
 
     // MARK: Whose they are

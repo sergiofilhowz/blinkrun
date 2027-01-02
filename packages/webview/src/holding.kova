@@ -50,7 +50,7 @@ fn (v: mut View)->answer_hold(r: mut Reader) {
     v.say(note)
 }
 
-const CHOICES: [7]web::AppChoice = [
+const CHOICES: [8]web::AppChoice = [
     web::AppChoice.Word,
     web::AppChoice.OnToWord,
     web::AppChoice.Start,
@@ -58,6 +58,7 @@ const CHOICES: [7]web::AppChoice = [
     web::AppChoice.All,
     web::AppChoice.Nothing,
     web::AppChoice.Caret,
+    web::AppChoice.Tap,
 ]
 
 fn (v: mut View)->pick(r: mut Reader) {

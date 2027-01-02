@@ -79,6 +79,16 @@ test "what has the keys says where its caret is" {
     s.tab->app_chooses(frame, AppChoice.Caret, Point{ x: 1.0, y: caret.y + 3.0 })
     let start: AppChosen = s.tab->app_chosen(frame)
     testing::expect(start.before == "" && (start.caret ?? caret).x < caret.x)
+    // A tap goes to the nearer end of the word.
+    let letter: f64 = (caret.x - (start.caret ?? caret).x) / 5.0
+    for tap in [_][2]f64([[1.2, 0.0], [3.8, 5.0]]) {
+        s.tab->app_chooses(
+            frame,
+            AppChoice.Tap,
+            Point{ x: (start.caret ?? caret).x + letter * tap[0], y: caret.y + 3.0 },
+        )
+        testing::expect(f64(s.tab->app_chosen(frame).before.len()) == tap[1])
+    }
     // A whole field has its words chosen, and no caret.
     s.tab->app_chooses(frame, AppChoice.Word, Point{ x: 9.0, y: caret.y + 3.0 })
     let word: AppChosen = s.tab->app_chosen(frame)

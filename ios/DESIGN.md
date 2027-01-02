@@ -181,7 +181,7 @@ What differs from an iPhone's, and is known:
 - A navigation that waits for the app's answer takes the place of the one before it at once; WebKit keeps that one until the answer is there.
 - A custom scheme's handler gets no preflight, a download that broke off isn't taken up again, and how far an inner part is pulled over its end isn't seen.
 - A PDF has no text to find and no links.
-- A link that is held has no picture of the page behind it, a tap in a field goes to the letter and not to the end of its word, and Safari has no reader. What a menu over a page has is from what is known of WebKit, not yet from Apple's answers. A desktop page, the camera and proxies are missing by name.
+- A link that is held has no picture of the page behind it, and Safari has no reader. What a menu over a page has is from what is known of WebKit, not yet from Apple's answers. A desktop page, the camera and proxies are missing by name.
 
 ## Without a network
 

@@ -165,6 +165,10 @@ final class PageTests: XCTestCase {
         XCTAssertTrue(app.keyboards.keys["Q"].waitForExistence(timeout: 5))
         field.typeText("ab cd")
         XCTAssertTrue(app.keyboards.keys["q"].waitForExistence(timeout: 2))
+        // A tap within a word goes to the end of it that is nearer.
+        field.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 13, dy: 10)).tap()
+        app.typeText("x")
+        XCTAssertEqual(field.value as? String, "abx cd")
         field.press(forDuration: 1)
         XCTAssertTrue(app.menuItems["Select All"].waitForExistence(timeout: 2))
         app.menuItems["Select All"].tap()
