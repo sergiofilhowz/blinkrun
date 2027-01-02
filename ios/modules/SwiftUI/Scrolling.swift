@@ -149,6 +149,8 @@ class ScrollNode: OneNode, Scrolls {
         view.isPagingEnabled = behavior is PagingScrollTargetBehavior
         view.decelerationRate = behavior?.properties(context: ScrollTargetBehaviorPropertiesContext(environment: env, axes: axes)).limitsScrolls == true ? .fast : .normal
         phases = (env[told: "onScrollPhaseChange"] ?? []).compactMap { ($0 as? [Any])?.first }
+        // Who waits for it is told at first that it stands.
+        if !phases.isEmpty, !saidPhase { saidPhase = true; host?.settled { [weak self] in self?.went(.stands, .stands) } }
         wants = (env[told: "defaultScrollAnchor"] ?? []).compactMap { $0 as? [Any] }.map { ($0.count > 1 ? $0[1] as? ScrollAnchorRole : nil, $0[0] as? UnitPoint) }
         refresh = env[told: "refreshable"]?.first as? @Sendable () async -> Void
         if refresh == nil { view.refreshControl = nil }
@@ -175,7 +177,7 @@ class ScrollNode: OneNode, Scrolls {
         }
         kid = growAny(kid, of(v), inner)
     }
-    private var margins = EdgeInsets(), ofBars = EdgeInsets(), refresh: (@Sendable () async -> Void)?, phases: [Any] = [], behavior: (any ScrollTargetBehavior)?
+    private var margins = EdgeInsets(), ofBars = EdgeInsets(), refresh: (@Sendable () async -> Void)?, phases: [Any] = [], saidPhase = false, behavior: (any ScrollTargetBehavior)?
     /// Somebody, or itself, moves it, or nobody any more.
     func went(_ from: UIScrollView.Going, _ to: UIScrollView.Going) {
         guard !phases.isEmpty else { return }

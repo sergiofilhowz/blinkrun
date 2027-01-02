@@ -476,8 +476,9 @@ final class LazyStack: Box {
             a.mean.one = a.mean.now
         }
         var s = own.size(inner(p))
-        s[axis] = s[axis].rounded(.up)
-        if let m = averaging?.mean, let told = m.told, alike(m.across, across) { s[axis] = told.rounded(.up) }
+        if let m = averaging?.mean, let told = m.told, alike(m.across, across) { s[axis] = told }
+        // A stack says a whole number of points, a list what its rows need.
+        if !(node is any Listing) { s[axis] = s[axis].rounded(.up) }
         s[axis.other] = max(s[axis.other], (across ?? 0).plain)
         return s
     }

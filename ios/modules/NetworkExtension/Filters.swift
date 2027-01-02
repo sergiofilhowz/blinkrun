@@ -84,7 +84,7 @@ open class NEPrivateLTENetwork: _Parts, @unchecked Sendable {
 public protocol NEAppPushDelegate: NSObjectProtocol { func appPushManager(_ manager: NEAppPushManager, didReceiveIncomingCallWithUserInfo userInfo: [AnyHashable: Any]) }
 open class NEAppPushManager: NSObject, @unchecked Sendable {
     public override init() {}
-    open var matchSSIDs: [String] = [], matchPrivateLTENetworks: [NEPrivateLTENetwork] = [], matchEthernet = false, isEnabled = false, localizedDescription: String?, providerConfiguration: [String: Any] = [:], providerBundleIdentifier: String?
+    open var matchSSIDs: [String] = [], matchMissionCriticalService = false, matchPrivateLTENetworks: [NEPrivateLTENetwork] = [], matchEthernet = false, isEnabled = false, localizedDescription: String?, providerConfiguration: [String: Any] = [:], providerBundleIdentifier: String?
     open weak var delegate: (any NEAppPushDelegate)?
     open var isActive: Bool { false }
     private var isLoaded = false

@@ -69,7 +69,7 @@ final class Stage: UIView {
                 // Under one that leaves the rest to be used it is there only with all else that is under it.
                 if all.isEmpty, hidesBelow || Asked.seesBelow { all = [box(wide, [])] }
                 let r = plate.frame, grip = grab.map { AskedPiece(plate, .button, String(system: "Sheet Grabber"), value: s.now?.identifier == .large ? String(system: "Expanded") : String(system: "Half screen"), $0) }
-                return AskedPart(.other, all + [box(r, (grip.map { [$0] } ?? []) + [box(r, [view])] + (isGlass ? [lining == nil ? Shells.glass(r, box) : box(r, [])] : []))])
+                return AskedPart(.other, all + [box(r, (grip.map { [$0] } ?? []) + [box(r, [view])] + (isGlass ? [!isBare ? Shells.glass(r, box) : box(r, [])] : []))])
             }
             if let r = grab { all.append(AskedPiece(plate, .button, String(system: "Sheet Grabber"), value: s.now?.identifier == .large ? String(system: "Expanded") : String(system: "Half screen"), r)) }
             return AskedPart(.other, all + [view])
@@ -95,7 +95,9 @@ final class Stage: UIView {
     var points: Bool { !goes && (way == .popover || isBalloon) }
     /// Where a popover's arrow ends.
     private var tip: CGPoint?
-    /// What the app wants under the view in the place of the glass.
+    /// What the app wants under the view: in the place of the glass, or over it, and where there is none over the system's ground.
+    var isLiningOver = false { didSet { if oldValue != isLiningOver { setNeedsLayout() } } }
+    private var isBare: Bool { lining != nil && !isLiningOver }
     var lining: UIView? { didSet { if oldValue !== lining { oldValue?.removeFromSuperview(); if let lining { plate.insertSubview(lining, at: 0) }; setNeedsLayout() } } }
     func place() {
         guard let c = shown, let view = c.viewIfLoaded else { return }
@@ -145,7 +147,8 @@ final class Stage: UIView {
         view.transform = .identity
         view.frame = plate.bounds
         lining?.frame = plate.bounds
-        c.stands(onGlass: isGlass, over: lining != nil)
+        lining?.backgroundColor = isLiningOver && !isGlass ? .systemBackground : nil
+        c.stands(onGlass: isGlass, over: lining != nil && !(isLiningOver && isGlass))
         view.isDye = isGlass && lining == nil && view.backgroundColor.map { $0.cgColor.alpha > 0 } == true
         setNeedsDisplay()
     }
@@ -342,7 +345,7 @@ final class Stage: UIView {
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let dark = traitCollection.userInterfaceStyle == .dark, share = share, shade = shade * share * rest
         if shade > 0 { list.fill(.rect(bounds), .color(CGColor(gray: 0, alpha: shade))) }
-        guard isGlass, lining == nil, share > 0 else { return }
+        guard isGlass, !isBare, share > 0 else { return }
         list.save()
         defer { list.restore() }
         if share != 1, let tip {
@@ -357,7 +360,7 @@ final class Stage: UIView {
         }
         defer { if share < 1, way != .sheet { list.restore() } }
         let r = plate.frame, k = r.width / plate.bounds.width, shape = Outline.rounded(r, plate.corners.map { $0 * k }, smooth: true)
-        Looks.glass(into: list, tip.map { .path(Looks.balloon(r, plate.corners[0] * k, $0)) } ?? shape, as: way == .sheet ? .sheet : way == .popover || (shown?.viewIfLoaded as? QuestionView)?.isBalloon == true ? .balloon : .question, dark: dark)
+        Looks.glass(into: list, tip.map { .path(Looks.balloon(r, plate.corners[0] * k, $0)) } ?? shape, as: way == .sheet ? .sheet : way == .popover || (shown?.viewIfLoaded as? QuestionView)?.isBalloon == true ? .balloon : .question, body: shape, dark: dark)
         if way == .popover, let c = shown?.popoverPresentationController?.backgroundColor { list.fill(tip.map { .path(Looks.balloon(r, plate.corners[0] * k, $0)) } ?? shape, .color(Looks.ink(c, traitCollection))) }
         if let v = shown?.viewIfLoaded, v.isDye, let c = v.backgroundColor { Looks.glass(into: list, shape, tint: Looks.ink(c, traitCollection), small: 0, shade: false, dark: dark) }
     }

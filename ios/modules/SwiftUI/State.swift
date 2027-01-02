@@ -70,6 +70,22 @@ extension Binding where Value: MutableCollection {
         return Binding<Value.Element>(of: at == nil || seen == nil && place.seen != nil ? nil : place_, place.steps + (at.map { [$0] } ?? []), seen: seen, get: { wrappedValue[i] }, set: { wrappedValue[i] = $0 })
     }
 }
+/// A way to several things is several ways, one to each of them.
+extension Binding: Sequence where Value: MutableCollection { public typealias Element = Binding<Value.Element>; public typealias Iterator = IndexingIterator<Binding<Value>>; public typealias SubSequence = Slice<Binding<Value>> }
+extension Binding: Collection where Value: MutableCollection {
+    public typealias Index = Value.Index
+    public typealias Indices = Value.Indices
+    public var startIndex: Value.Index { wrappedValue.startIndex }
+    public var endIndex: Value.Index { wrappedValue.endIndex }
+    public var indices: Value.Indices { wrappedValue.indices }
+    public func index(after i: Value.Index) -> Value.Index { wrappedValue.index(after: i) }
+    public func formIndex(after i: inout Value.Index) { wrappedValue.formIndex(after: &i) }
+}
+extension Binding: BidirectionalCollection where Value: BidirectionalCollection, Value: MutableCollection {
+    public func index(before i: Value.Index) -> Value.Index { wrappedValue.index(before: i) }
+    public func formIndex(before i: inout Value.Index) { wrappedValue.formIndex(before: &i) }
+}
+extension Binding: RandomAccessCollection where Value: MutableCollection, Value: RandomAccessCollection {}
 
 @propertyWrapper @dynamicMemberLookup public struct Bindable<Value> {
     public var wrappedValue: Value
@@ -160,7 +176,7 @@ final class OwnKey<T>: @unchecked Sendable { let usual: T; init(_ u: T) { usual 
 public enum ScenePhase: Int, Comparable, Sendable { case background, inactive, active; public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue } }
 public enum ColorScheme: CaseIterable, Sendable { case light, dark; public init?(_ s: UIUserInterfaceStyle) { switch s { case .light: self = .light; case .dark: self = .dark; default: return nil } } }
 public enum ColorSchemeContrast: CaseIterable, Sendable { case standard, increased; public init?(_ c: UIAccessibilityContrast) { switch c { case .normal: self = .standard; case .high: self = .increased; default: return nil } } }
-public enum LayoutDirection: CaseIterable, Sendable { case leftToRight, rightToLeft; public init?(_ d: UITraitEnvironmentLayoutDirection) { switch d { case .leftToRight: self = .leftToRight; case .rightToLeft: self = .rightToLeft; default: return nil } } }
+public enum LayoutDirection: CaseIterable, Sendable { case leftToRight, rightToLeft }
 public enum UserInterfaceSizeClass: Sendable { case compact, regular; public init?(_ c: UIUserInterfaceSizeClass) { switch c { case .compact: self = .compact; case .regular: self = .regular; default: return nil } } }
 public enum LegibilityWeight: Sendable { case regular, bold; public init?(_ w: UILegibilityWeight) { switch w { case .regular: self = .regular; case .bold: self = .bold; default: return nil } } }
 public enum DynamicTypeSize: Int, CaseIterable, Comparable, Hashable, Sendable {

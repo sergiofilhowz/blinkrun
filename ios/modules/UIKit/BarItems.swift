@@ -12,6 +12,7 @@ import CoreGraphics
     func take(_ o: UIBarButtonItemStateAppearance) { (titleTextAttributes, titlePositionAdjustment, backgroundImage, backgroundImagePositionAdjustment) = (o.titleTextAttributes, o.titlePositionAdjustment, o.backgroundImage, o.backgroundImagePositionAdjustment) }
 }
 @MainActor @preconcurrency open class UIBarButtonItemAppearance: NSObject, NSCopying {
+    public required init(coder: NSCoder) { unready("how the buttons of a bar look out of an archive") }
     public let normal = UIBarButtonItemStateAppearance(), highlighted = UIBarButtonItemStateAppearance(), disabled = UIBarButtonItemStateAppearance(), focused = UIBarButtonItemStateAppearance()
     public init(style: UIBarButtonItem.Style = .plain) { super.init() }
     public override convenience init() { self.init(style: .plain) }
@@ -86,6 +87,7 @@ extension UIBarButtonItem {
 
 /// Buttons that stay together
 @MainActor @preconcurrency public final class UIBarButtonItemGroup: NSObject {
+    public init?(coder: NSCoder) { unready("a group of buttons out of an archive") }
     public var barButtonItems: [UIBarButtonItem] { didSet { tells() } }
     /// Shown in their place where there isn't room for all
     public var representativeItem: UIBarButtonItem?
@@ -108,18 +110,18 @@ extension UIBarButtonItem {
 
 /// Nothing of it is taken over by the items: a bar asks here for what they don't say.
 @MainActor enum ItemStamps {
-    private static var all: [(kind: UIBarItem.Type, within: [any UIAppearanceContainer.Type], item: UIBarItem)] = []
-    static func of(_ k: UIBarItem.Type, _ w: [any UIAppearanceContainer.Type]) -> UIBarItem {
-        if let one = all.first(where: { $0.kind == k && $0.within.map { ObjectIdentifier($0) } == w.map { ObjectIdentifier($0) } }) { return one.item }
+    private static var all: [(kind: UIBarItem.Type, within: [any UIAppearanceContainer.Type], traits: UITraitCollection?, item: UIBarItem)] = []
+    static func of(_ k: UIBarItem.Type, _ w: [any UIAppearanceContainer.Type], _ t: UITraitCollection? = nil) -> UIBarItem {
+        if let one = all.first(where: { $0.kind == k && $0.traits == t && $0.within.map { ObjectIdentifier($0) } == w.map { ObjectIdentifier($0) } }) { return one.item }
         let i: UIBarItem = k == UIBarButtonItem.self ? UIBarButtonItem() : k == UITabBarItem.self ? UITabBarItem() : k == UIBarItem.self ? UIBarItem() : unready("the appearance of \(k)")
-        all.append((k, w, i))
+        all.append((k, w, t, i))
         return i
     }
     /// What speaks of an item in a bar, the narrowest first
     static func said(_ i: UIBarItem, in v: UIView?) -> [UIBarItem] {
         guard !all.isEmpty else { return [] }
         return all.filter { s in
-            guard i.isKind(of: s.kind) else { return false }
+            guard i.isKind(of: s.kind), s.traits.map({ (v?.traitCollection ?? .current).containsTraits(in: $0) }) != false else { return false }
             var left = s.within[...], at: UIResponder? = v
             while let next = left.first, let one = at { if (one as? NSObject)?.isKind(of: next as! AnyClass) == true { left = left.dropFirst() }; at = one.next }
             return left.isEmpty
@@ -129,8 +131,8 @@ extension UIBarButtonItem {
 extension UIBarItem: UIAppearance {
     public static func appearance() -> Self { ItemStamps.of(self, []) as! Self }
     public static func appearance(whenContainedInInstancesOf kinds: [any UIAppearanceContainer.Type]) -> Self { ItemStamps.of(self, kinds) as! Self }
-    public static func appearance(for t: UITraitCollection) -> Self { ItemStamps.of(self, []) as! Self }
-    public static func appearance(for t: UITraitCollection, whenContainedInInstancesOf kinds: [any UIAppearanceContainer.Type]) -> Self { ItemStamps.of(self, kinds) as! Self }
+    public static func appearance(for t: UITraitCollection) -> Self { ItemStamps.of(self, [], t) as! Self }
+    public static func appearance(for t: UITraitCollection, whenContainedInInstancesOf kinds: [any UIAppearanceContainer.Type]) -> Self { ItemStamps.of(self, kinds, t) as! Self }
 }
 
 // MARK: What a screen says of its bar
@@ -142,6 +144,8 @@ extension UIBarItem: UIAppearance {
     public var dragItemsProvider: ((any UIDragSession) -> [UIDragItem])?, activityViewControllerProvider: (() -> UIActivityViewController)?
     public var wantsIconRepresentation = true
     public init(url: URL) { self.url = url; super.init() }
+    /// Of a document that is in no file: what the metadata of a link say
+    public init(metadata m: AnyObject) { let told = (m as? any Introduces)?.introduced; url = told?.from ?? URL(fileURLWithPath: "/" + (told?.title ?? "")); super.init(); metadata = m }
 }
 @MainActor @preconcurrency public protocol UINavigationItemRenameDelegate: AnyObject {
     func navigationItem(_ i: UINavigationItem, didEndRenamingWith title: String)

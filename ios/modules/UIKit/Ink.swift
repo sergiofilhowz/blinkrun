@@ -96,9 +96,9 @@ extension UIPasteboard {
     public var colors: [UIColor]? { get { let c = items.compactMap { $0["com.apple.uikit.color"] as? UIColor }; return c.isEmpty ? nil : c } set { items = (newValue ?? []).map { ["com.apple.uikit.color": $0] } } }
     public var color: UIColor? { get { colors?.first } set { colors = newValue.map { [$0] } } }
     public var hasColors: Bool { colors != nil }
-    public func setItemProviders(_ all: [NSItemProvider], localOnly: Bool, expirationDate: Date?) { itemProviders = all }
+    public func setItemProviders(_ all: [NSItemProvider], localOnly: Bool, expirationDate d: Date?) { itemProviders = all; lasts(until: d) }
     public func setObjects(_ all: [any NSItemProviderWriting]) { setObjects(all, localOnly: false, expirationDate: nil) }
-    public func setObjects(_ all: [any NSItemProviderWriting], localOnly: Bool, expirationDate: Date?) { itemProviders = all.map { NSItemProvider(object: $0) } }
+    public func setObjects(_ all: [any NSItemProviderWriting], localOnly: Bool, expirationDate d: Date?) { itemProviders = all.map { NSItemProvider(object: $0) }; lasts(until: d) }
     public func setObjects<T>(_ all: [T]) where T: _ObjectiveCBridgeable, T._ObjectiveCType: NSItemProviderWriting { setObjects(all.map { $0._bridgeToObjectiveC() }) }
     public func setObjects<T>(_ all: [T], localOnly: Bool, expirationDate: Date?) where T: _ObjectiveCBridgeable, T._ObjectiveCType: NSItemProviderWriting { setObjects(all.map { $0._bridgeToObjectiveC() }, localOnly: localOnly, expirationDate: expirationDate) }
     public func itemSet(withPasteboardTypes t: [String]) -> IndexSet? { let s = IndexSet(items.indices.filter { i in t.contains { items[i][$0] != nil } }); return s.isEmpty ? nil : s }

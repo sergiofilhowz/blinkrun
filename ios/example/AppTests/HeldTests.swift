@@ -150,7 +150,44 @@ import XCTest
         tap(201, 240)
         XCTAssertFalse(Menus.isOpen)
         try await wait(0.1)
-        XCTAssertEqual(t.log.dropFirst(3), ["tapped true", "after", "gone"])
+        XCTAssertEqual(t.log.dropFirst(3), ["tapped true", "gone", "after"])
+    }
+    /// It is over the menu wherever what was held is, and has appeared before what the app adds to its coming happens. A finger that goes along over it does nothing; after a tap it is gone before the menu says that it ends.
+    func testAPreviewBeforeAndAfter() async throws {
+        final class Teller: NSObject, UIContextMenuInteractionDelegate {
+            var log: [String] = []
+            final class Page: UIViewController {
+                var log: (String) -> Void = { _ in }
+                override func viewDidAppear(_ a: Bool) { log("there \(view.window != nil) \(a)") }
+                override func viewDidDisappear(_ a: Bool) { log("gone \(a)") }
+            }
+            func contextMenuInteraction(_ i: UIContextMenuInteraction, configurationForMenuAtLocation p: CGPoint) -> UIContextMenuConfiguration? {
+                UIContextMenuConfiguration(identifier: nil, previewProvider: { [unowned self] in let c = Page(); c.view.backgroundColor = .green; c.preferredContentSize = CGSize(width: 200, height: 150); c.log = { [weak self] in self?.log.append($0) }; return c }) { _ in UIMenu(children: [UIAction(title: "Copy") { _ in }]) }
+            }
+            private func add(_ a: (any UIContextMenuInteractionAnimating)?, _ n: String) { log.append("will \(n)"); a?.addAnimations { [weak self] in self?.log.append("along \(n)") }; a?.addCompletion { [weak self] in self?.log.append("after \(n)") } }
+            func contextMenuInteraction(_ i: UIContextMenuInteraction, willDisplayMenuFor c: UIContextMenuConfiguration, animator a: (any UIContextMenuInteractionAnimating)?) { add(a, "come") }
+            func contextMenuInteraction(_ i: UIContextMenuInteraction, willEndFor c: UIContextMenuConfiguration, animator a: (any UIContextMenuInteractionAnimating)?) { add(a, "end") }
+            func contextMenuInteraction(_ i: UIContextMenuInteraction, willPerformPreviewActionForMenuWith c: UIContextMenuConfiguration, animator a: any UIContextMenuInteractionCommitAnimating) { add(a, "show \(a.preferredCommitStyle.rawValue)") }
+        }
+        let t = Teller(), b = UIView(frame: CGRect(x: 20, y: 770, width: 100, height: 44))
+        b.addInteraction(UIContextMenuInteraction(delegate: t))
+        window.rootViewController!.view.addSubview(b)
+        window.layoutIfNeeded()
+        try await hold(60, 790)
+        XCTAssertEqual(t.log.prefix(3), ["will come", "there true false", "along come"])
+        // 62 of menu, 16 between them and 16 to the end of the safe area.
+        let p = screen(), y = CGFloat(840 - 16 - 62 - 16 - 150)
+        XCTAssertEqual(p.at(116, y + 3), [0, 255, 0, 255])
+        XCTAssertEqual(p.at(116, y + 147), [0, 255, 0, 255])
+        XCTAssertNotEqual(p.at(116, y - 3), [0, 255, 0, 255])
+        let f = Finger(CGPoint(x: 116, y: y + 100), in: window)
+        f.down(); f.move(to: CGPoint(x: 116, y: y + 50)); f.up()
+        XCTAssertTrue(Menus.isOpen)
+        await until { t.log.last == "after come" }
+        t.log = []
+        tap(116, y + 50)
+        await until { t.log.count > 6 }
+        XCTAssertEqual(t.log, ["will show 1", "gone false", "will end", "along show 1", "along end", "after show 1", "after end"])
     }
     /// A table hears the first finger that rests on a row.
     func testARowIsHeld() async throws {

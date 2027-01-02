@@ -99,6 +99,36 @@ pub fn (w: mut Program)->add_opening(module: u32) bool {
         w->add_to_file(d.file, "@MainActor func _open_${own_name}() { ${body} }\n", false)
         return true
     }
+    return w->open_by_statements(module)
+}
+
+// An app that has a `main.swift` begins with what stands there. It isn't the program here: its
+// statements are those of a function, and its variables are the module's, that begin when they are
+// asked for.
+fn (w: mut Program)->open_by_statements(module: u32) bool {
+    for i in 0..<w.files.len() {
+        if !w.files[i].main || w.files[i].module != module {
+            continue
+        }
+        var all = List<u32>.new()
+        for item in w.p.tree.items(w.node(w.files[i].block).a) {
+            if w.said_loose(item) != "" {
+                all->push(item)
+            }
+        }
+        if all.len() == 0 {
+            continue
+        }
+        w.files[i].main = false
+        let own_name: String = w.name_of(w.modules[usize(module)].name).clone()
+        let first: u32 = u32(w.decls.len())
+        w->add_to_file(u32(i), "@MainActor func _open_${own_name}() {}\n", false)
+        let body: u32 = w.field(w.node(w.decl(first).node).c, FN_BODY)
+        let n: Node = w.node(body)
+        let list: u32 = w.p.tree->list(all)
+        w.p.tree->put(body, Node{ kind: Nk.Block, at: n.at, end: n.end, a: list, b: 0, c: 0 })
+        return true
+    }
     return false
 }
 

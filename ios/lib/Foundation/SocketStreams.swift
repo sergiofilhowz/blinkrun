@@ -274,6 +274,5 @@ public func CFWriteStreamCopyDispatchQueue(_ s: CFWriteStream!) -> DispatchQueue
 
 /// What Secure Transport would keep of a connection. No stream here has one: its name is in the stream's settings, and its trust a property.
 public final class SSLContext: @unchecked Sendable { private init() {} }
-public let kCFStreamPropertySSLContext = "kCFStreamPropertySSLContext" as CFString
 public func SSLGetPeerDomainNameLength(_ c: SSLContext, _ length: UnsafeMutablePointer<Int>) -> OSStatus { unready("SSLGetPeerDomainNameLength") }
 public func SSLGetPeerDomainName(_ c: SSLContext, _ name: UnsafeMutablePointer<Int8>?, _ length: UnsafeMutablePointer<Int>) -> OSStatus { unready("SSLGetPeerDomainName") }

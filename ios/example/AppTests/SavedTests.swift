@@ -107,10 +107,11 @@ import XCTest
 
     private final class Seen { var right: String?, phases: [String] = [], parts: [String] = [] }
     func testATimerGetsEmpty() async throws {
+        // Long enough that a busy machine is still at the same hundredth.
         let now = Date.now
         show(VStack {
-            ProgressView(timerInterval: now.addingTimeInterval(-30)...now.addingTimeInterval(90)).accessibilityIdentifier("down")
-            ProgressView(timerInterval: now.addingTimeInterval(-90)...now.addingTimeInterval(30), countsDown: false) { Text("Up") }
+            ProgressView(timerInterval: now.addingTimeInterval(-3000)...now.addingTimeInterval(9000)).accessibilityIdentifier("down")
+            ProgressView(timerInterval: now.addingTimeInterval(-9000)...now.addingTimeInterval(3000), countsDown: false) { Text("Up") }
             ProgressView(timerInterval: now.addingTimeInterval(-90)...now.addingTimeInterval(-30)) { Text("Over") } currentValueLabel: { Text("done") }
         })
         await arrives()

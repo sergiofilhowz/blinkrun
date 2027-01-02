@@ -29,20 +29,44 @@ extension PersistentModel {
     public static func createBackingData<P: PersistentModel>() -> some BackingData<P> { _KKMDBackingData<P>(_Object(P._$model, nil)) }
     public init(backingData: any BackingData<Self>) { self.init(_$object: (backingData as! _KKMDBackingData<Self>).object) }
 }
+/// A list of models that belong to another
+public protocol RelationshipCollection { associatedtype PersistentElement: PersistentModel }
+extension Array: RelationshipCollection where Element: PersistentModel { public typealias PersistentElement = Element }
+extension Optional: RelationshipCollection where Wrapped: RelationshipCollection { public typealias PersistentElement = Wrapped.PersistentElement }
+
 public protocol BackingData<Model> {
     associatedtype Model: PersistentModel
     init(for: Model.Type)
     var persistentModelID: PersistentIdentifier? { get }
     func getValue<V: Decodable>(forKey: KeyPath<Model, V>) -> V
     mutating func setValue<V: Encodable>(forKey: KeyPath<Model, V>, to: V)
+    var metadata: Any { get }
+    func getTransformableValue<V>(forKey: KeyPath<Model, V>) -> V
+    mutating func setTransformableValue<V>(forKey: KeyPath<Model, V>, to: V)
+    func getValue<V: PersistentModel>(forKey: KeyPath<Model, V>) -> V
+    func getValue<V: PersistentModel>(forKey: KeyPath<Model, V?>) -> V?
+    func getValue<V: RelationshipCollection, O: PersistentModel>(forKey: KeyPath<Model, V>) -> V where V.PersistentElement == O
+    mutating func setValue<V: PersistentModel>(forKey: KeyPath<Model, V>, to: V)
+    mutating func setValue<V: PersistentModel>(forKey: KeyPath<Model, V?>, to: V?)
+    mutating func setValue<V: RelationshipCollection, O: PersistentModel>(forKey: KeyPath<Model, V>, to: V) where V.PersistentElement == O
 }
 final class _KKMDBackingData<Model: PersistentModel>: BackingData {
     let object: _Object
     init(_ o: _Object) { object = o }
     init(for t: Model.Type) { object = _Object(Model._$model, nil); Model._$start(object) }
     var persistentModelID: PersistentIdentifier? { PersistentIdentifier(object.objectID) }
-    func getValue<V: Decodable>(forKey k: KeyPath<Model, V>) -> V { (object.model as! Model)[keyPath: k] }
-    func setValue<V: Encodable>(forKey k: KeyPath<Model, V>, to v: V) { (object.model as! Model).setValue(forKey: k, to: v) }
+    private var model: Model { object.model as! Model }
+    var metadata: Any { Model.schemaMetadata }
+    func getValue<V: Decodable>(forKey k: KeyPath<Model, V>) -> V { model[keyPath: k] }
+    func setValue<V: Encodable>(forKey k: KeyPath<Model, V>, to v: V) { model.setValue(forKey: k, to: v) }
+    func getTransformableValue<V>(forKey k: KeyPath<Model, V>) -> V { model[keyPath: k] }
+    func setTransformableValue<V>(forKey k: KeyPath<Model, V>, to v: V) { model.setValue(forKey: k, to: v) }
+    func getValue<V: PersistentModel>(forKey k: KeyPath<Model, V>) -> V { model[keyPath: k] }
+    func getValue<V: PersistentModel>(forKey k: KeyPath<Model, V?>) -> V? { model[keyPath: k] }
+    func getValue<V: RelationshipCollection, O: PersistentModel>(forKey k: KeyPath<Model, V>) -> V where V.PersistentElement == O { model[keyPath: k] }
+    func setValue<V: PersistentModel>(forKey k: KeyPath<Model, V>, to v: V) { model.setValue(forKey: k, to: v) }
+    func setValue<V: PersistentModel>(forKey k: KeyPath<Model, V?>, to v: V?) { model.setValue(forKey: k, to: v) }
+    func setValue<V: RelationshipCollection, O: PersistentModel>(forKey k: KeyPath<Model, V>, to v: V) where V.PersistentElement == O { model.setValue(forKey: k, to: v) }
 }
 
 /// What holds a model's values
@@ -216,6 +240,8 @@ public final class _Field {
     }
 }
 public final class _Model {
+    /// Those that were in a schema, for who reads a name
+    nonisolated(unsafe) static var named: [String: _Model] = [:]
     /// Whether the entities of those that are in no context know the other sides of their relationships
     var isJoined = false
     let type: any PersistentModel.Type, name: String, above: _Model?, fields: [_Field], unique: [[AnyKeyPath]], index: [(kind: String, paths: [AnyKeyPath])]

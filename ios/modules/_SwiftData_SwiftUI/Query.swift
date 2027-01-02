@@ -44,66 +44,30 @@ extension Scene {
     public func modelContainer(for types: [any PersistentModel.Type], inMemory: Bool = false, isAutosaveEnabled: Bool = true, isUndoEnabled: Bool = false, onSetup: @escaping (Result<ModelContainer, any Error>) -> Void = { _ in }) -> some Scene { KeptScene(own: self) { $0.modelContainer(for: types, inMemory: inMemory, isAutosaveEnabled: isAutosaveEnabled, isUndoEnabled: isUndoEnabled, onSetup: onSetup) } }
 }
 
-/// What a query keeps while its view is there
-private final class Queried<Element: PersistentModel> {
-    var models: [Element] = [], error: (any Error)?, tell: () -> Void = {}
-    private var objects: [NSManagedObject] = [], asked: FetchDescriptor<Element>?, listeners: [any NSObjectProtocol] = []
-    private weak var context: ModelContext?
-    deinit { for l in listeners { NotificationCenter.default.removeObserver(l) } }
-
-    func look(_ d: FetchDescriptor<Element>, _ c: ModelContext) {
-        if c === context, let asked, asked._isSame(d) { return }
-        asked = d
-        if c !== context {
-            context = c
-            for l in listeners { NotificationCenter.default.removeObserver(l) }
-            listeners = [
-                NotificationCenter.default.addObserver(forName: .NSManagedObjectContextObjectsDidChange, object: c._core, queue: nil) { [weak self] n in self?.changed(n) },
-                // What another context saves is asked for; the models that are here become what they are there.
-                NotificationCenter.default.addObserver(forName: .NSManagedObjectContextDidSave, object: nil, queue: nil) { [weak self, weak core = c._core] n in
-                    guard let from = n.object as? NSManagedObjectContext, let core, from !== core, from.persistentStoreCoordinator === core.persistentStoreCoordinator else { return }
-                    DispatchQueue.main.async { if let self, self.fetch() { self.tell() } }
-                },
-            ]
-        }
-        _ = fetch()
-    }
-    /// Whether it is another list now
-    private func fetch() -> Bool {
-        guard let asked, let context else { return false }
-        do {
-            let now = try context._core.fetch(asked._request() as NSFetchRequest<NSManagedObject>)
-            error = nil
-            if now.elementsEqual(objects, by: ===) { return false }
-            (objects, models) = (now, context._models(now))
-        } catch {
-            self.error = (error as? _Unsupported).map(SwiftDataError._refusing) ?? error
-            (objects, models) = ([], [])
-        }
-        return true
-    }
-    private func changed(_ n: Notification) {
-        let kind = Element.self as AnyClass
-        let isOurs = [NSInsertedObjectsKey, NSUpdatedObjectsKey, NSDeletedObjectsKey, NSRefreshedObjectsKey, NSInvalidatedObjectsKey].contains { k in (n.userInfo?[k] as? Set<NSManagedObject>)?.contains { $0.entity._isOf(kind) } ?? false }
-        // A condition may be about what others have.
-        if isOurs || asked?.predicate != nil || n.userInfo?[NSInvalidatedAllObjectsKey] != nil { if fetch() { tell() } }
-    }
-}
-
 @MainActor @preconcurrency @propertyWrapper public struct Query<Element: PersistentModel, Result>: DynamicProperty {
     @Environment(\.modelContext) private var context
-    @State private var kept = Queried<Element>()
+    /// What it has while its view is there
+    @State private var kept = Kept()
+    private final class Kept { let found = _Results<Element>(); var sections: (round: Int, all: SectionedResults<Element, String>)? }
     @State private var turn = 0
-    private let descriptor: FetchDescriptor<Element>, transaction: Transaction
+    private let descriptor: FetchDescriptor<Element>, transaction: Transaction, section: _Sectioning<Element>?
     public init() where Result == [Element] { self.init(FetchDescriptor(), nil as Transaction?) }
-    fileprivate init(_ d: FetchDescriptor<Element>, _ t: Transaction?) { (descriptor, transaction) = (d, t ?? Transaction()) }
+    fileprivate init(_ d: FetchDescriptor<Element>, _ t: Transaction?) { (descriptor, transaction, section) = (d, t ?? Transaction(), nil) }
+    fileprivate init(_ d: FetchDescriptor<Element>, _ t: Transaction?, _ s: _Sectioning<Element>) { (descriptor, transaction, section) = (s.sorts(d), t ?? Transaction(), s) }
     public var modelContext: ModelContext { context }
-    public var fetchError: (any Error)? { _ = turn; return kept.error }
-    public var wrappedValue: Result { _ = turn; return kept.models as! Result }
+    public var fetchError: (any Error)? { _ = turn; return kept.found.error }
+    public var wrappedValue: Result { _ = turn; return section == nil ? kept.found.models as! Result : sections as! Result }
+    public var sections: SectionedResults<Element, String> {
+        _ = turn
+        if let s = kept.sections, s.round == kept.found.round { return s.all }
+        let s = SectionedResults(_models: section == nil ? [] : kept.found.models) { section!.title($0) }
+        kept.sections = (kept.found.round, s)
+        return s
+    }
     public mutating func update() {
         let turn = _turn, t = transaction
-        kept.tell = { withTransaction(t) { turn.wrappedValue += 1 } }
-        kept.look(descriptor, context)
+        kept.found.tell = { withTransaction(t) { turn.wrappedValue += 1 } }
+        kept.found.look(descriptor, context)
     }
 }
 extension Query where Result == [Element] {
@@ -117,4 +81,22 @@ extension Query where Result == [Element] {
     public init<Value: Comparable>(filter: Predicate<Element>? = nil, sort: KeyPath<Element, Value>, order: SortOrder = .forward, transaction: Transaction? = nil) { self.init(FetchDescriptor(predicate: filter, sortBy: [SortDescriptor(sort, order: order)]), transaction) }
     public init<Value: Comparable>(filter: Predicate<Element>? = nil, sort: KeyPath<Element, Value?>, order: SortOrder = .forward, animation: Animation) { self.init(FetchDescriptor(predicate: filter, sortBy: [SortDescriptor(sort, order: order)]), Transaction(animation: animation) as Transaction?) }
     public init<Value: Comparable>(filter: Predicate<Element>? = nil, sort: KeyPath<Element, Value?>, order: SortOrder = .forward, transaction: Transaction? = nil) { self.init(FetchDescriptor(predicate: filter, sortBy: [SortDescriptor(sort, order: order)]), transaction) }
+}
+extension Query where Result == SectionedResults<Element, String> {
+    public init(_ d: FetchDescriptor<Element>, animation: Animation, sectionBy k: KeyPath<Element, String>) { self.init(d, Transaction(animation: animation), _Sectioning(k)) }
+    public init(filter: Predicate<Element>? = nil, sort: [SortDescriptor<Element>] = [], animation: Animation, sectionBy k: KeyPath<Element, String>) { self.init(FetchDescriptor(predicate: filter, sortBy: sort), Transaction(animation: animation), _Sectioning(k)) }
+    public init<Value: Comparable>(filter: Predicate<Element>? = nil, sort: KeyPath<Element, Value>, order: SortOrder = .forward, animation: Animation, sectionBy k: KeyPath<Element, String>) { self.init(FetchDescriptor(predicate: filter, sortBy: [SortDescriptor(sort, order: order)]), Transaction(animation: animation), _Sectioning(k)) }
+    public init<Value: Comparable>(filter: Predicate<Element>? = nil, sort: KeyPath<Element, Value?>, order: SortOrder = .forward, animation: Animation, sectionBy k: KeyPath<Element, String>) { self.init(FetchDescriptor(predicate: filter, sortBy: [SortDescriptor(sort, order: order)]), Transaction(animation: animation), _Sectioning(k)) }
+    public init(_ d: FetchDescriptor<Element>, transaction: Transaction? = nil, sectionBy k: KeyPath<Element, String>) { self.init(d, transaction, _Sectioning(k)) }
+    public init(filter: Predicate<Element>? = nil, sort: [SortDescriptor<Element>] = [], transaction: Transaction? = nil, sectionBy k: KeyPath<Element, String>) { self.init(FetchDescriptor(predicate: filter, sortBy: sort), transaction, _Sectioning(k)) }
+    public init<Value: Comparable>(filter: Predicate<Element>? = nil, sort: KeyPath<Element, Value>, order: SortOrder = .forward, transaction: Transaction? = nil, sectionBy k: KeyPath<Element, String>) { self.init(FetchDescriptor(predicate: filter, sortBy: [SortDescriptor(sort, order: order)]), transaction, _Sectioning(k)) }
+    public init<Value: Comparable>(filter: Predicate<Element>? = nil, sort: KeyPath<Element, Value?>, order: SortOrder = .forward, transaction: Transaction? = nil, sectionBy k: KeyPath<Element, String>) { self.init(FetchDescriptor(predicate: filter, sortBy: [SortDescriptor(sort, order: order)]), transaction, _Sectioning(k)) }
+    public init(_ d: FetchDescriptor<Element>, animation: Animation, sectionBy k: KeyPath<Element, String?>) { self.init(d, Transaction(animation: animation), _Sectioning(k)) }
+    public init(filter: Predicate<Element>? = nil, sort: [SortDescriptor<Element>] = [], animation: Animation, sectionBy k: KeyPath<Element, String?>) { self.init(FetchDescriptor(predicate: filter, sortBy: sort), Transaction(animation: animation), _Sectioning(k)) }
+    public init<Value: Comparable>(filter: Predicate<Element>? = nil, sort: KeyPath<Element, Value>, order: SortOrder = .forward, animation: Animation, sectionBy k: KeyPath<Element, String?>) { self.init(FetchDescriptor(predicate: filter, sortBy: [SortDescriptor(sort, order: order)]), Transaction(animation: animation), _Sectioning(k)) }
+    public init<Value: Comparable>(filter: Predicate<Element>? = nil, sort: KeyPath<Element, Value?>, order: SortOrder = .forward, animation: Animation, sectionBy k: KeyPath<Element, String?>) { self.init(FetchDescriptor(predicate: filter, sortBy: [SortDescriptor(sort, order: order)]), Transaction(animation: animation), _Sectioning(k)) }
+    public init(_ d: FetchDescriptor<Element>, transaction: Transaction? = nil, sectionBy k: KeyPath<Element, String?>) { self.init(d, transaction, _Sectioning(k)) }
+    public init(filter: Predicate<Element>? = nil, sort: [SortDescriptor<Element>] = [], transaction: Transaction? = nil, sectionBy k: KeyPath<Element, String?>) { self.init(FetchDescriptor(predicate: filter, sortBy: sort), transaction, _Sectioning(k)) }
+    public init<Value: Comparable>(filter: Predicate<Element>? = nil, sort: KeyPath<Element, Value>, order: SortOrder = .forward, transaction: Transaction? = nil, sectionBy k: KeyPath<Element, String?>) { self.init(FetchDescriptor(predicate: filter, sortBy: [SortDescriptor(sort, order: order)]), transaction, _Sectioning(k)) }
+    public init<Value: Comparable>(filter: Predicate<Element>? = nil, sort: KeyPath<Element, Value?>, order: SortOrder = .forward, transaction: Transaction? = nil, sectionBy k: KeyPath<Element, String?>) { self.init(FetchDescriptor(predicate: filter, sortBy: [SortDescriptor(sort, order: order)]), transaction, _Sectioning(k)) }
 }

@@ -27,7 +27,10 @@ func _forwardedTo(_ object: AnyObject, _ name: String, _ must: Bool) -> Any? {
 func _respondsTo(_ object: AnyObject, _ name: String) -> Bool { (object as? NSObject)?.responds(to: Selector(name)) ?? false }
 
 public func NSSelectorFromString(_ name: String) -> Selector { Selector(name) }
-public func NSClassFromString(_ name: String) -> AnyClass? { _classNamed(name) }
+public func NSClassFromString(_ name: String) -> AnyClass? { name.hasPrefix("XC") && isDriven ? nil : _classNamed(name) }
+/// An app that tests drive from outside is on an iPhone without them, and some ask for `XCTestCase` by its name to know whether they are
+/// tested. Here one program has both.
+private let isDriven = getenv("BLINKRUN_STAGE") != nil && getenv("XCTestConfigurationFilePath") == nil
 public func NSStringFromSelector(_ selector: Selector) -> String { selector.name }
 
 // ---- methods as values ----
