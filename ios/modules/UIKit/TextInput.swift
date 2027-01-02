@@ -314,6 +314,11 @@ extension UIInputViewAudioFeedback { public var enableInputClicksWhenVisible: Bo
         tell(Self.menuFrameDidChangeNotification)
         tell(Self.didShowMenuNotification)
     }
+    private weak var place: UIView?
+    private var spot = CGRect.zero
+    /// Where it is to come, before it is shown
+    public func setTargetRect(_ r: CGRect, in v: UIView) { (spot, place) = (r, v) }
+    public func setMenuVisible(_ on: Bool, animated: Bool) { if on { if let place { showMenu(from: place, rect: spot) } } else { hideMenu() } }
     public func hideMenu(from: UIView) { hideMenu() }
     public func hideMenu() { if isMenuVisible { Menus.close() } }
     public func update() {}

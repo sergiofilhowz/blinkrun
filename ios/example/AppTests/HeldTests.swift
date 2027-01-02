@@ -337,3 +337,45 @@ import XCTest
         if let s = scroll(window.rootViewController!.view) { XCTAssertEqual(s.contentOffset.y, -62, "nothing scrolls under a menu") }
     }
 }
+
+/// What is called by an older name does what the newer one does.
+@MainActor final class OlderNameTests: XCTestCase {
+    private var window: UIWindow!
+    override func setUp() async throws { window = .ofThePhone(); window.rootViewController = UIViewController(); window.makeKeyAndVisible() }
+    override func tearDown() async throws { Menus.close(); window.isHidden = true }
+    private final class Hit: UIView { var hits = 0; override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { hits += 1 } }
+    private func tap(_ x: CGFloat, _ y: CGFloat) { let f = Finger(CGPoint(x: x, y: y), in: window); f.down(); f.up() }
+    /// As often as the app asked for it
+    func testFingersThatAreIgnored() {
+        let v = Hit(frame: window.bounds), a = UIApplication.shared; window.rootViewController!.view.addSubview(v)
+        a.beginIgnoringInteractionEvents(); a.beginIgnoringInteractionEvents(); a.endIgnoringInteractionEvents()
+        XCTAssertTrue(a.isIgnoringInteractionEvents); tap(200, 300); XCTAssertEqual(v.hits, 0)
+        a.endIgnoringInteractionEvents(); a.endIgnoringInteractionEvents()
+        XCTAssertFalse(a.isIgnoringInteractionEvents); tap(200, 300); XCTAssertEqual(v.hits, 1)
+    }
+    /// What has no need to scroll lies under the bar if its screen says so, and what has keeps clear of it in any case.
+    func testWhatScrollsUnderABar() {
+        func inset(_ high: CGFloat, _ own: Bool) -> CGFloat {
+            let c = UIViewController(), s = UIScrollView(frame: window.bounds); s.contentSize = CGSize(width: 402, height: high); c.automaticallyAdjustsScrollViewInsets = own; c.view.addSubview(s)
+            window.rootViewController = UINavigationController(rootViewController: c); window.layoutIfNeeded()
+            return s.adjustedContentInset.top
+        }
+        XCTAssertEqual([inset(100, true), inset(100, false), inset(2000, true), inset(2000, false)], [116, 0, 116, 116])
+    }
+    /// Who opens an address is asked by the newest name that it has.
+    func testWhoOpensAnAddress() {
+        final class Oldest: NSObject, UIApplicationDelegate { var was: URL?; func application(_ a: UIApplication, handleOpen u: URL) -> Bool { was = u; return true } }
+        final class Older: NSObject, UIApplicationDelegate { var was: URL?; func application(_ a: UIApplication, open u: URL, sourceApplication: String?, annotation: Any) -> Bool { was = u; return sourceApplication == nil } }
+        let (a, b, u) = (Oldest(), Older(), URL(string: "app://there")!)
+        let own = UIApplication.shared.delegate; defer { UIApplication.shared.delegate = own }
+        for d in [a, b] as [any UIApplicationDelegate] { UIApplication.shared.delegate = d; UIApplication.shared.take(u) }
+        XCTAssertEqual([a.was, b.was], [u, u])
+    }
+    func testNamesForTheSame() {
+        XCTAssertEqual(UI_USER_INTERFACE_IDIOM(), .phone); XCTAssertTrue(UIEdgeInsetsEqualToEdgeInsets(.zero, UIEdgeInsets()))
+        let c = UIViewController(); c.isModalInPopover = true; XCTAssertTrue(c.isModalInPresentation)
+        let s = UISearchController(searchResultsController: nil); s.dimsBackgroundDuringPresentation = true; XCTAssertTrue(s.obscuresBackgroundDuringPresentation)
+        XCTAssertEqual(UIBarMetrics.landscapePhone, .compact); XCTAssertEqual(UIBarStyle.blackTranslucent.rawValue, 2)
+        XCTAssertEqual(UIKeyCommand(input: "a", modifierFlags: .command, action: #selector(UIResponder.copy(_:)), discoverabilityTitle: "All").discoverabilityTitle, "All")
+    }
+}

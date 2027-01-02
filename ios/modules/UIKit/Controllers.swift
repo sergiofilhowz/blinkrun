@@ -393,6 +393,8 @@ import CoreGraphics
     private var isPlace: Bool?
     /// Those that have screens in them are a place for others unless they are told otherwise.
     open var definesPresentationContext: Bool { get { isPlace ?? (self is UINavigationController || self is UITabBarController) } set { isPlace = newValue } }
+    /// Whether what scrolls in it keeps clear of bars even if it has no need to scroll
+    open var automaticallyAdjustsScrollViewInsets = true { didSet { if automaticallyAdjustsScrollViewInsets != oldValue { viewIfLoaded?.setNeedsLayout() } } }
     open var modalTransitionStyle = UIModalTransitionStyle.coverVertical, isModalInPresentation = false, transitioningDelegate: (any UIViewControllerTransitioningDelegate)?
     /// What becomes of its style where there is as little room as on a phone, once it is presented
     var adapted: UIModalPresentationStyle?

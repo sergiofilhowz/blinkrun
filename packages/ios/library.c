@@ -471,6 +471,9 @@ IN_A_ROW modules_UIKit_OwnDocuments_swift[] = {
 IN_A_ROW modules_UIKit_OpenApp_swift[] = {
 #embed "../../ios/modules/UIKit/OpenApp.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_OlderNames_swift[] = {
+#embed "../../ios/modules/UIKit/OlderNames.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_OldNames_swift[] = {
 #embed "../../ios/modules/UIKit/OldNames.swift" suffix(,)
 10};
@@ -4985,6 +4988,7 @@ static const struct {
     {"modules/UIKit/Messages.swift", modules_UIKit_Messages_swift, sizeof modules_UIKit_Messages_swift - 1},
     {"modules/UIKit/MessagesAccessibility.swift", modules_UIKit_MessagesAccessibility_swift, sizeof modules_UIKit_MessagesAccessibility_swift - 1},
     {"modules/UIKit/OldNames.swift", modules_UIKit_OldNames_swift, sizeof modules_UIKit_OldNames_swift - 1},
+    {"modules/UIKit/OlderNames.swift", modules_UIKit_OlderNames_swift, sizeof modules_UIKit_OlderNames_swift - 1},
     {"modules/UIKit/OpenApp.swift", modules_UIKit_OpenApp_swift, sizeof modules_UIKit_OpenApp_swift - 1},
     {"modules/UIKit/OwnDocuments.swift", modules_UIKit_OwnDocuments_swift, sizeof modules_UIKit_OwnDocuments_swift - 1},
     {"modules/UIKit/PageProgress.swift", modules_UIKit_PageProgress_swift, sizeof modules_UIKit_PageProgress_swift - 1},

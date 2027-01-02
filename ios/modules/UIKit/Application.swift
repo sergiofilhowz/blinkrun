@@ -124,6 +124,9 @@ private final class ScreenSpace: NSObject, UICoordinateSpace {
     func applicationDidEnterBackground(_ a: UIApplication)
     func applicationWillEnterForeground(_ a: UIApplication)
     func application(_ a: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any]) -> Bool
+    // The two that it was before: each is asked where the next isn't there.
+    func application(_ a: UIApplication, open url: URL, sourceApplication: String?, annotation: Any) -> Bool
+    func application(_ a: UIApplication, handleOpen url: URL) -> Bool
     func application(_ a: UIApplication, configurationForConnecting: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration
     func application(_ a: UIApplication, didFailToRegisterForRemoteNotificationsWithError: any Error)
     // What the system tells of here only if it is asked of it from outside, which nobody can yet
@@ -161,7 +164,9 @@ extension UIApplicationDelegate {
     public func applicationWillResignActive(_ a: UIApplication) {}
     public func applicationDidEnterBackground(_ a: UIApplication) {}
     public func applicationWillEnterForeground(_ a: UIApplication) {}
-    public func application(_ a: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any]) -> Bool { false }
+    public func application(_ a: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any]) -> Bool { application(a, open: url, sourceApplication: options[.sourceApplication] as? String, annotation: options[.annotation] ?? [String: Any]()) }
+    public func application(_ a: UIApplication, open url: URL, sourceApplication: String?, annotation: Any) -> Bool { application(a, handleOpen: url) }
+    public func application(_ a: UIApplication, handleOpen url: URL) -> Bool { false }
     public func application(_ a: UIApplication, configurationForConnecting s: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration { s.configuration }
     public func application(_ a: UIApplication, didFailToRegisterForRemoteNotificationsWithError: any Error) {}
     public func application(_ a: UIApplication, continue: NSUserActivity, restorationHandler: @escaping ([any UIUserActivityRestoring]?) -> Void) -> Bool { false }
@@ -241,6 +246,8 @@ extension UIApplicationDelegate {
     /// Only an app that has the link as its own takes one that is asked for so, and there is none here.
     private func goes(to url: URL, _ o: [OpenExternalURLOptionsKey: Any]) -> Bool { guard canOpenURL(url), o[.universalLinksOnly] as? Bool != true else { return false }; opened.append(url); OpenApp.tell("open", url.absoluteString); return true }
     private var tasks = 0
+    /// How often it was asked to hear no finger, and hasn't been told otherwise since
+    var deaf = 0
     open func beginBackgroundTask(withName: String? = nil, expirationHandler: (() -> Void)? = nil) -> UIBackgroundTaskIdentifier { tasks += 1; return UIBackgroundTaskIdentifier(rawValue: tasks) }
     open func beginBackgroundTask(expirationHandler: (() -> Void)? = nil) -> UIBackgroundTaskIdentifier { beginBackgroundTask(withName: nil, expirationHandler: expirationHandler) }
     open func endBackgroundTask(_ t: UIBackgroundTaskIdentifier) {}
@@ -313,7 +320,7 @@ extension UIWindowSceneDelegate {
 
 extension UIApplication {
     /// The app is asked to open a link: the views that wait for one get it, and who it belongs to.
-    func take(_ url: URL) {
+    @_spi(Fingers) public func take(_ url: URL) {
         go(away: false)
         func tell(_ v: UIView) -> Bool { v.takes(url) || v.subviews.contains(where: tell) }
         if UIWindow.seen.reversed().contains(where: tell) { return }

@@ -3,7 +3,7 @@ import CoreGraphics
 
 // A bar of tabs, and the controller that shows one of its screens over it. Measured on Apple's simulator (iOS 27.2).
 
-@_foreign public nonisolated enum UIBarStyle: Int, Sendable { case `default`, black }
+@_foreign public nonisolated enum UIBarStyle: Int, Sendable { case `default`, black, blackTranslucent }
 /// What a button of a bar and a tab have in common.
 @MainActor @preconcurrency open class UIBarItem: NSObject, UIAccessibilityIdentification {
     public required init?(coder: NSCoder) { unready("something of a bar out of an archive") }
