@@ -157,6 +157,25 @@ extension Host {
         look(root)
         return out
     }
+    /// Whether the hour and the battery are there, and how they are written, if somebody says it: for that bar, or for the bar by its older name
+    var statusBar: (hidden: Bool?, style: UIStatusBarStyle?) {
+        var out: (hidden: Bool?, style: UIStatusBarStyle?) = (nil, nil)
+        func look(_ n: Node) {
+            if let t = n as? any Told {
+                func isOfIt(_ v: [Any]) -> Bool { v.count > 1 && (v[1] as? [ToolbarPlacement])?.contains(.statusBar) == true }
+                switch t.toldName {
+                case "statusBarHidden": if out.hidden == nil { out.hidden = t.toldValues.first as? Bool }
+                case "toolbar": if out.hidden == nil, isOfIt(t.toldValues), let v = t.toldValues[0] as? Visibility, v != .automatic { out.hidden = v == .hidden }
+                case "toolbarColorScheme": if out.style == nil, isOfIt(t.toldValues), let s = t.toldValues[0] as? ColorScheme { out.style = s == .dark ? .lightContent : .darkContent }
+                default: break
+                }
+            }
+            if n is any Lazy { return }
+            for k in n.kids where (n as? any Covers)?.covers(k) != true { look(k) }
+        }
+        look(root)
+        return out
+    }
     /// Who presents, if nothing is over it yet: otherwise these views are asked again once that is gone.
     func free() -> UIViewController? {
         guard let from = presenter else { return nil }

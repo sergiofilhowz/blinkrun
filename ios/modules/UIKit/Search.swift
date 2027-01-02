@@ -129,11 +129,13 @@ extension UISearchBarDelegate {
     open override var part: AskedPart? {
         // By itself a test takes it for any other field.
         func there(_ v: UIView?) -> [NSObject] { v?.superview === self ? [v!] : [] }
-        var p = AskedPart(bar == nil ? .textField : .searchField, there(leftView) + marks + there(rightView) + there(wipe))
+        var p = AskedPart(isOfABar ? .searchField : .textField, there(leftView) + marks + there(rightView) + there(wipe))
         (p.placeholder, p.hasFocus) = (prompted, isFirstResponder)
         return p
     }
     private var prompted: String? { placeholder ?? attributedPlaceholder?.string }
+    /// One that stands by itself is found as any other field.
+    var isOfABar: Bool { bar != nil }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (prompted, heads.isEmpty ? text : (tokens.map(\.text) + [whole as String]).joined(separator: ", "), .searchField) }
 
     // What happens to it, its bar hears before anybody else.

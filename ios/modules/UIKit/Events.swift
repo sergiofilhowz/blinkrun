@@ -144,8 +144,9 @@ import CoreGraphics
         window.first = self
         return true
     }
+    /// Who doesn't have it has none to give.
     @discardableResult open func resignFirstResponder() -> Bool {
-        guard isFirstResponder else { return true }
+        guard isFirstResponder else { return false }
         guard canResignFirstResponder else { return false }
         if let w = windowOfResponder { Keyboard.left(by: self) { w.first = nil } }
         return true

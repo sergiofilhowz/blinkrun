@@ -307,8 +307,16 @@ const LOW: u64 = 0xFFFFFFFF
 // and blue and one with green and alpha, 32 bits each: no sum gets larger.
 struct Boxes {
     sigma: f32,
+    window: usize,
     half: u64,
     share: u64,
+    // The px that come in, those that came before them, and what was made of these
+    fresh: List<u32>,
+    before: List<u32>,
+    made: List<u32>,
+    // How many lines came in since one that isn't like the one before it. Where all have been alike
+    // for as long as the boxes are, the sums stay as they are, and so does what is made of them.
+    alike: usize,
     // The px that go through the boxes, the sums of the three, and what will leave them.
     line: List<u64>,
     sums0: List<u64>,
@@ -317,6 +325,9 @@ struct Boxes {
     ring0: List<u64>,
     ring1: List<u64>,
     ring2: List<u64>,
+    // Where the oldest are in the first two rings, and in the last
+    at: usize,
+    at_last: usize,
 }
 
 fn Boxes.new(sigma: f32) Boxes {
@@ -331,9 +342,14 @@ fn Boxes.new(sigma: f32) Boxes {
     let width: usize = STRIP * 2
     return Boxes{
         sigma: held,
+        window: window,
         half: (cube + 1) / 2,
         // Skia divides by multiplying with this and leaving out 32 bits.
         share: u64(math::round(4294967296.0 / f64(cube))),
+        fresh: List<u32>.filled(STRIP, 0),
+        before: List<u32>.filled(STRIP, 0),
+        made: List<u32>.filled(STRIP, 0),
+        alike: 0,
         line: List<u64>.filled(width, 0),
         sums0: List<u64>.filled(width, 0),
         sums1: List<u64>.filled(width, 0),
@@ -341,12 +357,16 @@ fn Boxes.new(sigma: f32) Boxes {
         ring0: List<u64>.filled(width * (window - 1), 0),
         ring1: List<u64>.filled(width * (window - 1), 0),
         ring2: List<u64>.filled(width * last, 0),
+        at: 0,
+        at_last: 0,
     }
 }
 
+// Of lists as long as some strips
 fn clear_all(xs: mut []u64) {
-    for x in mut xs {
-        x.* = 0
+    let none: u64x4 = u64x4.filled(0)
+    for i in 0..<(xs.len() / 4) {
+        none.store(mut xs[(4 * i)..<(4 * i + 4)])
     }
 }
 
@@ -373,71 +393,179 @@ fn (b: mut Boxes)->blur_lines(
     var line: usize = 0
     for line < count {
         let wide: usize = math::min(STRIP, count - line)
-        clear_all(mut b.sums0)
-        clear_all(mut b.sums1)
-        clear_all(mut b.sums2)
-        clear_all(mut b.ring0)
-        clear_all(mut b.ring1)
-        clear_all(mut b.ring2)
+        b->begin()
         aside->clear()
         for place in from[late..] {
             for k in 0..<wide {
                 aside->push(px[place * step + (line + k) * beside])
             }
         }
-        var at: usize = 0
-        var at_last: usize = 0
-        let width: usize = STRIP * 2
         // Clear rows come after the last, for what is still in the boxes.
         for y in 0..<(first + long) {
             if y >= from.len() {
-                clear_all(mut b.line)
+                fill_run(mut b.fresh, 0)
             } else if y >= late {
-                let row: usize = (y - late) * wide
-                unpack(mut b.line, aside, row, 1, wide)
+                gather(mut b.fresh, aside, (y - late) * wide, 1, wide)
             } else {
-                unpack(mut b.line, px, from[y] * step + line * beside, beside, wide)
+                gather(mut b.fresh, px, from[y] * step + line * beside, beside, wide)
             }
-            b->pass(at * width, at_last * width)
-            at += 1
-            if at * width == b.ring0.len() {
-                at = 0
-            }
-            at_last += 1
-            if at_last * width == b.ring2.len() {
-                at_last = 0
-            }
+            b->take()
             if y >= first {
-                let to: usize = (y - first) * step + line * beside
-                write_line(mut px, to, beside, wide, b.line, b.half, b.share)
+                scatter(mut px, (y - first) * step + line * beside, beside, b.made, wide)
             }
         }
         line += wide
     }
 }
 
-fn unpack(line: mut []u64, px: []u32, start: usize, beside: usize, wide: usize) {
+// The same from one picture to another, whose lines are shorter than `from` by what the boxes reach
+// at both ends.
+fn (b: mut Boxes)->blur_across(
+    out: mut []u32,
+    out_step: usize,
+    out_beside: usize,
+    px: []u32,
+    from: []usize,
+    step: usize,
+    beside: usize,
+    count: usize,
+) {
+    let first: usize = 2 * box_reach(b.sigma)
+    var line: usize = 0
+    for line < count {
+        let wide: usize = math::min(STRIP, count - line)
+        b->begin()
+        var next: usize = 0
+        for y, place in from {
+            if y < next {
+                continue
+            }
+            // Along rows of one colour the next eight px are looked at together.
+            if (
+                b.alike > 3 * b.window
+                && step == 1
+                && out_step == 1
+                && y >= first
+                && y + 8 <= from.len()
+                && from[y + 7] == place + 7
+                && b.goes_on(px, place + line * beside, beside, wide)
+            ) {
+                for k in 0..<wide {
+                    let to: usize = y - first + (line + k) * out_beside
+                    u32x8.filled(b.made[k]).store(mut out[to..<(to + 8)])
+                }
+                next = y + 8
+                continue
+            }
+            gather(mut b.fresh, px, place * step + line * beside, beside, wide)
+            b->take()
+            if y >= first {
+                let to: usize = (y - first) * out_step + line * out_beside
+                scatter(mut out, to, out_beside, b.made, wide)
+            }
+        }
+        line += wide
+    }
+}
+
+// Whether the next eight px of all rows are as the last one.
+fn (b: Boxes).goes_on(px: []u32, start: usize, beside: usize, wide: usize) bool {
+    for k in 0..<wide {
+        let from: usize = start + k * beside
+        if (u32x8.load(px[from..<(from + 8)]) != u32x8.filled(b.before[k])).any() {
+            return false
+        }
+    }
+    return true
+}
+
+// Nothing came in yet: all before was clear, and for ever.
+fn (b: mut Boxes)->begin() {
+    clear_all(mut b.sums0)
+    clear_all(mut b.sums1)
+    clear_all(mut b.sums2)
+    clear_all(mut b.ring0)
+    clear_all(mut b.ring1)
+    clear_all(mut b.ring2)
+    fill_run(mut b.fresh, 0)
+    fill_run(mut b.before, 0)
+    fill_run(mut b.made, 0)
+    b.alike = 3 * b.window + 1
+    b.at = 0
+    b.at_last = 0
+}
+
+// The next line goes in, and what comes out is made.
+fn (b: mut Boxes)->take() {
+    if are_alike(b.fresh, b.before) {
+        if b.alike > 3 * b.window {
+            return
+        }
+        b.alike += 1
+    } else {
+        b.alike = 0
+        copy_pixels(mut b.before, b.fresh)
+    }
+    unpack(mut b.line, b.fresh)
+    let width: usize = STRIP * 2
+    b->pass(b.at, b.at_last)
+    b.at += width
+    if b.at == b.ring0.len() {
+        b.at = 0
+    }
+    b.at_last += width
+    if b.at_last == b.ring2.len() {
+        b.at_last = 0
+    }
+    write_line(mut b.made, b.line, b.half, b.share)
+}
+
+fn are_alike(a: []u32, b: []u32) bool {
+    var i: usize = 0
+    for i + 8 <= a.len() {
+        if (u32x8.load(a[i..<(i + 8)]) != u32x8.load(b[i..<(i + 8)])).any() {
+            return false
+        }
+        i += 8
+    }
+    return true
+}
+
+fn gather(line: mut []u32, px: []u32, start: usize, beside: usize, wide: usize) {
+    if beside == 1 {
+        copy_pixels(mut line[..<wide], px[start..<(start + wide)])
+        return
+    }
     var from: usize = start
     for k in 0..<wide {
-        let p: u64 = u64(px[from])
-        line[2 * k] = (p | (p << 16)) & 0x000000FF000000FF
-        line[2 * k + 1] = ((p >> 8) | (p << 8)) & 0x000000FF000000FF
+        line[k] = px[from]
         from += beside
     }
 }
 
-// What the last box has, divided by what all three add up.
-fn write_line(
-    px: mut []u32,
-    start: usize,
-    beside: usize,
-    wide: usize,
-    line: []u64,
-    half: u64,
-    share: u64,
-) {
+fn scatter(px: mut []u32, start: usize, beside: usize, line: []u32, wide: usize) {
+    if beside == 1 {
+        copy_pixels(mut px[start..<(start + wide)], line[..<wide])
+        return
+    }
     var to: usize = start
     for k in 0..<wide {
+        px[to] = line[k]
+        to += beside
+    }
+}
+
+fn unpack(line: mut []u64, px: []u32) {
+    for k in 0..<STRIP {
+        let p: u64 = u64(px[k])
+        line[2 * k] = (p | (p << 16)) & 0x000000FF000000FF
+        line[2 * k + 1] = ((p >> 8) | (p << 8)) & 0x000000FF000000FF
+    }
+}
+
+// What the last box has, divided by what all three add up.
+fn write_line(px: mut []u32, line: []u64, half: u64, share: u64) {
+    for k in 0..<STRIP {
         let even: u64 = line[2 * k]
         let odd: u64 = line[2 * k + 1]
         // Skia divides by multiplying and leaving out 32 bits.
@@ -445,8 +573,7 @@ fn write_line(
         let blue: u64 = (((even >> 32) +% half) *% share) >> 32
         let green: u64 = (((odd & LOW) +% half) *% share) >> 32
         let alpha: u64 = (((odd >> 32) +% half) *% share) >> 32
-        px[to] = u32(red | (green << 8) | (blue << 16) | (alpha << 24))
-        to += beside
+        px[k] = u32(red | (green << 8) | (blue << 16) | (alpha << 24))
     }
 }
 

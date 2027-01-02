@@ -174,6 +174,11 @@ def above(name, known={}):
 # What gives a type its `init(rawValue:)`: a number or words that its cases stand for, or a protocol that has one.
 RAW = {"Int", "UInt", "Int8", "UInt8", "Int16", "UInt16", "Int32", "UInt32", "Int64", "UInt64", "String", "Character", "Double", "Float", "CGFloat", "OptionSet", "RawRepresentable"}
 
+def users(module):
+    """The modules that add to what this one has: those that import it"""
+    def does(d): return any(re.search(rf"^[^/\n]*\bimport {module}\b", open(f).read(), re.M) for f in glob.glob(f"{ROOT}/modules/{d}/**/*.swift", recursive=True))
+    return [d for d in sorted(os.listdir(ROOT + "/modules")) if not d.startswith("_") and d != module and os.path.isdir(f"{ROOT}/modules/{d}") and does(d)]
+
 def lacking(module, asked):
     """Those of `asked`, by path, that our compiler finds on no such type: (the type's whole name, whether it is the type's own, the member)"""
     check = os.environ.get("CHECK") or os.path.join(ROOT, "../packages/swift/kova-out/release/check")
@@ -183,14 +188,16 @@ def lacking(module, asked):
             with open(file, "w") as f:
                 # Each import in the first line, so that the number of a line is that of a name.
                 # (`_CoreData_SwiftUI` is there for who imports both.)
-                both = [m for d in sorted(os.listdir(ROOT + "/modules")) if d.startswith("_") and module in d.split("_") for m in d.split("_")[1:]]
+                # And its index names what others add to its types.
+                both = [m for d in sorted(os.listdir(ROOT + "/modules")) if d.startswith("_") and module in d.split("_") for m in d.split("_")[1:]] + users(module)
                 print("; ".join(f"import {m}" for m in dict.fromkeys(["Foundation", "SwiftUI", "UIKit", module, *both])), file=f)
                 for n, (_, (owner, isOwn, member)) in enumerate(all_):
                     isOpen = owner in protocols
                     print(f"@MainActor func t{n}{f'<T: {of}{owner}>(_: T.Type)' if isOpen else '()'} {{ let _: Any = {'' if isOwn else chr(92)}{'T' if isOpen else of + owner}.{member} }}", file=f)
             r = subprocess.run([check, f"--lib={ROOT}/lib", f"--lib={ROOT}/modules", file], capture_output=True, text=True)
-            if "problems" not in r.stdout + r.stderr: sys.exit(f"{check}: {r.stdout + r.stderr}")
-            lines = [int(n) for n in re.findall(r"asked\.swift:(\d+):\d+: (?:.*no member|cannot find)", r.stdout + r.stderr)]
+            # One that doesn't know the modules finds nothing that isn't there, and says so of nothing.
+            if "problems" not in r.stdout + r.stderr or "no such module" in r.stdout + r.stderr: sys.exit(f"{check} (is it built as the compiler is now?): {(r.stdout + r.stderr)[:2000]}")
+            lines = [int(n) for n in re.findall(r"asked\.swift:(\d+):\d+: (?:.*no member|cannot find|instance member .* cannot be used on type)", r.stdout + r.stderr)]
             return {all_[n - 2][0]: all_[n - 2][1] for n in lines if 2 <= n < len(all_) + 2}
         # Two modules may have a type of this name.
         once = fail(asked, "")
@@ -242,7 +249,7 @@ def main():
             elif any(path.startswith(g) for g in gone): ok = False
             elif kind in ("typealias", "associatedtype"): ok = re.sub(r"^\w+\s+", "", name.split("=")[0]).strip().split("<")[0].split(":")[0].strip().split(".")[-1] in types
             elif kind in ("property", "case", "var"):
-                m = re.match(r"(?:(?:var|let|case) )?`?(\w+)", name)
+                m = re.match(r"(?:(?:var|let|case) )?`?\$?(\w+)", name)
                 ok = not m or there(owner, props.get(m.group(1), set()) | {w for w, _ in funcs.get(m.group(1), [])})
             else:
                 m = re.match(r"(?:(?:func|macro) )?(init\b|subscript\b|[^\s(<]+)", name)
@@ -255,10 +262,10 @@ def main():
             asks = exact and whole and path.startswith(whole[1]) and not any(path.startswith(g) for g in gone) and kind in ("property", "case", "var", "method", "func")
             if not ok and not (asks and kind in ("property", "case", "var")): out.append(path)
             elif asks:
-                m = re.match(r"(?:(?:var|let|case|func) )?`?(\w+)", name)
+                m = re.match(r"(?:(?:var|let|case|func) )?`?(\$?\w+)", name)
                 static = re.match(r"(\w+ )*(static|class) ", title) is not None
                 # (`.automatic` of a protocol is there for one type alone, which nobody can ask the protocol for.)
-                if m and not (static and own in protocols): asked[path] = (whole[0], static or kind not in ("property", "var"), f"`{m.group(1)}`")
+                if m and not (static and own in protocols): asked[path] = (whole[0], static or kind not in ("property", "var"), m.group(1) if m.group(1)[0] == "$" else f"`{m.group(1)}`")
         for k in n.get("children", []): look(k, own, whole)
     for n in json.load(open(index))["interfaceLanguages"]["swift"]: look(n, None)
     if exact: out += sorted(lacking(args[0], asked))

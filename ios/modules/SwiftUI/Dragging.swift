@@ -8,9 +8,9 @@
 extension DropDelegate { public func validateDrop(info: DropInfo) -> Bool { true }; public func dropEntered(info: DropInfo) {}; public func dropUpdated(info: DropInfo) -> DropProposal? { nil }; public func dropExited(info: DropInfo) {} }
 public struct DropInfo {
     public let location: CGPoint
-    let drag: Dragging
+    let drag: Dragging, size: CGSize
     var providers: [NSItemProvider] { MainActor.assumeIsolated { drag.items.map(\.itemProvider) } }
-    @MainActor func session(_ p: DropSession.Phase) -> DropSession { drag.session(p, at: location) }
+    @MainActor func session(_ p: DropSession.Phase) -> DropSession { drag.session(p, at: location, size) }
     public func hasItemsConforming(to types: [UTType]) -> Bool { !itemProviders(for: types).isEmpty }
     public func itemProviders(for types: [UTType]) -> [NSItemProvider] { providers.filter { p in types.contains { p.hasItemConforming(to: $0) } } }
 }
@@ -34,6 +34,8 @@ struct Offer {
 extension View {
     public nonisolated func draggable<T: Transferable>(_ v: @autoclosure @escaping () -> T) -> some View { gives { let v = v(); return Gift(items: [carried(v)], ids: own(v)) } }
     public nonisolated func draggable<T: Transferable, V: View>(_ v: @autoclosure @escaping () -> T, @ViewBuilder preview: () -> V) -> some View { gives(preview: preview()) { let v = v(); return Gift(items: [carried(v)], ids: own(v)) } }
+    /// What was said of a row before `onDrag` was: where there is nothing to give, it isn't lifted.
+    public nonisolated func itemProvider(_ f: (() -> NSItemProvider?)?) -> some View { gives { Gift(items: f?().map { [$0] } ?? []) } }
     public nonisolated func onDrag(_ f: @escaping () -> NSItemProvider) -> some View { gives { Gift(items: [f()]) } }
     public nonisolated func onDrag<V: View>(_ f: @escaping () -> NSItemProvider, @ViewBuilder preview: () -> V) -> some View { gives(preview: preview()) { Gift(items: [f()]) } }
 
@@ -184,10 +186,10 @@ private final class Taker: DropPlace {
     private var delegate: any DropDelegate { on.now.values[1] as! any DropDelegate }
     /// Something else comes upon those that may be reordered: where it is then is said with what is let go.
     private func comes(_ d: Dragging) { Reorder.comes(d, on.box.node) }
-    private func info(_ d: Dragging) -> DropInfo { DropInfo(location: on.place(d), drag: d) }
+    private func info(_ d: Dragging) -> DropInfo { DropInfo(location: on.place(d), drag: d, size: on.box.frame.size) }
     /// What the views around it say of its drops, or hear of them
     private func around(_ name: String) -> [Reached] { sequence(first: on.now as Box, next: \.over).compactMap { b in (b as? Marked).flatMap { $0.name == name ? Reached(box: $0, at: .zero) : nil } } }
-    private func say(_ p: DropSession.Phase, _ d: Dragging) { for one in around("onDropSessionUpdated") { (one.box.values[0] as? (DropSession) -> Void)?(d.session(p, at: one.place(d))) } }
+    private func say(_ p: DropSession.Phase, _ d: Dragging) { for one in around("onDropSessionUpdated") { (one.box.values[0] as? (DropSession) -> Void)?(d.session(p, at: one.place(d), one.box.frame.size)) } }
     var asksAgain: Bool { true }
     func takes(_ d: Dragging) -> Bool { let i = info(d); return i.hasItemsConforming(to: types) && delegate.validateDrop(info: i) }
     func entered(_ d: Dragging) { delegate.dropEntered(info: info(d)); say(.entering, d) }
@@ -195,7 +197,7 @@ private final class Taker: DropPlace {
         comes(d)
         say(.active, d)
         let own = delegate.dropUpdated(info: info(d))?.operation
-        return (around("dropConfiguration").first.flatMap { one in (one.box.values[0] as? (DropSession) -> DropConfiguration)?(d.session(.active, at: one.place(d))).operation } ?? own ?? .copy).kit
+        return (around("dropConfiguration").first.flatMap { one in (one.box.values[0] as? (DropSession) -> DropConfiguration)?(d.session(.active, at: one.place(d), one.box.frame.size)).operation } ?? own ?? .copy).kit
     }
     func left(_ d: Dragging) { delegate.dropExited(info: info(d)); say(.exiting, d) }
     func gets(_ d: Dragging) {
@@ -205,6 +207,13 @@ private final class Taker: DropPlace {
         say(.ended(DropOperation(d.operation)), d)
     }
     func concludes(_ d: Dragging) { say(.dataTransferCompleted, d) }
+}
+
+/// It goes along as one of UIKit's, as it is where nothing is said of the surroundings.
+extension Color: Transferable {
+    public static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(contentType: UTType(importedAs: "com.apple.uikit.color"), exporting: { c in try await withCheckedThrowingContinuation { done in _ = UIColor(c).loadData(withTypeIdentifier: "com.apple.uikit.color") { d, e in done.resume(with: d.map { .success($0) } ?? .failure(e ?? CocoaError(.fileWriteUnknown))) } } }, importing: { Color(uiColor: try UIColor.object(withItemProviderData: $0, typeIdentifier: "com.apple.uikit.color")) })
+    }
 }
 
 extension Image: Transferable {

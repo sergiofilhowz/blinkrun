@@ -40,9 +40,8 @@ import CoreGraphics
     /// What scrolled under a bar is seen as through milk, with a line where the bar ends. `over`: a dark bar is over a light page; `low`: it is at the bottom.
     public func scrolled(under r: CGRect, _ share: CGFloat, dark: Bool, over: Bool = false, low: Bool = false, scale: CGFloat) {
         let base: CGFloat = dark ? over ? 0.11 : 0.0446 : 0.73, slope: CGFloat = dark ? over ? 0.32 : 0.28 : 0.27
-        // The farther in from its edge, the less is left of it: 1.7 pt at the edge, 2.2 from 18 pt on and 3 from 24. What is blurred twice is so by the root of both squares.
-        backdrop([.blur(1.67 * share), .tone(ListTone(1 - 0.3 * share, [base * share, 1 - (1 - slope) * share, 0, 0]))], in: .rect(r))
-        for (d, b) in [(18.0, 1.38), (24, 2.07)] where r.height > d { backdrop([.blur(b * share)], in: .rect(CGRect(x: r.minX, y: low ? r.minY + d : r.minY, width: r.width, height: r.height - d))) }
+        // Apple's is the less sharp the farther in from its edge, 1.5 pt there and 3 from 25 pt on: this is between the two.
+        backdrop([.blur(2.2 * share), .tone(ListTone(1 - 0.3 * share, [base * share, 1 - (1 - slope) * share, 0, 0]))], in: .rect(r))
         fill(.rect(CGRect(x: r.minX, y: low ? r.minY : r.maxY - 1 / scale, width: r.width, height: 1 / scale)), .color(CGColor(gray: dark ? 1 : 0, alpha: 0.1 * share)))
     }
     /// What goes under there fades and loses its edges little by little. `far`: how much lies beyond, which is the same as at the edge.
@@ -915,6 +914,8 @@ extension UINavigationControllerDelegate {
                 c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
                 if told { there = c.coming(moves) { own.delegate?.navigationController(own, willShow: c, animated: moves); room.addSubview(c.view); was?.leavesItsPlace() }; c.givesFocusBack() } else { room.addSubview(c.view) }
                 c.navigationItem.searchController?.isBack()
+                // A stack offers the focus to who is on top, when nobody has it.
+                if let t = there { there = { t(); if c.canBecomeFirstResponder, let w = c.viewIfLoaded?.window, w.first == nil { c.becomeFirstResponder() } } }
             }
             if was?.viewIfLoaded?.superview === room { was?.leavesItsPlace() }
             func done() {
