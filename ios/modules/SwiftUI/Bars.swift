@@ -938,7 +938,7 @@ final class ScreenBox: Box, Drawn {
         let room = CGRect(x: frame.minX, y: frame.minY + top, width: frame.width, height: max(0, frame.height - top - bottom))
         g2.safe = CGRect(x: g.safe.minX, y: top > 0 ? room.minY : g.safe.minY, width: g.safe.width, height: (hasLow ? room.maxY : g.safe.maxY) - (top > 0 ? room.minY : g.safe.minY))
         g2.slid = freed
-        if isApart, keys { g2.kept.bottom -= 56 }
+        if isApart { g2.kept.bottom -= keys ? lower.over : -7 }
         g2.tools = hasLow && !isApart && !keys ? max(0, g.safe.maxY - room.maxY) : 0
         if hasLow, g.own != nil { g2.own = max(room.maxY, end - lower.up - 10) }
         var place = room
@@ -987,15 +987,16 @@ final class ScreenBox: Box, Drawn {
         if let first = lone.first {
             // On its side the phone has more room than the field wants, and that is in the middle.
             let low = seeksLow, wide: CGFloat = lone.count > 1 ? 594 : 440, side: CGFloat = low ? lies ? max(38, frame.width / 2 - wide / 2) : keys ? 8 : 28 : 16, high: CGFloat = low ? lower.high : 44
-            let from = isApart && low && !keys ? side + lower.high + 8 : side
-            let y = low ? keys ? frame.maxY - lower.over : end - lower.up : y + (shows ? Self.high : 0) + (large && !low ? tall - (isPulled ? 0 : max(0, min(tall, gone))) : 0) - (low ? 0 : up), far = frame.maxX - side
+            // Beside a row of tabs the field is between the small tab and its own button, and on a phone that lies on its side it ends with what is safe.
+            let isBeside = isApart && low && !keys, from = isBeside ? lies ? frame.width - 440 : side + lower.high + 12 : side
+            let y = low ? keys ? frame.maxY - lower.over : end - (isBeside && lies ? 64 : lower.up) : y + (shows ? Self.high : 0) + (large && !low ? tall - (isPulled ? 0 : max(0, min(tall, gone))) : 0) - (low ? 0 : up), far = frame.maxX - (isBeside && lies ? 0 : side)
             if lone.count > 1 { lay(lone[1], far - high, y, high) }
             if let scopes = seek?.scopes {
                 // With the field at the bottom they are all that the bar has; those that came with the first letter are a little narrower there.
                 let side: CGFloat = !low ? side : env(of: scopes).told("searchScopes", 1).map { (a: SearchScopeActivation) in a.own == 2 } == true ? 16 : 23
                 lay(field: scopes, CGRect(x: frame.minX + side, y: low ? frame.minY + over_ : y + Self.high, width: frame.width - 2 * side, height: 36))
             }
-            lay(field: first, CGRect(x: frame.minX + from, y: y, width: max(0, far - (lone.count > 1 ? high + (isApart ? 8 : low ? 12 : 11) : 0) - frame.minX - from), height: high))
+            lay(field: first, CGRect(x: frame.minX + from, y: y, width: max(0, far - (lone.count > 1 ? high + (isApart && keys ? 8 : low ? 12 : 11) : 0) - frame.minX - from), height: high))
         }
         if let first = low.firstIndex(where: { $0?.isField == true }), let field = low[first] {
             // The field has all the room that the others leave.

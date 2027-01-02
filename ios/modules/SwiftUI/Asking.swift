@@ -35,8 +35,8 @@ extension Box {
                 // All there is of a small row is the picture, which a button usually goes by.
                 func only(_ b: Box) -> PictureBox? { b as? PictureBox ?? b.inside.lazy.compactMap(only).first }
                 // So is one that stands apart.
-                func own(_ b: Box) -> PictureBox? { b is PressBox && t.accessibilityFrame.intersects(seen(b.frame)) ? only(b) : b.inside.lazy.compactMap(own).first }
-                let pictures = (b.isSmall ? only(row)?.spoken() ?? [] : t.more?.inside ?? (b.isApart ? own(row)?.spoken() : nil) ?? []).filter { ($0 as? Voiced)?.more?.symbol != nil }
+                func last(_ b: Box) -> PictureBox? { b as? PictureBox ?? b.inside.reversed().lazy.compactMap(last).first }
+                let pictures = ((b.isApart && !b.isSeeking && i == tabs.count - 1 ? last(row)?.spoken() : b.isSmall ? only(row)?.spoken() : t.more?.inside) ?? []).filter { ($0 as? Voiced)?.more?.symbol != nil }
                 var given: String?
                 for case let p as Voiced in pictures {
                     // Here it is as large as its room.
@@ -49,7 +49,7 @@ extension Box {
                 t.more = AskedPart(.button, pictures, symbol: b.isSmall || b.env.verticalSizeClass == .compact || (b.node as? any Tabbed)?.isNamed(i) == false ? nil : given)
             }
             var whole = frame
-            whole.origin.y = row.frame.minY - (b.isSmall ? 7 : 0)
+            whole.origin.y = row.frame.minY - b.down
             whole.size.height = b.env.verticalSizeClass == .compact ? 64 : 83
             if b.env.verticalSizeClass == .compact, let all = b.canvas?.view.bounds { (whole.origin.x, whole.size.width) = (all.minX, all.width) }
             // What an app has over the row comes before it, and after it where it is beside it.
