@@ -87,7 +87,7 @@ the same phone (`dark`, `turn`, `locale`, `text`, `args`). If you have such a `s
 
 A question of the system (a permission, say) that is still open when a launch is over gets a "no" before the next one. In such alerts, and among the keys of a keyboard, Apple's tree often has the same button twice, one in the other:
 `buttons["Allow"].tap()` ends the case with "Multiple matching elements found", `buttons["Allow"].firstMatch.tap()` doesn't.
-Where something goes on moving without end (a spinner, a menu held open, a tab bar with an accessory after a slow swipe), XCTest waits 60 seconds at each tap and then goes on by itself: say what you need with as few touches as you can.
+Where something goes on moving without end (a spinner, a menu held open, a tab bar with an accessory after a slow swipe), XCTest waits 60 seconds at a tap and then goes on by itself. We let it do so once in each launch; after that it waits 3 seconds.
 One that crashes or hangs costs the others nothing either way. What an app wrote or was allowed stays from case to case, and is gone with the next round. A round
 is some 15 minutes for everybody; who has waited longest comes first, and a quarter of it is for what takes no more than 15 seconds. Lines are better written as they are found (`Ask.say`) than all at the end: then a part is an
 answer too. Please keep to 15 cases in a question, and mark ready what you need next.
