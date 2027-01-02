@@ -52,7 +52,7 @@ public typealias _NSRange = NSRange
 public func NSMakeRange(_ location: Int, _ length: Int) -> NSRange { NSRange(location: location, length: length) }
 public func NSMaxRange(_ r: NSRange) -> Int { r.location + r.length }
 public func NSLocationInRange(_ i: Int, _ r: NSRange) -> Bool { r.contains(i) }
-public func NSEqualRanges(_ a: NSRange, _ b: NSRange) -> Bool { a == b }
+public func NSEqualRanges(_ a: NSRange, _ b: NSRange) -> Bool { a.location == b.location && a.length == b.length }
 public func NSUnionRange(_ a: NSRange, _ b: NSRange) -> NSRange { a.union(b) }
 public func NSIntersectionRange(_ a: NSRange, _ b: NSRange) -> NSRange {
     let from = max(a.location, b.location), to = min(a.upperBound, b.upperBound)

@@ -2,6 +2,9 @@ import CoreGraphics
 import UIKit
 import XCTest
 
+// As apps have them, which compare by what C has for it
+extension CATransform3D: Swift.Equatable { public static func == (a: CATransform3D, b: CATransform3D) -> Bool { CATransform3DEqualToTransform(a, b) } }
+
 /// What Core Graphics has for those who come from C, or give it memory of their own.
 final class CoreGraphicsTests: XCTestCase {
     func testWhatTheBitsOfABitmapSay() {
@@ -83,5 +86,11 @@ final class CoreGraphicsTests: XCTestCase {
         CGPath(rect: CGRect(x: 0, y: 0, width: 1, height: 1), transform: nil).apply(info: &n) { info, e in info!.assumingMemoryBound(to: Int.self).pointee += e.pointee.type == .closeSubpath ? 10 : 1 }
         XCTAssertEqual(n, 14)
         XCTAssertEqual(CGAffineTransformMake(1, 2, 3, 4, 5, 6), CGAffineTransform(a: 1, b: 2, c: 3, d: 4, tx: 5, ty: 6))
+    }
+
+    func testAnAppsOwnComparisonAsksOurs() {
+        XCTAssertTrue(CATransform3DMakeScale(2, 3, 1) == CATransform3DMakeScale(2, 3, 1))
+        XCTAssertFalse(CATransform3DMakeScale(2, 3, 1) == CATransform3DIdentity)
+        XCTAssertTrue(CATransform3DIsIdentity(CATransform3DIdentity))
     }
 }
