@@ -255,7 +255,7 @@ public final class CATransaction: NSObject {
     public class func setCompletionBlock(_ done: (() -> Void)?) { change { $0.all.done = done } }
     public class func completionBlock() -> (() -> Void)? { stack.last?.all.done }
     /// The same by their names.
-    public class func value(forKey key: String) -> Any? {
+    public override class func value(forKey key: String) -> Any? {
         switch key {
         case kCATransactionAnimationDuration: return NSNumber(value: animationDuration())
         case kCATransactionDisableActions: return NSNumber(value: disableActions())

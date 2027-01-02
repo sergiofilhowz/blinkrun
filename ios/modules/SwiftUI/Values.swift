@@ -259,7 +259,7 @@ public nonisolated struct Color: Hashable, Basic, CustomStringConvertible, Senda
     public func resolve(in e: EnvironmentValues) -> Resolved {
         switch own {
         case .fixed(let r): return r
-        case .ui(let c), .system(_, let c):
+        case .ui(let c):
             let v = c.resolvedColor(with: e.traits).cgColor.rgba
             return Resolved(red: Float(v.red), green: Float(v.green), blue: Float(v.blue), opacity: Float(v.alpha))
         case .primary: return Color(UIColor.label).resolve(in: e)
@@ -298,7 +298,7 @@ extension UIColor {
     public convenience init(_ c: Color) {
         switch c.own {
         case .fixed(let r): self.init(cgColor: r.cgColor)
-        case .ui(let u), .system(_, let u): self.init(u)
+        case .ui(let u): self.init(u)
         case .primary: self.init(of: c) { UIColor.label.resolvedColor(with: $0) }
         case .secondary: self.init(of: c) { UIColor.secondaryLabel.resolvedColor(with: $0) }
         default: self.init(of: c) { t in var e = EnvironmentValues(); e.colorScheme = t.userInterfaceStyle == .dark ? .dark : .light; return UIColor(cgColor: c.seen(in: e)) }

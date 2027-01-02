@@ -218,7 +218,7 @@ open class NSExpression: NSObject, NSCopying, NSSecureCoding, @unchecked Sendabl
         // Apple's puts a space after the name of what is called.
         case .called("FUNCTION", let with) where with.count > 2: return "FUNCTION(\(with[0]), \(with[1]) , \(with.dropFirst(2).map(\.description).joined(separator: ", ")))"
         case .called("FETCH", let with) where with.count == 3 && with[2].constantValue is Bool: return "FETCH(\(with[0]), \(with[1]), \(with[2].constantValue as! Bool ? "YES" : "NO"))"
-        case .called(let name, let with): return "\(name)(\(with.map(\.description).joined(separator: ", ")))"
+        case .called(let name, let with): return "\(name)\(with.isEmpty || name.contains(":") ? "" : ":")(\(with.map(\.description).joined(separator: ", ")))"
         case .block: return "BLOCK"
         case .sub(let of, let v, let p): return "SUBQUERY(\(of), $\(v), \(p.predicateFormat))"
         case .either(let p, let a, let b): return "TERNARY(\(p.predicateFormat), \(a), \(b))"

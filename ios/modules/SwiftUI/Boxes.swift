@@ -671,14 +671,17 @@ final class GridBox: Arranged {
         for c in inner where c.span > 1 { let to = group[c.column], from = Set(group[c.column..<c.column + c.span]); for i in 0..<count where from.contains(group[i]) { group[i] = to } }
         for c in cells { rest[c.line] += 1; if !c.whole { waits[group[c.column]] += 1 } }
         var wide = [CGFloat](repeating: 0, count: count), high = [CGFloat](repeating: 0, count: rows.count), up = high, down = high, whole: CGFloat = 0
+        var settled = (0..<count).filter { waits[group[$0]] == 0 }
         func gaps(_ n: Int) -> CGFloat { gapX * CGFloat(n - 1) }
         func room(_ c: Cell) -> CGFloat { wide[c.column..<c.column + c.span].reduce(0, +) + gaps(c.span) }
         func offer(_ c: Cell) -> ProposedViewSize {
             var q = ProposedViewSize(width: nil, height: nil)
             if c.unsized.contains(.horizontal) { q.width = c.whole ? max(whole, wide.reduce(0, +) + gaps(count)) : room(c) } else if let all = p.width {
                 if c.whole { q.width = all } else {
-                    let open = (0..<count).filter { waits[group[$0]] > 0 }, left = all - gaps(count) - (0..<count).reduce(0) { waits[group[$1]] > 0 ? $0 : $0 + wide[$1] }
-                    q.width = max(0, left / CGFloat(open.count)) * CGFloat(c.span) + gaps(c.span)
+                    // What a settled column leaves of its share goes to the others, one after the other: a text sees the last digit of that, as an iPhone's does.
+                    var share = (all - gaps(count)) / CGFloat(count), open = count
+                    for i in settled { open -= 1; if open > 0 { share += (share - wide[i]) / CGFloat(open) } }
+                    q.width = max(0, share) * CGFloat(c.span) + gaps(c.span)
                 }
             }
             if c.unsized.contains(.vertical) { q.height = high[c.line] } else if let all = p.height {
@@ -687,14 +690,23 @@ final class GridBox: Arranged {
             }
             return q
         }
-        var order = Array(cells.indices)
+        var order = Array(cells.indices), same = [CGFloat](repeating: 0, count: cells.count)
         if p.width != nil {
             let gives = cells.map { c in let least = c.box.size(.zero).width; return c.box.size(ProposedViewSize(width: .infinity, height: .infinity)).width - least }
             order.sort { (gives[$0], $0) < (gives[$1], $1) }
+            same = gives
         }
+        // Those that give way as much as each other are offered the same width.
+        var alike: [Int: CGFloat?] = [:], last: CGFloat?
         var offers = [ProposedViewSize](repeating: .unspecified, count: cells.count), sizes = [CGSize](repeating: .zero, count: cells.count), broad: [(Cell, CGFloat)] = []
         for i in order {
-            let c = cells[i], q = offer(c), d = c.box.dimensions(q)
+            let c = cells[i]
+            var q = offer(c)
+            if p.width != nil, !c.unsized.contains(.horizontal), !c.whole, c.span == 1 {
+                if last != same[i] { (alike, last) = ([:], same[i]) }
+                if let w = alike[1] { q.width = w } else { alike[1] = q.width }
+            }
+            let d = c.box.dimensions(q)
             (offers[i], sizes[i]) = (q, d.size)
             if !c.unsized.contains(.horizontal), d.width.isFinite { if c.whole { whole = max(whole, d.width) } else if c.span > 1 { broad.append((c, d.width)) } else { wide[c.column] = max(wide[c.column], d.width) } }
             if !c.unsized.contains(.vertical) {
@@ -702,7 +714,7 @@ final class GridBox: Arranged {
                 high[c.line] = max(high[c.line], up[c.line] + down[c.line])
             }
             rest[c.line] -= 1
-            if !c.whole { waits[group[c.column]] -= 1 }
+            if !c.whole { let g = group[c.column]; waits[g] -= 1; if waits[g] == 0 { settled += (0..<count).filter { group[$0] == g } } }
         }
         // One that takes several columns makes them wider where they have too little for it.
         for (c, wants) in broad where wants > room(c) { let more = (wants - room(c)) / CGFloat(c.span); for i in c.column..<c.column + c.span { wide[i] += more } }

@@ -665,7 +665,7 @@ fn (m: mut Maker)->cast_meta(v: Val, to: u32) Val {
             // A class is an object too.
             let error: u32 = m.w->error_class()
             let module: u32 = m.w.module_of(m.decl_of(error))
-            let decl: u32 = m.w.global_named(module, lang::W_X_CLASS_OBJECT)
+            let decl: u32 = m.w->global_named(module, lang::W_X_CLASS_OBJECT)
             let whole: u32 = m.w.types->make(lang::Kd.Meta, lang::T_ANY, [])
             let r: Request = Request.of(decl, m->empty_pack(), 0, m.mark())
             return m->some(m->call(r, vals([m->convert(v, whole)]), Val.nothing(lang::T_VOID)))

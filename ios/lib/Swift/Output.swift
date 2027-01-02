@@ -240,15 +240,6 @@ private func _typeOfSwifts(_ left: inout Substring.UTF8View) -> Any.Type? {
     while left.starts(with: "Sg".utf8) { left = left.dropFirst(2); out = maybe(out) }
     return out
 }
-@_native("rt.case_held") func _heldBy(_ type: Int, _ tag: Int) -> Int
-/// What a case of an enum holds, whose name in the description of the enum is where that is and which; or a type by its name.
-@_silgen_name("swift_getTypeByMangledNameInContext")
-public func _getTypeByMangledNameInContext(_ name: UnsafePointer<UInt8>, _ nameLength: UInt, genericContext: UnsafeRawPointer?, genericArguments: UnsafeRawPointer?) -> Any.Type? {
-    let all = UnsafeBufferPointer(start: name, count: Int(nameLength))
-    guard let first = all.first, first == 0x1F else { return _typeByName(String(decoding: all, as: UTF8.self)) }
-    let of = UnsafeRawPointer(name + 1).loadUnaligned(as: Int.self)
-    return unsafeBitCast(_heldBy(of, Int(String(decoding: all.dropFirst(9), as: UTF8.self))!), to: Any.Type.self)
-}
 /// Of a name as symbols have it, a type of a module inside of others or not: `3App5ThingV`; or a class as `App.Thing`. Nil for what isn't such a name, or none of the program's.
 func _typeByName(_ name: String) -> Any.Type? {
     if name.utf8.filter({ $0 == 46 }).count == 1 {

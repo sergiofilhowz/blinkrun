@@ -328,6 +328,7 @@ struct TextFinder {
         var out: [UInt16] = [], i = r.lowerBound
         while i < r.upperBound {
             if i + 2 < r.upperBound, u[i] == 40, u[i + 1] == 48, u[i + 2] == 41 { i += 3; if out.last == 32, i < r.upperBound, u[i] == 32 { i += 1 }; continue }
+            if u[i] == 32, out.last == 32 { i += 1; continue }
             out.append(0xFF10...0xFF19 ~= u[i] ? u[i] - 0xFF10 + 48 : u[i] == 0x2013 || u[i] == 0x2014 ? 45 : u[i]); i += 1
         }
         return String(decoding: out, as: UTF16.self)
@@ -391,6 +392,8 @@ struct TextFinder {
         if u[i] == 43 { g.plus = true; i += 1 }
         while i < all.upperBound, g.said.count < 9 {
             if u[i] == 40, !open {
+                // Before brackets there is only what calls another country: `1 (888) 555-5512`.
+                if !g.plus, g.said.first?.count ?? 0 > 1 { break }
                 open = true; i += 1
                 if g.plus, g.said.count == 1, i + 1 < all.upperBound, u[i] == 48, u[i + 1] == 41 { open = false; i += 2; if i < all.upperBound, TextFinder.isGap(u[i]) { i += 1 }; continue }
             }
@@ -401,7 +404,7 @@ struct TextFinder {
             g.said.append(u[s..<i].map { TextFinder.digit($0)! }); g.ends.append(i)
             if open { guard i < all.upperBound, u[i] == 41 else { g.said.removeLast(); g.ends.removeLast(); break }; open = false; i += 1; g.ends[g.ends.count - 1] = i }
             guard i < all.upperBound else { break }
-            if TextFinder.isGap(u[i]) { i += 1; if i + 1 < all.upperBound, TextFinder.isDash(u[i]), u[i + 1] == 32 { i += 2 } }
+            if TextFinder.isGap(u[i]) { i += 1; if i + 1 < all.upperBound, TextFinder.isDash(u[i]), u[i + 1] == 32 { i += 2 }; while u[i - 2] == 41, i < all.upperBound, u[i] == 32 { i += 1 } }
             else if TextFinder.isDash(u[i]) || u[i] == 46 || u[i] == 47 { i += 1 }
             else if u[i] != 40, !(u[i - 1] == 41 && TextFinder.digit(u[i]) != nil) { break } // (555)123-4567
         }
