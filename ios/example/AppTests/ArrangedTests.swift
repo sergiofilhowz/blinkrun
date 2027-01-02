@@ -56,4 +56,25 @@ import XCTest
         _ = await shows(Color.red.onHingeChange { was, now in all.append("\(was.hinge == nil) \(now.hinge == nil)") }.onHingeChange(isEnabled: false) { _, _ in all.append("off") })
         XCTAssertEqual(all, ["true true"])
     }
+    /// A view keeps the room at its sides that the system's own do.
+    func testTheMarginsOfTheContainer() {
+        var at: [String: CGRect] = [:], read = EdgeInsets()
+        func named(_ n: String, _ v: some View) -> some View { v.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { at[n] = $0 } }
+        for (wide, by) in [(402.0, 16.0), (440, 20)] {
+            let w = UIWindow(frame: CGRect(x: 0, y: 0, width: wide, height: 800))
+            w.rootViewController = UIHostingController(rootView: ZStack {
+                GeometryReader { p in Color.clear.onAppear { read = p.contentMargins(for: .container, edges: [.top, .leading]) } }
+                named("all", Color.red).contentMargins(for: .container, edges: .horizontal)
+                named("one", Color.blue.frame(width: 50, height: 50)).contentMargins(for: .container, alignment: .bottomTrailing)
+                named("none", Color.green).contentMargins(for: .container, edges: .trailing)
+            }.ignoresSafeArea())
+            w.makeKeyAndVisible()
+            w.layoutIfNeeded()
+            XCTAssertEqual(read, EdgeInsets(top: 0, leading: by, bottom: 0, trailing: 0))
+            XCTAssertEqual(at["all"], CGRect(x: by, y: 0, width: wide - 2 * by, height: 800))
+            XCTAssertEqual(at["one"], CGRect(x: wide - by - 50, y: 750, width: 50, height: 50))
+            XCTAssertEqual(at["none"], CGRect(x: 0, y: 0, width: wide - by, height: 800))
+            w.isHidden = true
+        }
+    }
 }

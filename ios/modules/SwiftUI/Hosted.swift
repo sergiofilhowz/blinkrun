@@ -197,7 +197,7 @@ final class FieldNode: Node, UITextFieldDelegate_ {
         field.placeholder = prompt?.words
         field.attributedPlaceholder = prompt?.attributed(env)
         (field.isAccessibilityElement, field.accessibilityLabel, field.accessibilityValue) = (true, (given.label as? Text)?.words ?? given.prompt?.words, text)
-        field.textAlignment = env.multilineTextAlignment == .center ? .center : env.multilineTextAlignment == .trailing ? .right : .natural
+        field.textAlignment = env.writingSide(text)
         telling = true
         let other = field.text != text
         if other { field.text = text }
@@ -246,28 +246,6 @@ private final class FieldEar: NSObject, UITextFieldDelegate {
     func textFieldDidChangeSelection(_ f: UITextField) { node?.picked() }
     func textFieldShouldReturn(_ f: UITextField) -> Bool { node?.entered(); f.resignFirstResponder(); return true }
 }
-extension TextField: Grown {
-    static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { FieldOrArea<Label>(Self.self, up, host, env) }
-}
-/// One line, or as many as the words need: by the axis it was given.
-final class FieldOrArea<L: View>: OneNode {
-    private var axis: Axis?
-    override func take(_ v: Any, _ env: EnvironmentValues) {
-        let t = v as! TextField<L>
-        self.env = env
-        if axis != t.axis {
-            kid?.end()
-            axis = t.axis
-            kid = t.axis == .horizontal ? FieldNode(TextField<L>.self, self, host, env) { let t = $0 as! TextField<L>; return .init(text: t.text, selection: t.selection, prompt: t.prompt, label: t.label, secret: false, told: t.told) }
-                : AreaNode(TextField<L>.self, self, host, env) { let t = $0 as! TextField<L>; return .init(text: t.text, selection: t.selection, prompt: t.prompt ?? (t.label as? Text), grows: true) }
-            reshaped()
-        }
-        kid!.take(v, env)
-    }
-}
-extension SecureField: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { FieldNode(Self.self, up, host, env) { let t = $0 as! Self; return .init(text: t.text, selection: nil, prompt: t.prompt, label: t.label, secret: true, told: t.told) } } }
-extension TextEditor: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { AreaNode(Self.self, up, host, env) { let t = $0 as! Self; return .init(text: t.text, selection: t.selection, prompt: nil, grows: false, rich: t.rich) } } }
-
 /// Words over many lines: an editor, or a field that grows.
 final class AreaNode: Node {
     struct Given { let text: Binding<String>, selection: Binding<TextSelection?>?, prompt: Text?, grows: Bool; var rich: RichWords? }
@@ -291,7 +269,7 @@ final class AreaNode: Node {
             let t = Text(rich.text).attributed(env)
             if area.attributedText != t { let at = area.selectedRange; area.attributedText = t; area.selectedRange = at; resize() }
         } else if area.text != text { area.text = text; resize() }
-        let side: NSTextAlignment = env.multilineTextAlignment == .center ? .center : env.multilineTextAlignment == .trailing ? .right : .natural
+        let side = env.writingSide(text)
         if spaced != env.lineSpacing || area.textAlignment != side { (spaced, area.textAlignment) = (env.lineSpacing, side); resize() }
         if spaced > 0 {
             let p = NSMutableParagraphStyle()

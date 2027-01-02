@@ -1,12 +1,20 @@
 // What a `#Predicate` says, asked of rows: here nothing is equal to nothing, as in Swift, and no answer is "unknown" as in a database.
 
 /// A predicate that no store can be asked
-public struct _Unsupported: Error { public let what: String }
+public struct _Unsupported: Error { public let what: String; public var why: String? = nil }
+
+public protocol _Maybe { static var inner: Any.Type { get } }
+extension Optional: _Maybe { public static var inner: Any.Type { Wrapped.self } }
+@_native("rt.type_count") private func count(_ t: Any.Type) -> Int
+@_native("rt.type_part") private func part(_ t: Any.Type, _ i: Int) -> Any.Type
+@_native("rt.type_label") private func label(_ t: Any.Type, _ i: Int) -> String
+private func raw<R: RawRepresentable>(_: R.Type) -> Any.Type { R.RawValue.self }
 
 final class _Inquiry {
-    enum At { case who(_Who), kept(_Kept), many([_Kept]), whos([_Who]), range(any _Ranging) }
+    enum At { case who(_Who), kept(_Kept), many([_Kept]), whos([_Who]), range(any _Ranging), between(_Kept, _Kept) }
     /// What is known of a part before it is asked
-    enum Kind { case one(NSEntityDescription), some(NSEntityDescription), value(NSAttributeType), list }
+    /// `made`: a struct or an enum of the app's, kept as a whole
+    enum Kind { case one(NSEntityDescription), some(NSEntityDescription), value(NSAttributeType), list, made(Any.Type) }
     final class Slots { var all: [At]; init(_ n: Int) { all = Array(repeating: .kept(.none), count: n) } }
     typealias Read = (Slots) -> At
     private let q: _Question
@@ -35,6 +43,34 @@ final class _Inquiry {
         case let v?: return .kept(_Kept(loose: v))
         }
     }
+    /// Whether a store can be told of it
+    private static func check(_ v: Any) throws {
+        if v is any _Ranging || v is NSNumber || v is NSManagedObjectID || v is any _Keyed || v is any RawRepresentable || v is Character { return }
+        if let a = v as? [Any] { if let x = a.first.flatMap(_bareValue) { try check(x) }; return }
+        if let s = v as? Set<AnyHashable> { if let x = s.first { try check(x.base) }; return }
+        switch v { case is String, is Date, is Data, is UUID, is URL, is Decimal: return; default: break }
+        throw _Unsupported(what: "\(v)", why: "Captured/constant values of type '\(type(of: v))' are not supported")
+    }
+    /// What is kept in a variable of this type
+    private static func kind(_ t: Any.Type) -> Kind {
+        let t = (t as? any _Maybe.Type)?.inner ?? t
+        switch t {
+        case is String.Type: return .value(.stringAttributeType)
+        case is Bool.Type: return .value(.booleanAttributeType)
+        case is any FixedWidthInteger.Type: return .value(.integer64AttributeType)
+        case is Double.Type, is Float.Type, is CGFloat.Type: return .value(.doubleAttributeType)
+        case is Date.Type: return .value(.dateAttributeType)
+        case is Data.Type, is UUID.Type, is URL.Type, is Decimal.Type: return .value(.undefinedAttributeType)
+        default: return .made(t)
+        }
+    }
+    private static func isWhole(_ a: _Asked, _ k: Kind) -> Bool {
+        if case .value(let v) = a { return v.flatMap(_bareValue) is any FixedWidthInteger }
+        if case .value(let t) = k { return [.integer16AttributeType, .integer32AttributeType, .integer64AttributeType].contains(t) }
+        return false
+    }
+    /// The path as Core Data's texts have it
+    private static func dotted(_ a: _Asked) -> String { switch a { case .path(.input, let n): n; case .path(let of, let n): "\(dotted(of)).\(n)"; case .chain(let of): dotted(of); default: "\(a)" } }
     private static func same(_ a: At, _ b: At) -> Bool {
         switch (a, b) {
         case (.many, _), (.whos, _), (_, .many), (_, .whos): let x = list(a), y = list(b); return x.count == y.count && (x == y || Set(x) == Set(y))
@@ -51,11 +87,12 @@ final class _Inquiry {
     private func part(_ a: _Asked) throws -> (Read, Kind) {
         switch a {
         case .input(let i): most = max(most, i); return ({ $0.all[i] }, kinds[i] ?? .list)
-        case .value(let v): let x = Self.plain(v)!; return ({ _ in x }, .list)
+        case .value(let v): if let v = v.flatMap(_bareValue) { try Self.check(v) }; let x = Self.plain(v)!; return ({ _ in x }, .list)
         case .chain(let a): return try part(a)
         case .path(let of, let name): return try path(of, name, a)
         case .call(let f, let all): return try call(f, all, a)
         case .each(let f, let of, let i, let body):
+            if f == "flatMap" { return try part(.bind(of, i, body, .value(nil))) }
             let (r, k) = try part(of)
             if case .some(let e) = k { kinds[i] = .one(e) } else { kinds[i] = .list }
             most = max(most, i)
@@ -89,7 +126,14 @@ final class _Inquiry {
     }
     private func path(_ of: _Asked, _ name: String, _ whole: _Asked) throws -> (Read, Kind) {
         let (r, k) = try part(of)
+        // A column that is one value has nothing to count.
+        if case .value(.transformableAttributeType) = k, name == "count" || name == "isEmpty" { _raise(.invalidArgumentException, "Invalid keypath (request for aggregate operation on a toOne-only keypath): \(Self.dotted(of))") }
         switch (k, name) {
+        case (.made(let t as any RawRepresentable.Type), "rawValue"):
+            return ({ if case .kept(.any(let v)) = r($0), let v = v.value as? any RawRepresentable { return .kept(_Kept(loose: v.rawValue)) }; return .kept(.none) }, Self.kind(raw(t)))
+        case (.made(let t), _):
+            guard let i = (0..<count(t)).first(where: { label(t, $0) == name }) else { throw _Unsupported(what: "\(whole)") }
+            return ({ if case .kept(.any(let v)) = r($0) { return .kept(_Kept(loose: _bareValue(_reflectChild(v.value, i)))) }; return .kept(.none) }, Self.kind(part(t, i)))
         case (.some, "count"), (.list, "count"): return ({ .kept(.whole(Int64(Self.list(r($0)).count))) }, .value(.integer64AttributeType))
         case (.some, "isEmpty"): return ({ if case .whos(let w) = r($0) { return Self.truth(w.isEmpty) }; return Self.truth(true) }, .value(.booleanAttributeType))
         case (.value, "isEmpty"), (.list, "isEmpty"): return ({ let x = r($0); if case .kept(.text(let s)) = x { return Self.truth(s.isEmpty) }; return Self.isNone(x) ? x : Self.truth(Self.list(x).isEmpty) }, .value(.booleanAttributeType))
@@ -102,7 +146,7 @@ final class _Inquiry {
             }
             let q = q
             guard let l = e._all[i] as? NSRelationshipDescription else {
-                return ({ if case .who(let w) = r($0) { return .kept(q.value(w, i)) }; return .kept(.none) }, .value((e._all[i] as? NSAttributeDescription)?.attributeType ?? .undefinedAttributeType))
+                return ({ if case .who(let w) = r($0) { return .kept(q.value(w, i)) }; return .kept(.none) }, { let a = e._all[i] as? NSAttributeDescription; return a?._whole.map { .made($0) } ?? .value(a?.attributeType ?? .undefinedAttributeType) }())
             }
             guard let to = l.destinationEntity else { throw _Unsupported(what: "\(whole)") }
             if l.isToMany { return ({ if case .who(let w) = r($0) { return .whos(q.many(w, i)) }; return .whos([]) }, .some(to)) }
@@ -147,17 +191,24 @@ final class _Inquiry {
             case "+": return (number({ $0 &+ $1 }, +), parts[0].1)
             case "-": return (number({ $0 &- $1 }, -), parts[0].1)
             case "*": return (number({ $0 &* $1 }, *), parts[0].1)
+            case "/" where Self.isWhole(all[0], parts[0].1) || Self.isWhole(all[1], parts[1].1): throw _Unsupported(what: "\(whole)", why: "The 'Foundation.PredicateExpressions.IntDivision' operator is not supported")
             case "/": return (number({ $1 == 0 ? 0 : $0 / $1 }, /), parts[0].1)
             case "%": return (number({ $1 == 0 ? 0 : $0 % $1 }) { $0.truncatingRemainder(dividingBy: $1) }, parts[0].1)
             case "??": return ({ let x = a($0); return Self.isNone(x) ? b($0) : x }, parts[0].1)
+            case "...": return ({ .between(Self.key(a($0)), Self.key(b($0))) }, .list)
             case "..<":
                 print("CoreData: a #Predicate that makes a half-open range ends the app on iOS when a store is asked. Say `x >= a && x < b` instead of `(a..<b).contains(x)`")
                 _raise(.invalidArgumentException, "-[__NSCFNumber constantValue]: unrecognized selector sent to instance 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))")
+            // As in a database, nothing has the empty text in it.
             case "contains":
                 // Apple's takes the bytes of the first row that has some for a text, and ends without a word.
                 if case .value(.transformableAttributeType) = parts[0].1 {
                     let what = "\(all[0])"
                     return ({ if Self.isNone(a($0)) { return .kept(.none) }; fatalError("A #Predicate that looks into a collection of plain values (\(what)) ends the app on iOS when a store is asked. Keep them as models of their own, or look through what was fetched") }, truth)
+                }
+                // All numbers from one end to the other are told to the store, which takes two.
+                if case .value(let v) = all[0], let c = v.flatMap(_bareValue) as? any Collection, c is any _Ranging, c.count != 2 {
+                    _raise(.invalidArgumentException, "Unimplemented SQL generation for predicate : (\(Self.dotted(all[1])) BETWEEN {\(c.prefix(1000).map { "\($0)" }.joined(separator: ", "))})")
                 }
                 if case .value(let v) = all[0], let m = Self.plain(v), case .many(let list) = m {
                     // Whole and broken numbers may be equal without being in one place of a set.
@@ -166,14 +217,15 @@ final class _Inquiry {
                 }
                 return ({ s in
                     let x = a(s), y = b(s)
+                    if case .between(let from, let to) = x { let k = Self.key(y); return Self.truth((_Kept.order(k, from) ?? -1) >= 0 && (_Kept.order(k, to) ?? 1) <= 0) }
                     if case .range(let r) = x { return Self.truth(Self.isIn(Self.key(y), r)) }
-                    if case .kept(.text(let t)) = x { if case .kept(.text(let u)) = y { return Self.truth(u.isEmpty || t.contains(u)) }; return Self.truth(false) }
+                    if case .kept(.text(let t)) = x { if case .kept(.text(let u)) = y { return Self.truth(!u.isEmpty && t.contains(u)) }; return Self.truth(false) }
                     if Self.isNone(x) { return x }
                     let k = Self.key(y)
                     return Self.truth(Self.list(x).contains { _Kept.equal($0, k) })
                 }, truth)
             case "starts": return (text { Self.truth($0.hasPrefix($1)) }, truth)
-            case "localizedStandardContains": return (text { Self.truth($0.localizedStandardContains($1)) }, truth)
+            case "localizedStandardContains": return (text { Self.truth(!$1.isEmpty && $0.localizedStandardContains($1)) }, truth)
             case "caseInsensitiveCompare": return (text { .kept(.whole(Int64($0.caseInsensitiveCompare($1).rawValue))) }, .value(.integer64AttributeType))
             case "localizedCompare": return (text { .kept(.whole(Int64($0.localizedCompare($1).rawValue))) }, .value(.integer64AttributeType))
             default: break

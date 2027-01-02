@@ -97,8 +97,11 @@ extension UIWindow {
         return false
     }
     private func type(_ p: UIPress) {
-        guard let k = p.key, let input = first as? any UIKeyInput else { return }
+        guard let k = p.key else { return }
         let held = k.modifierFlags
+        // What the one that has the keyboard has nothing for is for those around it.
+        if held == .command, let a = ["c": "copy:", "x": "cut:", "v": "paste:"][k.charactersIgnoringModifiers.lowercased()], let to = first?.target(forAction: Selector(a), withSender: nil) as? UIResponder, to !== first || !(first is any UIKeyInput) { _ = UIApplication.shared.sendAction(Selector(a), to: to, from: nil, for: nil); return }
+        guard let input = first as? any UIKeyInput else { return }
         if held.contains(.command) {
             switch k.charactersIgnoringModifiers.lowercased() {
             case "c": first?.copy(nil)

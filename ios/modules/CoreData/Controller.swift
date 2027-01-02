@@ -94,10 +94,16 @@ open class NSFetchedResultsController<ResultType: NSFetchRequestResult>: NSObjec
         let touched = set(NSUpdatedObjectsKey).union(set(NSRefreshedObjectsKey)).union(set(NSInsertedObjectsKey)).union(set(NSDeletedObjectsKey)).union(set(NSInvalidatedObjectsKey))
         guard let e = managedObjectContext._modelHere?.entitiesByName[fetchRequest.entityName ?? ""], touched.contains(where: { $0.entity.isKindOf(entity: e) }) else { return }
         guard let now = try? managedObjectContext.fetch(fetchRequest) else { return }
-        let new = cut(now)
-        tell(old, new, touched)
+        // Who may have another place in the order: one that was fetched again always may.
+        let keys = (fetchRequest.sortDescriptors ?? []).compactMap { $0.key?.split(separator: ".").first.map(String.init) }, again = set(NSRefreshedObjectsKey)
+        tell(old, cut(now), touched) { [c = managedObjectContext] o in
+            if again.contains(o) { return true }
+            if let back = c._rolled[ObjectIdentifier(o)] { return keys.contains(where: back.contains) }
+            let c = o.changedValuesForCurrentEvent()
+            return keys.contains { c[$0] != nil }
+        }
     }
-    private func tell(_ old: [Section], _ new: [Section], _ touched: Set<NSManagedObject>) {
+    private func tell(_ old: [Section], _ new: [Section], _ touched: Set<NSManagedObject>, _ isSorted: (NSManagedObject) -> Bool) {
         func places(_ all: [Section]) -> ([ObjectIdentifier: IndexPath], [AnyObject]) {
             var at: [ObjectIdentifier: IndexPath] = [:], list: [AnyObject] = []
             for (s, x) in all.enumerated() { for (i, o) in x.all.enumerated() { at[ObjectIdentifier(o as AnyObject)] = IndexPath(item: i, section: s); list.append(o as AnyObject) } }
@@ -116,6 +122,8 @@ open class NSFetchedResultsController<ResultType: NSFetchRequestResult>: NSObjec
             for (i, o) in keptNow.enumerated() where !still.contains(i) { moved.insert(ObjectIdentifier(o)) }
         }
         for o in kept where names[was[ObjectIdentifier(o)]!.section] != names2[now[ObjectIdentifier(o)]!.section] { moved.insert(ObjectIdentifier(o)) }
+        // In sections, where some come or go as well, one whose order was touched has moved, also to where it was.
+        if sectionNameKeyPath != nil, !gone.isEmpty || !come.isEmpty { for o in kept { if let o = o as? NSManagedObject, touched.contains(o), isSorted(o) { moved.insert(ObjectIdentifier(o)) } } }
         let updated = keptNow.filter { o in !moved.contains(ObjectIdentifier(o)) && (o as? NSManagedObject).map { touched.contains($0) } ?? false }
         if gone.isEmpty, come.isEmpty, moved.isEmpty, updated.isEmpty { parts = new; return }
         guard let d = delegate else { parts = new; return }

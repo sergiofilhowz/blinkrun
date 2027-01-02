@@ -174,19 +174,20 @@ extension UIViewController: UITraitChangeObservable {
 public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     private let own: CGColor?, asked: ((UITraitCollection) -> UIColor)?, kind: Kind
     /// What it was made of, which is what it says of itself.
-    private enum Kind { case core, rgb, gray, p3, asked, tint, of(AnyHashable), named(String), paler(UIColor, CGFloat), kept(String, String) }
+    private final class Mark {}
+    private enum Kind { case core, rgb, gray, p3, asked(Mark), tint, of(AnyHashable), named(String), paler(UIColor, CGFloat), kept(String, String) }
     private init(_ c: CGColor, _ k: Kind) { (own, asked, kind) = (c, nil, k) }
     private init(_ k: Kind, _ f: @escaping (UITraitCollection) -> UIColor) { (own, asked, kind) = (nil, f, k) }
     public init(cgColor: CGColor) { (own, asked, kind) = (cgColor, nil, .core) }
     /// Nothing that could be seen
     public override convenience init() { self.init(white: 0, alpha: 0) }
-    init(_ c: UIColor) { (own, asked, kind) = (c.own, c.asked, c.kind) }
+    @_spi(Modules) public init(_ c: UIColor) { (own, asked, kind) = (c.own, c.asked, c.kind) }
     /// A catalogue's, for light, for dark, and for both with more contrast, by its name and the folder that it is in
     init?(_ looks: [UIColor?], _ name: String, _ of: String) { guard let first = looks[0] ?? looks[1] else { return nil }; (own, kind) = (nil, .kept(name, of)); asked = { t in looks[Catalogue.look(t)] ?? first } }
     // Apple's has two of each such thing, not one with defaults: `names.compactMap(UIColor.init(named:))`.
     public convenience init?(named n: String) { self.init(named: n, in: nil, compatibleWith: nil) }
     public convenience init?(named n: String, in b: Bundle?, compatibleWith: UITraitCollection?) { guard let c = Catalogue.of(b).colour(n) else { return nil }; self.init(c) }
-    public init(dynamicProvider: @escaping (UITraitCollection) -> UIColor) { (own, asked, kind) = (nil, dynamicProvider, .asked) }
+    public init(dynamicProvider: @escaping (UITraitCollection) -> UIColor) { (own, asked, kind) = (nil, dynamicProvider, .asked(Mark())) }
     /// Another module's colour, made anew each time: two of the same one are equal.
     @_spi(Modules) public init(of: AnyHashable, _ f: @escaping (UITraitCollection) -> UIColor) { (own, asked, kind) = (nil, f, .of(of)) }
     public convenience init(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) { self.init(CGColor(srgbRed: red, green: green, blue: blue, alpha: alpha), .rgb) }
@@ -227,8 +228,8 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
     @MainActor public func setFill() { UIGraphicsGetCurrentContext()?.setFillColor(cgColor) }
     @MainActor public func setStroke() { UIGraphicsGetCurrentContext()?.setStrokeColor(cgColor) }
     @MainActor public func set() { setFill(); setStroke() }
-    public override func isEqual(_ other: Any?) -> Bool { guard let other = other as? UIColor else { return false }; if case .kept(let a, let b) = kind, case .kept(let c, let d) = other.kind { return a == c && b == d }; if case .of(let a) = kind, case .of(let b) = other.kind { return a == b }; return self === other || own != nil && own == other.own }
-    public override var hash: Int { switch kind { case .kept(let n, _): n.hashValue; case .of(let c): c.hashValue; default: own.hashValue } }
+    public override func isEqual(_ other: Any?) -> Bool { guard let other = other as? UIColor else { return false }; if case .kept(let a, let b) = kind, case .kept(let c, let d) = other.kind { return a == c && b == d }; if case .of(let a) = kind, case .of(let b) = other.kind { return a == b }; if case .named(let a) = kind, case .named(let b) = other.kind { return a == b }; if case .asked(let a) = kind, case .asked(let b) = other.kind { return a === b }; return self === other || own != nil && own == other.own }
+    public override var hash: Int { switch kind { case .kept(let n, _): n.hashValue; case .of(let c): c.hashValue; case .named(let n): n.hashValue; default: own.hashValue } }
     public override var description: String {
         func all(_ space: String, _ v: [CGFloat]) -> String { ([space] + v.map { String(format: "%g", Double($0)) }).joined(separator: " ") }
         func thing(_ name: String, _ more: String = "") -> String { "<\(name): 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))\(more)>" }
@@ -541,6 +542,9 @@ extension CGRect {
     public nonisolated func inset(by i: UIEdgeInsets) -> CGRect { CGRect(x: minX + i.left, y: minY + i.top, width: width - i.left - i.right, height: height - i.top - i.bottom) }
 }
 @_foreign public nonisolated struct UIOffset: Hashable, Sendable { public var horizontal: CGFloat, vertical: CGFloat; public init(horizontal: CGFloat = 0, vertical: CGFloat = 0) { (self.horizontal, self.vertical) = (horizontal, vertical) }; public static let zero = Self() }
+extension UIEdgeInsets: _Structure { public nonisolated var _numbers: String? { _written(top, left, bottom, right) } }
+extension NSDirectionalEdgeInsets: _Structure { public nonisolated var _numbers: String? { _written(top, leading, bottom, trailing) } }
+extension UIOffset: _Structure { public nonisolated var _numbers: String? { _written(horizontal, vertical) } }
 extension NSValue {
     public nonisolated convenience init(uiEdgeInsets i: UIEdgeInsets) { self.init(holding: i) }
     public nonisolated convenience init(directionalEdgeInsets i: NSDirectionalEdgeInsets) { self.init(holding: i) }

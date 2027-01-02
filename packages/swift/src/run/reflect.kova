@@ -194,6 +194,38 @@ fn (r: mut Runner)->parts_of(type: u32, at: u64, there: bool) List<Part> {
     return out
 }
 
+// The cases of an enum in the order in which Apple's know them: those that hold something first.
+fn (r: mut Runner)->cases_of(type: u32) List<Part> {
+    var out = List<Part>.new()
+    if (
+        r.m.is_class(type)
+        || r.m.kind_of(type) != lang::Kd.Nominal
+        || r.m.w.decl(r.m.decl_of(type)).kind != lang::Dk.Enum
+    ) {
+        return out
+    }
+    r->need(N_LAYOUT, type)
+    let l: make::Layout = r.m->layout(type)
+    for full in [true, false] {
+        for i in 0..<usize(l.fields) {
+            let one: make::CaseAt = r.m.case_at(l, i)
+            if (one.type != 0) != full {
+                continue
+            }
+            var held: u32 = one.type
+            if held != 0 && r.m.kind_of(held) == lang::Kd.Stored {
+                held = r.m.w.types.at(held).a
+            }
+            let label: u32 = r.case_label(one.decl)
+            if held != 0 && label != 0 {
+                held = r.m.w.types->make(lang::Kd.Tuple, 0, [label, held])
+            }
+            out->push(Part{ name: r.m.w.decl(one.decl).name, type: held, at: 0, decl: one.decl })
+        }
+    }
+    return out
+}
+
 // Whether a class comes from `NSObject`. What the library's own of those keep, which are written in
 // Objective-C on Apple's, Swift knows nothing of there.
 fn (r: mut Runner)->is_objc(type: u32) bool {

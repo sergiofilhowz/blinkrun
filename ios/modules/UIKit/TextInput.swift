@@ -398,8 +398,8 @@ extension UITextViewDelegate {
             guard let self else { return }
             // Only the older layout knows tables.
             if laying.startsParagraphsApart, textStorage.editedRange.location != NSNotFound, textStorage.hasTable(in: textStorage.editedRange) { _ = layoutManager }
-            // Who gives what is chosen another look writes on in it.
-            if picked.length > 0, textStorage.editedMask == .editedAttributes, NSIntersectionRange(textStorage.editedRange, picked).length > 0 { learn() }
+            // Who gives what somebody writes after another look writes on in it, if nothing else was said.
+            if !isOwn, textStorage.editedMask == .editedAttributes, NSLocationInRange(picked.length > 0 ? picked.location : max(0, picked.location - 1), textStorage.editedRange) { learn() }
             setNeedsLayout()
             setNeedsDisplay()
             // One that doesn't scroll is as high as its words, if nothing else says how high it is.
@@ -471,40 +471,55 @@ extension UITextViewDelegate {
     private var beneath: NSAttributedString?
     open var text: String! {
         get { textStorage.string }
-        set { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: NSAttributedString(string: newValue ?? "", attributes: look)); (marked, beneath) = (nil, nil); typingAttributes = look; changes.removeAllActions(); move(to: NSRange(location: textStorage.length, length: 0)) }
+        set {
+            var a = typingAttributes
+            if newValue?.isEmpty == false, a[.foregroundColor] == nil { a[.foregroundColor] = UIColor.label }
+            takes(NSAttributedString(string: newValue ?? "", attributes: a))
+            if textStorage.length > 0 { typing = a }
+            if _isWatched(self), bounds.width > 0 { measured() }
+        }
     }
     open var attributedText: NSAttributedString! {
         get { NSAttributedString(attributedString: textStorage) }
-        set { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: newValue ?? NSAttributedString(string: "")); (marked, beneath) = (nil, nil); changes.removeAllActions(); move(to: NSRange(location: textStorage.length, length: 0)); learn()
-            // From then on the view's own looks are those of the first letter.
-            if textStorage.length > 0 { let a = textStorage.attributes(at: 0, effectiveRange: nil); usual = (a[.font] as? UIFont, a[.foregroundColor] as? UIColor, (a[.paragraphStyle] as? NSParagraphStyle)?.alignment ?? .natural) }
-        }
+        set { takes(newValue ?? NSAttributedString(string: "")) }
     }
-    private var look: [NSAttributedString.Key: Any] { var a: [NSAttributedString.Key: Any] = [:]; a[.font] = font; a[.foregroundColor] = textColor; if textAlignment != .natural { let p = NSMutableParagraphStyle(); p.alignment = textAlignment; a[.paragraphStyle] = p }; return a }
-    private func relook(_ k: NSAttributedString.Key, _ v: Any?) { let all = NSRange(location: 0, length: textStorage.length); if let v { textStorage.addAttribute(k, value: v, range: all) } else { textStorage.removeAttribute(k, range: all) }; typingAttributes[k] = v }
-    private var usual: (font: UIFont?, colour: UIColor?, side: NSTextAlignment) = (nil, .label, .natural)
-    open var font: UIFont? { get { usual.font } set { usual.font = newValue; relook(.font, newValue) } }
-    open var textColor: UIColor? { get { usual.colour } set { usual.colour = newValue; relook(.foregroundColor, newValue) } }
+    /// Other words for all of them. One writes on after the last of them, and where there are none any more as the first of the old ones looked.
+    private func takes(_ t: NSAttributedString) {
+        let was = picked, now = NSRange(location: t.length, length: 0)
+        if t.length == 0, textStorage.length > 0, was != now { held = now; marked = nil; learn() }
+        textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: t)
+        (marked, beneath) = (nil, nil)
+        changes.removeAllActions()
+        held = was
+        if was != now { inputDelegate?.selectionWillChange(self); held = now; learn(); inputDelegate?.selectionDidChange(self); choosing.shows(); tells(change: false) }
+    }
+    private func relook(_ k: NSAttributedString.Key, _ v: Any?) { let all = NSRange(location: 0, length: textStorage.length); if let v { textStorage.addAttribute(k, value: v, range: all) } else { textStorage.removeAttribute(k, range: all) }; typing[k] = v }
+    /// The view's own looks are those that one writes with.
+    open var font: UIFont? { get { typing[.font] as? UIFont } set { relook(.font, newValue) } }
+    open var textColor: UIColor? { get { typing[.foregroundColor] as? UIColor } set { relook(.foregroundColor, newValue) } }
     open var textAlignment: NSTextAlignment {
-        get { usual.side }
+        get { (typing[.paragraphStyle] as? NSParagraphStyle)?.alignment ?? .natural }
         set {
-            usual.side = newValue
-            func turned(_ p: Any?) -> NSParagraphStyle { let p = (p as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle(); p.alignment = textAlignment; return p }
+            func turned(_ p: Any?) -> NSParagraphStyle { let p = (p as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle(); p.alignment = newValue; return p }
             var all: [(NSRange, NSParagraphStyle)] = []
             textStorage.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: textStorage.length)) { p, r, _ in all.append((r, turned(p))) }
             textStorage.beginEditing()
             for (r, p) in all { textStorage.addAttribute(.paragraphStyle, value: p, range: r) }
             textStorage.endEditing()
-            typingAttributes[.paragraphStyle] = turned(typingAttributes[.paragraphStyle])
+            typing[.paragraphStyle] = turned(typing[.paragraphStyle])
         }
     }
-    open var typingAttributes: [NSAttributedString.Key: Any] = [.foregroundColor: UIColor.label]
+    private var typing: [NSAttributedString.Key: Any] = [.foregroundColor: UIColor.label], isOwn = false
+    /// What somebody says of them holds until the caret goes elsewhere.
+    open var typingAttributes: [NSAttributedString.Key: Any] { get { typing } set { (typing, isOwn) = (newValue, true) } }
     /// What is written looks as what it comes after, or as what it takes the place of.
     private func learn() {
         guard marked == nil, textStorage.length > 0 else { return }
-        var a = textStorage.attributes(at: picked.length > 0 ? picked.location : max(0, picked.location - 1), effectiveRange: nil)
-        (a[.attachment], a[.link]) = (nil, nil)
-        typingAttributes = a
+        // At the start of a paragraph one writes as what follows.
+        let before = max(0, picked.location - 1), starts = picked.location < textStorage.length && [10, 13, 0x2029].contains((textStorage.string as NSString).character(at: before))
+        var a = textStorage.attributes(at: picked.length > 0 || starts ? picked.location : before, effectiveRange: nil)
+        a[.attachment] = nil
+        (typing, isOwn) = (a, false)
     }
     private var ownLinks: [NSAttributedString.Key: Any]?
     /// How links look, whatever is said of them in the text: as what can be tapped, if the app doesn't say it.
@@ -523,7 +538,13 @@ extension UITextViewDelegate {
     /// A phone has no other.
     open var borderStyle = BorderStyle.none
     open var adjustsFontForContentSizeCategory = false { didSet { grow() } }
-    private func grow() { if adjustsFontForContentSizeCategory, let f = font?.again(traitCollection) { font = f } }
+    private func grow() {
+        guard adjustsFontForContentSizeCategory else { return }
+        var all: [(NSRange, UIFont)] = []
+        textStorage.enumerateAttribute(.font, in: NSRange(location: 0, length: textStorage.length)) { f, r, _ in if let f = (f as? UIFont)?.again(traitCollection) { all.append((r, f)) } }
+        for (r, f) in all { textStorage.addAttribute(.font, value: f, range: r) }
+        if let f = font?.again(traitCollection) { typing[.font] = f }
+    }
     override func traitsMayHaveChanged(deep: Bool) { super.traitsMayHaveChanged(deep: deep); grow() }
     open var isEditable = true, isSelectable = true
     private var ownInput: UIView?, ownBar: UIView?
@@ -920,10 +941,10 @@ extension UITextFieldDelegate {
     /// The same words with what some of them look like by themselves; nothing if they all look as the field says.
     private var looks: NSMutableAttributedString?
     open var attributedText: NSAttributedString? {
-        get { let t = NSMutableAttributedString(string: plain, attributes: defaultTextAttributes); looks?.enumerateAttributes(in: NSRange(location: 0, length: t.length)) { a, r, _ in t.addAttributes(a, range: r) }; return t }
+        get { var a = defaultTextAttributes; if looks == nil { a[.paragraphStyle] = others[.paragraphStyle] ?? (textAlignment == .natural ? nil : a[.paragraphStyle]) }; let t = NSMutableAttributedString(string: plain, attributes: a); looks?.enumerateAttributes(in: NSRange(location: 0, length: t.length)) { a, r, _ in t.addAttributes(a, range: r) }; return t }
         set { looks = newValue.flatMap { $0.length == 0 ? nil : NSMutableAttributedString(attributedString: $0) }; holds(newValue?.string ?? "") }
     }
-    private func relook(_ k: NSAttributedString.Key, _ v: Any?) { if let looks, let v { looks.addAttribute(k, value: v, range: NSRange(location: 0, length: looks.length)) }; redo() }
+    private func relook(_ k: NSAttributedString.Key, _ v: Any?) { if let looks, let v { looks.addAttribute(k, value: v, range: NSRange(location: 0, length: looks.length)) }; typing?[k] = v; redo() }
     /// Its words as they were laid out last, which a caret asks for many times.
     private var laid: (words: String, secret: Bool, width: CGFloat, text: NSAttributedString, lines: TextLines)?
     private func redo() { laid = nil; setNeedsLayout(); setNeedsDisplay() }
@@ -932,8 +953,10 @@ extension UITextFieldDelegate {
     open var defaultTextAttributes: [NSAttributedString.Key: Any] {
         get {
             var a = others
-            (a[.font], a[.foregroundColor]) = (font, textColor)
-            if textAlignment != .natural || a[.paragraphStyle] != nil { let p = (a[.paragraphStyle] as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle(); p.alignment = textAlignment; a[.paragraphStyle] = p }
+            (a[.font], a[.foregroundColor]) = (ownFont, ownColor)
+            let p = (a[.paragraphStyle] as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
+            p.alignment = textAlignment
+            a[.paragraphStyle] = p
             return a
         }
         set {
@@ -944,9 +967,21 @@ extension UITextFieldDelegate {
             for (k, v) in others { relook(k, v) }
         }
     }
-    open var typingAttributes: [NSAttributedString.Key: Any]?
-    open var font: UIFont? = .systemFont(ofSize: 17) { didSet { relook(.font, font) } }
-    open var textColor: UIColor? = .label { didSet { relook(.foregroundColor, textColor) } }
+    /// What somebody said of them holds until the caret goes elsewhere. Else one writes as what is before it looks.
+    private var typing: [NSAttributedString.Key: Any]?
+    open var typingAttributes: [NSAttributedString.Key: Any]? {
+        get {
+            if let typing { return typing }
+            guard let looks, looks.length == words.utf16.count, looks.length > 0 else { return defaultTextAttributes }
+            return defaultTextAttributes.merging(looks.attributes(at: picked.length > 0 ? picked.location : max(0, picked.location - 1), effectiveRange: nil)) { $1 }
+        }
+        set { typing = newValue }
+    }
+    /// What the whole field says, and of words that look by themselves what the first of them does.
+    private var ownFont: UIFont? = .systemFont(ofSize: 17), ownColor: UIColor? = .label
+    private func first(_ k: NSAttributedString.Key) -> Any? { looks.flatMap { $0.length > 0 ? $0.attribute(k, at: 0, effectiveRange: nil) : nil } }
+    open var font: UIFont? { get { first(.font) as? UIFont ?? ownFont } set { ownFont = newValue; relook(.font, newValue) } }
+    open var textColor: UIColor? { get { first(.foregroundColor) as? UIColor ?? ownColor } set { ownColor = newValue; relook(.foregroundColor, newValue) } }
     open var adjustsFontSizeToFitWidth = false { didSet { redo() } }
     open var minimumFontSize: CGFloat = 0 { didSet { redo() } }
     /// The same words, with a look of their own or without.
@@ -1001,7 +1036,7 @@ extension UITextFieldDelegate {
     /// Fingers are listened to from the moment it is seen.
     open override func didMoveToWindow() { super.didMoveToWindow(); if window != nil { choosing.shows() } }
     private func move(to r: NSRange) { if r != picked { moves(to: r); tells(change: false) } }
-    func moves(to r: NSRange) { guard r != picked else { return }; inputDelegate?.selectionWillChange(self); picked = r; follows(); inputDelegate?.selectionDidChange(self); choosing.shows() }
+    func moves(to r: NSRange) { guard r != picked else { return }; inputDelegate?.selectionWillChange(self); (picked, typing) = (r, nil); follows(); inputDelegate?.selectionDidChange(self); choosing.shows() }
     func tells(change: Bool) { if change { changedByHand() } else { delegate?.textFieldDidChangeSelection(self) } }
     open override var canBecomeFirstResponder: Bool { isEnabled && isUserInteractionEnabled }
     @discardableResult open override func becomeFirstResponder() -> Bool {
@@ -1034,10 +1069,13 @@ extension UITextFieldDelegate {
         // A menu that is open goes as soon as somebody writes.
         choosing.close()
         inputDelegate?.textWillChange(self)
-        let old = words
+        if typing != nil || looks?.length == words.utf16.count {
+            let all = looks?.length == words.utf16.count ? looks! : NSMutableAttributedString(string: words, attributes: defaultTextAttributes)
+            all.replaceCharacters(in: r, with: NSAttributedString(string: s, attributes: typingAttributes))
+            looks = all
+        }
         words = (words as NSString).replacingCharacters(in: r, with: s)
         heads.removeSubrange(gone)
-        if let looks, old.utf16.count == looks.length { looks.replaceCharacters(in: r, with: NSAttributedString(string: s, attributes: typingAttributes ?? (looks.length > 0 ? looks.attributes(at: r.length > 0 ? r.location : max(0, r.location - 1), effectiveRange: nil) : [:]))) }
         redo()
         move(to: NSRange(location: r.location + s.utf16.count, length: 0))
         inputDelegate?.textDidChange(self)
