@@ -210,6 +210,12 @@ What differs from an iPhone's, and is known:
 - `upgradeKnownHostsToHTTPS` changes nothing: WebKit has a list of such hosts, we have none. Who a page as on a Mac says that it is, and what fails for want of HTTPS, is from what is known of WebKit too.
 - Nothing of a film is decoded, in a page as little as in a player: it is black, and goes by the clock. What it looks like with its controls, and in which order its events come, is from what is known of WebKit, not yet from Apple's answers.
 
+## Whose file it is
+
+With `BLINKRUN_FILES=1` in the environment that a program begins with (`-e BLINKRUN_FILES=1`, for tests `TEST_RUNNER_BLINKRUN_FILES=1` around the command), it is written to standard error where the program closes, reads or writes a number that no
+file has, reads from what can't be read (`EINVAL`), or one module closes what another has opened: what the file is, who does it, who opened it, who closed it, and the same of the one that had the number before. Whoever closes a number twice mostly
+closes somebody else's the second time, who then fails where nothing is wrong. It is `packages/swift/src/run/files.kova`; off, it costs nothing.
+
 ## Without a network
 
 With `BLINKRUN_NETWORK=off` in the environment that a program begins with, it is on a phone in flight mode: nothing that it does reaches another machine, nor another program of this one, on loopback as little as at the machine's own

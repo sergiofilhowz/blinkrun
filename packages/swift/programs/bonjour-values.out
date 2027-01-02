@@ -1,0 +1,23 @@
+data 03613d62
+dictionary ["a=62"]
+data 056b3d0102ff
+dictionary ["k=0102ff"]
+[]
+[]
+[0]
+[]
+[2, 97, 61]
+["a="]
+[3, 97, 61, 98, 3, 97, 61, 99]
+["a=62"]
+[5, 97, 61, 98]
+[]
+[2, 61, 98]
+[]
+NSNetServicesErrorCode NSNetServicesErrorDomain
+[-72000, -72001, -72002, -72003, -72004, -72005, -72006, -72007, -72008]
+1 2
+false true
+true
+nothing 0161
+exit 0
