@@ -4,7 +4,7 @@ import XCTest
 
 /// What is in sight of a lazy container stays where it is as other elements come, go and grow above it, and the scroll view goes along: as on Apple's.
 @MainActor final class StayTests: XCTestCase {
-    private struct Item: Identifiable { let id: Int; var high: CGFloat = 40 }
+    fileprivate struct Item: Identifiable { let id: Int; var high: CGFloat = 40 }
     @Observable @MainActor final class Model {
         fileprivate var items = (0..<400).map { Item(id: $0) }
         @ObservationIgnored var spots: [Int: CGFloat] = [:]
