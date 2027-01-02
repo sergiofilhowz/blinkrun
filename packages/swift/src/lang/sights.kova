@@ -1,0 +1,946 @@
+// From where a declaration can be named, and whether what it is made of can be named from there
+// too: `public var x: Hidden` is refused, as Apple's `TypeCheckAccess.cpp` does.
+
+struct Sight {
+    // `ACCESS_…`: all of a type with its extensions in that file, a file, a module, a package, or
+    // any place. 0 where two have nothing in common
+    level: u32,
+    // The type, or the module
+    of: u32 = 0,
+    file: u32 = 0,
+    // What is `private` in a file is as `fileprivate` is, but for the words
+    shut: bool = false,
+}
+
+const ANYWHERE: Sight = Sight{ level: ACCESS_PUBLIC, .. }
+
+const NOWHERE: Sight = Sight{ level: 0, .. }
+
+// What a declaration says of it, or what it has from what it is in.
+fn (w: mut Program)->said_access(decl: u32) u32 {
+    let d: Decl = w.decl(decl)
+    if d.access != 0 {
+        if u32(d.access) > ACCESS_PUBLIC {
+            return ACCESS_PUBLIC
+        }
+        return u32(d.access)
+    }
+    let module: u32 = w.module_of(decl)
+    if d.kind == Dk.Generic || module == w.core || w.modules[usize(module)].c != 0 {
+        return ACCESS_PUBLIC
+    }
+    let around: Decl = w.decl(d.parent)
+    if d.kind == Dk.Case || around.kind == Dk.Protocol {
+        return w->said_access(d.parent)
+    }
+    if around.kind != Dk.Extension {
+        return ACCESS_INTERNAL
+    }
+    var level: u32 = ACCESS_INTERNAL
+    if around.access != 0 {
+        level = u32(around.access)
+        if level > ACCESS_PUBLIC {
+            level = ACCESS_PUBLIC
+        }
+    }
+    // Who can't name what the extension asks for has no use for what is in it.
+    let asked: Sight = w->sight_asked(d.parent)
+    if asked.level < level {
+        level = asked.level
+    }
+    if level < ACCESS_FILE {
+        return ACCESS_FILE
+    }
+    return level
+}
+
+// From where the types can be named that an extension is for
+fn (w: mut Program)->sight_asked(extension: u32) Sight {
+    let d: Decl = w.decl(extension)
+    let record: u32 = w.node(d.node).c
+    let at: Where = Where{ ctx: extension, file: d.file, some: Some.No, whose: 0 }
+    var out: Sight = ANYWHERE
+    for one in w.p.tree.items(w.field(record, TY_WHERE)).clone() {
+        w->meet_written(mut out, w.node(one).a, at)
+        w->meet_written(mut out, w.node(one).b, at)
+    }
+    let named: Node = w.node(w.field(record, TY_SUBJECT))
+    if named.kind == Nk.TypeName {
+        for one in w.p.tree.items(named.b).clone() {
+            w->meet_written(mut out, one, at)
+        }
+    }
+    return out
+}
+
+// From where a declaration can be named in a file, by itself and by all that it is in.
+fn (w: mut Program)->sight_of(decl: u32, file: u32) Sight {
+    return w->sight_with(decl, w->said_access(decl), file)
+}
+
+fn (w: mut Program)->sight_with(decl: u32, said: u32, file: u32) Sight {
+    var access: u32 = said
+    let from: u32 = w.module_of(decl)
+    let module: u32 = w.files[usize(file)].module
+    if from != module {
+        // `@testable import` opens what isn't `private`, and what isn't open isn't found.
+        if access >= ACCESS_INTERNAL {
+            return ANYWHERE
+        }
+        return NOWHERE
+    }
+    let d: Decl = w.decl(decl)
+    var at: u32 = d.parent
+    for at != 0 && w.decl(at).kind != Dk.Module {
+        let around: Decl = w.decl(at)
+        let type: bool = around.kind.is_type() || around.kind == Dk.Extension
+        if !type || (around.flags & D_LOCAL) != 0 {
+            return NOWHERE
+        }
+        if access == ACCESS_PRIVATE {
+            return Sight{ level: ACCESS_PRIVATE, of: w.subject(at), file: d.file, shut: true }
+        }
+        let subject: u32 = w.subject(at)
+        if subject != 0 && w.module_of(subject) == from {
+            let whole: u32 = w->said_access(subject)
+            if whole < access {
+                access = whole
+            }
+        }
+        at = around.parent
+    }
+    if (d.flags & D_LOCAL) != 0 {
+        return NOWHERE
+    }
+    match access {
+        ACCESS_PRIVATE => return Sight{ level: ACCESS_FILE, file: d.file, shut: true, .. }
+        ACCESS_FILE => return Sight{ level: ACCESS_FILE, file: d.file, .. }
+        ACCESS_INTERNAL => return Sight{ level: ACCESS_INTERNAL, of: from, file: d.file, .. }
+        ACCESS_PACKAGE => return Sight{ level: ACCESS_PACKAGE, of: from, file: d.file, .. }
+        _ => return ANYWHERE
+    }
+}
+
+fn Program.is_same_sight(a: Sight, b: Sight) bool {
+    if a.level != b.level {
+        return false
+    }
+    match a.level {
+        ACCESS_PRIVATE => return a.of == b.of && a.file == b.file
+        ACCESS_FILE => return a.file == b.file
+        _ => return true
+    }
+}
+
+// Whether all of the one is in the other, and that is more.
+fn (w: Program).is_in_sight(a: Sight, b: Sight) bool {
+    if a.level == 0 || b.level == 0 {
+        return false
+    }
+    if a.level == ACCESS_PRIVATE && b.level == ACCESS_PRIVATE {
+        return a.file == b.file && a.of != b.of && w.is_inside(a.of, b.of)
+    }
+    if a.level >= b.level {
+        return false
+    }
+    return b.level != ACCESS_FILE || a.file == b.file
+}
+
+// What is in both
+fn (w: Program).in_both(a: Sight, b: Sight) Sight {
+    if a.level == 0 || b.level == 0 {
+        return NOWHERE
+    }
+    if Program.is_same_sight(a, b) {
+        if a.shut {
+            return a
+        }
+        return b
+    }
+    if w.is_in_sight(a, b) {
+        return a
+    }
+    if w.is_in_sight(b, a) {
+        return b
+    }
+    return NOWHERE
+}
+
+// From where all names can be named of a type that is written
+fn (w: mut Program)->sight_written(node: u32, at: Where) Sight {
+    if node == 0 || w->sinks(node) {
+        return ANYWHERE
+    }
+    let n: Node = w.node(node)
+    var out: Sight = ANYWHERE
+    match n.kind {
+        Nk.TypeArray,
+        Nk.TypeOptional,
+        Nk.TypeForced,
+        Nk.TypeMeta,
+        Nk.TypeProtocol,
+        Nk.TypeSome,
+        Nk.TypeAny,
+        Nk.TypeNot,
+        Nk.TypeEach,
+        Nk.TypeRepeat,
+        Nk.TypeMarked => return w->sight_written(n.a, at)
+        Nk.TypeDictionary => {
+            w->meet_written(mut out, n.a, at)
+            w->meet_written(mut out, n.b, at)
+        }
+        Nk.TypeTuple, Nk.TypeAll, Nk.TypeFunction => {
+            for one in w.p.tree.items(n.a).clone() {
+                var inner: u32 = one
+                if w.node(one).kind == Nk.TypeItem {
+                    inner = w.node(one).b
+                }
+                w->meet_written(mut out, inner, at)
+            }
+            if n.kind == Nk.TypeFunction {
+                w->meet_written(mut out, n.b, at)
+                w->meet_written(mut out, w.field(n.c, FT_THROWS), at)
+            }
+        }
+        Nk.TypeName => {
+            if n.c != 0 {
+                out = w->sight_written(n.c, at)
+            }
+            let decl: u32 = w->decl_written(node, at)
+            if decl != 0 && (w.decl(decl).kind.is_type() || w.decl(decl).kind == Dk.Alias) {
+                let holder: u32 = w.holder(decl)
+                if (
+                    u32(w.decl(decl).access) == ACCESS_PRIVATE
+                    && holder != 0
+                    && !w.is_inside(at.ctx, w.subject(holder))
+                ) {
+                    // It can't even be named here.
+                    if !w.is_told_of(node) {
+                        w->check_access(decl, node, at.ctx)
+                    }
+                    return NOWHERE
+                }
+                w->meet_of(mut out, decl, at.file)
+            }
+            for one in w.p.tree.items(n.b).clone() {
+                w->meet_written(mut out, one, at)
+            }
+        }
+        _ => {}
+    }
+    return out
+}
+
+// The same for a type that is only found out
+fn (w: mut Program)->sight_found(type: u32, file: u32) Sight {
+    let t: Ty = w.types.at(type)
+    var out: Sight = ANYWHERE
+    match t.kind {
+        Kd.Nominal => {
+            out = w->sight_of(t.a, file)
+            for i in 0..<usize(t.count) {
+                w->meet_found(mut out, w.types.part(type, i), file)
+            }
+        }
+        Kd.Tuple => {
+            for i in 0..<(usize(t.count) / 2) {
+                w->meet_found(mut out, w.types.part(type, 2 * i + 1), file)
+            }
+        }
+        Kd.Function => {
+            for i in 0..<w.types.arity(type) {
+                w->meet_found(mut out, w.types.param(type, i), file)
+            }
+            w->meet_found(mut out, w.types.result(type), file)
+        }
+        Kd.Any => {
+            for i in 0..<(usize(t.count) / 2) {
+                w->meet_of(mut out, w.types.part(type, 2 * i), file)
+            }
+            if t.a != 0 {
+                w->meet_found(mut out, t.a, file)
+            }
+        }
+        Kd.Meta => return w->sight_found(t.a, file)
+        _ => {}
+    }
+    return out
+}
+
+fn (w: mut Program)->meet_written(out: mut Sight, node: u32, at: Where) {
+    let one: Sight = w->sight_written(node, at)
+    out.* = w.in_both(out, one)
+}
+
+fn (w: mut Program)->meet_found(out: mut Sight, type: u32, file: u32) {
+    let one: Sight = w->sight_found(type, file)
+    out.* = w.in_both(out, one)
+}
+
+fn (w: mut Program)->meet_of(out: mut Sight, decl: u32, file: u32) {
+    let one: Sight = w->sight_of(decl, file)
+    out.* = w.in_both(out, one)
+}
+
+fn (w: Program).is_told_of(node: u32) bool {
+    for one in w.problems {
+        if one.node == node {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether all that see the one see the other. What was not made out counts as seen.
+fn (w: Program).covers(of: Sight, whole: Sight) bool {
+    return (
+        of.level == 0
+        || whole.level == 0
+        || Program.is_same_sight(whole, of)
+        || w.is_in_sight(whole, of)
+    )
+}
+
+// ---- what is refused ----
+
+// The narrowest of what a declaration is made of that isn't there for all who see the declaration
+struct Narrow {
+    least: Sight = ANYWHERE,
+    part: u32 = 0,
+    found: bool = false,
+}
+
+fn (w: Program).narrows(n: mut Narrow, of: Sight, seen: Sight, part: u32) {
+    if w.covers(of, seen) {
+        return
+    }
+    // Apple's takes the last of those that only the package sees, and the first of all others.
+    let same: bool = n.found && of.level == ACCESS_PACKAGE && n.least.level == ACCESS_PACKAGE
+    if same || w.is_in_sight(of, n.least) {
+        n.least = of
+        n.part = part
+        n.found = true
+    }
+}
+
+fn (w: mut Program)->narrow_written(n: mut Narrow, node: u32, at: Where, seen: Sight, part: u32) {
+    let of: Sight = w->sight_written(node, at)
+    w.narrows(mut n, of, seen, part)
+}
+
+// `a private`, `an internal`
+fn (s: Sight).told_a() String {
+    if s.level == ACCESS_PRIVATE || s.shut {
+        return "a private"
+    }
+    match s.level {
+        ACCESS_FILE => return "a fileprivate"
+        ACCESS_INTERNAL => return "an internal"
+        ACCESS_PACKAGE => return "a package"
+        _ => return "a public"
+    }
+}
+
+fn told_level(level: u32) String {
+    match level {
+        ACCESS_PRIVATE => return "private"
+        ACCESS_FILE => return "fileprivate"
+        ACCESS_INTERNAL => return "internal"
+        ACCESS_PACKAGE => return "package"
+        ACCESS_OPEN => return "open"
+        _ => return "public"
+    }
+}
+
+// `cannot be declared public`, `must be declared fileprivate`
+fn (w: Program).told_remedy(decl: u32, needs: Sight, either: bool) String {
+    let d: Decl = w.decl(decl)
+    if d.access != 0 {
+        if u32(d.access) == ACCESS_PRIVATE {
+            return "cannot be declared in this context"
+        }
+        return "cannot be declared ${told_level(u32(d.access))}"
+    }
+    if w.decl(d.parent).kind == Dk.Protocol {
+        return "cannot be declared ${told_level(w.said_reach(d.parent))}"
+    }
+    if either && w.holder(decl) == 0 {
+        return "must be declared private or fileprivate"
+    }
+    return "must be declared ${told_level(needs.level)}"
+}
+
+fn (w: mut Program)->check_sights(modules: []u32) {
+    for id in u32(1)..<u32(w.decls.len()) {
+        let d: Decl = w.decl(id)
+        if d.node == 0 || (d.flags & (D_SYNTHETIC | D_LOCAL | D_ARGUMENT)) != 0 {
+            continue
+        }
+        let module: u32 = w.module_of(id)
+        if !modules.contains(module) || w.modules[usize(module)].library {
+            continue
+        }
+        if w.module_at(w.node(d.node).at) != module {
+            // What a macro made
+            continue
+        }
+        w->check_modifiers(id, d)
+        let seen: Sight = w->sight_of(id, d.file)
+        if seen.level == 0 {
+            continue
+        }
+        let at: Where = Where{ ctx: id, file: d.file, some: Some.No, whose: 0 }
+        match d.kind {
+            Dk.Var => w->check_var_sight(id, d, seen)
+            Dk.Alias => w->check_alias_sight(id, d, seen, at)
+            Dk.Function => w->check_function_sight(id, d, seen, at)
+            Dk.Init => {
+                w->check_function_sight(id, d, seen, at)
+                if (d.flags & D_REQUIRED) != 0 {
+                    w->check_required(id, d)
+                }
+            }
+            Dk.Subscript => w->check_subscript_sight(id, d, seen, at)
+            Dk.Case => w->check_case_sight(d, seen, at)
+            Dk.Struct, Dk.Class, Dk.Enum, Dk.Actor, Dk.Protocol => {
+                w->check_type_sight(id, d, seen, at)
+            }
+            Dk.Associated => w->check_associated_sight(d, seen, at)
+            Dk.Extension => {
+                if d.access != 0 {
+                    w->check_extension_sight(id, d)
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn (w: mut Program)->check_var_sight(id: u32, d: Decl, seen: Sight) {
+    let n: Node = w.node(d.node)
+    if n.kind != Nk.Bind {
+        return
+    }
+    let pattern: Node = w.node(n.a)
+    var place: u32 = pattern.at
+    if w.decl(id - 1).node == d.node {
+        // The second name of a pattern, whose type is said with the first
+        if pattern.kind == Nk.PatternTyped {
+            return
+        }
+        place = w.place_of_decl(id)
+    } else if pattern.kind == Nk.PatternTuple {
+        place = w.place_of_decl(id)
+    }
+    let at: Where = Where{ ctx: d.parent, file: d.file, some: Some.No, whose: 0 }
+    var subject = "property"
+    if w.holder(id) == 0 {
+        subject = "variable"
+        if (d.flags & D_LET) != 0 {
+            subject = "constant"
+        }
+    }
+    var narrow: Narrow = Narrow{ .. }
+    var of = "its type uses"
+    if pattern.kind == Nk.PatternTyped {
+        w->narrow_written(mut narrow, pattern.b, at, seen, 0)
+    } else {
+        let type: u32 = w->type_of(id)
+        if type == T_ERROR || w.types.has(type, HAS_VAR) {
+            return
+        }
+        let kept_by_it: Sight = w->sight_found(type, d.file)
+        w.narrows(mut narrow, kept_by_it, seen, 0)
+        if narrow.found {
+            of = "its type '${w->told_type(type)}' uses"
+        }
+    }
+    if narrow.found {
+        let least: Sight = narrow.least
+        let change: String = w.told_remedy(id, least, true)
+        w->refuse_at(
+            d.node,
+            place,
+            "${subject} ${change} because ${of} ${least.told_a()} type",
+            How.Hard,
+        )
+    }
+    if d.mods == 0 || pattern.kind != Nk.PatternTyped {
+        return
+    }
+    for one in w.p.tree.items(w.node(d.mods).b).clone() {
+        if !w.wraps(one) {
+            continue
+        }
+        let wrapper: u32 = w->type_named(w.node(one).a, d.parent, d.file)
+        if wrapper == 0 || w.node(one).c != 0 {
+            continue
+        }
+        var other: Narrow = Narrow{ .. }
+        let kept_by_it: Sight = w->sight_of(wrapper, d.file)
+        w.narrows(mut other, kept_by_it, seen, 0)
+        if other.found {
+            let change: String = w.told_remedy(id, other.least, true)
+            let text = "${subject} ${change} because its property wrapper type uses ${other.least.told_a()} type"
+            w->refuse_at(d.node, pattern.at, text, How.Hard)
+        }
+    }
+}
+
+// What the parameters of something generic ask for, in `<…>` and in its `where`
+fn (w: mut Program)->check_generic_sight(
+    id: u32,
+    d: Decl,
+    params: u32,
+    asks: u32,
+    seen: Sight,
+    at: Where,
+) {
+    var narrow: Narrow = Narrow{ .. }
+    var around: Where = at
+    if d.kind.is_type() {
+        // What the type has in it isn't there yet.
+        around.ctx = d.parent
+    }
+    for one in w.p.tree.items(params).clone() {
+        w->narrow_written(mut narrow, w.node(one).b, around, seen, 0)
+    }
+    for one in w.p.tree.items(asks).clone() {
+        w->narrow_written(mut narrow, w.node(one).a, at, seen, 1)
+        w->narrow_written(mut narrow, w.node(one).b, at, seen, 1)
+    }
+    if !narrow.found {
+        return
+    }
+    var kind: String = w.told_kind(id)
+    if d.kind.is_type() && d.kind != Dk.Protocol && w.p.tree.count(params) > 0 {
+        kind = "generic ${kind}"
+    }
+    var least: Sight = narrow.least
+    if least.shut {
+        least.level = ACCESS_PRIVATE
+    }
+    var change: String = w.told_remedy(id, least, true)
+    var how: How = How.Hard
+    if d.kind == Dk.Subscript || d.kind == Dk.Alias {
+        how = How.Mild
+        change = (
+            change
+            .replace_all("cannot be", "should not be")
+            .replace_all("must be", "should be")
+        )
+    }
+    var part = "parameter"
+    if narrow.part == 1 {
+        part = "requirement"
+    }
+    let text = "${kind} ${change} because its generic ${part} uses ${narrow.least.told_a()} type"
+    w->refuse_at(d.node, w.place_of_node(d.node), text, how)
+}
+
+fn (w: mut Program)->check_alias_sight(id: u32, d: Decl, seen: Sight, at: Where) {
+    let record: u32 = w.node(d.node).c
+    if w.node(d.node).kind != Nk.TypeAlias {
+        return
+    }
+    w->check_generic_sight(id, d, w.field(record, AL_GENERICS), w.field(record, AL_WHERE), seen, at)
+    var narrow: Narrow = Narrow{ .. }
+    w->narrow_written(mut narrow, w.field(record, AL_TYPE), at, seen, 0)
+    if narrow.found {
+        let change: String = w.told_remedy(id, narrow.least, true)
+        let text = "type alias ${change} because its underlying type uses ${narrow.least.told_a()} type"
+        w->refuse_at(d.node, w.place_of_node(d.node), text, How.Hard)
+    }
+}
+
+fn (w: mut Program)->check_function_sight(id: u32, d: Decl, seen: Sight, at: Where) {
+    let n: Node = w.node(d.node)
+    if n.kind != Nk.Function && n.kind != Nk.Init {
+        return
+    }
+    w->check_generic_sight(id, d, w.field(n.c, FN_GENERICS), w.field(n.c, FN_WHERE), seen, at)
+    var narrow: Narrow = Narrow{ .. }
+    for one in w.p.tree.items(w.field(n.c, FN_PARAMETERS)).clone() {
+        let type: u32 = w.field(w.node(one).c, PA_TYPE)
+        w->narrow_written(mut narrow, type, at, seen, 0)
+    }
+    w->narrow_written(mut narrow, w.field(n.c, FN_THROWS), at, seen, 1)
+    w->narrow_written(mut narrow, w.field(n.c, FN_RESULT), at, seen, 2)
+    if !narrow.found {
+        return
+    }
+    var kind = "initializer"
+    if d.kind == Dk.Function {
+        kind = "function"
+        if w.holder(id) != 0 {
+            kind = "method"
+        }
+    }
+    let parts: [_]String = ["parameter", "thrown error", "result"]
+    let part: String = parts[usize(narrow.part)].clone()
+    let change: String = w.told_remedy(id, narrow.least, true)
+    let text = "${kind} ${change} because its ${part} uses ${narrow.least.told_a()} type"
+    w->refuse_at(d.node, w.place_of_node(d.node), text, How.Hard)
+}
+
+fn (w: mut Program)->check_subscript_sight(id: u32, d: Decl, seen: Sight, at: Where) {
+    let n: Node = w.node(d.node)
+    if n.kind != Nk.Subscript {
+        return
+    }
+    w->check_generic_sight(id, d, w.field(n.c, FN_GENERICS), w.field(n.c, FN_WHERE), seen, at)
+    var narrow: Narrow = Narrow{ .. }
+    for one in w.p.tree.items(w.field(n.c, FN_PARAMETERS)).clone() {
+        let type: u32 = w.field(w.node(one).c, PA_TYPE)
+        w->narrow_written(mut narrow, type, at, seen, 0)
+    }
+    w->narrow_written(mut narrow, w.field(n.c, FN_RESULT), at, seen, 1)
+    if narrow.found {
+        var part = "index"
+        if narrow.part == 1 {
+            part = "element type"
+        }
+        let change: String = w.told_remedy(id, narrow.least, false)
+        let text = "subscript ${change} because its ${part} uses ${narrow.least.told_a()} type"
+        w->refuse_at(d.node, w.place_of_node(d.node), text, How.Hard)
+    }
+}
+
+// What Apple's calls an enum or a protocol when it speaks of what is in it
+fn (w: mut Program)->word_of_whole(decl: u32) u32 {
+    let level: u32 = w->said_access(decl)
+    if level < ACCESS_INTERNAL {
+        return ACCESS_INTERNAL
+    }
+    return level
+}
+
+fn (w: mut Program)->check_case_sight(d: Decl, seen: Sight, at: Where) {
+    let n: Node = w.node(d.node)
+    if n.kind != Nk.EnumItem {
+        return
+    }
+    for one in w.p.tree.items(n.b).clone() {
+        var narrow: Narrow = Narrow{ .. }
+        let p: Node = w.node(one)
+        if p.kind != Nk.Parameter {
+            return
+        }
+        w->narrow_written(mut narrow, w.field(p.c, PA_TYPE), at, seen, 0)
+        if narrow.found {
+            let whole: Sight = Sight{ level: w->word_of_whole(d.parent), .. }
+            let text = "enum case in ${whole.told_a()} enum uses ${narrow.least.told_a()} type"
+            w->refuse_at(d.node, n.at, text, How.Hard)
+        }
+    }
+}
+
+fn (w: mut Program)->check_type_sight(id: u32, d: Decl, seen: Sight, at: Where) {
+    let n: Node = w.node(d.node)
+    let inherits: List<u32> = w.p.tree.items(w.field(n.c, TY_INHERITS)).clone()
+    let asks: u32 = w.field(n.c, TY_WHERE)
+    let place: u32 = w.place_of_node(d.node)
+    var narrow: Narrow = Narrow{ .. }
+    if d.kind == Dk.Protocol {
+        for one in inherits {
+            w->narrow_written(mut narrow, one, at, seen, one)
+        }
+        var refined: bool = true
+        for one in w.p.tree.items(asks).clone() {
+            for side in [w.node(one).a, w.node(one).b] {
+                let before: u32 = narrow.part
+                w->narrow_written(mut narrow, side, at, seen, side)
+                if narrow.part != before {
+                    refined = false
+                }
+            }
+        }
+        if !narrow.found {
+            return
+        }
+        var kind = "type"
+        let decl: u32 = w->decl_written(narrow.part, at)
+        if decl != 0 {
+            kind = w.told_kind(decl)
+        }
+        let change: String = w.told_remedy(id, narrow.least, true)
+        let of: String = narrow.least.told_a()
+        var text = "protocol ${change} because it refines ${of} ${kind}"
+        if !refined {
+            text = "protocol ${change} because its 'where' clause uses ${of} ${kind}"
+        }
+        if d.access != 0 {
+            let level: String = told_level(u32(d.access))
+            text = "${level} protocol cannot refine ${of} ${kind}"
+            if !refined {
+                text = "${level} protocol's 'where' clause cannot use ${of} ${kind}"
+            }
+        }
+        w->refuse_at(d.node, place, text, How.Hard)
+        return
+    }
+    w->check_generic_sight(id, d, w.field(n.c, TY_GENERICS), asks, seen, at)
+    if d.kind == Dk.Class {
+        w->check_open(id, d, place)
+    }
+    if inherits.len() == 0 || (d.kind != Dk.Enum && d.kind != Dk.Class) {
+        return
+    }
+    // The class above, or the type of the raw values: Apple's takes it wherever it stands.
+    var whose: u32 = 0
+    for i, one in inherits {
+        let type: u32 = w->resolve(one, at)
+        if whose != 0 || w.types.kind(type) != Kd.Nominal {
+            continue
+        }
+        if (d.kind == Dk.Class) != (w.decl(w.types.at(type).a).kind == Dk.Class) {
+            continue
+        }
+        whose = one
+        if i > 0 {
+            var text = "superclass '${w->told_type(type)}' must appear first in the inheritance clause"
+            if d.kind == Dk.Enum {
+                text = "raw type '${w->told_type(type)}' must appear first in the enum inheritance clause"
+            }
+            w->refuse_at(one, w.node(one).at, text, How.Hard)
+        }
+    }
+    let first: u32 = w->decl_written(whose, at)
+    if whose == 0 || first == 0 {
+        return
+    }
+    w->narrow_written(mut narrow, whose, at, seen, 0)
+    if !narrow.found {
+        return
+    }
+    let change: String = w.told_remedy(id, narrow.least, true)
+    if d.kind == Dk.Enum {
+        let text = "enum ${change} because its raw type uses ${narrow.least.told_a()} type"
+        w->refuse_at(d.node, place, text, How.Hard)
+        return
+    }
+    var level: u32 = narrow.least.level
+    if narrow.least.shut {
+        level = ACCESS_PRIVATE
+    }
+    var text = "class ${change} because its superclass is ${told_level(level)}"
+    if !Program.is_same_sight(w->sight_of(first, d.file), narrow.least) {
+        text = "class ${change} because its superclass uses ${narrow.least.told_a()} type as a generic parameter"
+    }
+    w->refuse_at(d.node, place, text, How.Hard)
+}
+
+// Who may have a class of its own below another: all where that is `open`, and its module. How the
+// classes of Apple's are marked in our own modules isn't sure enough to ask that of them.
+fn (w: mut Program)->check_open(id: u32, d: Decl, place: u32) {
+    let type: u32 = w->superclass(w->own_type(id), w->generics_of(id))
+    if type == 0 || w.types.kind(type) != Kd.Nominal {
+        return
+    }
+    let above: u32 = w.types.at(type).a
+    let module: u32 = w.module_of(above)
+    if w.modules[usize(module)].library || w.is_open_to(above, d.file) {
+        return
+    }
+    let name: String = w->told_type(type)
+    if module != w.module_of(id) {
+        let text = "cannot inherit from non-open class '${name}' outside of its defining module"
+        w->refuse_at(d.node, place, text, How.Hard)
+    } else if u32(d.access) == ACCESS_OPEN {
+        w->refuse_at(d.node, place, "superclass '${name}' of open class must be open", How.Hard)
+    }
+}
+
+// `open`, or taken so by a file that `@testable` opens the module to
+fn (w: Program).is_open_to(decl: u32, file: u32) bool {
+    let level: u32 = u32(w.decl(decl).access)
+    let module: u32 = w.module_of(decl)
+    let f: usize = usize(file)
+    let opened: bool = w.files[f].module != module && w.files[f].opened.contains(module)
+    return level == ACCESS_OPEN || (opened && (level == 0 || level >= ACCESS_INTERNAL))
+}
+
+// `required init` is there for whoever makes a class below.
+fn (w: mut Program)->check_required(id: u32, d: Decl) {
+    let class: u32 = w.subject(w.holder(id))
+    if class == 0 || w.decl(class).kind != Dk.Class {
+        return
+    }
+    var asked: u32 = ACCESS_FILE
+    if u32(w.decl(class).access) == ACCESS_OPEN {
+        asked = ACCESS_PUBLIC
+    } else if w->said_access(class) >= ACCESS_INTERNAL {
+        asked = ACCESS_INTERNAL
+    }
+    if w->said_access(id) < asked {
+        let name: String = w.name_of(w.decl(class).name).clone()
+        let text = "'required' initializer must be accessible wherever class '${name}' can be subclassed"
+        w->refuse_at(d.node, w.place_of_node(d.node), text, How.Hard)
+    }
+}
+
+fn (w: mut Program)->check_associated_sight(d: Decl, seen: Sight, at: Where) {
+    let n: Node = w.node(d.node)
+    if n.kind != Nk.Associated || w.decl(d.parent).kind != Dk.Protocol {
+        return
+    }
+    var narrow: Narrow = Narrow{ .. }
+    for one in w.p.tree.items(w.field(n.c, AL_INHERITS)).clone() {
+        w->narrow_written(mut narrow, one, at, seen, 1)
+    }
+    w->narrow_written(mut narrow, w.field(n.c, AL_TYPE), at, seen, 0)
+    for one in w.p.tree.items(w.field(n.c, AL_WHERE)).clone() {
+        w->narrow_written(mut narrow, w.node(one).a, at, seen, 1)
+        w->narrow_written(mut narrow, w.node(one).b, at, seen, 1)
+    }
+    if narrow.found {
+        let whole: Sight = Sight{ level: w->word_of_whole(d.parent), .. }
+        var part = "default definition"
+        if narrow.part == 1 {
+            part = "requirement"
+        }
+        let text = "associated type in ${whole.told_a()} protocol uses ${narrow.least.told_a()} type in its ${part}"
+        w->refuse_at(d.node, w.place_of_node(d.node), text, How.Hard)
+    }
+}
+
+// What an extension that says how far it is seen asks for
+fn (w: mut Program)->check_extension_sight(id: u32, d: Decl) {
+    let record: u32 = w.node(d.node).c
+    var seen: Sight = ANYWHERE
+    match u32(d.access) {
+        ACCESS_PRIVATE, ACCESS_FILE => seen = Sight{ level: ACCESS_FILE, file: d.file, .. }
+        ACCESS_INTERNAL => seen = Sight{ level: ACCESS_INTERNAL, file: d.file, .. }
+        ACCESS_PACKAGE => seen = Sight{ level: ACCESS_PACKAGE, file: d.file, .. }
+        _ => {}
+    }
+    let at: Where = Where{ ctx: id, file: d.file, some: Some.No, whose: 0 }
+    w->check_generic_sight(id, d, 0, w.field(record, TY_WHERE), seen, at)
+}
+
+// ---- what answers a protocol ----
+
+// Who sees both a type and a protocol that it conforms to
+fn (w: mut Program)->sight_owed(who: Debtor, protocol: u32) Sight {
+    let file: u32 = w.decl(who.place).file
+    let asked: Sight = w->sight_of(protocol, file)
+    let whose: Sight = w->sight_of(who.decl, file)
+    return w.in_both(asked, whose)
+}
+
+// Whether all of them see an answer.
+fn (w: mut Program)->is_answer_seen(who: Debtor, one: u32, access: u32, protocol: u32) bool {
+    let d: Decl = w.decl(one)
+    if (
+        w.modules[usize(w.module_of(who.place))].library
+        || ((d.flags & D_SYNTHETIC) != 0 && d.kind != Dk.Init)
+        || (w.module_of(one) != w.module_of(who.place) && access < ACCESS_PUBLIC)
+        || (d.node != 0 && w.module_at(w.node(d.node).at) != w.module_of(one))
+    ) {
+        // The last is what a macro made.
+        return true
+    }
+    if w.module_of(who.decl) != w.module_of(who.place) && w.reach_of(who.decl) < ACCESS_PUBLIC {
+        // Only `@testable import` opens the type. Apple's sources ask for `public` here as well,
+        // and tests that people run don't say it: silent until that is measured.
+        return true
+    }
+    let owed: Sight = w->sight_owed(who, protocol)
+    let holder: u32 = w.holder(one)
+    if w.is_operator(d.name) || (holder != 0 && w.decl(w.subject(holder)).kind == Dk.Protocol) {
+        // By itself: what it is in may be seen by fewer.
+        var level: u32 = access
+        if level < ACCESS_FILE {
+            level = ACCESS_FILE
+        }
+        return w.covers(Sight{ level: level, file: d.file, .. }, owed)
+    }
+    let of: Sight = w->sight_with(one, access, w.decl(who.place).file)
+    return w.covers(of, owed)
+}
+
+// Whether an answer is looked at at all: what is `private` isn't found from outside of what it is
+// in, nor is an operator, which is looked for from the file. The standard library's own protocols
+// may be answered by what is made instead.
+fn (w: Program).is_answer_found(who: Debtor, one: u32, protocol: u32) bool {
+    let d: Decl = w.decl(one)
+    let holder: u32 = w.holder(one)
+    if (
+        u32(d.access) != ACCESS_PRIVATE
+        || holder == 0
+        || w.modules[usize(w.module_of(who.place))].library
+        || w.module_of(protocol) == w.core
+    ) {
+        return true
+    }
+    return !w.is_operator(d.name) && w.is_inside(who.decl, w.subject(holder))
+}
+
+// `private(set)`, or how far it is seen
+fn (w: mut Program)->set_access(one: u32) u32 {
+    let d: Decl = w.decl(one)
+    if d.mods != 0 && w.node(d.mods).c / 16 != 0 {
+        return w.node(d.mods).c / 16
+    }
+    return w->said_access(one)
+}
+
+fn (w: mut Program)->refuse_unseen(who: Debtor, one: u32, protocol: u32, set: bool) {
+    let d: Decl = w.decl(one)
+    let owed: Sight = w->sight_owed(who, protocol)
+    let asker: Sight = w->sight_of(protocol, w.decl(who.place).file)
+    var subject: String = w->words_for(one)
+    match d.kind {
+        Dk.Function => subject = "method '${w->told_name(one)}'"
+        Dk.Init => subject = "initializer '${w->told_name(one)}'"
+        Dk.Subscript => {
+            subject = "subscript"
+            if set {
+                subject = "subscript setter"
+            }
+        }
+        Dk.Var, Dk.Case => {
+            subject = "property '${w->told_name(one)}'"
+            if set {
+                subject = "setter for ${subject}"
+            }
+        }
+        _ => {}
+    }
+    let name: String = w.name_of(w.decl(protocol).name).clone()
+    var why = "be as accessible as its enclosing type because it matches a requirement in protocol '${name}'"
+    if Program.is_same_sight(owed, asker) {
+        var level: String = told_level(asker.level)
+        if asker.shut && d.kind != Dk.Alias && !d.kind.is_type() {
+            level = "private"
+        }
+        why = "be declared ${told_level(owed.level)} because it matches a requirement in ${level} protocol '${name}'"
+    }
+    var place: u32 = w.place_of_decl(who.place)
+    var node: u32 = w.decl(who.place).node
+    if w.holder(one) == who.place && d.node != 0 {
+        node = d.node
+        place = w.place_of_decl(one)
+    }
+    w->refuse_at(node, place, "${subject} must ${why}", How.Hard)
+}
+
+// The types that a type names for what a protocol asks
+fn (w: mut Program)->check_named_answers(who: Debtor, protocol: u32) {
+    let info: usize = usize(w.decl(protocol).info)
+    for i in 0..<w.nominals[info].associated.len() {
+        let name: u32 = w.decl(w.nominals[info].associated[i]).name
+        var one: u32 = w.nested.get(pair(who.decl, name)) ?? 0
+        var above: u32 = w->superclass(who.type, who.env)
+        for one == 0 && above != 0 && w.types.kind(above) == Kd.Nominal {
+            one = w.nested.get(pair(w.types.at(above).a, name)) ?? 0
+            above = w->superclass(above, who.env)
+        }
+        if one == 0 || w.decl(one).next != 0 || w.decl(one).kind == Dk.Generic {
+            continue
+        }
+        if !w->is_answer_seen(who, one, w->said_access(one), protocol) {
+            w->refuse_unseen(who, one, protocol, false)
+        }
+    }
+}
