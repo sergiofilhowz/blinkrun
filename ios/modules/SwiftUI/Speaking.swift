@@ -173,7 +173,13 @@ extension Marked {
         }
         switch name {
         case "hidden": return []
-        case "speaks": return parts() + own.spoken()
+        case "speaks":
+            let all = parts() + own.spoken()
+            guard values[1] as? Bool == true, !all.isEmpty else { return all }
+            return [voice { v in
+                (v.isAccessibilityElement, v.accessibilityElements) = (false, all)
+                if Asked.isOn { v.more = AskedPart(.other, all, frame: seen(frame)) }
+            }]
         case "opacity": return (values[0] as? Double ?? 1) < 0.01 ? [] : own.spoken()
         case "accessibilityHidden":
             guard values.allSatisfy({ $0 as? Bool == true }) else { return own.spoken() }
