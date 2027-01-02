@@ -107,7 +107,12 @@ extension UIScrollViewDelegate {
     /// What its own bars keep clear of: the bars of the screen, and not what the app has put around the content.
     /// Its insets as the bars that say how far it has scrolled have them.
     @_spi(Modules) open var insetsOfBars: UIEdgeInsets { adjustedContentInset }
-    @_spi(Modules) open var roomOfBars: UIEdgeInsets { let i = adjustedContentInset, c = contentInset; return UIEdgeInsets(top: i.top - c.top - loose.top, left: i.left - c.left, bottom: i.bottom - c.bottom, right: i.right - c.right) }
+    @_spi(Modules) open var roomOfBars: UIEdgeInsets {
+        // Also where what it holds goes on under them, if nobody says otherwise
+        if contentInsetAdjustmentBehavior == .never { return automaticallyAdjustsScrollIndicatorInsets ? safeAreaInsets : .zero }
+        let i = adjustedContentInset, c = contentInset
+        return UIEdgeInsets(top: i.top - c.top - loose.top, left: i.left - c.left, bottom: i.bottom - c.bottom, right: i.right - c.right)
+    }
     /// What fades out at its ends, with all that lies over it there; and how much of the room at its top a large title has.
     @_spi(Modules) open var roomUnderBars: UIEdgeInsets { roomOfBars }
     /// The bar over it has nothing in its row.
@@ -353,7 +358,10 @@ extension UIScrollViewDelegate {
         guard isEnabled, g.view !== self else { return true }
         switch g {
         case let t as UITapGestureRecognizer: return t.numberOfTapsRequired > 1 || t.numberOfTouchesRequired > 1 || !(self is UIButton || self is UISwitch || self is UIStepper || self is UISegmentedControl || self is UIPageControl || self is UITextField)
-        case is UIPanGestureRecognizer: return !(self is UISwitch)
+        case let p as UIPanGestureRecognizer:
+            // What goes along them is theirs, and up or down it is for who scrolls. A page goes back by a finger on a switch all the same.
+            let d = p.whole
+            return abs(d.y) > abs(d.x) || !(self is UISegmentedControl || self is UISwitch && !(p is PagePan))
         case let w as UISwipeGestureRecognizer: if let s = self as? UISlider, !w.direction.isDisjoint(with: [.left, .right]) { return !s.thumbRect(forBounds: s.bounds, trackRect: s.trackRect(forBounds: s.bounds), value: s.value).contains(w.location(in: s)) }; return true
         default: return true
         }
