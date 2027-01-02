@@ -84,8 +84,16 @@ extension UIDragInteractionDelegate {
         d.items = delegate.dragInteraction(self, itemsForBeginning: d)
         guard let first = d.items.first else { return nil }
         let seen = delegate.dragInteraction(self, previewForLifting: first, session: d), shown = seen?.view ?? view
-        d.picture = DragPicture(shown, seen?.parameters)
-        d.room = CGRect(origin: shown.convert((seen?.parameters.visiblePath?.bounds ?? shown.bounds).origin, to: nil), size: d.picture.size)
+        let part = seen?.parameters.visiblePath?.bounds ?? shown.bounds
+        if let t = seen?.target, shown.window == nil || t.container !== shown.superview || t.center != shown.center || !t.transform.isIdentity {
+            // It is lifted from where the app says, and as it says, wherever the view itself may be.
+            d.picture = DragPicture(shown, seen?.parameters, by: t.transform)
+            let moved = part.offsetBy(dx: -shown.bounds.midX, dy: -shown.bounds.midY).applying(t.transform)
+            d.room = CGRect(origin: t.container.convert(CGPoint(x: t.center.x + moved.minX, y: t.center.y + moved.minY), to: nil), size: d.picture.size)
+        } else {
+            d.picture = DragPicture(shown, seen?.parameters)
+            d.room = CGRect(origin: shown.convert(part.origin, to: nil), size: d.picture.size)
+        }
         if let own = first.previewProvider { d.preview = { own().map { DragPicture($0.view, $0.parameters) } } }
         d.tell = { [weak self] what in
             guard let self, let delegate = self.delegate else { return }
@@ -133,12 +141,12 @@ extension UIDropInteractionDelegate {
 }
 
 extension DragPicture {
-    /// A view, or what its parameters leave of it.
-    @MainActor init(_ v: UIView, _ how: UIPreviewParameters?) {
+    /// A view, or what its parameters leave of it, turned or scaled by `by`.
+    @MainActor init(_ v: UIView, _ how: UIPreviewParameters?, by: CGAffineTransform = .identity) {
         v.layoutIfNeeded()
-        let path = how?.visiblePath?.cgPath, r = path?.boundingBoxOfPath ?? v.bounds, ground = how?.backgroundColor.map { Looks.ink($0, v.traitCollection) }
-        let here = [CGAffineTransform(translationX: -r.minX, y: -r.minY)]
-        self.init(size: r.size, shape: (how?.shadowPath?.cgPath ?? path)?.copy(using: here)) { list, scale, _ in
+        let path = how?.visiblePath?.cgPath, r = path?.boundingBoxOfPath ?? v.bounds, all = r.applying(by), ground = how?.backgroundColor.map { Looks.ink($0, v.traitCollection) }
+        let here = [by.concatenating(CGAffineTransform(translationX: -all.minX, y: -all.minY))]
+        self.init(size: all.size, shape: (how?.shadowPath?.cgPath ?? path)?.copy(using: here)) { list, scale, _ in
             list.save()
             list.transform(here[0])
             if let path { list.clip(.path(path)) }
