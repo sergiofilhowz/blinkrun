@@ -783,6 +783,9 @@ IN_A_ROW modules_SwiftUI_Resources_swift[] = {
 IN_A_ROW modules_SwiftUI_Reshaped_swift[] = {
 #embed "../../ios/modules/SwiftUI/Reshaped.swift" suffix(,)
 10};
+IN_A_ROW modules_SwiftUI_Reordering_swift[] = {
+#embed "../../ios/modules/SwiftUI/Reordering.swift" suffix(,)
+10};
 IN_A_ROW modules_SwiftUI_Recognizers_swift[] = {
 #embed "../../ios/modules/SwiftUI/Recognizers.swift" suffix(,)
 10};
@@ -830,6 +833,9 @@ IN_A_ROW modules_SwiftUI_Meshes_swift[] = {
 10};
 IN_A_ROW modules_SwiftUI_Menus_swift[] = {
 #embed "../../ios/modules/SwiftUI/Menus.swift" suffix(,)
+10};
+IN_A_ROW modules_SwiftUI_Margins_swift[] = {
+#embed "../../ios/modules/SwiftUI/Margins.swift" suffix(,)
 10};
 IN_A_ROW modules_SwiftUI_Looks_swift[] = {
 #embed "../../ios/modules/SwiftUI/Looks.swift" suffix(,)
@@ -914,6 +920,9 @@ IN_A_ROW modules_SwiftUI_Concentric_swift[] = {
 10};
 IN_A_ROW modules_SwiftUI_Columns_swift[] = {
 #embed "../../ios/modules/SwiftUI/Columns.swift" suffix(,)
+10};
+IN_A_ROW modules_SwiftUI_Clips_swift[] = {
+#embed "../../ios/modules/SwiftUI/Clips.swift" suffix(,)
 10};
 IN_A_ROW modules_SwiftUI_Choosing_swift[] = {
 #embed "../../ios/modules/SwiftUI/Choosing.swift" suffix(,)
@@ -4389,6 +4398,7 @@ static const struct {
     {"modules/SwiftUI/Bridge.swift", modules_SwiftUI_Bridge_swift, sizeof modules_SwiftUI_Bridge_swift - 1},
     {"modules/SwiftUI/Carrying.swift", modules_SwiftUI_Carrying_swift, sizeof modules_SwiftUI_Carrying_swift - 1},
     {"modules/SwiftUI/Choosing.swift", modules_SwiftUI_Choosing_swift, sizeof modules_SwiftUI_Choosing_swift - 1},
+    {"modules/SwiftUI/Clips.swift", modules_SwiftUI_Clips_swift, sizeof modules_SwiftUI_Clips_swift - 1},
     {"modules/SwiftUI/Columns.swift", modules_SwiftUI_Columns_swift, sizeof modules_SwiftUI_Columns_swift - 1},
     {"modules/SwiftUI/Concentric.swift", modules_SwiftUI_Concentric_swift, sizeof modules_SwiftUI_Concentric_swift - 1},
     {"modules/SwiftUI/Containers.swift", modules_SwiftUI_Containers_swift, sizeof modules_SwiftUI_Containers_swift - 1},
@@ -4417,6 +4427,7 @@ static const struct {
     {"modules/SwiftUI/Letters.swift", modules_SwiftUI_Letters_swift, sizeof modules_SwiftUI_Letters_swift - 1},
     {"modules/SwiftUI/LiveText.swift", modules_SwiftUI_LiveText_swift, sizeof modules_SwiftUI_LiveText_swift - 1},
     {"modules/SwiftUI/Looks.swift", modules_SwiftUI_Looks_swift, sizeof modules_SwiftUI_Looks_swift - 1},
+    {"modules/SwiftUI/Margins.swift", modules_SwiftUI_Margins_swift, sizeof modules_SwiftUI_Margins_swift - 1},
     {"modules/SwiftUI/Menus.swift", modules_SwiftUI_Menus_swift, sizeof modules_SwiftUI_Menus_swift - 1},
     {"modules/SwiftUI/Meshes.swift", modules_SwiftUI_Meshes_swift, sizeof modules_SwiftUI_Meshes_swift - 1},
     {"modules/SwiftUI/Modifiers.swift", modules_SwiftUI_Modifiers_swift, sizeof modules_SwiftUI_Modifiers_swift - 1},
@@ -4433,6 +4444,7 @@ static const struct {
     {"modules/SwiftUI/Presenting.swift", modules_SwiftUI_Presenting_swift, sizeof modules_SwiftUI_Presenting_swift - 1},
     {"modules/SwiftUI/Pressing.swift", modules_SwiftUI_Pressing_swift, sizeof modules_SwiftUI_Pressing_swift - 1},
     {"modules/SwiftUI/Recognizers.swift", modules_SwiftUI_Recognizers_swift, sizeof modules_SwiftUI_Recognizers_swift - 1},
+    {"modules/SwiftUI/Reordering.swift", modules_SwiftUI_Reordering_swift, sizeof modules_SwiftUI_Reordering_swift - 1},
     {"modules/SwiftUI/Reshaped.swift", modules_SwiftUI_Reshaped_swift, sizeof modules_SwiftUI_Reshaped_swift - 1},
     {"modules/SwiftUI/Resources.swift", modules_SwiftUI_Resources_swift, sizeof modules_SwiftUI_Resources_swift - 1},
     {"modules/SwiftUI/Rows.swift", modules_SwiftUI_Rows_swift, sizeof modules_SwiftUI_Rows_swift - 1},
