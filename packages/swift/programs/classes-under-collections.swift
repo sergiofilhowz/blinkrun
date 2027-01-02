@@ -6,6 +6,7 @@ class Row: MutableCollection, RandomAccessCollection, ExpressibleByArrayLiteral 
     var startIndex: Int { all.startIndex }
     var endIndex: Int { all.endIndex }
     func index(after i: Int) -> Int { i + 1 }
+    func makeIterator() -> IndexingIterator<[Int]> { all.makeIterator() }
     subscript(i: Int) -> Int { get { all[i] } set { all[i] = newValue } }
 }
 final class Long: Row { var name = "long" }
