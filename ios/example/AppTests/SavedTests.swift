@@ -1,0 +1,180 @@
+@_spi(Fingers) @_spi(Modules) import UIKit
+import Foundation
+@_spi(Modules) import SwiftUI
+import XCTest
+
+/// What an app says of rows by what they stand for, and ways that it keeps
+@MainActor final class SavedTests: XCTestCase {
+    struct Place: Codable, Hashable { var name: String; enum Kind: String, Codable, Hashable { case near, far } }
+    struct Bare: Hashable { var n = 1 }
+
+    func testAPathComesBackAsItWas() throws {
+        var path = NavigationPath()
+        path.append(42); path.append("two"); path.append(Place(name: "Lisbon")); path.append(Place.Kind.far)
+        let data = try JSONEncoder().encode(try XCTUnwrap(path.codable))
+        let back = NavigationPath(try JSONDecoder().decode(NavigationPath.CodableRepresentation.self, from: data))
+        XCTAssertEqual(back, path)
+        XCTAssertEqual(back.count, 4)
+        path.append(Bare())
+        XCTAssertNil(path.codable)
+        XCTAssertThrowsError(try JSONDecoder().decode(NavigationPath.CodableRepresentation.self, from: Data(#"["3App7NothingV","{}"]"#.utf8)))
+    }
+
+    struct Rows: View {
+        let said: (String) -> Void
+        @State var chosen: Set<Int> = []
+        @State var mode = EditMode.inactive
+        var body: some View {
+            List(0..<5, id: \.self, selection: $chosen) { n in Text("Row \(n)") }
+                .contextMenu(forSelectionType: Int.self) { all in
+                    if all.isEmpty { Button("New") { said("new") } } else if all != [3] { Button("Open \(all.count)") { said("menu \(all.sorted())") } }
+                } primaryAction: { said("tap \($0.sorted())"); if $0 == [4] { mode = .active } }
+                .environment(\.editMode, $mode)
+        }
+    }
+    private var window: UIWindow!
+    override func setUp() async throws { window = .ofThePhone(); window.isHidden = false }
+    override func tearDown() async throws { window.isHidden = true; window = nil }
+    private func show(_ v: some View) { window.rootViewController = UIHostingController(rootView: v); window.layoutIfNeeded() }
+    private func at(_ s: String) -> CGPoint? { Asked.tree().last { $0.label == s && $0.frame.width > 0 }.map { CGPoint(x: $0.frame.midX, y: $0.frame.midY) } }
+    private func tap(_ p: CGPoint?) throws { let f = Finger(try XCTUnwrap(p), in: window); f.down(); f.up() }
+    /// Opens a menu there and chooses the one named in it.
+    private func choose(_ name: String, at p: CGPoint?) async throws {
+        let f = Finger(try XCTUnwrap(p), in: window)
+        f.down()
+        await until { at(name) != nil }
+        f.up()
+        await arrives()
+        try tap(at(name))
+        await until { at(name) == nil }
+    }
+    func testRowsHaveAMenuByWhatTheyStandFor() async throws {
+        var said: [String] = []
+        show(Rows { said.append($0) })
+        await until { at("Row 1") != nil }
+        try tap(at("Row 1"))
+        XCTAssertEqual(said, ["tap [1]"])
+        try await choose("Open 1", at: at("Row 2"))
+        try await choose("New", at: CGPoint(x: 200, y: 700))
+        XCTAssertEqual(said, ["tap [1]", "menu [2]", "new"])
+        // Nothing to choose: no menu comes, and it isn't a tap either.
+        let f = Finger(try XCTUnwrap(at("Row 3")), in: window)
+        f.down()
+        try await Task.sleep(for: .seconds(0.8))
+        f.up()
+        await arrives()
+        XCTAssertNil(at("Open 1"))
+        XCTAssertEqual(said.count, 3)
+        // While the list is edited a tap chooses, and a menu is for all that are chosen.
+        try tap(at("Row 4"))
+        await arrives()
+        XCTAssertEqual(said.last, "tap [4]")
+        for n in 0..<3 { try tap(at("Row \(n)")); await arrives() }
+        try await choose("Open 3", at: at("Row 1"))
+        XCTAssertEqual(said.last, "menu [0, 1, 2]")
+        try await choose("Open 1", at: at("Row 4"))
+        XCTAssertEqual(said.last, "menu [4]")
+    }
+
+    func testARowSaysThatItsSideIsOpen() async throws {
+        var said: [String] = []
+        show(List { ForEach(0..<2, id: \.self) { n in Text("Row \(n)").swipeActions { Button("Send") { said.append("send") } } onPresentationChanged: { said.append("\(n) \($0)") } } })
+        await until { at("Row 1") != nil }
+        func swipe(_ name: String) async throws {
+            let p = try XCTUnwrap(at(name)), f = Finger(CGPoint(x: 300, y: p.y), in: window)
+            f.down()
+            for x in stride(from: CGFloat(290), through: 180, by: -10) { f.move(to: CGPoint(x: x, y: p.y)) }
+            f.up()
+            await until { at("Send") != nil }
+        }
+        try await swipe("Row 0")
+        XCTAssertEqual(said, ["0 true"])
+        try tap(at("Row 1"))
+        await arrives()
+        XCTAssertEqual(said, ["0 true", "0 false"])
+    }
+
+    /// Numbers that the shapes and styles are laid down with
+    func testWhereShapesAndStylesLie() async throws {
+        let r = CGRect(x: 0, y: 0, width: 100, height: 60)
+        XCTAssertEqual(Rectangle().size(width: 20, height: 10, anchor: .center).path(in: r).boundingRect, CGRect(x: 40, y: 25, width: 20, height: 10))
+        XCTAssertEqual(Rectangle().size(CGSize(width: 20, height: 10), anchor: .bottomTrailing).path(in: r).boundingRect, CGRect(x: 80, y: 50, width: 20, height: 10))
+        XCTAssertEqual(Rectangle().size(CGSize(width: 20, height: 10)).path(in: r).boundingRect, CGRect(x: 0, y: 0, width: 20, height: 10))
+        XCTAssertEqual(ButtonBorderShape.capsule.path(in: r), Capsule().path(in: r))
+        XCTAssertEqual(ButtonBorderShape.roundedRectangle(radius: 9).inset(by: 2).path(in: r), RoundedRectangle(cornerRadius: 9).inset(by: 2).path(in: r))
+        XCTAssertTrue(ProjectionTransform(CGAffineTransform(translationX: 1, y: 2)).isAffine)
+    }
+
+    private final class Seen { var right: String?, phases: [String] = [], parts: [String] = [] }
+    func testATimerGetsEmpty() async throws {
+        let now = Date.now
+        show(VStack {
+            ProgressView(timerInterval: now.addingTimeInterval(-30)...now.addingTimeInterval(90)).accessibilityIdentifier("down")
+            ProgressView(timerInterval: now.addingTimeInterval(-90)...now.addingTimeInterval(30), countsDown: false) { Text("Up") }
+            ProgressView(timerInterval: now.addingTimeInterval(-90)...now.addingTimeInterval(-30)) { Text("Over") } currentValueLabel: { Text("done") }
+        })
+        await arrives()
+        var bars: [String] = []
+        func look(_ o: Any) {
+            guard let o = o as? NSObject else { return }
+            if let v = o.accessibilityValue, v.hasSuffix("%") { bars.append(v) }
+            if let inner = o.accessibilityElements { inner.forEach(look) } else { (o as? UIView)?.subviews.forEach(look) }
+        }
+        look(window!)
+        XCTAssertEqual(bars, ["75%", "75%", "0%"])
+        XCTAssertNotNil(at("Over, done"))
+    }
+
+    func testAPictureIsAskedForWithTheAppsOwnSession() async throws {
+        final class Answers: URLProtocol {
+            nonisolated(unsafe) static var heard: String?
+            override class func canInit(with r: URLRequest) -> Bool { true }
+            override class func canonicalRequest(for r: URLRequest) -> URLRequest { r }
+            override func startLoading() {
+                Self.heard = request.value(forHTTPHeaderField: "X-Who")
+                let red = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 2)).pngData { UIColor.red.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 4, height: 2)) }
+                client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocol(self, didLoad: red)
+                client?.urlProtocolDidFinishLoading(self)
+            }
+            override func stopLoading() {}
+        }
+        let c = URLSessionConfiguration.ephemeral
+        c.protocolClasses = [Answers.self]
+        var ask = URLRequest(url: URL(string: "https://blinkrun.test/a.png")!)
+        ask.setValue("me", forHTTPHeaderField: "X-Who")
+        show(AsyncImage(request: ask) { $0.accessibilityLabel("Red") } placeholder: { Text("Wait") }.asyncImageURLSession(URLSession(configuration: c)))
+        await until { at("Red") != nil }
+        XCTAssertNotNil(at("Red"))
+        XCTAssertEqual(Answers.heard, "me")
+    }
+
+    /// Where one reads from the right, what is made for the other way is seen in a mirror, all of it.
+    func testWhatIsTurnedOver() async throws {
+        final class Kept { var taps: [String] = [] }
+        let kept = Kept()
+        show(HStack(spacing: 0) { Color.red.onTapGesture { kept.taps.append("red") }; Color.blue.onTapGesture { kept.taps.append("blue") } }.frame(width: 200, height: 100)
+            .environment(\.layoutDirection, .leftToRight).layoutDirectionBehavior(.mirrors(in: .rightToLeft)).environment(\.layoutDirection, .rightToLeft))
+        await arrives()
+        try tap(CGPoint(x: 120, y: 437 + 14))
+        XCTAssertEqual(kept.taps.count, 1)
+    }
+
+    private struct Token: Identifiable { let id: Int; var text: String }
+    func testTokensAreChangedInTheirView() async throws {
+        final class Kept { var all: [String] = [] }
+        struct Searches: View {
+            let kept: Kept
+            @State var tokens = [Token(id: 1, text: "one")]
+            @State var words = ""
+            var body: some View {
+                NavigationStack { List { Text("Row") }.searchable(text: $words, editableTokens: $tokens, prompt: "Find") { $t in Text(t.text).onAppear { t.text = "two" } } }
+                    .onChange(of: tokens.map(\.text), initial: true) { kept.all.append(tokens[0].text) }
+            }
+        }
+        let kept = Kept()
+        show(Searches(kept: kept))
+        await until { kept.all.last == "two" }
+        XCTAssertEqual(kept.all.first, "one")
+    }
+}

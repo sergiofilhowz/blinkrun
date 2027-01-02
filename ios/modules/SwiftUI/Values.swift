@@ -86,6 +86,7 @@ extension ShapeStyle {
     public func opacity(_ o: Double) -> some ShapeStyle { ChangedStyle(own: self, name: "opacity", values: [o]) }
     public func blendMode(_ m: BlendMode) -> some ShapeStyle { ChangedStyle(own: self, name: "blendMode", values: [m]) }
     public func shadow(_ s: ShadowStyle) -> some ShapeStyle { ChangedStyle(own: self, name: "shadow", values: [s]) }
+    public func `in`(_ rect: CGRect) -> some ShapeStyle { ChangedStyle(own: self, name: "in", values: [rect]) }
 }
 /// The ink that is there, changed.
 extension ShapeStyle where Self == AnyShapeStyle {

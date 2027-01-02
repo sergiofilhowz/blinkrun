@@ -395,7 +395,7 @@ public protocol PreferenceKey { associatedtype Value; static var defaultValue: V
 extension PreferenceKey where Value: ExpressibleByNilLiteral { public static var defaultValue: Value { nil } }
 public struct _PreferenceValue<K: PreferenceKey> {}
 extension View {
-    public nonisolated func preference<K: PreferenceKey>(key: K.Type = K.self, value: K.Value) -> some View { kept("preference", Prefers(key) { $0 = value }) }
+    public nonisolated func preference<K: PreferenceKey>(key: K.Type = K.self, value: K.Value) -> some View { K.self == PreferredColorSchemeKey.self ? kept("preferredColorScheme", value as Any) : kept("preference", Prefers(key) { $0 = value }) }
     public nonisolated func transformPreference<K: PreferenceKey>(_ key: K.Type = K.self, _ change: @escaping (inout K.Value) -> Void) -> some View { kept("transformPreference", Prefers(key) { var v = $0 ?? K.defaultValue; change(&v); $0 = v }) }
     public nonisolated func anchorPreference<A, K: PreferenceKey>(key: K.Type = K.self, value: Anchor<A>.Source, transform: @escaping (Anchor<A>) -> K.Value) -> some View { kept("anchorPreference", Anchors<A, K>(value) { $0 = transform($1) }) }
     public nonisolated func transformAnchorPreference<A, K: PreferenceKey>(key: K.Type = K.self, value: Anchor<A>.Source, transform: @escaping (inout K.Value, Anchor<A>) -> Void) -> some View { kept("transformAnchorPreference", Anchors<A, K>(value) { var v = $0 ?? K.defaultValue; transform(&v, $1); $0 = v }) }

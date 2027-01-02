@@ -205,7 +205,8 @@ public struct NavigationPath: Equatable {
     public init<S: Sequence>(_ s: S) where S.Element: Hashable { all = s.map { AnyHashable($0) } }
     public var count: Int { all.count }
     public var isEmpty: Bool { all.isEmpty }
-    public mutating func append<V: Hashable>(_ v: V) { all.append(AnyHashable(v)) }
+    @_disfavoredOverload public mutating func append<V: Hashable>(_ v: V) { all.append(AnyHashable(v)) }
+    public mutating func append<V: Hashable & Codable>(_ v: V) { all.append(AnyHashable(v)) }
     public mutating func removeLast(_ n: Int = 1) { all.removeLast(n) }
 }
 extension Covers { func lingers(_ n: Node) -> Bool { false } }

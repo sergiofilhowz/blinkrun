@@ -157,7 +157,7 @@ class ScrollNode: OneNode, Scrolls {
             view.refreshControl = own
         }
         var inner = env
-        for name in ["defaultScrollAnchor", "scrollPosition", "onScrollPhaseChange", "refreshable", "scrollTargetBehavior", "contentMargins"] where inner[told: name] != nil { inner[told: name] = nil }
+        for name in ["itemMenu", "defaultScrollAnchor", "scrollPosition", "onScrollPhaseChange", "refreshable", "scrollTargetBehavior", "contentMargins"] where inner[told: name] != nil { inner[told: name] = nil }
         if let refresh { inner.refresh = RefreshAction(run: refresh) }
         (margins, ofBars) = (EdgeInsets(), EdgeInsets())
         for one in (env[told: "contentMargins"] ?? []).compactMap({ $0 as? [Any] }) {

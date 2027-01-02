@@ -759,6 +759,9 @@ IN_A_ROW modules_SwiftUI_Searching_swift[] = {
 IN_A_ROW modules_SwiftUI_Scrolling_swift[] = {
 #embed "../../ios/modules/SwiftUI/Scrolling.swift" suffix(,)
 10};
+IN_A_ROW modules_SwiftUI_SavedPath_swift[] = {
+#embed "../../ios/modules/SwiftUI/SavedPath.swift" suffix(,)
+10};
 IN_A_ROW modules_SwiftUI_Rows_swift[] = {
 #embed "../../ios/modules/SwiftUI/Rows.swift" suffix(,)
 10};
@@ -839,6 +842,9 @@ IN_A_ROW modules_SwiftUI_Keys_swift[] = {
 10};
 IN_A_ROW modules_SwiftUI_Keeping_swift[] = {
 #embed "../../ios/modules/SwiftUI/Keeping.swift" suffix(,)
+10};
+IN_A_ROW modules_SwiftUI_ItemMenus_swift[] = {
+#embed "../../ios/modules/SwiftUI/ItemMenus.swift" suffix(,)
 10};
 IN_A_ROW modules_SwiftUI_Hosted_swift[] = {
 #embed "../../ios/modules/SwiftUI/Hosted.swift" suffix(,)
@@ -4294,6 +4300,7 @@ static const struct {
     {"modules/SwiftUI/Graphics.swift", modules_SwiftUI_Graphics_swift, sizeof modules_SwiftUI_Graphics_swift - 1},
     {"modules/SwiftUI/Host.swift", modules_SwiftUI_Host_swift, sizeof modules_SwiftUI_Host_swift - 1},
     {"modules/SwiftUI/Hosted.swift", modules_SwiftUI_Hosted_swift, sizeof modules_SwiftUI_Hosted_swift - 1},
+    {"modules/SwiftUI/ItemMenus.swift", modules_SwiftUI_ItemMenus_swift, sizeof modules_SwiftUI_ItemMenus_swift - 1},
     {"modules/SwiftUI/Keeping.swift", modules_SwiftUI_Keeping_swift, sizeof modules_SwiftUI_Keeping_swift - 1},
     {"modules/SwiftUI/Keys.swift", modules_SwiftUI_Keys_swift, sizeof modules_SwiftUI_Keys_swift - 1},
     {"modules/SwiftUI/Layout.swift", modules_SwiftUI_Layout_swift, sizeof modules_SwiftUI_Layout_swift - 1},
@@ -4321,6 +4328,7 @@ static const struct {
     {"modules/SwiftUI/Reshaped.swift", modules_SwiftUI_Reshaped_swift, sizeof modules_SwiftUI_Reshaped_swift - 1},
     {"modules/SwiftUI/Resources.swift", modules_SwiftUI_Resources_swift, sizeof modules_SwiftUI_Resources_swift - 1},
     {"modules/SwiftUI/Rows.swift", modules_SwiftUI_Rows_swift, sizeof modules_SwiftUI_Rows_swift - 1},
+    {"modules/SwiftUI/SavedPath.swift", modules_SwiftUI_SavedPath_swift, sizeof modules_SwiftUI_SavedPath_swift - 1},
     {"modules/SwiftUI/Scrolling.swift", modules_SwiftUI_Scrolling_swift, sizeof modules_SwiftUI_Scrolling_swift - 1},
     {"modules/SwiftUI/Searching.swift", modules_SwiftUI_Searching_swift, sizeof modules_SwiftUI_Searching_swift - 1},
     {"modules/SwiftUI/Shapes.swift", modules_SwiftUI_Shapes_swift, sizeof modules_SwiftUI_Shapes_swift - 1},

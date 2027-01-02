@@ -92,7 +92,8 @@ extension Toggle: Made {
     func made(_ n: Node) -> some View {
         if n.inMenu { return AnyView(VStack { label.kept("menuTitle") }.kept("menuPart", MenuPart.toggle(isOn))) }
         let c = ToggleStyleConfiguration(label: Given(label), isOn: isOn, isMixed: isMixed), hidden = n.env[told: "labelsHidden"] != nil
-        let s = n.env[told: "toggleStyle"]?.first as? any ToggleStyle
+        var s = n.env[told: "toggleStyle"]?.first as? any ToggleStyle
+        if s is DefaultToggleStyle { s = nil }
         // In a group of controls it is some parts, and none of them is one to turn on.
         if let s = s as? PartToggleStyle { return AnyView(erased(s, c)) }
         let own: any View = switch s {
@@ -236,7 +237,16 @@ private struct GoesOn: View {
 extension ProgressView: Made {
     func made(_ n: Node) -> some View {
         if let own { return AnyView(GoesOn(of: own)) }
+        if let span { return AnyView(goes(from: span.0.lowerBound, to: span.0.upperBound, emptier: span.1)) }
         return AnyView(drawn(n))
+    }
+    /// As often as it is another px long, until it is over.
+    private func goes(from: Date, to: Date, emptier: Bool) -> some View {
+        let long = max(to.timeIntervalSince(from), .leastNonzeroMagnitude)
+        return TimelineView(Until(from: from, by: min(1, max(1 / 30, long / 1000)), to: to)) { c in
+            let part = max(0, min(1, c.date.timeIntervalSince(from) / long))
+            Self(value: emptier ? 1 - part : part, total: 1, label: label, now: now)
+        }
     }
     @ViewBuilder private func drawn(_ n: Node) -> some View {
         let size = n.env.controlSize, style = n.env.told["progressViewStyle"]?.first, circle = value == nil || style is CircularProgressViewStyle

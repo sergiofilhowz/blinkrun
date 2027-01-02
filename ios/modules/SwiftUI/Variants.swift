@@ -95,3 +95,53 @@ extension Stepper where Label == Text {
     @_disfavoredOverload public nonisolated init<S: StringProtocol, F: ParseableFormatStyle>(_ k: S, value: Binding<F.FormatInput>, step: F.FormatInput.Stride = 1, format: F, onEditingChanged: @escaping (Bool) -> Void = { _ in }) where F.FormatInput: BinaryFloatingPoint, F.FormatOutput == String { self.init(value: value, step: step, format: format, label: { Text(k) }, onEditingChanged: onEditingChanged) }
     @_disfavoredOverload public nonisolated init<S: StringProtocol, F: ParseableFormatStyle>(_ k: S, value: Binding<F.FormatInput>, in r: ClosedRange<F.FormatInput>, step: F.FormatInput.Stride = 1, format: F, onEditingChanged: @escaping (Bool) -> Void = { _ in }) where F.FormatInput: BinaryFloatingPoint, F.FormatOutput == String { self.init(value: value, in: r, step: step, format: format, label: { Text(k) }, onEditingChanged: onEditingChanged) }
 }
+
+// MARK: How far a stretch of time is
+
+/// Some times, one after the other, and none after the last
+struct Until: TimelineSchedule {
+    let from: Date, by: TimeInterval, to: Date
+    struct Entries: Sequence, IteratorProtocol { var next_: Date?; let by: TimeInterval, to: Date; mutating func next() -> Date? { defer { next_ = next_.flatMap { $0 >= to ? nil : min(to, $0 + by) } }; return next_ } }
+    func entries(from start: Date, mode: TimelineScheduleMode) -> Entries { Entries(next_: from > start ? from : from + (start.timeIntervalSince(from) / by).rounded(.down) * by, by: by, to: to) }
+}
+/// How much of the time is left, or is over.
+public struct DefaultDateProgressLabel: View {
+    let span: ClosedRange<Date>, down: Bool
+    public var body: some View { Text(timerInterval: span, countsDown: down) }
+}
+extension ProgressView {
+    public nonisolated init(timerInterval t: ClosedRange<Date>, countsDown: Bool = true, @ViewBuilder label: () -> Label, @ViewBuilder currentValueLabel: () -> CurrentValueLabel) { (value, total, self.label, now, span) = (0, 1, label(), currentValueLabel(), (t, countsDown)) }
+}
+extension ProgressView where CurrentValueLabel == DefaultDateProgressLabel {
+    public nonisolated init(timerInterval t: ClosedRange<Date>, countsDown: Bool = true, @ViewBuilder label: () -> Label) { self.init(timerInterval: t, countsDown: countsDown, label: label) { DefaultDateProgressLabel(span: t, down: countsDown) } }
+    public nonisolated init(timerInterval t: ClosedRange<Date>, countsDown: Bool = true) where Label == EmptyView { self.init(timerInterval: t, countsDown: countsDown) {} }
+}
+
+// MARK: Other names
+
+public typealias ContentBuilder = ViewBuilder
+public typealias EmptyContent = EmptyView
+public struct DefaultToggleStyle: ToggleStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { Toggle(c).toggleStyle(.switch) } }
+extension ToggleStyle where Self == DefaultToggleStyle { public nonisolated static var automatic: Self { Self() } }
+public struct DefaultListStyle: ListStyle { public nonisolated init() {} }
+extension ListStyle where Self == DefaultListStyle { public nonisolated static var automatic: Self { Self() } }
+/// What a screen wants to be, light or dark, as a preference: what `preferredColorScheme(_:)` says.
+public struct PreferredColorSchemeKey: PreferenceKey { public typealias Value = ColorScheme?; public static func reduce(value: inout Value, nextValue: () -> Value) { value = value ?? nextValue() } }
+extension CommandGroupPlacement { public static let importExport = Self(own: "importExport"), windowArrangement = Self(own: "windowArrangement") }
+extension Tab where Label == EmptyView { public nonisolated init(value: Value, @ViewBuilder content: () -> Content) { self.init(value: value, role: nil, content: content) { EmptyView() } } }
+extension Tab where Value == Never, Label == EmptyView { public nonisolated init(@ViewBuilder content: () -> Content) { self.init(role: nil, content: content) { EmptyView() } } }
+extension NavigationLink {
+    /// Where there are two columns, whether it leads to the second one. In a stack it is the same.
+    public nonisolated func isDetailLink(_ b: Bool) -> some View { kept("isDetailLink", b) }
+}
+/// What one may ask of how a view of UIKit's is laid out: nothing by a name of its own
+public struct _PlatformViewRepresentableLayoutOptions: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue } }
+extension UIViewRepresentable { public typealias LayoutOptions = _PlatformViewRepresentableLayoutOptions }
+extension UIViewControllerRepresentable { public typealias LayoutOptions = _PlatformViewRepresentableLayoutOptions }
+extension TabViewCustomization { public mutating func resetSectionOrder() {} }
+extension KeyframesBuilder { public static func buildFinalResult<K: Keyframes>(_ one: K) -> K where K.Value == Value { one } }
+extension RoundedRectangularShapeCorners { public init(all: Edge.Corner.Style) { self.init(topLeading: all, topTrailing: all, bottomLeading: all, bottomTrailing: all) } }
+extension View {
+    /// Turned over where one reads the other way, as a whole: what is in it was made for one of the two.
+    public nonisolated func layoutDirectionBehavior(_ b: LayoutDirectionBehavior) -> some View { kept("layoutDirectionBehavior", b) }
+}

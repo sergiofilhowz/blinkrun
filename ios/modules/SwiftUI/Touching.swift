@@ -395,20 +395,22 @@ extension Box {
         var kept = false, inRow = row != nil, menus = false
         // What can be taken up opens its menu itself, if it stays where it is.
         let gives = sequence(first: box, next: \.over).contains { b in b.canvas === box.canvas && Offer.has(b) != nil }
-        func menu(_ m: Marked) {
+        func menu(_ m: Box, _ open: @escaping () -> Void) {
             menus = true
             if gives { return }
-            let r = Rival(LongPressGesture(minimumDuration: 0.5).onEnded { [open = m.menuOpens(row)] _ in open() }, m, alone: true)
+            let r = Rival(LongPressGesture(minimumDuration: 0.5).onEnded { _ in open() }, m, alone: true)
             r.free = true
             usual.append(r)
         }
+        if row == nil, let list = box.node as? ListNode, box === list.boxes.first, let open = list.menuOpens(nil, p) { menu(box, open) }
         for b in sequence(first: box, next: \.over) {
             guard b.canvas === box.canvas else { continue }
             if b === row {
                 // Nobody in the row took it: it is for all the buttons that have no style of their own, wherever they are in it.
-                if !kept { if row!.isOpen, let list = row!.node as? ListNode { usual.append(Rival(press: Chooser(list, row!), row!, row: true)) } else { for q in row!.buttons { usual.append(Rival(press: q.pressed!, q, row: true)) } }; kept = true }
+                if !kept { if let list = row!.node as? ListNode, row!.isOpen || list.taps(row!) != nil { usual.append(Rival(press: Chooser(list, row!), row!, row: true)) } else { for q in row!.buttons { usual.append(Rival(press: q.pressed!, q, row: true)) } }; kept = true }
                 // So is a menu that something in it has.
-                if !menus, let m = row!.menu { menu(m) }
+                if !menus, let m = row!.menu { menu(m, m.menuOpens(row)) }
+                if !menus, let open = (row!.node as? ListNode)?.menuOpens(row) { menu(row!, open) }
                 inRow = false
             }
             if !kept, let q = b as? PressBox, !(inRow && q.isRow), let n = q.pressed { if q.env.isEnabled, !n.isOff { usual.append(Rival(press: n, q)) }; kept = !q.env.isEnabled || !n.isOff }
@@ -435,7 +437,7 @@ extension Box {
                 }
                 else if let f = m.values.last as? () -> Void { usual.append(rival(TapGesture(count: count).onEnded { f() }, "")) }
             case "contextMenu":
-                if !menus { menu(m) }
+                if !menus { menu(m, m.menuOpens(row)) }
             case "menuHeld":
                 usual.append(rival(LongPressGesture(minimumDuration: 0.5).onEnded { [open = m.values[0] as! @MainActor () -> Void] _ in open() }, ""))
             case "onLongPressGesture":
@@ -577,13 +579,18 @@ extension Host {
         if all.first?.phase == .began { return land(all.map { ($0, when($0)) }, v, top) }
         for f in all { finger(f, v, top, when(f)) }
     }
+    /// The list itself, where no row of it is and somebody wants a menu there.
+    private func empty(_ p: CGPoint, _ v: UIView) -> Box? {
+        guard let list = (v as? HostingScrollView)?.node as? ListNode, list.meant(nil) != nil, !list.rows.contains(where: { $0.frame.contains(p) }) else { return nil }
+        return list.boxes.first
+    }
     private func land(_ all: [(UITouch, Date)], _ v: UIView, _ top: Box) {
         held.removeAll { $0.over }
         var new: [(Touching, CGPoint, Date)] = []
         for (f, now) in all {
             let p = f.location(in: v), id = ObjectIdentifier(f)
-            let row = ((v as? HostingScrollView)?.node as? ListNode)?.rows.first { $0.frame.contains(p) && (!$0.buttons.isEmpty || $0.menu != nil || $0.isOpen) }
-            guard let b = top.hit(p).flatMap({ beside(p, f, $0, top) ?? $0 }) ?? beside(p, f, nil, top) ?? row else { continue }
+            let row = ((v as? HostingScrollView)?.node as? ListNode)?.rows.first { $0.frame.contains(p) && (!$0.buttons.isEmpty || $0.menu != nil || $0.isOpen || ($0.node as? ListNode)?.meant($0) != nil) }
+            guard let b = top.hit(p).flatMap({ beside(p, f, $0, top) ?? $0 }) ?? beside(p, f, nil, top) ?? row ?? empty(p, v) else { continue }
             let with = fingers.values.first { $0.joins(p, b) }, t = Touching(b, p, self, row: row, now)
             if let with { seconds[id] = with; t.isSecond() }
             // The second tap of two goes on with those that wait for it.

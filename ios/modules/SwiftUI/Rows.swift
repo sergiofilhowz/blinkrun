@@ -79,6 +79,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
     func press(_ k: ObjectIdentifier?) { if down != k { down = k; paints() } }
     private func paints() { host?.redrawn(); scroll?.setNeedsDisplay() }
     func choose(_ k: ObjectIdentifier) {
+        if let row = rows.first(where: { $0.key == k }), let does = taps(row) { return does() }
         guard let choice, let v = rows.first(where: { $0.key == k })?.value else { return }
         var all = choice.now()
         if choice.many, edits { if all.remove(v) == nil { all.insert(v) } } else { all = [v] }
