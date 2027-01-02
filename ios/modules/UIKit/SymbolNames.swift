@@ -27,6 +27,10 @@ nonisolated struct SymbolMaker {
 
     /// `outer` is the outline that the box of what is covered lies in, if that is known: it has room for what is cut out around a badge.
     func pieces(_ name: String, in box: CGRect, outer: CGRect? = nil, depth: Int = 0) -> [SymbolPiece]? {
+        let all = made(name, in: box, outer: outer, depth: depth)
+        return name == "questionmark" || name == "checkmark" ? all?.map { var p = $0; p.reads = (box.midX, name == "checkmark"); return p } : all
+    }
+    private func made(_ name: String, in box: CGRect, outer: CGRect?, depth: Int) -> [SymbolPiece]? {
         guard depth < 6, !name.isEmpty else { return nil }
         func part(_ n: String, _ b: CGRect) -> [SymbolPiece]? { pieces(n, in: b, depth: depth + 1) }
         func put(_ s: SymbolSketch) -> [SymbolPiece] { s.pieces(in: box, line: line, part) }
@@ -50,7 +54,7 @@ nonisolated struct SymbolMaker {
         // x.badge.y, unless all of it is in a circle
         if name.contains(".badge."), let last = words.last(where: { $0 != "fill" }), last != "seal", Self.around.contains(last), Symbol.isKnown(name.hasSuffix(".fill") ? String(name.dropLast(6 + last.count)) : String(name.dropLast(1 + last.count))), let e = ring(words, box, depth) { return e }
         if let r = name.range(of: ".badge", options: .backwards), r.upperBound == name.endIndex || name[r.upperBound] == "." { return badge(String(name[..<r.lowerBound]), String(name[r.upperBound...].dropFirst()), box, outer ?? box, depth) }
-        if let r = name.range(of: ".trianglebadge.exclamationmark") { return badge(String(name[..<r.lowerBound]) + String(name[r.upperBound...]), "exclamationmark.triangle.fill", box, outer ?? box, depth) }
+        if let r = name.range(of: ".trianglebadge.exclamationmark") { return badge(String(name[..<r.lowerBound]) + String(name[r.upperBound...]), "exclamationmark.triangle", box, outer ?? box, depth) }
         if words.last == "slash", words.count > 1 { return slashed(name, String(name.dropLast(6)), box, outer ?? box, depth) }
         if name.hasSuffix(".slash.fill") { return slashed(name, name.dropLast(11) + ".fill", box, outer ?? box, depth) }
         if let e = ring(words, box, depth) { return e }
@@ -59,7 +63,7 @@ nonisolated struct SymbolMaker {
         return halved(words, box, depth) ?? pair(name, box, outer ?? box, depth) ?? neighbours(words, box, depth)
     }
     private static func mirror(_ all: [SymbolPiece]) -> [SymbolPiece] {
-        all.map { p in let q = CGMutablePath(); q.addPath(p.path, transform: CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 0, ty: 0)); var p = p; p.path = q; return p }
+        all.map { p in let q = CGMutablePath(); q.addPath(p.path, transform: CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 0, ty: 0)); var p = p; p.path = q; if let r = p.reads { p.reads = (-r.mid, r.tick) }; return p }
     }
     /// The first letters of a language, as the forms of `character` and of a book show them, and where its digits start.
     private static let scripts: [Substring: (letters: String, zero: UInt32)] = [
@@ -234,7 +238,7 @@ nonisolated struct SymbolMaker {
         out.append(SymbolPiece(path: disc, line: 2 * gap, filled: true, cut: .always))
         if mark.isEmpty { return out + [SymbolPiece(path: disc, line: 0, filled: true)] }
         // A sign is cut out of a disc, as are the hands of a clock; what is more than a sign stands by itself, and is full if there is such a one.
-        let m = ink(mark), k = r * (mark == "clock" ? 2 : mark == "plus" || mark == "minus" ? 1.21 : 1.07) / max(0.01, max(m.width, m.height)), signs: Set<String> = ["plus", "minus", "xmark", "checkmark", "exclamationmark", "questionmark", "ellipsis", "pause", "play", "clock", "star", "airplane", "gauge.with.needle", "a", "automatic"]
+        let m = ink(mark), k = r * (mark == "clock" ? 2 : mark == "plus" || mark == "minus" ? 1.21 : mark == "exclamationmark.triangle" ? 1.16 : 1.07) / max(0.01, max(m.width, m.height)), signs: Set<String> = ["plus", "minus", "xmark", "checkmark", "exclamationmark", "questionmark", "ellipsis", "pause", "play", "clock", "star", "airplane", "gauge.with.needle", "a", "automatic"]
         let small = CGRect(x: c.x - m.width * k / 2, y: c.y - m.height * k / 2, width: m.width * k, height: m.height * k)
         if signs.contains(mark) || ["up", "down", "left", "right", "forward", "backward"].contains(where: { mark == "arrow." + $0 || mark == "chevron." + $0 }) || mark == "arrow.up.right" {
             out.append(SymbolPiece(path: disc, line: 0, filled: true))
@@ -260,7 +264,7 @@ nonisolated struct SymbolMaker {
                 if x > 0.97 { return all }
             }
             var t = CGAffineTransform(a: x, b: 0, c: 0, d: y, tx: box.midX - r.midX * x, ty: box.midY - r.midY * y)
-            for i in all.indices { if let p = all[i].path.copy(using: &t) { all[i].path = p } }
+            for i in all.indices { if let p = all[i].path.copy(using: &t) { all[i].path = p }; if let r = all[i].reads { all[i].reads = (r.mid * x + t.tx, r.tick) } }
         }
         return all
     }

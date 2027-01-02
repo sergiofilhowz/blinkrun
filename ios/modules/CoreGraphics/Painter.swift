@@ -5,7 +5,7 @@ import Native
 /// it is another one beside it, `paint` of packages/ios, which stays open as long as the app runs. The px of a picture stay with the painter,
 /// under a number; what the requests are is in packages/ios/src/paint/answer.kova and screen.kova.
 public enum Painter {
-    enum Request: UInt32 { case paint = 1, decode = 3, encodePNG, encodeJPEG, header, frames, outlines, pixels, keep, forget, give, take, paintThere, shape, decodeSmaller, levels, symbol, zlib, show = 20, tell, clusters, rest, photo }
+    enum Request: UInt32 { case paint = 1, decode = 3, encodePNG, encodeJPEG, header, frames, outlines, pixels, keep, forget, give, take, paintThere, shape, decodeSmaller, levels, symbol, zlib, show = 20, tell, clusters, rest, photo, encodePhoto }
     /// Whether the painter sees this program's memory, so that an address is enough.
     static let isHere = _native_host(0, []) != nil
     private static let lock = NSRecursiveLock()
@@ -163,5 +163,17 @@ public enum Painter {
     }
     public static func png(_ i: CGImage, interlaced: Bool = false) -> Data { i.bring(); return Data(must(.encodePNG, four(i.listNumber) + four(interlaced ? 1 : 0))) }
     /// How coarse light and colour are, row by row, each from 1 to 255.
-    public static func jpeg(_ i: CGImage, light: [UInt8], color: [UInt8], halved: Bool, gray: Bool = false) -> Data { i.bring(); return Data(must(.encodeJPEG, four(i.listNumber) + light + color + [gray ? 2 : halved ? 1 : 0])) }
+    public static func jpeg(_ i: CGImage, light: [UInt8], color: [UInt8], halved: Bool, gray: Bool = false, steps: Bool = false) -> Data { i.bring(); return Data(must(.encodeJPEG, four(i.listNumber) + light + color + [gray ? 2 : halved ? 1 : 0, steps ? 1 : 0])) }
+    /// A picture, or the tiles of one, as H.265: what holds for all of them, and each.
+    public struct Tiles { public var config: [UInt8], pictures: [[UInt8]] }
+    /// `step` is how coarse its colours are, from 0 to 51, and `alpha` the same of its opacity.
+    public static func photo(_ i: CGImage, tile: Int, step: Int, alpha: Int?, gray: Bool) -> (colors: Tiles, alpha: Tiles?) {
+        i.bring()
+        let b = must(.encodePhoto, four(i.listNumber) + four(UInt32(tile)) + four(UInt32(step)) + four(alpha.map { UInt32($0) } ?? .max) + four(gray ? 1 : 0))
+        var at = 0
+        func word() -> Int { defer { at += 4 }; return Int(b[at]) | Int(b[at + 1]) << 8 | Int(b[at + 2]) << 16 | Int(b[at + 3]) << 24 }
+        func part() -> [UInt8] { let n = word(); defer { at += n }; return Array(b[at..<at + n]) }
+        func pack() -> Tiles? { let n = word(); return n == 0 ? nil : Tiles(config: part(), pictures: (0..<n).map { _ in part() }) }
+        return (pack()!, pack())
+    }
 }

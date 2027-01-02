@@ -54,7 +54,7 @@ public func CTFontGetXHeight(_ f: CTFont) -> CGFloat { f.xHeightOfFile }
 public func CTFontGetCapHeight(_ f: CTFont) -> CGFloat { f.capHeightOfFile }
 public func CTFontGetMatrix(_ f: CTFont) -> CGAffineTransform { f.matrix }
 
-public func CTFontCreateForString(_ f: CTFont, _ s: CFString, _ r: CFRange) -> CTFont { let t = (s as NSString).substring(with: NSRange(location: r.location, length: r.length)); return t.unicodeScalars.lazy.map { f.having($0.value) }.first { $0 !== f } ?? f }
+public func CTFontCreateForString(_ f: CTFont, _ s: CFString, _ r: CFRange) -> CTFont { let t = (s as NSString).substring(with: NSRange(location: r.location, length: r.length)); return t.unicodeScalars.lazy.map { let one = f.having($0.value); return one.isSystem ? one.lent(as: one.isPicture($0.value) ? Writers.pictures : Writers.name(of: $0.value) ?? "") : one }.first { $0 !== f } ?? f }
 /// A letter that takes two units has its glyph at the first of them, and 0 at the second.
 @discardableResult public func CTFontGetGlyphsForCharacters(_ f: CTFont, _ letters: UnsafePointer<UniChar>, _ out: UnsafeMutablePointer<CGGlyph>, _ count: Int) -> Bool {
     var all = true, i = 0
@@ -165,21 +165,27 @@ public final class CTLine: @unchecked Sendable {
                 let two = units[at] & 0xFC00 == 0xD800 && at + 1 < units.count && units[at + 1] & 0xFC00 == 0xDC00
                 var n = two ? 2 : 1
                 let c = two ? 0x10000 + (UInt32(units[at] & 0x3FF) << 10 | UInt32(units[at + 1] & 0x3FF)) : UInt32(units[at]), has = font.having(c)
-                if runs.last?.font !== has || runs.last?.source !== font || runs.last!.start < r.location || turns(at) { var b = a; b[.init(kCTFontAttributeName as String)] = has; runs.append(CTRun(has, font, b, at)); last = nil }
-                let run = runs[runs.count - 1]
                 // An emoji is one glyph with all that belongs to it.
                 let isPicture = has.file == nil && (has.isPicture(c) || at + n < end && units[at + n] == 0xFE0F && CTFont.mayBePicture(c))
+                let writer = !has.isSystem ? nil : isPicture ? Writers.pictures : Writers.name(of: c)
+                if runs.last?.font !== has || runs.last?.source !== font || runs.last!.start < r.location || turns(at) || writer != nil && runs.last!.writer != nil && runs.last!.writer != writer { var b = a; b[.init(kCTFontAttributeName as String)] = has; runs.append(CTRun(has, font, b, at)); last = nil }
+                let run = runs[runs.count - 1]
+                if run.writer == nil { run.writer = writer }
                 if isPicture { n = String(decoding: units[at..<min(end, at + 40)], as: UTF16.self).first!.utf16.count }
                 let text = ways?.turned[at].map { String(decoding: [$0], as: UTF16.self) } ?? String(decoding: units[at..<at + n], as: UTF16.self)
+                var nearer: CGFloat = 0
                 if let (_, before) = last, arabic[at] == nil {
                     var k = pairs ? has.kern(before, c) : 0
                     if before >= 0x94D, c < 0x1800, run.texts.count > 1 {
                         let sign = run.texts.lastIndex { $0.utf16.first.map { UInt32($0) == before } ?? false } ?? 0
                         if sign > 0 { k += has.joint(run.texts[sign - 1].unicodeScalars.first?.value ?? 0, before, c, joiner: sign + 1 < run.texts.count ? run.texts[sign + 1].unicodeScalars.first?.value ?? 0 : 0) }
                     }
-                    if k != 0 { run.pairs[run.advances.count - 1] = k }
-                    run.advances[run.advances.count - 1] += k
-                    width += k
+                    // Read from the right, it is the letter to the left that is nearer.
+                    if k != 0, let ways, ways.isLeftward(at) { nearer = k; run.closes[run.glyphs.count] = k } else {
+                        if k != 0 { run.pairs[run.advances.count - 1] = k }
+                        run.advances[run.advances.count - 1] += k
+                        width += k
+                    }
                 }
                 if c == 9 { settle() }
                 run.glyphs.append(has.file == nil ? n > 1 || isPicture ? Clusters.number(text) : units[at] : has.glyph(CTFont.isUnseen(c) ? 0x20 : c) ?? 0)
@@ -190,7 +196,7 @@ public final class CTLine: @unchecked Sendable {
                 let stop = c == 9 ? ((a[.init(kCTParagraphStyleAttributeName as String)] as? any ParagraphSaying)?.look ?? ParagraphLook()).stop(after: edge + width) : nil
                 if let stop, stop.part > 0 { tab = (run, run.glyphs.count - 1, stop.at - edge, stop.at - edge - width, stop.part) }
                 let w = stop.map { $0.at - edge - width } ?? run.delegate.map { $0.calls.getWidth($0.ref) } ?? (isPicture ? has.picture.advance : arabic[at] ?? has.advance(c))
-                run.advances.append(w == 0 ? 0 : w + kern)
+                run.advances.append(w == 0 ? nearer : w + kern + nearer)
                 width += run.advances.last!
                 if !CTFont.isUnseen(c) { last = (run, c) }
                 at += n
@@ -227,6 +233,7 @@ extension CTLine {
             p = pen
             for i in wide.keys.sorted(by: >) { at[i] = p; p += wide[i]! }
             (run.glyphs, run.texts, run.ups, run.advances) = (all.map { run.glyphs[$0] }, all.map { run.texts[$0] }, all.map { run.ups[$0] }, all.map { run.advances[$0] })
+            run.closes = Dictionary(uniqueKeysWithValues: all.enumerated().compactMap { k, was in run.closes[was].map { (k, $0) } })
             run.words = Dictionary(uniqueKeysWithValues: all.enumerated().compactMap { k, was in run.words[was].map { (k, $0) } })
             run.indices = all.map { run.indices[$0] }
             run.places = run.indices.enumerated().map { at[$1]! + off[$0] }
@@ -246,12 +253,24 @@ extension CTLine {
 }
 public final class CTRun: @unchecked Sendable {
     let font: CTFont, source: CTFont, looks: [NSAttributedString.Key: Any], start: Int
+    /// Which of an iPhone's fonts writes it, as `Writers` say, until its first letter nil.
+    var writer: String?
     /// Whether it is read from the right, and words in it that are written as one: the glyph farthest to the left has all the letters.
     var isLeftward = false, words: [Int: CGFloat] = [:]
     var glyphs: [CGGlyph] = [], texts: [String] = [], indices: [Int] = [], places: [CGFloat] = [], ups: [CGFloat] = [], advances: [CGFloat] = []
     init(_ font: CTFont, _ source: CTFont, _ looks: [NSAttributedString.Key: Any], _ start: Int) { (self.font, self.source, self.looks, self.start) = (font, source, looks, start) }
     /// How much of a glyph's advance is the font's pair of it and the next one; a caret between them stands in the middle of that.
     var pairs: [Int: CGFloat] = [:]
+    /// The same of a run that is read from the right, where it is the pair of a glyph and the one to its right.
+    var closes: [Int: CGFloat] = [:]
+    /// Such a run with those pairs in the advance of the one to the right: a line that is cut goes by that.
+    var toCut: CTRun {
+        guard !closes.isEmpty else { return self }
+        let out = part { _ in true }
+        out.pens = []
+        for (k, near) in closes where k + 1 < glyphs.count { out.advances[k] -= near; out.advances[k + 1] += near; out.places[k + 1] -= near }
+        return out
+    }
     /// How many letters that aren't there it stands for, where a line was cut.
     var covers: Int?
     /// Where the pen was before each glyph, in a part of a run that finds its place in another line.
@@ -259,6 +278,7 @@ public final class CTRun: @unchecked Sendable {
     /// The glyphs of these letters, with other numbers.
     func part(_ keep: (Int) -> Bool, by: Int = 0) -> CTRun {
         let out = CTRun(font, source, looks, start + by)
+        out.writer = writer
         out.isLeftward = isLeftward
         var pen = places.first ?? 0
         for k in glyphs.indices {
@@ -372,7 +392,7 @@ public func CTFontGetUnderlineThickness(_ f: CTFont) -> CGFloat { f.underline.th
 public func CTFontGetUnderlinePosition(_ f: CTFont) -> CGFloat { f.underline.position }
 @_foreign public struct CTRunStatus: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let rightToLeft = Self(rawValue: 1), nonMonotonic = Self(rawValue: 2), hasNonIdentityMatrix = Self(rawValue: 4) }
 public func CTRunGetStatus(_ r: CTRun) -> CTRunStatus { r.isLeftward ? .rightToLeft : [] }
-public func CTRunGetAttributes(_ r: CTRun) -> CFDictionary { Dictionary(uniqueKeysWithValues: r.looks.map { ($0.key.rawValue as NSString, $0.value) }) as NSDictionary as CFDictionary }
+public func CTRunGetAttributes(_ r: CTRun) -> CFDictionary { Dictionary(uniqueKeysWithValues: r.looks.map { ($0.key.rawValue as NSString, $0.key.rawValue == kCTFontAttributeName as String && !(r.writer ?? "").isEmpty ? r.font.lent(as: r.writer!) : $0.value) }) as NSDictionary as CFDictionary }
 public func CTRunGetStringIndices(_ r: CTRun, _ range: CFRange, _ out: UnsafeMutablePointer<CFIndex>) { for (i, k) in r.part(range).enumerated() { out[i] = r.indices[k] } }
 public func CTRunGetPositions(_ r: CTRun, _ range: CFRange, _ out: UnsafeMutablePointer<CGPoint>) { for (i, k) in r.part(range).enumerated() { out[i] = CGPoint(x: r.places[k], y: r.ups[k]) } }
 public func CTRunGetAdvances(_ r: CTRun, _ range: CFRange, _ out: UnsafeMutablePointer<CGSize>) { for (i, k) in r.part(range).enumerated() { out[i] = CGSize(width: r.advances[k], height: 0) } }

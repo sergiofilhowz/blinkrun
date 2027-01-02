@@ -28,8 +28,31 @@ public struct Path: Hashable, LosslessStringConvertible, Shape, @unchecked Senda
     }
     public init(ellipseIn r: CGRect) { self.init(); own.addEllipse(in: r); whole = .ellipse(r) }
     public init(_ make: (inout Path) -> Void) { self.init(); make(&self) }
-    public init?(_ s: String) { unready("a path out of a string") }
-    public var description: String { "\(own)" }
+    /// What a path says of itself: the numbers of each step and a letter after them, as PDF has them, `q` for a curve with one point.
+    public var description: String {
+        func n(_ p: CGPoint...) -> String { p.flatMap { [$0.x, $0.y] }.map { String(format: "%.8g", Double($0)) }.joined(separator: " ") }
+        return own.steps.map { switch $0 { case .move(let p): n(p) + " m"; case .line(let p): n(p) + " l"; case .quad(let p, let c): n(c, p) + " q"; case .curve(let a, let b, let p): n(a, b, p) + " c"; case .close: "h" } }.joined(separator: " ")
+    }
+    /// The way back; nil if anything in it isn't a step.
+    public init?(_ s: String) {
+        self.init()
+        var all: [CGFloat] = []
+        for w in s.split(whereSeparator: \.isWhitespace) {
+            if let n = Double(w) { all.append(n); continue }
+            let p = stride(from: 0, to: all.count - 1, by: 2).map { CGPoint(x: all[$0], y: all[$0 + 1]) }
+            guard let many = ["m": 2, "l": 2, "q": 4, "c": 6, "re": 4, "h": 0][w], all.count == many, w == "m" || w == "re" || !isEmpty else { return nil }
+            switch w {
+            case "m": move(to: p[0])
+            case "l": addLine(to: p[0])
+            case "q": addQuadCurve(to: p[1], control: p[0])
+            case "c": addCurve(to: p[2], control1: p[0], control2: p[1])
+            case "re": addRect(CGRect(x: all[0], y: all[1], width: all[2], height: all[3]))
+            default: closeSubpath()
+            }
+            all = []
+        }
+        guard all.isEmpty else { return nil }
+    }
     public var cgPath: CGPath { own.copy()! }
     /// As it goes to the list
     var outline: Outline { whole ?? .path(own.copy()!) }

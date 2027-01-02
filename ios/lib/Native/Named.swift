@@ -23,10 +23,10 @@ public func _messageTrying(_ object: AnyObject, _ name: String) -> ((AnyObject, 
 }
 
 @_native("rt.message") func _findOfClass(_ out: inout (AnyClass, Any?, Any?) -> Any?, _ type: Int, _ name: String, _ what: Int) -> Bool
-/// The method of this name that a class has itself: `class func` or `static func`
+/// What a class itself has of this name: a method, `class func` or `static func`, or a variable to read
 public func _classMessage(_ type: AnyClass, _ name: String) -> ((AnyClass, Any?, Any?) -> Any?)? {
     var found: (AnyClass, Any?, Any?) -> Any? = { _, _, _ in nil }
-    return _findOfClass(&found, unsafeBitCast(type, to: Int.self), name, 5) ? found : nil
+    return _findOfClass(&found, unsafeBitCast(type, to: Int.self), name, 5) || _findOfClass(&found, unsafeBitCast(type, to: Int.self), name, 7) ? found : nil
 }
 
 @_native("rt.message") func _findOfObjects(_ out: inout (AnyObject, Any?, Any?) -> Any?, _ type: Int, _ name: String, _ what: Int) -> Bool

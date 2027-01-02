@@ -111,26 +111,18 @@ enum _ClosedIndex<Bound: Comparable>: Comparable {
     }
 }
 extension _ClosedIndex: Hashable where Bound: Hashable {}
-struct _ClosedRangeIterator<Bound: Strideable>: IteratorProtocol where Bound.Stride: SignedInteger {
-    typealias Element = Bound
-    var _next: Bound
-    let _last: Bound
-    var _done: Bool
-    @inline(__always) mutating func next() -> Bound? {
-        if _done { return nil }
-        let one = _next
-        if one == _last { _done = true } else { _next = one.advanced(by: 1) }
-        return one
-    }
-}
 extension ClosedRange: Sequence, Collection, BidirectionalCollection, RandomAccessCollection where Bound: Strideable, Bound.Stride: SignedInteger {
     typealias Element = Bound
     typealias Index = _ClosedIndex<Bound>
     typealias SubSequence = Slice<ClosedRange<Bound>>
-    typealias Iterator = _ClosedRangeIterator<Bound>
+    typealias Iterator = IndexingIterator<ClosedRange<Bound>>
     typealias Indices = DefaultIndices<ClosedRange<Bound>>
     init(_ other: Range<Bound>) { self.init(uncheckedBounds: (lower: other.lowerBound, upper: other.upperBound.advanced(by: -1))) }
-    @inline(__always) func makeIterator() -> _ClosedRangeIterator<Bound> { return _ClosedRangeIterator(_next: lowerBound, _last: upperBound, _done: false) }
+    @inline(__always) func _step(_ at: inout _ClosedIndex<Bound>) -> Bound? {
+        guard case .inside(let x) = at else { return nil }
+        if x == upperBound { at = .past } else { at = .inside(x.advanced(by: 1)) }
+        return x
+    }
     var startIndex: _ClosedIndex<Bound> { return .inside(lowerBound) }
     var endIndex: _ClosedIndex<Bound> { return .past }
     func index(after i: _ClosedIndex<Bound>) -> _ClosedIndex<Bound> {
@@ -268,9 +260,10 @@ struct StrideThrough<Element: Strideable>: Sequence {
     }
     func makeIterator() -> Iterator { return Iterator(_current: _start, _start: _start, _end: _end, _stride: _stride, _step: 0, _done: false) }
 }
-// Steps of real numbers are multiplied, so that small errors don't add up.
+// Steps of real numbers are multiplied and added at once, so that small errors don't add up.
 func _steppedBy<T: Strideable>(_ start: T, _ current: T, _ stride: T.Stride, _ step: Int) -> T {
-    if let s = stride as? Double { return start.advanced(by: (s * Double(step)) as! T.Stride) }
-    if let s = stride as? CGFloat { return start.advanced(by: (s * CGFloat(step)) as! T.Stride) }
+    if let s = stride as? Double, let from = start as? Double { return from.addingProduct(Double(step), s) as! T }
+    if let s = stride as? CGFloat, let from = start as? CGFloat { return from.addingProduct(CGFloat(step), s) as! T }
+    if let s = stride as? Float, let from = start as? Float { return from.addingProduct(Float(step), s) as! T }
     return current.advanced(by: stride)
 }

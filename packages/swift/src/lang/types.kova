@@ -330,7 +330,7 @@ fn (p: mut Parser)->type_function(from: u32, at: u32) u32 {
 
 // `<A, B>` right after a name: a list, or 0.
 fn (p: mut Parser)->type_arguments() u32 {
-    if !p.begins('<') || p.tok.fresh {
+    if !p.begins('<') {
         return 0
     }
     let at: u32 = p.tok.at

@@ -100,13 +100,13 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
         if !asks.contains(String(word)) { moved = CACurrentMediaTime() }
         switch word {
         case "see":
-            let root = rest == "board" ? Thing.board() : (rest == "front" ? Thing.app() : Thing.whole()).deepened()
+            let root = rest == "board" ? Thing.board() : Thing.deep { rest == "front" ? Thing.app() : Thing.whole() }
             seen = []
             var out: [UInt8] = []
             root.write(0, &out, &seen)
             return answer(out)
         case "audit":
-            let root = Thing.whole().deepened()
+            let root = Thing.deep { Thing.whole() }
             seen = []
             var out: [UInt8] = []
             root.write(0, &out, &seen)

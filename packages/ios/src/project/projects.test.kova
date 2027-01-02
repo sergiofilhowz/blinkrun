@@ -1,0 +1,32 @@
+import ios::plist
+import std
+import std::testing
+
+const LIBRARY: String = "{ \"configurations\": [ \"Debug\" ], \"targets\": [\n  { \"name\": \"Core macOS\", \"id\": \"C0\", \"product-type\": \"framework\", \"build-settings\": { \"SDKROOT\": \"macosx\", \"PRODUCT_NAME\": \"Core\" } },\n  { \"name\": \"Core iOS\", \"id\": \"C1\", \"product-type\": \"framework\", \"build-phases\": [ \"frameworks\" ], \"build-settings\": { \"SDKROOT\": \"iphoneos\", \"PRODUCT_NAME\": \"Core\", \"OTHER_LDFLAGS\": \"-framework Base\" } },\n  { \"name\": \"Base\", \"id\": \"C2\", \"product-type\": \"framework\" },\n  { \"name\": \"Deep\", \"id\": \"C3\", \"product-type\": \"library.static\", \"dependencies\": [ \"Base\" ] },\n] }"
+
+const APP: String = "{ \"configurations\": [ \"Debug\" ], \"files\": [\n  { \"path\": \"Lib/Lib.xcodeproj\" },\n  { \"path\": \"<PRODUCTS>/Core.framework\", \"target-membership\": [ \"App/frameworks\" ] },\n  { \"path\": \"<PRODUCTS>/Nobody.framework\", \"target-membership\": [ \"App/frameworks\" ] },\n], \"targets\": [\n  { \"name\": \"App\", \"id\": \"A1\", \"product-type\": \"application\", \"build-phases\": [ \"frameworks\" ] },\n  { \"name\": \"Said\", \"id\": \"A2\", \"product-type\": \"application\", \"dependencies\": [ { \"kind\": \"remoteTarget\", \"project\": \"Lib.xcodeproj\", \"target\": \"Deep\", \"target-id\": \"C3\" } ] },\n] }"
+
+fn needed_by(id: String, io: std::Io) String!ProjectError {
+    var p = Projects{ all: List<Xcode>.new(), makes: List<Makes>.new() }
+    let app: plist::Value = try from_newer(APP, "App")
+    p.all->push(try Xcode.of(app, "/s/App.xcodeproj", "Debug"))
+    let library: plist::Value = try from_newer(LIBRARY, "Lib")
+    p.all->push(try Xcode.of(library, "/s/Lib/Lib.xcodeproj", "Debug"))
+    p->find_products(io)
+    var out = List<Built>.new()
+    let nobody = List<Built>.new()
+    try p.needed(Built{ project: 0, id: id.clone() }, nobody, mut out, io)
+    var ids = List<String>.new()
+    for one in out {
+        ids->push("${one.project}:${one.id}")
+    }
+    return ids.join(" ")
+}
+
+test "what an app links of another project, and what that links" (io: std::Io) {
+    testing::expect(try needed_by("A1", io) == "1:C2 1:C1")
+}
+
+test "what a target says it needs of another project" (io: std::Io) {
+    testing::expect(try needed_by("A2", io) == "1:C2 1:C3")
+}

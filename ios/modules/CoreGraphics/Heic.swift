@@ -8,7 +8,7 @@ import Foundation
 struct Packs { var config: [UInt8], places: [[Range<Int>]], starts: [Bool] = [] }
 /// What the painter is to know of one picture.
 struct Packed {
-    var width: Int, height: Int, columns = 1, tile = 0, colors: Packs, alpha: Packs?
+    var width: Int, height: Int, columns = 1, tile = (width: 0, height: 0), colors: Packs, alpha: Packs?
     /// How its colours are mixed, and whether its numbers go as far as they can, where the file says so.
     var matrix: Int?, isFull: Bool?, isMultiplied = false
     /// Which one it is of a film, as its pictures follow each other in the file.
@@ -112,13 +112,14 @@ extension PictureFile {
                 guard let r = i.places.first, r.count >= 8, let c = packs(parts) else { return nil }
                 let b = r.lowerBound, wide = at(b + 1) & 1 == 1 ? 4 : 2
                 (p.width, p.height, p.columns, p.colors) = (big(b + 4, wide), big(b + 4 + wide, wide), at(b + 3) + 1, c)
-                p.tile = parts.first.flatMap { all[$0]?.says.first { $0.name == "ispe" } }.map { big($0.r.lowerBound + 4, 4) | big($0.r.lowerBound + 8, 4) } ?? 0
+                p.tile = parts.first.flatMap { all[$0]?.says.first { $0.name == "ispe" } }.map { (big($0.r.lowerBound + 4, 4), big($0.r.lowerBound + 8, 4)) } ?? (0, 0)
             default: return nil
             }
             return p
         }
         // What is only a part of another, or lies beside one, is none of the file's pictures. A brighter one that is made of two leaves the first as it is.
         let parts = Set(ties.filter { $0.kind == "dimg" && all[$0.from]?.kind != "tmap" }.flatMap(\.to)), apart = Set(ties.filter { ["auxl", "thmb"].contains($0.kind) }.map(\.from))
+        var pictures: [[String: Any]] = []
         for id in order {
             guard let i = all[id], ["hvc1", "grid", "iden", "iovl", "av01"].contains(i.kind), !i.isHidden, !parts.contains(id), !apart.contains(id) else { continue }
             func said(_ n: String) -> Range<Int>? { i.says.first { $0.name == n }?.r }
@@ -139,20 +140,26 @@ extension PictureFile {
                 if s.name == "imir" { turned = turned.concatenating(CGImage.upright(at(s.r.lowerBound) & 1 == 0 ? 4 : 2)) }
             }
             let way = (1...8).first { CGImage.upright($0) == turned } ?? 1
-            f.says["{TIFF}"] = ["Orientation": way, "TileLength": f.packed.map { $0.columns == 1 ? f.height : tall(parts: $0) } ?? f.height, "TileWidth": f.width]
+            f.says["{TIFF}"] = ["Orientation": way, "TileLength": f.packed.map { $0.columns == 1 ? f.height : $0.tile.height } ?? f.height, "TileWidth": f.packed.map { $0.columns == 1 ? f.width : $0.tile.width } ?? f.width]
             f.extra["Orientation"] = way
             if let r = said("clli") { f.extra["ContentLightLevelInfo"] = ["MaxContentLightLevel": big(r.lowerBound, 2), "MaxPicAverageLightLevel": big(r.lowerBound + 2, 2)] }
             if id == first { f.extra["PrimaryImage"] = 1; primary = frames.count }
             f.small = beside(id, "thmb").first.flatMap(packed)
+            var told: [String: Any] = ["ImageIndex": frames.count, "Width": f.width, "Height": f.height, "Orientation": way, "ThumbnailImages": f.small.map { [["Width": $0.width, "Height": $0.height]] } ?? [] as [Any]]
+            if let c = f.packed?.colors.config, c.count > 16, c[16] & 3 > 0 { told["ChromaSubsampling"] = ["4:2:0", "4:2:2", "4:4:4"][Int(c[16] & 3) - 1] }
+            // "L008": a part alone, of eight bits
+            if f.packed?.alpha != nil { told["AuxiliaryData"] = [["Width": f.width, "Height": f.height, "Orientation": way, "PixelFormat": 0x4C303038] as [String: Any]] }
+            if f.parts == 3, let n = named?.name { told["NamedColorSpace"] = n }
+            pictures.append(told)
             frames.append(f)
         }
+        (extra["CanAnimate"], says["{FileContents}"]) = (0, ["ImageCount": frames.count, "Images": pictures])
         for id in beside(first, "cdsc") {
             guard let i = all[id], let r = i.places.first else { continue }
             if i.kind == "Exif", r.count > 4, case let n = big(r.lowerBound, 4) + 4, n < r.count { exif = bytes(r.lowerBound + n..<r.upperBound) }
             if i.kind == "mime" { xmp = i.places.flatMap { bytes($0) } }
         }
     }
-    private func tall(parts p: Packed) -> Int { p.tile }
     /// What a box says of colours: a profile, or numbers of H.273.
     private func colors(_ r: Range<Int>, _ f: inout Frame) {
         let i = r.lowerBound
@@ -261,7 +268,7 @@ extension PictureFile {
         let f = frames[i], p = f.packed
         // Tiles are made smaller each by itself, and have to be so many times something.
         var t = 1
-        while t * 2 <= times, (p?.tile ?? 0) % (t * 2) == 0 { t *= 2 }
+        while t * 2 <= times, (p.map { $0.tile.width | $0.tile.height } ?? 0) % (t * 2) == 0 { t *= 2 }
         let g = CGImage(width: (f.width + t - 1) / t, height: (f.height + t - 1) / t, f.kind!) { [self] id, plain in
             guard let p else { unready("the px of a picture in a file of the kind \(type), unless they are packed as H.265 alone") }
             return film.withLock { Painter.keep(id, photo: asked(p, times: t, plain: plain)) }

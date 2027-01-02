@@ -11,14 +11,15 @@ final class IntervalText {
     private var day: String?, time: String?, both = "{1} {0}", between: String
 
     /// `said` are the letters of the fields; what is in quotes counts too where Apple's looks for a pattern, though not where it finds the one for a single date.
-    init(_ said: String, _ l: LocaleData) {
+    /// `style` is that of the day when they are those of a style's pattern; 0 when somebody asked for them.
+    init(_ said: String, _ l: LocaleData, style: Int) {
         single = l.pattern(said)
         between = l.list("i*").first ?? "{0} – {1}"
         var letters = Array(said.utf8)
         // An hour as the place has it, which brings its half of the day along.
         if let at = letters.firstIndex(where: { $0 == 106 || $0 == 74 || $0 == 67 }) {
             let n = letters[at...].prefix { $0 == letters[at] }.count, hour = l.hourLetter, twelve = hour == 104 || hour == 75
-            letters.replaceSubrange(at..<(at + n), with: [hour] + (twelve && letters[at] != 74 ? [UInt8](repeating: 97, count: n < 3 ? 1 : n < 5 ? 4 : 5) : []))
+            letters.replaceSubrange(at..<(at + n), with: [hour] + (twelve && letters[at] != 74 ? [UInt8](repeating: l.halfLetter, count: n < 3 ? 1 : n < 5 ? 4 : 5) : []))
         }
         var date: [UInt8] = [], clock: [UInt8] = [], dateKey: [UInt8] = [], clockKey: [UInt8] = [], n = [Int](repeating: 0, count: 128), hour: UInt8 = 0
         for c in letters {
@@ -28,6 +29,7 @@ final class IntervalText {
             case 97: clock.append(c)
             case 104, 72, 107, 75: clock.append(c); if hour == 0 { hour = c } // h H k K
             case 109, 122, 118: clock.append(c); n[Int(c)] += 1 // m z v
+            case 66 where style > 0: clock.append(c)
             case 86, 90, 115, 83, 65, 98, 66: clock.append(c); clockKey.append(c) // V Z s S A b B
             default: break
             }
@@ -36,11 +38,13 @@ final class IntervalText {
         dateKey += [UInt8](repeating: 69, count: n[69] <= 3 ? min(n[69], 1) : min(n[69], 5)) + (n[100] > 0 ? [100] : [])
         clockKey += (hour != 0 ? [hour] : []) + (n[109] > 0 ? [109] : []) + (n[122] > 0 ? [122] : []) + (n[118] > 0 ? [118] : [])
         func text(_ b: [UInt8]) -> String { String(decoding: b, as: UTF8.self) }
-        if !date.isEmpty, !clock.isEmpty { day = l.pattern(text(date)); time = l.pattern(text(clock)); both = l.list("D").dropFirst(8).first ?? both }
+        // The day of a style is one of its own in some languages.
+        let own = style > 2 ? l.list("iday\(style)").first : nil
+        if !date.isEmpty, !clock.isEmpty { day = own ?? l.pattern(text(date)); time = l.pattern(text(clock)); both = l.list("D").dropFirst(8).first ?? both }
         let found = find(clock.isEmpty ? dateKey : clockKey, l, clock: !clock.isEmpty)
         if clock.isEmpty { return }
         guard date.isEmpty else {
-            guard found else { (day, time) = (l.pattern(text(dateKey)), l.pattern(text(clockKey))); return }
+            guard found else { (day, time) = (own ?? l.pattern(text(dateKey)), l.pattern(text(clockKey))); return }
             // What isn't said of the day is when it differs.
             for (i, c) in [(3, "d"), (2, "M"), (1, "y"), (0, "G")] where !date.contains(c.utf8.first!) { ways[i] = .whole(l.pattern(c + said)) }
             // The day, and then from when to when.
@@ -165,7 +169,13 @@ final class IntervalText {
     }
 }
 extension LocaleData {
-    func between(_ fields: String) -> IntervalText { if let had = intervals[fields] { return had }; let one = IntervalText(fields, self); intervals[fields] = one; return one }
+    func between(_ fields: String, style: Int = 0) -> IntervalText {
+        let k = style > 0 ? "\(style)" + fields : fields
+        if let had = intervals[k] { return had }
+        let one = IntervalText(fields, self, style: style)
+        intervals[k] = one
+        return one
+    }
 }
 
 open class DateIntervalFormatter: Formatter, @unchecked Sendable {
@@ -196,7 +206,7 @@ open class DateIntervalFormatter: Formatter, @unchecked Sendable {
         if fields.isEmpty { return "" }
         var c = calendar ?? .current
         (c.timeZone, c.locale) = (timeZone ?? .current, locale)
-        return l.between(fields).text(from, to, c, locale, hours: hours)
+        return l.between(fields, style: template == nil ? Int(dateStyle.rawValue) + 1 : 0).text(from, to, c, locale, hours: hours)
     }
     open func string(from i: DateInterval) -> String? { string(from: i.start, to: i.end) }
     open override func string(for v: Any?) -> String? { (v as? DateInterval).flatMap(string(from:)) }

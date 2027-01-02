@@ -42,7 +42,7 @@ extension UISearchBarDelegate {
 @MainActor @preconcurrency open class UISearchTextField: UITextField {
     /// Glass of its own; only a ground, as it comes out under a title; or nothing, where its bar was told of pictures.
     enum Ground { case glass, flat, none }
-    var bed = Ground.flat { didSet { if bed != oldValue { setNeedsDisplay() } } }
+    var bed = Ground.glass { didSet { if bed != oldValue { setNeedsDisplay() } } }
     weak var bar: UISearchBar? { didSet { leftView?.frame.size.width = (bar == nil ? 61 : 62) / 3.0 } }
     /// How much of its words is seen, while it gets its height.
     var clear: CGFloat = 1 { didSet { if clear != oldValue { setNeedsDisplay(); leftView?.alpha = clear; rightView?.alpha = clear } } }
@@ -90,7 +90,7 @@ extension UISearchBarDelegate {
         let words = (text?.isEmpty == false ? text : prompted) ?? "", f = font ?? .systemFont(ofSize: 17), room = CGRect(x: 0, y: 0, width: 300, height: 34)
         return CGSize(width: mirrored(inner(room), in: room).minX + (NSAttributedString(string: words, attributes: [.font: f]).size().width * 3).rounded(.up) / 3 + 21, height: 34)
     }
-    override var wipeLook: (Symbol.Look, UIColor) { (Symbol.Look(size: 17), .label) }
+    override var wipeLook: (Symbol.Look, UIColor) { bar == nil ? super.wipeLook : (Symbol.Look(size: 17), .label) }
 
     override func bed(into list: DisplayList) {
         let dark = traitCollection.userInterfaceStyle == .dark
@@ -181,7 +181,8 @@ final class EndButton: UIControl {
         scopes.isScopes = true
         scopes.accessibilityIdentifier = "scopeBar"
         scopes.addAction(UIAction { [weak self] _ in guard let self else { return }; delegate?.searchBar(self, selectedScopeButtonIndexDidChange: scopes.selectedSegmentIndex); seeker?.updates() }, for: .valueChanged)
-        asks.font = .systemFont(ofSize: 15)
+        // The blue of bars of long ago, on a light ground.
+        (asks.font, asks.textColor) = (.systemFont(ofSize: 14), UIColor { $0.userInterfaceStyle == .dark ? .white : UIColor(red: 43 / 255, green: 62 / 255, blue: 90 / 255, alpha: 1) })
         asks.textAlignment = .center
     }
     private func icon(_ n: String, _ name: String, _ tap: @escaping () -> Void) -> UIButton {
@@ -256,7 +257,7 @@ final class EndButton: UIControl {
         searchTextField.setNeedsLayout()
         searchTextField.setNeedsDisplay()
     }
-    var rightEnd: CGFloat { showsSearchResultsButton ? 8 : 16 }
+    var rightEnd: CGFloat { showsSearchResultsButton ? 8 : showsBookmarkButton ? 18 : 16 }
     open var scopeButtonTitles: [String]? {
         didSet {
             guard scopeButtonTitles != oldValue else { return }
@@ -308,7 +309,7 @@ final class EndButton: UIControl {
         if prompt != nil, !bar {
             if asks.superview !== self { addSubview(asks) }
             let s = asks.intrinsicContentSize
-            asks.frame = CGRect(x: ((w - 16 - s.width) / 2).rounded(.down), y: 8, width: s.width, height: s.height)
+            asks.frame = CGRect(x: (w - 16 - s.width) / 2, y: 8, width: s.width, height: s.height)
         } else { asks.removeFromSuperview() }
     }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {

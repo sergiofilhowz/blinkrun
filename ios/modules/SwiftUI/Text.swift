@@ -259,6 +259,8 @@ public struct Image: Equatable, Basic, @unchecked Sendable {
     public enum Interpolation: Sendable { case none, low, medium, high }
     public enum ResizingMode: Sendable { case tile, stretch }
     public enum TemplateRenderingMode: Sendable { case template, original }
+    /// How much brighter than white a picture may be. The screen of a simulator shows none of it.
+    public struct DynamicRange: Hashable, Sendable { let own: Int; public static let standard = Self(own: 0), constrainedHigh = Self(own: 1), high = Self(own: 2) }
     public enum Scale: Sendable { case small, medium, large }
     public enum Orientation: UInt8, CaseIterable, Sendable { case up, upMirrored, down, downMirrored, left, leftMirrored, right, rightMirrored }
     enum Own { case ui(UIImage), named(String, Bundle), symbol(String), pixels(CGImage, CGFloat), drawn(CGSize, (inout GraphicsContext) -> Void) }
@@ -290,6 +292,7 @@ public struct Image: Equatable, Basic, @unchecked Sendable {
     /// As the row of tabs shows one: as large as it is.
     nonisolated var barred: Image { var i = self; i.looks.removeAll { $0.0 == "resizable" }; return i }
     public nonisolated func interpolation(_ i: Interpolation) -> Image { look("interpolation", i) }
+    public nonisolated func allowedDynamicRange(_ r: DynamicRange?) -> Image { self }
     public nonisolated func antialiased(_ on: Bool) -> Image { look("antialiased", on) }
 }
 
@@ -339,3 +342,6 @@ extension AttributedString {
         public static func leading(increase: CGFloat) -> Self { Self(own: .lead(increase)) }
     }
 }
+private struct BrightestKey: EnvironmentKey { static let defaultValue: Image.DynamicRange? = nil }
+extension EnvironmentValues { public var allowedDynamicRange: Image.DynamicRange? { get { self[BrightestKey.self] } set { self[BrightestKey.self] = newValue } } }
+extension View { public nonisolated func allowedDynamicRange(_ r: Image.DynamicRange?) -> some View { environment(\.allowedDynamicRange, r) } }

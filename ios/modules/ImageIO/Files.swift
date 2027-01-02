@@ -115,7 +115,7 @@ enum Files {
         let steps: [Double] = [28, 28, 48, 68, 92, 116, 140, 168, 196, 220, 220, 220, 220], light = (0..<64).map { steps[max(1, $0 / 8) + max(1, $0 % 8) - 2] }
         var color = [Double](repeating: 230, count: 64)
         for (at, v) in [(0, 34.0), (1, 36), (2, 56), (3, 96), (8, 36), (9, 52), (10, 52), (11, 156), (16, 56), (17, 52), (18, 128), (24, 96), (25, 156)] { color[at] = v }
-        let file = [UInt8](Painter.jpeg(s.flat, light: table(light), color: table(color), halved: q < 1, gray: s.isGray)), n = s.notes(own: false), d = s.dense.map { (Int($0.x), Int($0.y)) } ?? (72, 72), agency = Notes.agency(s.agency(times: true))
+        let file = [UInt8](Painter.jpeg(s.flat, light: table(light), color: table(color), halved: q < 1, gray: s.isGray, steps: number(s.said("{JFIF}")["IsProgressive"]) == 1)), n = s.notes(own: false), d = s.dense.map { (Int($0.x), Int($0.y)) } ?? (72, 72), agency = Notes.agency(s.agency(times: true))
         let block = Array("Exif\0\0".utf8) + Notes.block([Notes.Page(tiff: n.tiff, exif: n.exif, gps: n.gps)])
         var out: [UInt8] = [0xFF, 0xD8, 0xFF, 0xE0, 0, 16] + Array("JFIF\0".utf8) + [1, 1, 0]
         out += big(d.0, 2) + big(d.1, 2) + [0, 0]
