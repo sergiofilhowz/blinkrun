@@ -398,13 +398,7 @@ extension CAKeyframeAnimation {
         guard !all.isEmpty else { return nil }
         func point(_ c: [CGPoint], _ t: CGFloat) -> CGPoint { let u = 1 - t, k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]; return CGPoint(x: k[0] * c[0].x + k[1] * c[1].x + k[2] * c[2].x + k[3] * c[3].x, y: k[0] * c[0].y + k[1] * c[1].y + k[2] * c[2].y + k[3] * c[3].y) }
         func lengths(_ c: [CGPoint]) -> [CGFloat] { var sum: CGFloat = 0, was = c[0], out: [CGFloat] = [0]; for k in 1...32 { let p = point(c, CGFloat(k) / 32); sum += hypot(p.x - was.x, p.y - was.y); was = p; out.append(sum) }; return out }
-        if calculationMode == .discrete {
-            // From one point to the next at once: the one where it ends is the last of them.
-            let i = min(piece(t, max(all.count, min(all.count + 1, keyTimes?.count ?? .max))) { _ in 1 }.0, all.count), c = all[min(i, all.count - 1)]
-            return (i < all.count ? c[0] : c[3], CGPoint(x: c[3].x - c[0].x, y: c[3].y - c[0].y))
-        }
-        // Where its times end before the path does, it goes no further.
-        var (i, u) = piece(t, isPaced ? all.count : min(all.count, max(1, (keyTimes?.count ?? .max) - 1))) { Double(lengths(all[$0])[32]) }
+        var (i, u) = piece(t, all.count) { Double(lengths(all[$0])[32]) }
         if isPaced {
             // An even speed within the piece as well.
             let l = lengths(all[i]), to = CGFloat(u) * l[32]

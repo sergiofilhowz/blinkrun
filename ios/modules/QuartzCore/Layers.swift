@@ -3,10 +3,7 @@
 
 public func CACurrentMediaTime() -> CFTimeInterval { ProcessInfo.processInfo.systemUptime }
 
-/// Who is asked whether two are the same is `CATransform3DEqualToTransform`: of itself it has no `==`, and an app may give it one.
-@_foreign public struct CATransform3D: Sendable {
-    static func == (a: Self, b: Self) -> Bool { CATransform3DEqualToTransform(a, b) }
-    static func != (a: Self, b: Self) -> Bool { !CATransform3DEqualToTransform(a, b) }
+@_foreign public struct CATransform3D: Equatable, Sendable {
     public var m11, m12, m13, m14, m21, m22, m23, m24, m31, m32, m33, m34, m41, m42, m43, m44: CGFloat
     public init() { (m11, m12, m13, m14, m21, m22, m23, m24, m31, m32, m33, m34, m41, m42, m43, m44) = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) }
     public init(m11: CGFloat, m12: CGFloat, m13: CGFloat, m14: CGFloat, m21: CGFloat, m22: CGFloat, m23: CGFloat, m24: CGFloat, m31: CGFloat, m32: CGFloat, m33: CGFloat, m34: CGFloat, m41: CGFloat, m42: CGFloat, m43: CGFloat, m44: CGFloat) {
@@ -82,10 +79,6 @@ extension CALayerDelegate {
     nonisolated(unsafe) public static var pass: (@MainActor () -> Void)?
     nonisolated(unsafe) private static var asked = false, last = 0.0
     nonisolated(unsafe) static var isPassing = false, laysOut = false
-    /// Layers without a view that asked to be drawn
-    nonisolated(unsafe) static var displays: [Waiting] = []
-    struct Waiting { weak var layer: CALayer? }
-    nonisolated(unsafe) static var news: [CALayer] = []
     nonisolated(unsafe) static var fresh: [(CALayer, CAAnimation)] = []
     /// What is asked for in a turn of the loop is laid out at the end of that turn, before the main queue has what was put into it meanwhile: measured.
     /// What a layout asks for itself waits for the next picture.
@@ -117,15 +110,6 @@ extension CALayerDelegate {
         laysOut = true
         MainActor.assumeIsolated { pass() }
         laysOut = false
-        // An app's own layers may put into `display()` what has nothing to do with a picture.
-        let asks = displays
-        displays = []
-        for one in asks {
-            guard let l = one.layer else { continue }
-            if l.needsDisplay(), !l.isSeen, !l.isNew { displays.append(one) } else { l.waits = false; l.displayIfNeeded() }
-        }
-        for l in news { (l.isSeen, l.isNew) = (true, false) }
-        news = []
         // What was set going since the last picture goes from this one on, all at once.
         let t = Frame.time
         for (layer, a) in fresh { a.beginTime = layer.clock(t) }
@@ -234,20 +218,12 @@ extension CALayerDelegate {
 
     // MARK: The tree
     public private(set) weak var superlayer: CALayer?
-    private var has: [CALayer]?
-    /// Whose picture it is, if it is one as `presentation()` gives it, and what is in that
-    private var presents: CALayer?, shows: [CALayer]?
     open var sublayers: [CALayer]? {
-        get {
-            if let presents, shows == nil { shows = presents.has?.compactMap { $0.presentation() } }
-            return shows ?? has
-        }
-        set {
-            let tells = tells, oldValue = has
-            has = newValue
+        didSet {
+            let tells = tells
             for one in oldValue ?? [] where one.superlayer === self && !(sublayers ?? []).contains(one) { one.superlayer = nil; if tells, let d = one.delegate { Frame.held.append(d) } }
             for one in sublayers ?? [] { one.superlayer = self }
-            if tells, Frame.swapped.insert(ObjectIdentifier(self)).inserted { Frame.changed.append { [self] in let new = sublayers; sublayers = oldValue; return { self.sublayers = new } } }
+            if tells, Frame.swapped.insert(ObjectIdentifier(self)).inserted { let old = oldValue; Frame.changed.append { [self] in let new = sublayers; sublayers = old; return { self.sublayers = new } } }
             if !Self.isQuiet { setNeedsLayout() }
         }
     }
@@ -316,12 +292,8 @@ extension CALayerDelegate {
     open var shouldRasterize = false, rasterizationScale: CGFloat = 1, drawsAsynchronously = false, needsDisplayOnBoundsChange = false, wantsExtendedDynamicRangeContent = false
     open weak var delegate: (any CALayerDelegate)?
 
-    open func setNeedsDisplay() {
-        display_ = true
-        if delegate == nil, !waits { waits = true; Frame.displays.append(Frame.Waiting(layer: self)); if isSeen { Frame.ask() } }
-    }
-    fileprivate var waits = false
-    open func setNeedsDisplay(_ r: CGRect) { setNeedsDisplay() }
+    open func setNeedsDisplay() { display_ = true }
+    open func setNeedsDisplay(_ r: CGRect) { display_ = true }
     private var display_ = true, layout_ = false
     open func needsDisplay() -> Bool { display_ }
     /// What it was is as it was drawn then; what nobody has looked at yet is drawn for that once.
@@ -350,12 +322,7 @@ extension CALayerDelegate {
     private var drawn: (list: DisplayList, room: CGRect, scale: CGFloat)?
     open func draw(in ctx: CGContext) { MainActor.assumeIsolated { delegate?.draw(self, in: ctx) } }
     /// Draws it with all it holds, in its own space.
-    open func render(in ctx: CGContext) {
-        let it = presents ?? self, list = DisplayList(), scale = max(1, abs(ctx.ctm.a))
-        it.layoutIfNeeded()
-        if presents == nil { Self.still { it.writeOwn(into: list, scale: scale) } } else { let undo = it.enact(Frame.time); it.writeOwn(into: list, scale: scale); undo?() }
-        ctx.add(.list(list))
-    }
+    open func render(in ctx: CGContext) { layoutIfNeeded(); let list = DisplayList(); Self.still { writeOwn(into: list, scale: max(1, abs(ctx.ctm.a))) }; ctx.add(.list(list)) }
     /// Its superlayer writes it among other things, in their order, and not after them. How opaque it is has then been seen to.
     public final var isWrittenAbove = false
     /// What the layer itself shows, between its background and those in it. A kind of layer with a look of its own says it here.
@@ -407,7 +374,7 @@ extension CALayerDelegate {
             defer { isLaying = false }
             if lays { layoutSublayers() } else { MainActor.assumeIsolated { delegate?.turns(self) } }
         }
-        if Frame.isPassing { if !isSeen, !isNew { isNew = true; Frame.news.append(self) }; redrawMoving() }
+        if Frame.isPassing { isSeen = true; redrawMoving() }
         for one in sublayers ?? [] { one.layoutDown() }
         mask?.layoutDown()
     }
@@ -427,8 +394,6 @@ extension CALayerDelegate {
     static func still(_ body: () -> Void) { let was = isStill; isStill = true; body(); isStill = was }
     /// Whether it was on a screen before: only then does it move by itself.
     var isSeen = false
-    /// This is the first picture that it is in, and what it is given meanwhile is how it begins.
-    fileprivate var isNew = false
     private(set) var animations: [(key: String, animation: CAAnimation)] = []
     private var told: Set<ObjectIdentifier> = []
     open var actions: [String: any CAAction]?
@@ -627,7 +592,7 @@ extension CALayerDelegate {
     /// The layer as it shows now: itself, while nothing moves it.
     @_spi(Modules) public var reach: CAAnimation.Reach { animations.isEmpty ? .going : animations.lazy.map(\.animation.reach).max { $0.rawValue < $1.rawValue }! }
     open func presentation() -> Self? {
-        guard presents == nil, !animations.isEmpty || movesBelow else { return self }
+        guard !animations.isEmpty else { return self }
         let undo = enact(Frame.time)
         var new = self
         Self.quietly {
@@ -637,10 +602,9 @@ extension CALayerDelegate {
             for (_, a) in animations { for key in names(a) { if let v = own[key] { new.setValue(v, forKey: key) } } }
         }
         undo?()
-        (new.superlayer, new.presents) = (superlayer, self)
+        new.superlayer = superlayer
         return new
     }
-    private var movesBelow: Bool { has?.contains { !$0.animations.isEmpty || $0.movesBelow } ?? false }
     /// Its values, and not what hangs on it
     func take(from o: CALayer) {
         own = o.own
@@ -652,7 +616,7 @@ extension CALayerDelegate {
         (magnificationFilter, minificationFilter, minificationFilterBias, compositingFilter) = (o.magnificationFilter, o.minificationFilter, o.minificationFilterBias, o.compositingFilter)
         (allowsEdgeAntialiasing, edgeAntialiasingMask, shouldRasterize, rasterizationScale, isDoubleSided) = (o.allowsEdgeAntialiasing, o.edgeAntialiasingMask, o.shouldRasterize, o.rasterizationScale, o.isDoubleSided)
     }
-    open func model() -> Self { presents as? Self ?? self }
+    open func model() -> Self { self }
     open func convertTime(_ t: CFTimeInterval, from other: CALayer?) -> CFTimeInterval { clock(other?.unclock(t) ?? t) }
     open func convertTime(_ t: CFTimeInterval, to other: CALayer?) -> CFTimeInterval { other?.clock(unclock(t)) ?? unclock(t) }
 
