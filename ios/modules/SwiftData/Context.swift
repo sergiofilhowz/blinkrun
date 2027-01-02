@@ -38,7 +38,7 @@ public struct FetchResultsCollection<Element: PersistentModel>: RandomAccessColl
 /// Where an app works with its models. Nothing that is done here is seen elsewhere until it is saved.
 public class ModelContext: Equatable, CustomDebugStringConvertible {
     public static let willSave = Notification.Name("ModelContextWillSave"), didSave = Notification.Name("ModelContextDidSave")
-    public enum NotificationKey: String, Sendable { case queryGeneration, invalidatedAllIdentifiers, insertedIdentifiers = "inserted", updatedIdentifiers = "updated", deletedIdentifiers = "deleted", refreshedIdentifiers = "refreshed", invalidatedIdentifiers = "invalidated", historyTokens }
+    public enum NotificationKey: String, Sendable { case queryGeneration, invalidatedAllIdentifiers, insertedIdentifiers = "inserted", updatedIdentifiers = "updated", deletedIdentifiers = "deleted", historyTokens }
     /// A context of one's own keeps its container. The main one is kept by the container, and ends with it even if somebody holds it.
     private let kept: ModelContainer?
     private weak var home: ModelContainer?

@@ -650,8 +650,8 @@ open class NSManagedObjectContext: NSObject, NSCoding, @unchecked Sendable {
         if let own { NotificationCenter.default.post(name: .NSManagedObjectContextDidSaveObjectIDs, object: own, userInfo: ids) }
         NotificationCenter.default.post(name: .NSManagedObjectContextDidSaveObjectIDs, object: self, userInfo: ids)
         NotificationCenter.default.post(name: .NSManagedObjectContextDidSave, object: self, userInfo: about({ Set($0) }, [NSInsertedObjectsKey, NSUpdatedObjectsKey, NSDeletedObjectsKey]))
-        // Who keeps one that is deleted has a fault in the end, which nobody can fulfill.
-        for o in gone { _empties(o) }
+        // Who keeps one that is deleted has a fault in the end, which nobody can fulfill. A model of SwiftData's still tells what it had.
+        if _owner == nil { for o in gone { _empties(o) } }
         if let own, !(new.isEmpty && changed.isEmpty && gone.isEmpty) { own._saved(by: self) }
     }
 

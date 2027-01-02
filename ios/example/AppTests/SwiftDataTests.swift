@@ -270,6 +270,16 @@ private final class Turns: @unchecked Sendable { var now = 0, most = 0, times = 
         XCTAssertTrue(second.modelContext === c, "it stays where it was put, without a row")
         XCTAssertFalse(c.hasChanges)
     }
+    func testWhoIsDeletedStillTellsWhatItHad() throws {
+        let c = try container().mainContext, b = Novel("One")
+        c.insert(b)
+        try c.save()
+        c.delete(b)
+        try c.save()
+        XCTAssertFalse(b.isDeleted)
+        XCTAssertNil(b.modelContext)
+        XCTAssertEqual(b.title, "One")
+    }
     /// What a context doesn't wait for, and what it waits for although nothing of it comes to be
     func testWhatCountsAsAChange() throws {
         let c = try container().mainContext, b = Novel("One"), gone = Novel("Two")
