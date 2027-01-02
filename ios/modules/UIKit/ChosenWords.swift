@@ -93,8 +93,8 @@ import CoreGraphics
     public override func canPerformAction(_ a: Selector, withSender: Any?) -> Bool { a == Selector("copy:") && chosen.length > 0 }
     public override func copy(_ sender: Any?) { UIPasteboard.general.string = whole.substring(with: chosen).replacingOccurrences(of: "\u{FFFC}", with: "") }
 
-    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { for r in parts(chosen) { list.fill(.rect(r), .color(Looks.choice(self))) } }
-    override var part: AskedPart? {
+    public override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { for r in parts(chosen) { list.fill(.rect(r), .color(Looks.choice(self))) } }
+    public override var part: AskedPart? {
         func one(_ r: CGRect?, _ name: String, first: Bool) -> [NSObject] {
             guard let r else { return [] }
             let k = traitCollection.displayScale, x = frame.minX + (first ? r.minX : r.maxX - 1), l = CGRect(x: (x * k).rounded() / k - frame.minX, y: r.minY, width: 2, height: r.height), dot = CGRect(x: l.midX - 8.25, y: first ? l.minY - 13.5 : l.maxY - 3, width: 16.5, height: 16.5)

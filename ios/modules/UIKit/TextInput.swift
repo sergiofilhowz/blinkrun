@@ -865,7 +865,7 @@ extension UITextViewDelegate {
     open override func makeTextWritingDirectionLeftToRight(_ sender: Any?) { turn(.leftToRight) }
     open override func makeTextWritingDirectionRightToLeft(_ sender: Any?) { turn(.rightToLeft) }
     /// The words alone, as one writes here.
-    open override func pasteAndMatchStyle(_ sender: Any?) { if isEditable, let s = UIPasteboard.general.string { insertText(s) } }
+    open override func pasteAndMatchStyle(_ sender: Any?) { if isEditable, let all = UIPasteboard.general.strings, !all.isEmpty { insertText(apart(all, at: picked)) } }
     open override func find(_ sender: Any?) { findInteraction?.presentFindNavigator(showingReplace: false) }
     open override func findAndReplace(_ sender: Any?) { findInteraction?.presentFindNavigator(showingReplace: true) }
     open override func findNext(_ sender: Any?) { findInteraction?.findNext() }

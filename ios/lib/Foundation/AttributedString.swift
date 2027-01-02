@@ -445,6 +445,7 @@ extension AttributedStringProtocol {
         let a = s.text.utf8.distance(from: s.text.startIndex, to: r.lowerBound)
         return AttributedString.Index(at: a, mark: s.mark)..<AttributedString.Index(at: a + s.text.utf8.distance(from: r.lowerBound, to: r.upperBound), mark: s.mark)
     }
+    public subscript<R: RangeExpression>(_ r: R) -> AttributedSubstring where R.Bound == AttributedString.Index { let all = characters, r = r.relative(to: all); return all.whole[r] }
     public func index(afterCharacter i: AttributedString.Index) -> AttributedString.Index { characters.index(after: i) }
     public func index(beforeCharacter i: AttributedString.Index) -> AttributedString.Index { characters.index(before: i) }
     public func index(_ i: AttributedString.Index, offsetByCharacters n: Int) -> AttributedString.Index { characters.index(i, offsetBy: n) }

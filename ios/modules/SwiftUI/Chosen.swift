@@ -13,7 +13,7 @@
         let (text, lines) = t.shown
         (node, board, words) = (n, b, ChosenWords(text, lines))
         if let c = t.env.dye(TintShapeStyle()).color, UIColor(cgColor: c) != UIColor.tintColor.resolvedColor(with: b.view.traitCollection) { words.tintColor = UIColor(cgColor: c) }
-        words.frame = t.place
+        words.frame = t.ground
         b.view.addSubview(words)
         b.chosen = self
         Self.now = self
@@ -26,7 +26,7 @@
     /// The text was put in its place again, or is no more.
     func follows() {
         guard let t = node?.boxes.first as? TextBox, t.canvas === board, t.isChoosable, let v = board?.view else { return DispatchQueue.main.async { self.words.leaves() } }
-        if words.frame != t.place { words.frame = t.place }
+        if words.frame != t.ground { words.frame = t.ground }
         if words.superview !== v || v.subviews.last !== words { v.addSubview(words) }
         let (text, lines) = t.shown
         words.takes(text, lines)
@@ -57,7 +57,7 @@ extension TextBox {
     }
     /// The words as they are seen, and where.
     fileprivate var shown: (NSAttributedString, TextLines) { let (t, l) = drawn(proposal); return (t, l.aligned(frame.width, env, turned)) }
-    fileprivate var place: CGRect { let k = env.displayScale; return CGRect(x: (frame.minX * k).rounded() / k, y: (frame.minY * k).rounded() / k, width: frame.width, height: frame.height) }
+    fileprivate var ground: CGRect { let k = env.displayScale; return CGRect(x: (frame.minX * k).rounded() / k, y: (frame.minY * k).rounded() / k, width: frame.width, height: frame.height) }
     /// A finger that stays takes the word under it, and all that it goes over from there; two taps take the word.
     var choosing: [any Gesture] { [HoldsWords(text: self), SpatialTapGesture(count: 2, coordinateSpace: .global).onEnded { [weak self] v in if let self { ChosenText(self)?.twice(at: v.location) } }] }
 }
