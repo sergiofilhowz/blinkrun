@@ -287,7 +287,7 @@ extension DragPicture {
     /// What is under the finger is asked with every picture, also while the finger rests.
     private var beats: Timer?, looked = 0.0
     private var asked: [ObjectIdentifier: Bool] = [:], visited: [any DropPlace] = [], place: (any DropPlace)?
-    private(set) var operation = UIDropOperation.cancel
+    public private(set) var operation = UIDropOperation.cancel
     public init(from v: UIView) { (from, window) = (v, v.window); super.init() }
 
     public func lift(at p: CGPoint) {

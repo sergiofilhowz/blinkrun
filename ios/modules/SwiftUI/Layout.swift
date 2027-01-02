@@ -176,7 +176,7 @@ public protocol ScrollTargetBehavior {
 }
 /// Whether a swipe goes less far than it does elsewhere.
 public struct ScrollTargetBehaviorProperties: Equatable, Sendable { public var limitsScrolls = false; public init() {} }
-public struct ScrollTargetBehaviorPropertiesContext { public let environment: EnvironmentValues }
+public struct ScrollTargetBehaviorPropertiesContext { public let environment: EnvironmentValues, axes: Axis.Set }
 extension ScrollTargetBehavior { public func properties(context: PropertiesContext) -> Properties { Properties() } }
 /// Any of them, for an app that now wants one and now another.
 public struct AnyScrollTargetBehavior: ScrollTargetBehavior {
