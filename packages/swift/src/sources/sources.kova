@@ -3,6 +3,7 @@ import std::fs
 import std::mem
 import swiftc::cc
 import swiftc::lang
+import swiftc::raw
 
 // The modules that a program is made of. A folder of modules has one in each folder that is in it,
 // by that name: all `.swift` files of it, however deep, but those under a folder `Tests`. Only the
@@ -40,9 +41,32 @@ pub struct Ways {
 
 pub struct File {
     pub path: String,
-    pub text: String,
-    // Where this program itself has the same text in its file, in memory from that address on, or 0
+    pub text: String = "",
+    // Where this program itself has the text in its file, in memory for good from that address on,
+    // and how long it is. Then it isn't in `text`: all of them are 13 MB.
     pub held: u64 = 0,
+    pub count: u64 = 0,
+    // Whether it may say what the other files of its module are read with: see `tells_others`
+    pub tells: bool = true,
+}
+
+// What is in a file, until `room` is used again
+fn (f: File).shown(room: mut List<u8>) String in room {
+    if f.held != 0 {
+        return raw::text_at(f.held, f.count, mut room)
+    }
+    return raw::text_at(raw::address_of(f.text.bytes()), u64(f.text.len()), mut room)
+}
+
+// Whether a file may have a macro, a result builder or a global actor, which its module's other
+// files are read with.
+fn tells_others(text: String) bool {
+    for word in ["@resultBuilder", "@globalActor", "@Generable", "#externalMacro"] {
+        if text.contains(word) {
+            return true
+        }
+    }
+    return false
 }
 
 pub struct Sources {
@@ -260,8 +284,9 @@ pub fn (s: Sources).mentions(name: String, word: String) bool {
     if i == null {
         return false
     }
+    var room = List<u8>.new()
     for file in s.modules[i].files {
-        if file.text.contains(word) {
+        if file.shown(mut room).contains(word) {
             return true
         }
     }
@@ -301,13 +326,24 @@ pub fn File.read(at: String, io: std::Io) File!std::IoError {
 
 // The modules that a file's `import` lines name.
 fn imports_of(text: String, needs: mut List<String>) {
-    for line in text.split("\n") {
-        if !line.contains("import ") {
-            continue
+    var at: usize = 0
+    for {
+        // Few lines have the word, and all of the library is looked through.
+        let next: ?usize = text[at..].index_of("import ")
+        if next == null {
+            return
         }
-        for one in line.split(";") {
+        var from: usize = at + next
+        for from > at && text[from - 1] != '\n' {
+            from -= 1
+        }
+        let end: usize = (
+            at + next + (text[(at + next)..].index_of("\n") ?? (text.len() - at - next))
+        )
+        for one in text[from..<end].split(";") {
             import_of(one, mut needs)
         }
+        at = end
     }
 }
 
@@ -388,8 +424,11 @@ fn (s: mut Sources)->want(name: String, order: mut List<usize>) {
         s.modules[i].only_named = false
         s.modules[i].files = files_of(name)
         s.modules[i]->set_rare_aside()
-        for one in s.modules[i].files {
-            imports_of(one.text, mut s.modules[i].needs)
+        var room = List<u8>.new()
+        for k in 0..<s.modules[i].files.len() {
+            let text: String = s.modules[i].files[k].shown(mut room)
+            imports_of(text, mut s.modules[i].needs)
+            s.modules[i].files[k].tells = tells_others(text)
         }
     }
     for one in s.modules[i].needs.clone() {
@@ -516,6 +555,7 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
     let rare: List<Rare> = s.rare_in(order)
     var w: lang::Program = lang::Program.new(own config, own atoms)
     w.expansions = s.expansions.clone()
+    var room = List<u8>.new()
     for i in order {
         let module: u32 = w->module_named(s.modules[i].name)
         w->begin_module(s.modules[i].ways.words, s.modules[i].ways.language)
@@ -551,23 +591,29 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
             let second: u32 = w->module_named(two.after)
             w.modules[usize(second)].exports->push(module)
         }
-        for one in s.modules[i].files {
-            w->note_attributes(one.text)
+        // Those with macros, which are known before they are used
+        var first = List<usize>.new()
+        for k, one in s.modules[i].files {
+            if one.tells {
+                let text: String = one.shown(mut room)
+                w->note_attributes(text)
+                if text.contains("#externalMacro") {
+                    first->push(k)
+                }
+            }
         }
         for one in rare {
             if one.module == i {
                 w->note_attributes(s.text_of_rare(one))
             }
         }
-        // Macros are known before they are used.
-        for one in s.modules[i].files {
-            if one.text.contains("#externalMacro") {
-                w->add_file(one.path, one.text, module, one.held)
-            }
+        for k in first {
+            let one: File = s.modules[i].files[k]
+            w->add_file(one.path, one.shown(mut room), module, one.held)
         }
-        for one in s.modules[i].files {
-            if !one.text.contains("#externalMacro") {
-                w->add_file(one.path, one.text, module, one.held)
+        for k, one in s.modules[i].files {
+            if !first.contains(k) {
+                w->add_file(one.path, one.shown(mut room), module, one.held)
             }
         }
         for one in rare {

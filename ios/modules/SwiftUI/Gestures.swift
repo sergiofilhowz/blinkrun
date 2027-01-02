@@ -1,5 +1,7 @@
 @MainActor @preconcurrency public protocol Gesture<Value> { associatedtype Value; associatedtype Body: Gesture; @MainActor @preconcurrency var body: Body { get } }
 extension Never: Gesture { public typealias Value = Never }
+/// One that isn't there hears nothing and keeps nobody else from it.
+extension Optional: Gesture where Wrapped: Gesture { public typealias Value = Wrapped.Value; public var body: Never { unready("the body of \(Self.self)") } }
 nonisolated public protocol BasicGesture: Gesture where Body == Never {}
 extension BasicGesture { public var body: Never { unready("the body of \(Self.self)") } }
 public struct GestureMask: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let none: Self = [], gesture = Self(rawValue: 1), subviews = Self(rawValue: 2), all: Self = [.gesture, .subviews] }
@@ -47,6 +49,9 @@ public struct GestureStateGesture<Base: Gesture, State>: BasicGesture { public t
 public struct SimultaneousGesture<First: Gesture, Second: Gesture>: BasicGesture { public struct Value { public var first: First.Value?, second: Second.Value? }; public var first: First, second: Second; public nonisolated init(_ a: First, _ b: Second) { (first, second) = (a, b) } }
 public struct SequenceGesture<First: Gesture, Second: Gesture>: BasicGesture { public enum Value { case first(First.Value), second(First.Value, Second.Value?) }; public var first: First, second: Second; public nonisolated init(_ a: First, _ b: Second) { (first, second) = (a, b) } }
 extension SequenceGesture.Value: Equatable where First.Value: Equatable, Second.Value: Equatable {}
+extension ExclusiveGesture.Value: Equatable where First.Value: Equatable, Second.Value: Equatable {}
+extension SimultaneousGesture.Value: Equatable where First.Value: Equatable, Second.Value: Equatable {}
+extension SimultaneousGesture.Value: Hashable where First.Value: Hashable, Second.Value: Hashable {}
 public struct ExclusiveGesture<First: Gesture, Second: Gesture>: BasicGesture { public enum Value { case first(First.Value), second(Second.Value) }; public var first: First, second: Second; public nonisolated init(_ a: First, _ b: Second) { (first, second) = (a, b) } }
 extension Gesture {
     public nonisolated func onChanged(_ f: @escaping (Value) -> Void) -> Heard<Self> where Value: Equatable { Heard(own: self, name: "onChanged", call: f) }
@@ -73,6 +78,8 @@ public struct KeyEquivalent: Hashable, ExpressibleByExtendedGraphemeClusterLiter
     public static let upArrow = Self("\u{F700}"), downArrow = Self("\u{F701}"), leftArrow = Self("\u{F702}"), rightArrow = Self("\u{F703}"), escape = Self("\u{1B}"), delete = Self("\u{8}"), deleteForward = Self("\u{F728}"), home = Self("\u{F729}"), end = Self("\u{F72B}"), pageUp = Self("\u{F72C}"), pageDown = Self("\u{F72D}"), clear = Self("\u{F739}"), tab = Self("\t"), space = Self(" "), `return` = Self("\r")
 }
 public struct KeyboardShortcut: Hashable, Sendable { public enum Localization: Hashable, Sendable { case automatic, withoutMirroring, custom }; public var key: KeyEquivalent, modifiers: EventModifiers, localization = Localization.automatic; public init(_ k: KeyEquivalent, modifiers: EventModifiers = .command, localization: Localization = .automatic) { (key, self.modifiers, self.localization) = (k, modifiers, localization) }; public static let defaultAction = Self(.return, modifiers: []), cancelAction = Self(.escape, modifiers: []) }
+extension KeyPress: CustomDebugStringConvertible { public var debugDescription: String { "KeyPress(phase: \(phase), key: \(key), characters: \(characters.debugDescription), modifiers: \(modifiers))" } }
+extension KeyPress.Phases: CustomDebugStringConvertible { public var debugDescription: String { told([("down", .down), ("repeat", .repeat), ("up", .up)], of: self) } }
 public struct KeyPress: Sendable { public struct Phases: OptionSet, Sendable, Hashable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let down = Self(rawValue: 1), `repeat` = Self(rawValue: 2), up = Self(rawValue: 4), all: Self = [.down, .repeat, .up] }; public enum Result: Sendable { case handled, ignored }; public let phase: Phases, key: KeyEquivalent, characters: String, modifiers: EventModifiers }
 public enum HoverPhase: Equatable, Sendable { case active(CGPoint), ended }
 public struct DefaultFocusEvaluationPriority: Sendable { let own: Int; public static let automatic = Self(own: 0), userInitiated = Self(own: 1) }

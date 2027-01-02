@@ -24,15 +24,26 @@ extension CustomizableToolbarContent { public nonisolated func customizationBeha
 public typealias ToolbarContentBuilder = ViewBuilder
 extension TupleView: ToolbarContent {}
 extension _ConditionalContent: ToolbarContent {}
-extension Optional: ToolbarContent where Wrapped: View {}
-extension EmptyView: ToolbarContent {}
-extension Group: ToolbarContent where Content: View {}
+extension Optional: ToolbarContent where Wrapped: ToolbarContent {}
+extension Optional: CustomizableToolbarContent where Wrapped: CustomizableToolbarContent {}
+extension EmptyView: CustomizableToolbarContent {}
+extension Group: ToolbarContent where Content: ToolbarContent {}
+extension Group: CustomizableToolbarContent where Content: CustomizableToolbarContent {}
+extension ForEach: ToolbarContent where Content: ToolbarContent {}
+extension ForEach: CustomizableToolbarContent where Content: CustomizableToolbarContent {}
+extension Never: CustomizableToolbarContent {}
 
-public struct ToolbarItem<Content: View>: CustomizableToolbarContent, Basic {
+/// `ID` is a name for one that somebody may put elsewhere, and nothing for all others.
+public struct ToolbarItem<ID, Content: View>: ToolbarContent, Basic {
+    public let id: ID
     let at: ToolbarItemPlacement, content: Content
-    public nonisolated init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { (at, self.content) = (placement, content()) }
-    public nonisolated init(id: String, placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { (at, self.content) = (placement, content()) }
 }
+extension ToolbarItem where ID == () { public nonisolated init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { (id, at, self.content) = ((), placement, content()) } }
+extension ToolbarItem where ID == String {
+    public nonisolated init(id: String, placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { (self.id, at, self.content) = (id, placement, content()) }
+}
+extension ToolbarItem: CustomizableToolbarContent where ID == String {}
+extension ToolbarItem: Identifiable where ID: Hashable {}
 public struct ToolbarItemGroup<Content: View>: CustomizableToolbarContent, Basic {
     let at: ToolbarItemPlacement, content: Content
     public nonisolated init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { (at, self.content) = (placement, content()) }
@@ -50,7 +61,7 @@ extension ToolbarItemGroup {
     public nonisolated init<C: View, L: View>(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> C, @ViewBuilder label: () -> L) where Content == LabeledToolbarItemGroupContent<C, L> { (at, self.content) = (placement, LabeledToolbarItemGroupContent(content: content(), label: label())) }
 }
 /// What is in the menu at the end of the bar at the top, whether there is room for it or not.
-public struct ToolbarOverflowMenu<Content: View>: ToolbarContent, Basic {
+public struct ToolbarOverflowMenu<Content: View>: CustomizableToolbarContent, Basic {
     let content: Content
     public nonisolated init(@ViewBuilder content: () -> Content) { self.content = content() }
 }

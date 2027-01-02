@@ -1,5 +1,5 @@
 public struct Font: Hashable, Sendable {
-    public enum TextStyle: CaseIterable, Hashable, Sendable {
+    public enum TextStyle: CaseIterable, Hashable, Sendable, Codable {
         case largeTitle, title, title2, title3, headline, subheadline, body, callout, footnote, caption, caption2
         /// Whose bold letters are bold, where those of others are only semibold.
         var isLarge: Bool { self == .largeTitle || self == .title || self == .title2 }
@@ -205,7 +205,7 @@ extension LocalizedStringKey: CustomReflectable {
 public struct Text: Equatable, Basic, @unchecked Sendable {
     public enum TruncationMode: Sendable { case head, tail, middle }
     public enum Case: Sendable { case uppercase, lowercase }
-    public struct DateStyle: Hashable, Sendable { let own: Int; public static let time = Self(own: 0), date = Self(own: 1), relative = Self(own: 2), offset = Self(own: 3), timer = Self(own: 4) }
+    public struct DateStyle: Hashable, Sendable, Codable { let own: Int; public static let time = Self(own: 0), date = Self(own: 1), relative = Self(own: 2), offset = Self(own: 3), timer = Self(own: 4) }
     public struct LineStyle: Hashable, Sendable { public struct Pattern: Hashable, Sendable { let own: Int; public static let solid = Self(own: 0), dot = Self(own: 1), dash = Self(own: 2), dashDot = Self(own: 3), dashDotDot = Self(own: 4) }; let pattern: Pattern, color: Color?; public init(pattern: Pattern = .solid, color: Color? = nil) { (self.pattern, self.color) = (pattern, color) }; public static let single = Self()
         /// Only one line, as it is or dotted
         public init?(nsUnderlineStyle s: NSUnderlineStyle) { self.init(nsUnderlineStyle: s, color: nil) }

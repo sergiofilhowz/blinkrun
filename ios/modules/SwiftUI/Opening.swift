@@ -44,6 +44,7 @@ extension WindowGroup: Staging { var shown: any View { content() } }
 nonisolated public struct AssistiveAccess<Content: View>: BasicScene { let content: () -> Content; public nonisolated init(@ViewBuilder content: @escaping () -> Content) { self.content = content } }
 extension AssistiveAccess: Staging { var shown: any View { EmptyView() } }
 extension SceneBuilder { public static func buildBlock<C: View, B: Scene>(_ a: AssistiveAccess<C>, _ b: B) -> KeptScene<B> { KeptScene(own: b) { $0 } } }
+extension Group: Staging where Content: Scene { var shown: any View { Staged(scene: content) } }
 extension KeptScene: Staging { var shown: any View { over(AnyView(Staged(scene: own))) } }
 final class StagedNode<S: Scene>: OneNode {
     private var scene: S?, slots: [AnyObject?] = []

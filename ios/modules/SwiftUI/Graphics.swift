@@ -1,8 +1,11 @@
 @_spi(Modules) import UIKit
 /// What a canvas is asked to draw, in order. Each mark is kept with the state it was made in: they become px when somebody looks.
 public struct GraphicsContext: @unchecked Sendable {
-    public struct BlendMode: Hashable, Sendable {
+    public struct BlendMode: RawRepresentable, Hashable, Sendable {
         let own: CGBlendMode
+        init(own: CGBlendMode) { self.own = own }
+        public init(rawValue: Int32) { own = CGBlendMode(rawValue: rawValue) ?? .normal }
+        public var rawValue: Int32 { own.rawValue }
         public static let normal = Self(own: .normal), multiply = Self(own: .multiply), screen = Self(own: .screen), overlay = Self(own: .overlay), darken = Self(own: .darken), lighten = Self(own: .lighten)
         public static let colorDodge = Self(own: .colorDodge), colorBurn = Self(own: .colorBurn), softLight = Self(own: .softLight), hardLight = Self(own: .hardLight), difference = Self(own: .difference), exclusion = Self(own: .exclusion)
         public static let hue = Self(own: .hue), saturation = Self(own: .saturation), color = Self(own: .color), luminosity = Self(own: .luminosity)
