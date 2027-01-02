@@ -45,11 +45,11 @@ extension DropOperation {
     public struct Set: OptionSet, Hashable, Sendable, CustomStringConvertible {
         public let rawValue: Int
         public init(rawValue: Int) { self.rawValue = rawValue }
-        public static let copy = Self(rawValue: 1), move = Self(rawValue: 2), forbidden = Self(rawValue: 4), cancel = Self(rawValue: 8), delete = Self(rawValue: 16), alias = Self(rawValue: 32)
-        public var description: String { told([("copy", .copy), ("move", .move), ("forbidden", .forbidden), ("cancel", .cancel), ("delete", .delete), ("alias", .alias)], of: self) }
+        public static let copy = Self(rawValue: 1), move = Self(rawValue: 2), forbidden = Self(rawValue: 4), cancel = Self(rawValue: 8)
+        public var description: String { told([("copy", .copy), ("move", .move), ("forbidden", .forbidden), ("cancel", .cancel)], of: self) }
     }
     init(_ o: UIDropOperation) { self = switch o { case .copy: .copy; case .move: .move; case .forbidden: .forbidden; default: .cancel } }
-    var kit: UIDropOperation { switch self { case .copy, .alias: .copy; case .move, .delete: .move; case .forbidden: .forbidden; case .cancel: .cancel } }
+    var kit: UIDropOperation { switch self { case .copy: .copy; case .move: .move; case .forbidden: .forbidden; case .cancel: .cancel } }
 }
 
 // MARK: What goes along

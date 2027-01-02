@@ -513,6 +513,9 @@ def patch(n, part, out):
         if l == 'ko': item('D', 7, 'y. M. d.')
         if l == 'nl': swap('S', (' a|', '\u202fa|'))
         if l == 'ru': item('Ma', 2, 'марта'); [out.__setitem__(k, '|'.join(x.capitalize() for x in out['E' + k[1]].split('|'))) for k in ('Ea', 'ca', 'Es', 'cs')]
+        # These two come of the day's in digits, as they do in another country.
+        if l == 'hi': out['S'] = re.sub(r'(?<=\|)yMM(dd)?~[^|]*\|', '', out['S'])
+        if l == 'vi': out['S'] += '|yMMdd~dd/MM/y'
         if 'S' in out: out['S'] = '|'.join(k + '~' + v for k, v in sorted(dict(x.split('~', 1) for x in out['S'].split('|')).items()))
     if part == 'relative':
         if l == 'sv': swap('rwday rsday rnday', ('i dag', 'idag'), ('i går', 'igår'), ('i morgon', 'imorgon'))

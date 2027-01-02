@@ -7,7 +7,7 @@ import UIKit
     static func read(_ u: URL) throws -> SCNScene?
     static func write(_ s: SCNScene, _ u: URL) throws -> Bool
 }
-extension SCNScene { static var porter: (any SCNPorter.Type)? { NSClassFromString("_ModelIO_SceneKit.Porter") as? any SCNPorter.Type } }
+extension SCNScene { static var porter: (any SCNPorter.Type)? { _classNamed("_ModelIO_SceneKit.Porter") as? any SCNPorter.Type } }
 
 open class SCNSceneSource: NSObject {
     @_foreign public struct AnimationImportPolicy: NamedText, Hashable, Sendable {
