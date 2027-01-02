@@ -264,6 +264,15 @@ import XCTest
         for (size, wide17) in [(6.75, 64.214), (13.25, 115.601), (17.5, 146.229), (20.75, 168.582), (21.75, 175.384), (28.25, 225.586), (36.25, 287.115)] as [(CGFloat, CGFloat)] { XCTAssertEqual(wide(.systemFont(ofSize: size)), wide17, accuracy: 0.002, "\(size)") }
         for (size, wide17) in [(10, 91.978), (12, 108.258), (15.5, 137.060), (21.5, 184.799), (34, 285.084)] as [(CGFloat, CGFloat)] { XCTAssertEqual(wide(design(.serif, size)), wide17, accuracy: 0.02, "\(size)") }
     }
+    /// A blank comes nearer to a point or a comma in large letters, and not in small ones or behind another sign.
+    func testABlankAfterAPoint() {
+        func near(_ s: String, _ f: UIFont) -> CGFloat {
+            func wide(_ s: String) -> CGFloat { CTLineGetTypographicBounds(CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: f])), nil, nil, nil) }
+            return ((wide(s) - s.reduce(0) { $0 + wide(String($1)) }) * 2048 / f.pointSize).rounded()
+        }
+        for s in [". ", ", "] { XCTAssertEqual([UIFont.systemFont(ofSize: 17), .systemFont(ofSize: 24), .systemFont(ofSize: 34), .systemFont(ofSize: 34, weight: .bold), UIFont.systemFont(ofSize: 34).serifs].map { near(s, $0) }, [0, -82, -100, -120, 0]) }
+        XCTAssertEqual(near("; ", .systemFont(ofSize: 34)), 0)
+    }
     /// A feature of a font by the numbers that Apple's tables have for it
     func testFeaturesByTheirNumbers() {
         func wide(_ s: String, _ kind: Int?, _ which: Int = 0) -> CGFloat {
