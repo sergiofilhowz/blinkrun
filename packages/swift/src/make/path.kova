@@ -747,7 +747,7 @@ fn (m: mut Maker)->macro_use(node: u32, n: lang::Node, x: Names, type: u32) Val 
             if decl != 0 {
                 var name: String = m.w.objc_name(decl)
                 if m.w.node(m.w.p.tree.item(n.b, 0)).a == lang::W_SETTER {
-                    name = lang::objc_setter(name)
+                    name = m.w.objc_setter(decl, name)
                 }
                 return m->text_literal(name, type)
             }

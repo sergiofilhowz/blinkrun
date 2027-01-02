@@ -940,6 +940,10 @@ fn (m: mut Maker)->native_memory(name: String, r: Request, x: []Val, args: []Val
             return none
         }
         "bits" => {
+            let out: Val = m->bits_of_code(args[0], result)
+            if out.form != Vf.Nothing {
+                return out
+            }
             let to: Layout = m->layout(result)
             if to.size == 0 {
                 return Val.nothing(result)

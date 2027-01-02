@@ -207,7 +207,7 @@ extension UIApplicationDelegate {
         DispatchQueue.main.async { [self] in delegate?.application(self, didFailToRegisterForRemoteNotificationsWithError: NSError(domain: NSCocoaErrorDomain, code: 3000, userInfo: [NSLocalizedDescriptionKey: "no valid “aps-environment” entitlement string found for application"])) }
     }
     open func sendEvent(_ event: UIEvent) { for one in windows { one.sendEvent(event) } }
-    @discardableResult open func sendAction(_ action: Selector, to target: Any?, from sender: Any?, for event: UIEvent?) -> Bool {
+    @discardableResult @objc(sendAction:to:from:forEvent:) open func sendAction(_ action: Selector, to target: Any?, from sender: Any?, for event: UIEvent?) -> Bool {
         guard let on = target ?? keyWindow?.first?.target(forAction: action, withSender: sender) else { return false }
         action.send(to: on as AnyObject, sender)
         return true

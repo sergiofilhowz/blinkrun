@@ -123,7 +123,7 @@ fn (w: Program).is_closure_type(type: u32) bool {
 // Whether who calls a member always goes the way of Objective-C: as it says itself, as it is for
 // what an extension has of it, or as it is for the one that it stands for. All of the library is
 // so.
-fn (w: mut Program)->is_dynamic(decl: u32) bool {
+pub fn (w: mut Program)->is_dynamic(decl: u32) bool {
     let d: Decl = w.decl(decl)
     if w.modules[usize(w.module_of(decl))].library || w.is_watched(d.mods) {
         return true
@@ -152,7 +152,7 @@ pub fn (w: mut Program)->tells_watchers(decl: u32) bool {
 }
 
 // Whether Objective-C sees a property: what comes with blinkrun is taken to be so.
-fn (w: mut Program)->is_objc(decl: u32) bool {
+pub fn (w: mut Program)->is_objc(decl: u32) bool {
     let d: Decl = w.decl(decl)
     if w.modules[usize(w.module_of(decl))].library || (d.flags & D_OVERRIDE) != 0 {
         return true
@@ -287,8 +287,14 @@ fn (w: Program).objc_key(decl: u32) String {
     return out
 }
 
-pub fn objc_setter(name: String) String {
-    return "set${with_capital(name)}:"
+// The name of what sets a variable that is called `name` there: `setHidden:` for `isHidden` of
+// Apple's.
+pub fn (w: Program).objc_setter(decl: u32, name: String) String {
+    var of: String = name.clone()
+    if decl != 0 && w.objc_name(decl) == name {
+        of = w.objc_key(decl)
+    }
+    return "set${with_capital(of)}:"
 }
 
 // `@objc(name:)`
