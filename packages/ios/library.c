@@ -2064,9 +2064,6 @@ IN_A_ROW modules_Accelerate_Lines_swift[] = {
 IN_A_ROW modules_AVKit_AVKit_swift[] = {
 #embed "../../ios/modules/AVKit/AVKit.swift" suffix(,)
 10};
-IN_A_ROW modules_AVFoundation_Rare_Names_swift[] = {
-#embed "../../ios/modules/AVFoundation/Rare/Names.swift" suffix(,)
-10};
 IN_A_ROW modules_AVFoundation_Player_swift[] = {
 #embed "../../ios/modules/AVFoundation/Player.swift" suffix(,)
 10};
@@ -4077,7 +4074,6 @@ static const struct {
     {"modules/AVFoundation/Capture.swift", modules_AVFoundation_Capture_swift, sizeof modules_AVFoundation_Capture_swift - 1},
     {"modules/AVFoundation/Films.swift", modules_AVFoundation_Films_swift, sizeof modules_AVFoundation_Films_swift - 1},
     {"modules/AVFoundation/Player.swift", modules_AVFoundation_Player_swift, sizeof modules_AVFoundation_Player_swift - 1},
-    {"modules/AVFoundation/Rare/Names.swift", modules_AVFoundation_Rare_Names_swift, sizeof modules_AVFoundation_Rare_Names_swift - 1},
     {"modules/AVKit/AVKit.swift", modules_AVKit_AVKit_swift, sizeof modules_AVKit_AVKit_swift - 1},
     {"modules/Accelerate/Lines.swift", modules_Accelerate_Lines_swift, sizeof modules_Accelerate_Lines_swift - 1},
     {"modules/Accelerate/Numbers.swift", modules_Accelerate_Numbers_swift, sizeof modules_Accelerate_Numbers_swift - 1},
