@@ -75,6 +75,8 @@ extension TabView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env
 /// What the row shows of a tab.
 struct TabFace: Equatable {
     var words = "", picture: String?, own: Image?, badge: String?, isSearch = false
+    /// What is carried opens a tab that it rests over, unless the app says otherwise.
+    var springs = SpringLoadingBehavior.enabled
     /// What is told of its badge: a number is one of things.
     var told: String { badge.map { n in Int(n).map { String(system: "{0} items", one: "{0} item", $0) } ?? n } ?? "" }
 }
@@ -180,6 +182,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
         func look(_ b: Box) { if let t = b as? TextBox { f.words += t.string.string } else if let p = b as? PictureBox, f.picture == nil, f.own == nil { f.picture = p.image.symbolName; if f.picture == nil { f.own = p.image.barred } }; b.inside.forEach(look) }
         if let item = said(b, "tabItem"), let s = item.node as? any Sided { s.beside.forEach(look) }
         if let v = said(b, "badge")?.values.first { f.badge = (v as? Int).map { $0 == 0 ? nil : Text("\($0)").words } ?? (v as? Text)?.words ?? (v as? LocalizedStringKey)?.words(Whereabouts()) }
+        if b.env.springLoadingBehavior == .disabled { f.springs = .disabled }
         f.isSearch = (said(b, "tabRole")?.values.first as? TabRole) == .search
         return f
     }
@@ -395,7 +398,7 @@ struct TabRow: View {
     @ViewBuilder private func row(_ lies: Bool) -> some View { if isSmall { small } else if lies { lying } else { standing } }
     private func circle(_ i: Int, _ wide: CGFloat) -> some View {
         Button { pick(i) } label: { TabPicture(face: faces[i]).foregroundStyle(i == at ? tint : Color(uiColor: .label)).frame(width: wide, height: wide).contentShape(Circle()) }
-            .buttonStyle(QuietButtonStyle())
+            .buttonStyle(QuietButtonStyle()).springLoadingBehavior(faces[i].springs)
             .accessibilityLabel(faces[i].words).accessibilityValue(faces[i].told).accessibilityAddTraits(i == at ? .isSelected : [])
             .background(GlassPlate(glass: .regular, shape: AnyShape(Circle())))
             .overlay(alignment: .topTrailing) { if let b = faces[i].badge { TabBadge(words: b).fixedSize() } }
@@ -404,7 +407,7 @@ struct TabRow: View {
         let i = at.flatMap { main.contains($0) ? $0 : nil } ?? main.first
         if let i {
             Button { pick(i) } label: { TabPicture(face: faces[i]).foregroundStyle(i == at ? tint : Color(uiColor: .label)).frame(width: tall == .compact ? 44 : 48, height: tall == .compact ? 44 : 48).contentShape(Rectangle()) }
-                .buttonStyle(QuietButtonStyle())
+                .buttonStyle(QuietButtonStyle()).springLoadingBehavior(faces[i].springs)
                 .accessibilityLabel(faces[i].words).accessibilityValue(String(system: "Collapsed")).accessibilityAddTraits(i == at ? .isSelected : [])
                 .background(GlassPlate(glass: .regular, shape: AnyShape(Capsule(style: .continuous))))
         }
@@ -414,7 +417,7 @@ struct TabRow: View {
         HStack(spacing: 4) {
             ForEach(main, id: \.self) { i in
                 Button { pick(i) } label: { LyingTabFaceView(face: faces[i], on: i == at, tint: tint).contentShape(Rectangle()) }
-                    .buttonStyle(QuietButtonStyle())
+                    .buttonStyle(QuietButtonStyle()).springLoadingBehavior(faces[i].springs)
                     .background { if i == at { Sketch { r, _, pen in Looks.tabOn(into: pen.list, pen.snap(r), dark: scheme == .dark) } } }
                     .accessibilityLabel(faces[i].words).accessibilityValue(faces[i].told).accessibilityAddTraits(i == at ? .isSelected : [])
             }
@@ -427,7 +430,7 @@ struct TabRow: View {
         HStack(spacing: -over) {
             ForEach(Array(main.enumerated()), id: \.element) { k, i in
                 Button { pick(i) } label: { TabFaceView(face: faces[i], on: i == at, tint: tint).frame(width: wide[k], height: 54).contentShape(Rectangle()) }
-                    .buttonStyle(QuietButtonStyle())
+                    .buttonStyle(QuietButtonStyle()).springLoadingBehavior(faces[i].springs)
                     .background { if i == at { Sketch { r, _, pen in Looks.tabOn(into: pen.list, pen.snap(r), dark: dark) } } }
                     .accessibilityLabel(faces[i].words).accessibilityValue(faces[i].told).accessibilityAddTraits(i == at ? .isSelected : [])
             }

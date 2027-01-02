@@ -77,7 +77,8 @@ import CoreGraphics
 @MainActor @preconcurrency public protocol UITabBarDelegate: NSObjectProtocol { func tabBar(_ b: UITabBar, didSelect i: UITabBarItem) }
 extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITabBarItem) {} }
 
-@MainActor @preconcurrency open class UITabBar: UIView {
+@MainActor @preconcurrency open class UITabBar: UIView, Springing {
+    open var isSpringLoaded = false
     @_foreign public nonisolated enum ItemPositioning: Int, Sendable { case automatic, fill, centered }
     private final class One: UIView {
         let item: UITabBarItem
@@ -183,6 +184,7 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
     open override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { held = nil }
     /// For the controller that it belongs to, which has a say in it
     var asks: ((UITabBarItem) -> Bool)?
+    public func spring(at p: CGPoint) -> Sprung? { one(p).flatMap { k in let i = ones[k].item; return i.isEnabled && (isSpringLoaded || i.isSpringLoaded) ? Sprung(i) { [weak self] in self?.pressed(i) } : nil } }
     func pressed(_ i: UITabBarItem) { if asks?(i) ?? true { selectedItem = i; delegate?.tabBar(self, didSelect: i) } }
     /// What is under it gets the fingers that miss its glass.
     open override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { super.hitTest(p, with: event).flatMap { $0 === self && !plate.contains(p) ? nil : $0 } }

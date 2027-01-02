@@ -80,7 +80,7 @@ final class Loading<T: Transferable>: @unchecked Sendable {
     /// Of a list, that it is in.
     var row: RowBox? { sequence(first: box as Box, next: \.over).lazy.compactMap { $0 as? RowBox }.first { _ in true } }
 }
-extension HostView: DropPlaces {
+extension HostView: DropPlaces, Springing {
     /// All the modifiers around what is under a point, from the inside out, through what scrolls.
     fileprivate func reached(_ p: CGPoint) -> [Reached] {
         var all: [[Reached]] = [], on: (top: Box, view: UIView)? = (host.shown, self)
@@ -99,6 +99,17 @@ extension HostView: DropPlaces {
     }
     /// A whole row of a list takes nothing, as on Apple's.
     func dropPlaces(at p: CGPoint) -> [any DropPlace] { reached(p).compactMap { if $0.box.name == "reorders", let r = Reorder.now, r.isIn($0.box.node) { return ReorderPlace($0.box.node!, r) }; return $0.box.name == "onDrop" && $0.box.env.isEnabled && $0.box.values.dropFirst(2).first as? Bool != false && $0.row?.wears($0.box) != true ? Taker($0) : nil } }
+    /// What can be pressed there, if it opens for who carries something
+    func spring(at p: CGPoint) -> Sprung? {
+        var on: (top: Box, view: UIView)? = (host.shown, self), found: Sprung?
+        while let (top, view) = on {
+            on = nil
+            guard let b = top.hit(convert(p, to: view)) else { break }
+            if let one = sequence(first: b, next: \.over).lazy.compactMap({ $0 as? PressBox }).first(where: { _ in true }), let n = one.pressed { found = n.isOff || one.env.springLoadingBehavior != .enabled ? nil : Sprung(n) { [weak n] in n?.fire() } }
+            if let inner = ((b as? ScrollNode.ScrollBox)?.node as? ScrollNode)?.scroll as? HostingScrollView, let t = inner.top { on = (t, inner) }
+        }
+        return found
+    }
     fileprivate func given(at p: CGPoint) -> Dragging? {
         let all = reached(p)
         guard let i = all.firstIndex(where: { one in one.box.name == "onDrag" && (one.box.values[0] as? Offer)?.collection.map { Reorder.home(all, $0) != nil } != false }), let g = Offer.has(all[i].box), let canvas = all[i].box.canvas, let gift = g.all(Array(all[i...])) else { return nil }

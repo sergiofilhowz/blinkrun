@@ -344,7 +344,9 @@ extension DragPicture {
         }
         operation = place?.goes(self) ?? .cancel
         figure?.says(next == nil && refused ? .forbidden : operation)
+        springs.goes(at, in: window)
     }
+    private let springs = SpringFinger()
     private func places() -> [any DropPlace] {
         var all: [any DropPlace] = [], v = window?.hitTest(at, with: nil)
         while let one = v {
