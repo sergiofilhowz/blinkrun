@@ -1419,6 +1419,11 @@ private func XCTAssertEqual(_ a: [CGFloat], _ b: [CGFloat], accuracy: CGFloat, l
         XCTAssertEqual(grows.frame.height, 70); XCTAssertEqual(grows.laid, 4); XCTAssertFalse(over.layer.needsLayout())
         over.bringSubviewToFront(grows); XCTAssertEqual(over.subviews, [other, grows]); XCTAssertEqual(over.layer.sublayers, [other.layer, grows.layer]); XCTAssertFalse(over.layer.needsLayout())
         over.addSubview(UIView()); XCTAssertTrue(over.layer.needsLayout())
+        // A cell that says in each layout where its line begins is done after the second.
+        final class Lined: UITableViewCell { var laid = 0; override func layoutSubviews() { super.layoutSubviews(); laid += 1; separatorInset = UIEdgeInsets(top: 0, left: 40, bottom: 0, right: 0) } }
+        let c = Lined(style: .default, reuseIdentifier: nil)
+        c.layoutIfNeeded()
+        XCTAssertEqual(c.laid, 2)
     }
     /// A font of nothing takes no room and harms nobody.
     func testAFontOfNothing() {

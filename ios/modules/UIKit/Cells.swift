@@ -331,7 +331,8 @@ final class Hairline: UIView {
     /// In groups that are edited the line begins with the words where one reads from the right, and further out where one reads from the left: both measured.
     open var separatorInset: UIEdgeInsets {
         get { edges ?? table.map { t in UIEdgeInsets(top: 0, left: t.style == .insetGrouped ? edits && start > 0 ? flips ? 16 + start + indent : 16 : 20 : 20, bottom: 0, right: t.style == .insetGrouped ? 20 : max(16, t.sideRoom)) }.map { var e = $0; e.left = pictureEnd ?? e.left - near + clear.lead; e.right += clear.end; return e } ?? fresh }
-        set { inset = newValue; setNeedsLayout() }
+        // A cell may say it in each of its layouts.
+        set { if inset != newValue { inset = newValue; setNeedsLayout() } }
     }
     /// What the app gave it or its table, and that from its edges: its words begin there too, or after its picture.
     private var told: UIEdgeInsets? { inset ?? (table?.isInsetGiven == true ? table!.separatorInset : nil) }
