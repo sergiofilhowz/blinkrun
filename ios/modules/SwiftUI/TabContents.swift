@@ -57,6 +57,10 @@ extension TabSection where Header == Text, Content: TabContent, Footer == EmptyV
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, @TabContentBuilder<TabValue> content: () -> Content) { self.content = content() }
 }
 
+extension View {
+    /// Buttons that are rows after those of the section
+    public nonisolated func sectionActions<V: View>(@ViewBuilder content: () -> V) -> some View { kept("sectionActions", AnyView(content())) }
+}
 /// What is said of tabs, as a view would be told it. Of a sidebar nothing is said on a phone, which has none.
 extension TabContent {
     private nonisolated func told<V: View>(_ v: V) -> TupleTabContent<TabValue, V> { TupleTabContent(own: v) }

@@ -363,6 +363,10 @@ extension Section where Parent == Text, Content: TableRowContent, Footer == Empt
 public struct Table<Value, Rows: TableRowContent, Columns: TableColumnContent>: Basic where Value == Rows.TableRowValue, Rows.TableRowValue == Columns.TableRowValue { let choice: Choice?, own: Rows, all: Columns; var order: Ordering? = nil, custom: ((String) -> Visibility)? = nil }
 extension Table: Made {
     func made(_ n: Node) -> some View {
+        if let s = n.env.told["tableStyle"]?.first as? any TableStyle, !(s is any SystemTable) { AnyView(styled(s)) } else { plain(n) }
+    }
+    private func styled<S: TableStyle>(_ s: S) -> any View { Styled(kind: "tableStyle", style: s) { $0.makeBody(configuration: TableStyleConfiguration(own: AnyView(self))) } }
+    @ViewBuilder private func plain(_ n: Node) -> some View {
         let all = columns(all).filter { c in let said = c.id.flatMap { custom?($0) } ?? .automatic; return (said == .automatic ? c.shows : said) != .hidden }
         if n.env.horizontalSizeClass == .regular {
             let heads = n.env.told("tableColumnHeaders") as Visibility? != .hidden
@@ -504,12 +508,18 @@ extension Table { public nonisolated init<Sort: SortComparator>(selection: Bindi
 extension Table { public nonisolated init<Sort: SortComparator>(of: Value.Type, selection: Binding<Set<Value.ID>>, sortOrder: Binding<[Sort]>, columnCustomization: Binding<TableColumnCustomization<Value>>, @TableColumnBuilder<Value, Sort> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) where Columns.TableColumnSortComparator == Sort { (choice, own, all) = (Choice(selection), rows(), columns()); order = Ordering(sortOrder); custom = { columnCustomization.wrappedValue[visibility: $0] } } }
 
 /// How a table looks where it is one
-@MainActor @preconcurrency public protocol TableStyle {}
-public struct AutomaticTableStyle: TableStyle { public nonisolated init() {} }
-public struct InsetTableStyle: TableStyle { public nonisolated init() {}; @available(iOS, unavailable) public nonisolated init(alternatesRowBackgrounds: Bool) {} }
+@MainActor @preconcurrency public protocol TableStyle {
+    associatedtype Body: View
+    typealias Configuration = TableStyleConfiguration
+    @ViewBuilder func makeBody(configuration: Configuration) -> Body
+}
+public struct TableStyleConfiguration { let own: AnyView }
+private protocol SystemTable {}
+public struct AutomaticTableStyle: TableStyle, SystemTable { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { c.own } }
+public struct InsetTableStyle: TableStyle, SystemTable { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { c.own }; @available(iOS, unavailable) public nonisolated init(alternatesRowBackgrounds: Bool) {} }
 extension TableStyle where Self == AutomaticTableStyle { public nonisolated static var automatic: Self { Self() } }
 extension TableStyle where Self == InsetTableStyle { public nonisolated static var inset: Self { Self() }; @available(iOS, unavailable) public nonisolated static func inset(alternatesRowBackgrounds: Bool) -> Self { Self() } }
 extension View {
-    public nonisolated func tableStyle<S: TableStyle>(_ s: S) -> some View { self }
+    public nonisolated func tableStyle<S: TableStyle>(_ s: S) -> some View { kept("tableStyle", s) }
     public nonisolated func tableColumnHeaders(_ v: Visibility) -> some View { kept("tableColumnHeaders", v) }
 }

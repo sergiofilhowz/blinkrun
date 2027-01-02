@@ -7,7 +7,7 @@ public struct ProposedViewSize: Equatable, Sendable {
 }
 public protocol LayoutValueKey { associatedtype Value; static var defaultValue: Value { get } }
 /// One of the views that a layout places. The tree will answer for it.
-@MainActor public protocol Placed: AnyObject { func size(_ p: ProposedViewSize) -> CGSize; func dimensions(_ p: ProposedViewSize) -> ViewDimensions; func put(_ at: CGPoint, _ anchor: UnitPoint, _ p: ProposedViewSize); func value(_ k: ObjectIdentifier) -> Any?; var priority: Double { get }; var spacing: ViewSpacing { get } }
+@MainActor public protocol Placed: AnyObject { func size(_ p: ProposedViewSize) -> CGSize; func dimensions(_ p: ProposedViewSize) -> ViewDimensions; func put(_ at: CGPoint, _ anchor: UnitPoint, _ p: ProposedViewSize); func value(_ k: ObjectIdentifier) -> Any?; var priority: Double { get }; var spacing: ViewSpacing { get }; var said: ContainerValues { get } }
 public struct LayoutSubview: Equatable {
     let own: any Placed
     public static func == (a: Self, b: Self) -> Bool { a.own === b.own }
@@ -15,6 +15,7 @@ public struct LayoutSubview: Equatable {
     public subscript<K: LayoutValueKey>(key: K.Type) -> K.Value { ask { $0.value(ObjectIdentifier(key)) } as? K.Value ?? K.defaultValue }
     public var priority: Double { ask { $0.priority } }
     public var spacing: ViewSpacing { ask { $0.spacing } }
+    public var containerValues: ContainerValues { ask { $0.said } }
     public func sizeThatFits(_ p: ProposedViewSize) -> CGSize { ask { $0.size(p) } }
     public func dimensions(in p: ProposedViewSize) -> ViewDimensions { ask { $0.dimensions(p) } }
     public func place(at p: CGPoint, anchor: UnitPoint = .topLeading, proposal: ProposedViewSize) { ask { $0.put(p, anchor, proposal) } }
@@ -116,9 +117,14 @@ public struct GeometryProxy: Sendable {
             return UnsafeGiven(v: a.source.name == "bounds" ? r as! T : a.source.name == "rect" ? (v[0] as! CGRect).offsetBy(dx: r.minX, dy: r.minY) as! T : a.source.name == "point" ? point((v[0] as! CGPoint).x, (v[0] as! CGPoint).y) as! T : point((v[0] as! UnitPoint).x * r.width, (v[0] as! UnitPoint).y * r.height) as! T)
         }.v
     }
-    /// The parts of a screen that folds.
-    public struct ReservedRegion: Sendable { public enum Kind: Sendable { case division, occlusion }; public struct Options: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let includeInactive = Self(rawValue: 1) }; public let frame: CGRect, kind: Kind }
-    public func reservedRegions(kind: ReservedRegion.Kind, options: ReservedRegion.Options = [], layoutDirectionBehavior: LayoutDirectionBehavior = .mirrors) -> [ReservedRegion] { [] }
+    public func reservedRegions(kind: ReservedRegion.Kind, options: ReservedRegion.QueryOptions = [], layoutDirectionBehavior: LayoutDirectionBehavior = .mirrors) -> [ReservedRegion] { [] }
+}
+/// What of a view something else has for itself: the fold of a screen, a camera in it.
+public struct ReservedRegion: Identifiable, Sendable {
+    public struct ID: Hashable, Sendable { let own: Int }
+    public struct Kind: Hashable, Sendable { let own: Int; public static let occlusion = Self(own: 0), division = Self(own: 1) }
+    public struct QueryOptions: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let includeInactive = Self(rawValue: 1) }
+    public let id: ID, kind: Kind, frame: CGRect, margins: EdgeInsets, isActive: Bool
 }
 public struct GeometryReader<Content: View>: Basic { public var content: (GeometryProxy) -> Content; public nonisolated init(@ViewBuilder content: @escaping (GeometryProxy) -> Content) { self.content = content } }
 

@@ -211,12 +211,12 @@ extension EnvironmentValues {
 }
 private let inherited: Set<String> = [
     "contentTransition", "fontWeight", "fontDesign", "fontWidth", "italic", "monospaced", "monospacedDigit", "underline", "strikethrough", "kerning", "tracking", "baselineOffset", "textCase", "lineHeight", "allowsTightening", "textScale", "textVariant", "multilineTextAlignmentStrategy", "writingDirectionStrategy", "attributedTextFormattingDefinition", "textSelection", "typesettingLanguage", "textRenderer",
-    "foregroundStyle", "foregroundColor", "tint", "backgroundStyle", "buttonStyle", "arrangementViewStyle", "inspected", "navigationSplitViewStyle", "buttonBorderShape", "buttonRepeatBehavior", "labelStyle", "labelSpacing", "labelRoom", "menuStays", "paletteSelectionEffect", "linkSign", "sectionIndexLabel", "indexVisibility", "tableColumnHeaders", "indexViewStyle", "toggleStyle", "sliderThumbVisibility", "pickerStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle", "textInputBorderShape", "textInputFormattingControlVisibility", "listStyle", "tabViewStyle", "labelsHidden", "progressViewStyle", "inStack", "oldStack", "boxes", "inColumns", "navigationViewStyle", "gaugeStyle", "groupBoxStyle", "controlGroupStyle", "formStyle", "listItemTint", "disclosureGroupStyle", "labeledContentStyle", "menuStyle",
+    "foregroundStyle", "foregroundColor", "tint", "backgroundStyle", "buttonStyle", "arrangementViewStyle", "inspected", "navigationSplitViewStyle", "tableStyle", "buttonBorderShape", "buttonRepeatBehavior", "labelStyle", "labelSpacing", "labelRoom", "menuStays", "paletteSelectionEffect", "linkSign", "sectionIndexLabel", "indexVisibility", "tableColumnHeaders", "indexViewStyle", "toggleStyle", "sliderThumbVisibility", "pickerStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle", "textInputBorderShape", "textInputFormattingControlVisibility", "listStyle", "tabViewStyle", "labelsHidden", "progressViewStyle", "inStack", "oldStack", "boxes", "inColumns", "navigationViewStyle", "gaugeStyle", "groupBoxStyle", "controlGroupStyle", "formStyle", "listItemTint", "disclosureGroupStyle", "labeledContentStyle", "menuStyle",
     "keyboardType", "textContentType", "textInputAutocapitalization", "autocorrectionDisabled", "submitLabel", "writingToolsBehavior", "symbolRenderingMode", "symbolVariableValueMode", "symbolColorRenderingMode", "symbolVariant", "symbolEffect", "symbolEffectsRemoved", "imageScale", "scrollClipDisabled", "scrollContentBackground",
     "textSelectionAffinity", "glassTransition", "defaultAppStorage", "fileDialogDefaultDirectory", "fileDialogBrowserOptions", "fileDialogURLEnabled", "scrollTargetBehavior", "contentMargins", "hoverEffectDisabled", "defaultHoverEffect", "scrollInputBehavior", "webViewScrollInputBehavior", "springLoadingBehavior", "listRowSpacing", "listSectionSpacing", "listSectionMargins", "speechSpellsOutCharacters", "searchFocused", "searchToolbarBehavior", "searchSelection", "searchField", "searchScopes", "searchSuggestions", "suggestionsHidden", "scopes", "wipes", "tabAccessory", "tabBarMinimizeBehavior", "tabViewSearchActivation", "privacySensitive", "speechAlwaysIncludesPunctuation", "speechAnnouncementsQueued", "speechAdjustedPitch",
 ]
 /// Said of the one view that is the first to ask: a scroll view, a list.
-private let forNext: Set<String> = ["itemMenu", "defaultScrollAnchor", "onScrollPhaseChange", "refreshable"]
+private let forNext: Set<String> = ["itemMenu", "defaultScrollAnchor", "onScrollPhaseChange", "refreshable", "sectionActions"]
 @MainActor private func tell(_ name: String, _ v: [Any], _ e: inout EnvironmentValues, content: some View) {
     if name == "foregroundColor" || name == "foregroundStyle" {
         // A level is one below what was said around it, in an `AnyShapeStyle` too, and paler than the first also if a second was said.
@@ -261,6 +261,7 @@ private let forNext: Set<String> = ["itemMenu", "defaultScrollAnchor", "onScroll
     case "scrollDismissesKeyboard": e.scrollDismissesKeyboardMode = v[0] as! ScrollDismissesKeyboardMode
     case "controlSize": e.controlSize = v[0] as! ControlSize
     case "labelsVisibility": e.labelsVisibility = v[0] as! Visibility
+    case "keyboardShortcut": e[told: "shortcut"] = (v[0] as? KeyboardShortcut).map { [$0] }
     case "findNavigator": e[told: name] = v
     case "findDisabled", "replaceDisabled": if v[0] as! Bool { e[told: name] = v }
     case "scrollDisabled": if v[0] as! Bool { e.isScrollEnabled = false }

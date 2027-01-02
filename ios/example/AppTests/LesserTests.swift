@@ -1,0 +1,251 @@
+import Combine
+import Observation
+@_spi(Modules) import SwiftUI
+@_spi(Modules) import UIKit
+import XCTest
+
+private struct CountKey: ContainerValueKey { static var defaultValue: Int { -1 } }
+private struct NoteKey: TransactionKey { static var defaultValue: String { "" } }
+extension ContainerValues { fileprivate var count: Int { get { self[CountKey.self] } set { self[CountKey.self] = newValue } } }
+extension Transaction { fileprivate var note: String { get { self[NoteKey.self] } set { self[NoteKey.self] = newValue } } }
+
+/// Names of SwiftUI that few say, and what they do.
+@MainActor final class LesserTests: XCTestCase {
+    private final class Heard { var all: [String] = [], set: (Int) -> Void = { _ in } }
+    @Observable final class Model { var n = 0 }
+    private var window: UIWindow!
+    override func setUp() async throws { window = UIWindow.ofThePhone(); window.isHidden = false }
+    override func tearDown() async throws { window.isHidden = true }
+    private func show(_ v: some View) { window.rootViewController = UIHostingController(rootView: v); settle() }
+    private func settle(_ s: Double = 0.1) { window.layoutIfNeeded(); RunLoop.main.run(until: Date() + s); window.layoutIfNeeded() }
+    private func find(_ name: String) -> CGRect? {
+        func look(_ o: NSObject) -> CGRect? {
+            if o.accessibilityLabel == name, o.accessibilityFrame.width > 0 { return o.accessibilityFrame }
+            return (((o as? UIView)?.subviews ?? []) + (o.accessibilityElements ?? [])).lazy.compactMap { ($0 as? NSObject).flatMap(look) }.first
+        }
+        window.layoutIfNeeded()
+        return look(window)
+    }
+
+    func testWhatIsSaidAround() {
+        struct Says: View {
+            let to: (EnvironmentValues) -> Void
+            @Environment(\.self) private var e
+            var body: some View { let _ = to(e); Color.clear }
+        }
+        struct Style: ButtonStyle { let to: (EnvironmentValues) -> Void; func makeBody(configuration: Configuration) -> some View { Says(to: to) } }
+        var plain: EnvironmentValues?, said: EnvironmentValues?, button: EnvironmentValues?, link: EnvironmentValues?
+        show(VStack {
+            Says { plain = $0 }
+            Says { said = $0 }.imageScale(.small).allowsTightening(true).autocorrectionDisabled().backgroundStyle(.red).contentTransition(.opacity).lineHeight(.loose).materialActiveAppearance(.active)
+            Button("a") {}.buttonStyle(Style { button = $0 }).keyboardShortcut(.defaultAction).buttonRepeatBehavior(.enabled)
+            Says { link = $0 }.navigationLinkIndicatorVisibility(.hidden)
+        })
+        XCTAssertEqual(plain?.imageScale, .medium)
+        XCTAssertEqual(plain?.allowsTightening, false)
+        XCTAssertEqual(plain?.autocorrectionDisabled, false)
+        XCTAssertNil(plain?.backgroundStyle)
+        XCTAssertNil(plain?.lineHeight)
+        XCTAssertNil(plain?.keyboardShortcut)
+        XCTAssertEqual(plain?.materialActiveAppearance, .automatic)
+        XCTAssertEqual(plain?.buttonRepeatBehavior, .automatic)
+        XCTAssertEqual(plain?.navigationLinkIndicatorVisibility, .automatic)
+        XCTAssertEqual(said?.imageScale, .small)
+        XCTAssertEqual(said?.allowsTightening, true)
+        XCTAssertEqual(said?.autocorrectionDisabled, true)
+        XCTAssertNotNil(said?.backgroundStyle)
+        XCTAssertEqual(said?.contentTransition, .opacity)
+        XCTAssertEqual(said?.lineHeight, .loose)
+        XCTAssertEqual(said?.materialActiveAppearance, .active)
+        XCTAssertEqual(button?.keyboardShortcut, .defaultAction)
+        XCTAssertEqual(button?.buttonRepeatBehavior, .enabled)
+        XCTAssertEqual(link?.navigationLinkIndicatorVisibility, .hidden)
+        var e = EnvironmentValues()
+        e.imageScale = .large; e.backgroundStyle = AnyShapeStyle(.blue); e.lineHeight = .tight
+        XCTAssertEqual(e.imageScale, .large)
+        XCTAssertNotNil(e.backgroundStyle)
+        XCTAssertEqual(e.lineHeight, .tight)
+    }
+
+    func testAWayBackInSpace() {
+        var t = ProjectionTransform()
+        (t.m11, t.m12, t.m13, t.m21, t.m22, t.m23, t.m31, t.m32, t.m33) = (2, 1, 0, 0, 4, 0.5, 10, 20, 1)
+        let one = t.concatenating(t.inverted())
+        for (a, b) in zip([one.m11, one.m12, one.m13, one.m21, one.m22, one.m23, one.m31, one.m32, one.m33], [1, 0, 0, 0, 1, 0, 0, 0, 1] as [CGFloat]) { XCTAssertEqual(a, b, accuracy: 1e-12) }
+        XCTAssertEqual(ProjectionTransform(CGAffineTransform(translationX: 3, y: 4)).concatenating(ProjectionTransform(CGAffineTransform(scaleX: 2, y: 5))), ProjectionTransform(CGAffineTransform(translationX: 3, y: 4).concatenating(CGAffineTransform(scaleX: 2, y: 5))))
+        var flat = ProjectionTransform(CGAffineTransform(scaleX: 0, y: 1))
+        XCTAssertFalse(flat.invert())
+        XCTAssertEqual(flat, ProjectionTransform(CGAffineTransform(scaleX: 0, y: 1)))
+    }
+
+    func testCornersByName() {
+        let r = RectangleCornerRadii(topLeading: 1, bottomLeading: 2, bottomTrailing: 3, topTrailing: 4)
+        XCTAssertEqual(Edge.Corner.allCases.map { r[$0] }, [1, 4, 2, 3])
+        XCTAssertEqual(RoundedRectangularShapeCorners.fixed(5)[.bottomTrailing], .fixed(5))
+        XCTAssertEqual(RoundedRectangularShapeCorners.concentric[.topLeading], .concentric)
+        XCTAssertEqual(RoundedRectangularShapeCorners.concentric(minimum: .fixed(4))[.topLeading], .concentric(minimum: .fixed(4)))
+    }
+
+    /// What can be done with a section is a row each after its others, in front of its footer.
+    func testWhatASectionCanDo() throws {
+        let h = Heard()
+        show(List { Section { Text("Row") } header: { Text("Head") } footer: { Text("Foot") }.sectionActions { Button("Add") { h.all.append("add") }; Button("Clear") {} } })
+        let all = try ["Row", "Add", "Clear", "Foot"].map { try XCTUnwrap(find($0), $0).midY }
+        XCTAssertEqual(all, all.sorted())
+        XCTAssertGreaterThan(all[1] - all[0], 40)
+        struct Parts<C: View>: View {
+            @ViewBuilder let content: C
+            var body: some View { VStack { ForEach(sections: content) { s in HStack { s.header; Group(subviews: s.actions) { a in Text("\(s.content.count) and \(a.count)"); if a.count > 1 { a[1...] } } } } } }
+        }
+        show(Parts { Section("One") { Text("a"); Text("b") }.sectionActions { Button("First") {}; Button("Second") {} }; Section("Two") { Text("c") } })
+        XCTAssertNotNil(find("2 and 2"))
+        XCTAssertNotNil(find("1 and 0"))
+        XCTAssertNil(find("First"))
+        XCTAssertNotNil(find("Second"))
+    }
+
+    /// What an app puts where a title is goes before the words of `navigationTitle`.
+    func testWhatStandsForATitle() {
+        for large in [true, false] {
+            show(NavigationStack { List(0..<50, id: \.self) { Text("Row \($0)") }.navigationTitle("Words").navigationBarTitleDisplayMode(large ? .large : .inline)
+                .toolbar { ToolbarItem(placement: .largeTitle) { Text("Wide") }; ToolbarItem(placement: .title) { Text("Small") } } })
+            XCTAssertNotNil(find(large ? "Wide" : "Small"))
+            XCTAssertNil(find(large ? "Small" : "Wide"))
+            XCTAssertNil(find("Words"))
+        }
+    }
+
+    func testTheHourIsAPlaceOfAToolbar() throws {
+        struct One: View { let seen: Visibility, scheme: ColorScheme?; var body: some View { NavigationStack { Color.red.toolbarVisibility(seen, for: .statusBar).toolbarColorScheme(scheme, for: .statusBar) } } }
+        func says(_ v: One) throws -> (Bool, UIStatusBarStyle) { show(v); let c = try XCTUnwrap(window.rootViewController); return (c.prefersStatusBarHidden, c.preferredStatusBarStyle) }
+        XCTAssertFalse(try says(One(seen: .automatic, scheme: nil)).0)
+        XCTAssertTrue(try says(One(seen: .hidden, scheme: nil)).0)
+        XCTAssertEqual(try says(One(seen: .visible, scheme: .dark)).1, .lightContent)
+        XCTAssertEqual(try says(One(seen: .visible, scheme: .light)).1, .darkContent)
+    }
+
+    func testEffectsWithAMatrixAndABlend() throws {
+        func picture(_ v: some View) throws -> Pixels { let r = ImageRenderer(content: v); return Pixels(try XCTUnwrap(r.uiImage)) }
+        let moved = try picture(Color.red.frame(width: 20, height: 20).visualEffect { v, _ in v.transformEffect(CGAffineTransform(a: 0.5, b: 0, c: 0, d: 0.5, tx: 10, ty: 0)) })
+        XCTAssertEqual(moved.at(5, 5)[3], 0)
+        XCTAssertEqual(moved.at(15, 5)[3], 255)
+        XCTAssertEqual(moved.at(15, 15)[3], 0)
+        let mixed = try picture(ZStack { Color(red: 1, green: 1, blue: 0); Color(red: 0, green: 1, blue: 1).visualEffect { v, _ in v.blendMode(.multiply) } }.frame(width: 20, height: 20))
+        XCTAssertEqual(mixed.at(10, 10).map { Int($0) }, [0, 255, 0, 255])
+    }
+
+    /// The modifier moves as it says, whoever changes it, and what is in it doesn't for that.
+    func testAModifierThatMovesItself() throws {
+        struct Wide: ViewModifier { let w: CGFloat; func body(content: Content) -> some View { content.frame(width: w, height: 20).accessibilityElement().accessibilityLabel(w < 150 || w == 300 ? "slow" : "fast") } }
+        struct Screen: View {
+            let on: Bool
+            var body: some View { VStack { Color.red.modifier(Wide(w: on ? 300 : 100).animation(.linear(duration: 0.4))); Color.red.modifier(Wide(w: on ? 290 : 190).transaction { $0.animation = nil }) } }
+        }
+        let c = UIHostingController(rootView: Screen(on: false))
+        window.rootViewController = c
+        settle()
+        withAnimation(.linear(duration: 0.4)) { c.rootView = Screen(on: true) }
+        window.layoutIfNeeded()
+        XCTAssertEqual(try XCTUnwrap(find("fast")).width, 290)
+        settle(0.6)
+        XCTAssertEqual(try XCTUnwrap(find("slow")).width, 300)
+    }
+
+    /// What a view of UIKit in it is told of the change that led there, and what `transaction` makes of it.
+    func testWhatAViewOfUIKitIsToldOfAChange() {
+        struct Kit: UIViewRepresentable {
+            let n: Int, heard: Heard
+            func makeUIView(context: Context) -> UIView { UIView() }
+            func updateUIView(_ v: UIView, context: Context) { heard.all.append("\(n) \(context.transaction.animation == .linear(duration: 0.2)) \(context.transaction.disablesAnimations) \(context.transaction.note)"); context.animate { v.alpha = n == 1 ? 0.5 : 1 } completion: { heard.all.append("done \(n)") } }
+        }
+        struct Screen: View { @Binding var n: Int; let heard: Heard, changes: Bool; var body: some View { Kit(n: n, heard: heard).transaction { if changes { $0.note += "!"; $0.addAnimationCompletion { heard.all.append("end") } } } } }
+        struct Holds: View { let heard: Heard, changes: Bool; @State var n = 0; var body: some View { let _ = heard.set = { n = $0 }; Screen(n: $n, heard: heard, changes: changes) } }
+        let h = Heard()
+        show(Holds(heard: h, changes: false))
+        XCTAssertEqual(h.all, ["0 false false ", "done 0"])
+        h.all = []
+        var t = Transaction(animation: .linear(duration: 0.2))
+        t.note = "why"
+        withTransaction(t) { h.set(1) }
+        settle(0.05)
+        XCTAssertEqual(h.all, ["1 true false why"])
+        settle(0.5)
+        XCTAssertEqual(h.all.last, "done 1")
+        h.all = []
+        t.disablesAnimations = true
+        withTransaction(t) { h.set(2) }
+        settle(0.05)
+        XCTAssertEqual(h.all.map { $0.suffix(9) }, [" true why", "done 2"])
+        h.all = []
+        show(Holds(heard: h, changes: true))
+        h.all = []
+        withTransaction(\.note, "so") { h.set(3) }
+        settle(0.05)
+        XCTAssertEqual(h.all, ["3 false false so!", "done 3", "end"])
+    }
+
+    func testAPictureThatTells() async throws {
+        struct Shown: View { let m: Model; var body: some View { Text(String(repeating: "x", count: m.n + 1)) } }
+        let m = Model(), r = ImageRenderer(content: Shown(m: m))
+        var times = 0
+        let c = r.objectWillChange.sink { times += 1 }
+        defer { c.cancel() }
+        let small = try XCTUnwrap(r.uiImage).size.width
+        m.n += 1
+        await arrives()
+        XCTAssertEqual(times, 0)
+        r.isObservationEnabled = true
+        let more = try XCTUnwrap(r.uiImage).size.width
+        XCTAssertGreaterThan(more, small)
+        m.n += 1
+        await arrives()
+        XCTAssertEqual(times, 1)
+        r.scale = 2
+        XCTAssertEqual(times, 2)
+    }
+
+    /// A style of an app's own puts something around what the system makes.
+    func testStylesOfOnesOwn() {
+        struct Framed: NavigationSplitViewStyle { func makeBody(configuration: Configuration) -> some View { VStack { Text("Over"); BalancedNavigationSplitViewStyle().makeBody(configuration: configuration) } } }
+        struct Noted: TableStyle { func makeBody(configuration: Configuration) -> some View { VStack { Text("Above"); InsetTableStyle().makeBody(configuration: configuration) } } }
+        struct One: Identifiable { let id: Int }
+        show(NavigationSplitView { Text("Side") } detail: { Text("Detail") }.navigationSplitViewStyle(Framed()))
+        XCTAssertNotNil(find("Over"))
+        XCTAssertNotNil(find("Side"))
+        show(Table([One(id: 1)]) { TableColumn("Name") { Text("Cell \($0.id)") } }.tableStyle(Noted()))
+        XCTAssertNotNil(find("Above"))
+        XCTAssertNotNil(find("Cell 1"))
+    }
+
+    func testWhatALayoutReadsOfAView() {
+        struct Counts: Layout {
+            let heard: Heard
+            func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { heard.all = subviews.map { "\($0.containerValues.count)" }; return .zero }
+            func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {}
+        }
+        let h = Heard()
+        show(Counts(heard: h) { Text("a").containerValue(\.count, 3); Text("b"); Group { Text("c"); Text("d") }.containerValue(\.count, 5) })
+        XCTAssertEqual(h.all, ["3", "-1", "5", "5"])
+    }
+
+    /// The nine places of a view that an anchor names
+    func testPlacesOfAView() {
+        struct Key: PreferenceKey { static var defaultValue: [Anchor<CGPoint>] { [] }; static func reduce(value: inout [Anchor<CGPoint>], nextValue: () -> [Anchor<CGPoint>]) { value += nextValue() } }
+        let all: [Anchor<CGPoint>.Source] = [.topLeading, .top, .topTrailing, .leading, .center, .trailing, .bottomLeading, .bottom, .bottomTrailing]
+        var seen: [CGPoint] = []
+        show(ZStack { ForEach(0..<9, id: \.self) { i in Color.red.frame(width: 20, height: 40).anchorPreference(key: Key.self, value: all[i]) { [$0] } } }
+            .overlayPreferenceValue(Key.self) { a in GeometryReader { g in let _ = seen = a.map { g[$0] }; Color.clear } })
+        XCTAssertEqual(seen, [(0, 0), (10, 0), (20, 0), (0, 20), (10, 20), (20, 20), (0, 40), (10, 40), (20, 40)].map { CGPoint(x: $0.0, y: $0.1) })
+    }
+
+    func testAColourBehindWhatACellHosts() throws {
+        let v = UITableViewCell(frame: CGRect(x: 0, y: 0, width: 60, height: 60))
+        v.contentConfiguration = UIHostingConfiguration { Color.clear.frame(height: 30) }.margins(.all, 0).background(Color.blue)
+        window.rootViewController = UIViewController()
+        window.rootViewController!.view.addSubview(v)
+        settle()
+        let p = Pixels(UIGraphicsImageRenderer(bounds: v.bounds).image { _ in v.drawHierarchy(in: v.bounds, afterScreenUpdates: true) })
+        XCTAssertGreaterThan(p.at(30, 30)[2], 200)
+        XCTAssertLessThan(p.at(30, 30)[0], 60)
+    }
+}

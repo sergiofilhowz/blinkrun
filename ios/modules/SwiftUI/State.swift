@@ -385,6 +385,8 @@ final class FocusCell<V: Hashable> {
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value: RawRepresentable, Value.RawValue == Int { self.init(store, { ($0.object(forKey: key) as? Int).flatMap(Value.init) ?? wrappedValue }, { $0.set($1.rawValue, forKey: key) }) }
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Date { self = Self.plain(wrappedValue, key, store) }
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == URL { self.init(store, { $0.url(forKey: key) ?? wrappedValue }, { $0.set($1, forKey: key) }) }
+    /// As the JSON of what somebody changed of the tabs
+    public init(wrappedValue: Value = TabViewCustomization(), _ key: String, store: UserDefaults? = nil) where Value == TabViewCustomization { self.init(store, { $0.data(forKey: key).flatMap { try? JSONDecoder().decode(TabViewCustomization.self, from: $0) } ?? wrappedValue }, { $0.set(try? JSONEncoder().encode($1), forKey: key) }) }
     /// What isn't there is nil, and nil takes it away.
     private static func maybe<T>(_ key: String, _ store: UserDefaults?, _ read: @escaping (UserDefaults) -> T?) -> Self where Value == T? { Self(store, read, { $0.set($1, forKey: key) }) }
     public init(_ key: String, store: UserDefaults? = nil) where Value == Bool? { self = Self.maybe(key, store) { $0.object(forKey: key) == nil ? nil : $0.bool(forKey: key) } }
@@ -408,6 +410,7 @@ extension View {
     private init(_ v: Value, _ k: String) { (own, key) = (Cell(v), k) }
     public init(wrappedValue: Value, _ key: String) { self.init(wrappedValue, key) }
     public init<T>(_ key: String) where Value == T? { self.init(nil, key) }
+    public init(wrappedValue: Value = TabViewCustomization(), _ key: String, store: UserDefaults? = nil) where Value == TabViewCustomization { self.init(wrappedValue, key) }
     public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }
     public var projectedValue: Binding<Value> { Binding(get: { own.value }, set: { own.value = $0 }) }
 }
@@ -435,4 +438,7 @@ extension View {
 public struct Anchor<Value>: @unchecked Sendable { public struct Source: @unchecked Sendable { let name: String, values: [Any] }; let source: Source, spot: GeometryProxy.Spot, at: CGRect }
 extension Anchor: Equatable where Value: Equatable { public static func == (a: Self, b: Self) -> Bool { a.at == b.at && a.spot.same(b.spot) } }
 extension Anchor.Source where Value == CGRect { public static var bounds: Self { Self(name: "bounds", values: []) }; public static func rect(_ r: CGRect) -> Self { Self(name: "rect", values: [r]) } }
-extension Anchor.Source where Value == CGPoint { public static func point(_ p: CGPoint) -> Self { Self(name: "point", values: [p]) }; public static func unitPoint(_ p: UnitPoint) -> Self { Self(name: "unitPoint", values: [p]) }; public static var center: Self { unitPoint(.center) }; public static var topLeading: Self { unitPoint(.topLeading) } }
+extension Anchor.Source where Value == CGPoint { public static func point(_ p: CGPoint) -> Self { Self(name: "point", values: [p]) }; public static func unitPoint(_ p: UnitPoint) -> Self { Self(name: "unitPoint", values: [p]) }; public static var center: Self { unitPoint(.center) }; public static var topLeading: Self { unitPoint(.topLeading) }
+    public static var top: Self { unitPoint(.top) }; public static var topTrailing: Self { unitPoint(.topTrailing) }; public static var leading: Self { unitPoint(.leading) }; public static var trailing: Self { unitPoint(.trailing) }
+    public static var bottomLeading: Self { unitPoint(.bottomLeading) }; public static var bottom: Self { unitPoint(.bottom) }; public static var bottomTrailing: Self { unitPoint(.bottomTrailing) }
+}
