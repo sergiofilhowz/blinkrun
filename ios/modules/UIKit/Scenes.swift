@@ -1,9 +1,15 @@
 @_spi(Modules) import UserNotifications
+
+extension UNNotificationResponse {
+    /// The scene that an app answers in: an iPhone has one.
+    @MainActor public var targetScene: UIScene? { UIApplication.shared.connectedScenes.first }
+}
 import Foundation
 
 // How an app opens: what its Info.plist says of its scenes, who the delegates of those are, and in which order all of them hear of it.
 
-@MainActor @preconcurrency public final class UISceneConfiguration: NSObject {
+@MainActor @preconcurrency public final class UISceneConfiguration: NSObject, NSCopying {
+    public func copy(with zone: NSZone? = nil) -> Any { self }
     public private(set) var name: String?
     public let role: UISceneSession.Role
     /// One that was asked for without a name has none once it gets a delegate of the app's choice.
@@ -34,7 +40,7 @@ import Foundation
     static var manifest: [String: Any]? { Bundle.main.infoDictionary?["UIApplicationSceneManifest"] as? [String: Any] }
 }
 @MainActor @preconcurrency public final class UISceneSession: NSObject {
-    @_foreign public nonisolated struct Role: Hashable, Sendable, RawRepresentable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let windowApplication = Self(rawValue: "UIWindowSceneSessionRoleApplication"), windowExternalDisplayNonInteractive = Self(rawValue: "UIWindowSceneSessionRoleExternalDisplayNonInteractive") }
+    @_foreign public nonisolated struct Role: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let windowApplication = Self(rawValue: "UIWindowSceneSessionRoleApplication"), windowExternalDisplayNonInteractive = Self(rawValue: "UIWindowSceneSessionRoleExternalDisplayNonInteractive") }
     public let persistentIdentifier = UUID().uuidString, role = Role.windowApplication
     public internal(set) lazy var configuration = UISceneConfiguration(name: nil, sessionRole: .windowApplication)
     public weak var scene: UIScene?

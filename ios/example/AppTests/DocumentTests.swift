@@ -156,6 +156,45 @@ final class DocumentTests: XCTestCase {
         XCTAssertEqual(a.view.height, 115, accuracy: 0.01)
         XCTAssertEqual(a.label.width, 189, accuracy: 0.01)
     }
+    /// A table is one in a page, in RTF and in an archive that are written of it.
+    @MainActor func testATableIsWrittenAndReadAgain() throws {
+        let page = "<table border=\"1\"><tr><td>a<table><tr><td>in</td></tr></table></td><td bgcolor=\"#eeeeff\">b</td></tr><tr><td colspan=\"2\">over both</td></tr></table><p>after</p>"
+        let t = try html(page), all = NSRange(location: 0, length: t.length)
+        func places(_ t: NSAttributedString) -> [CGRect] {
+            let v = UITextView(frame: CGRect(x: 0, y: 0, width: 190, height: 300))
+            v.attributedText = t
+            var found: [CGRect] = []
+            v.layoutManager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: t.length)) { r, _, _, _, _ in found.append(r) }
+            return found
+        }
+        let first = places(t)
+        XCTAssertGreaterThan(first[2].minX, first[1].minX)
+        let rtf = try t.data(from: all, documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]), words = String(decoding: rtf, as: UTF8.self)
+        XCTAssertTrue(words.contains("\\cf2 \\strokec2 in\\nestcell \\lastrow\\nestrow\\cell \n"), words)
+        XCTAssertTrue(words.contains("over both\\cell \n\\pard\\intbl\\itap1\\cell \\lastrow\\row\n"), words)
+        let again = try NSAttributedString(data: rtf, options: [.documentType: NSAttributedString.DocumentType.rtf], documentAttributes: nil)
+        XCTAssertEqual(again.string, t.string)
+        for (a, b) in zip(places(again), first) { XCTAssertEqual(a.minX, b.minX, accuracy: 0.01); XCTAssertEqual(a.minY, b.minY, accuracy: 0.01); XCTAssertEqual(a.width, b.width, accuracy: 0.01) }
+        let written = String(decoding: try t.data(from: all, documentAttributes: [.documentType: NSAttributedString.DocumentType.html]), as: UTF8.self)
+        XCTAssertTrue(written.contains("<td colspan=\"2\" valign=\"middle\" class=\"td4\">\n<p class=\"p1\"><span class=\"s1\">over both</span></p>\n</td>\n</tr>\n</tbody>\n</table>\n"), written)
+        let kept = try XCTUnwrap(NSKeyedUnarchiver.unarchivedObject(ofClass: NSAttributedString.self, from: NSKeyedArchiver.archivedData(withRootObject: t, requiringSecureCoding: true)))
+        XCTAssertEqual(places(kept), first)
+    }
+    /// What RTF says of widths and borders isn't read where no cell says how wide it wants to be.
+    @MainActor func testRowsOfRtfAreATable() throws {
+        let s = "{\\rtf1\\ansi{\\fonttbl\\f0 Times New Roman;}\\f0\\fs24 before\\par\\trowd\\trgaph108\\cellx2000\\cellx5000\\pard\\intbl one\\cell two\\cell\\row\\trowd\\cellx2000\\cellx5000\\pard\\intbl three\\cell four\\par five\\cell\\row\\pard after\\par}"
+        let t = try NSAttributedString(data: Data(s.utf8), options: [.documentType: NSAttributedString.DocumentType.rtf], documentAttributes: nil)
+        XCTAssertEqual(t.string, "before\none\ntwo\nthree\nfour\nfive\nafter\n")
+        let v = UITextView(frame: CGRect(x: 0, y: 0, width: 190, height: 300))
+        v.attributedText = t
+        var found: [CGRect] = []
+        v.layoutManager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: t.length)) { r, _, _, _, _ in found.append(r) }
+        for (a, b) in zip(found, [(0, 0, 190), (6, 14.799, 89), (96, 14.799, 89), (6, 36.497, 89), (96, 29.598, 89), (96, 43.396, 89), (0, 57.195, 190)] as [(CGFloat, CGFloat, CGFloat)]) {
+            XCTAssertEqual(a.minX, b.0, accuracy: 0.01)
+            XCTAssertEqual(a.minY, b.1, accuracy: 0.01)
+            XCTAssertEqual(a.width, b.2, accuracy: 0.01)
+        }
+    }
     /// The ground and the borders are seen in a text view, and words in a cell have no ground of their own.
     @MainActor func testATableIsDrawn() throws {
         let t = try html("<table border=\"2\" cellspacing=\"0\" cellpadding=\"4\" style=\"border-color: #00f\"><tr><td bgcolor=\"#ff0000\" style=\"border: 0\">cell</td></tr></table>")

@@ -6,7 +6,7 @@ import Foundation
 
 @MainActor enum Board {
     /// Over everything, the keys too.
-    final class Pane: UIWindow { override var canBecomeKey: Bool { false } }
+    class Pane: UIWindow { override var canBecomeKey: Bool { false } }
     private struct Question { let what: String, title: String, message: String?, answers: [String], then: (Int) -> Void }
     private(set) static var pane: Pane?
     private static var waiting: [Question] = []
@@ -25,6 +25,7 @@ import Foundation
     static func start() {
         let around = ProcessInfo.processInfo.environment
         guard around["XCTestConfigurationFilePath"] == nil, ["asked", "live", "shot"].contains(around["BLINKRUN_STAGE"]) else { return }
+        banners()
         _Permissions.show = { what, title, message, answers, then in
             DispatchQueue.main.async { MainActor.assumeIsolated { waiting.append(Question(what: what, title: title, message: message, answers: answers, then: then)); next() } }
         }
@@ -52,7 +53,7 @@ import Foundation
 }
 extension UIAlertController {
     /// The answer of who only wants it gone: what takes all back, or else what is suggested, which is the last one.
-    var leaves: UIAlertAction? { actions.first { $0.style == .cancel } ?? preferredAction ?? actions.last }
+    var leaves: UIAlertAction? { actions.first { $0.style == .cancel } ?? actions.last { $0.style == .default } ?? actions.first { $0.title?.contains("Don’t") == true || $0.title?.contains("Don't") == true || $0.title?.contains("Cancel") == true } }
 }
 extension UIApplication {
     /// Something of the phone's own lies over the app, or is gone again: it is still seen, but nobody can use it.

@@ -165,11 +165,13 @@ public final class CTLine: @unchecked Sendable {
                 var n = two ? 2 : 1
                 let c = two ? 0x10000 + (UInt32(units[at] & 0x3FF) << 10 | UInt32(units[at + 1] & 0x3FF)) : UInt32(units[at]), has = font.having(c)
                 // An emoji is one glyph with all that belongs to it.
-                let isPicture = has.file == nil && (has.isPicture(c) || at + n < end && units[at + n] == 0xFE0F && CTFont.mayBePicture(c))
+                let said = at + n < end ? UInt32(units[at + n]) : 0, isPicture = has.file == nil && has.isPicture(c, then: said)
                 let writer = !has.isSystem ? nil : isPicture ? Writers.pictures : Writers.name(of: c)
                 if runs.last?.font !== has || runs.last?.source !== font || runs.last!.start < r.location || turns(at) || writer != nil && runs.last!.writer != nil && runs.last!.writer != writer { var b = a; b[.init(kCTFontAttributeName as String)] = has; runs.append(CTRun(has, font, b, at)); last = nil }
                 let run = runs[runs.count - 1]
                 if run.writer == nil { run.writer = writer }
+                // Nor is one that is told to be a letter two.
+                if said == 0xFE0E, has.file == nil, has.isPicture(c), !isPicture { n += 1 }
                 if isPicture { n = String(decoding: units[at..<min(end, at + 40)], as: UTF16.self).first!.utf16.count }
                 let text = ways?.turned[at].map { String(decoding: [$0], as: UTF16.self) } ?? String(decoding: units[at..<at + n], as: UTF16.self)
                 var nearer: CGFloat = 0
@@ -194,7 +196,7 @@ public final class CTLine: @unchecked Sendable {
                 run.ups.append(lift)
                 let stop = c == 9 ? ((a[.init(kCTParagraphStyleAttributeName as String)] as? any ParagraphSaying)?.look ?? ParagraphLook()).stop(after: edge + width) : nil
                 if let stop, stop.part > 0 { tab = (run, run.glyphs.count - 1, stop.at - edge, stop.at - edge - width, stop.part) }
-                let w = stop.map { $0.at - edge - width } ?? run.delegate.map { $0.calls.getWidth($0.ref) } ?? (isPicture ? has.picture.advance : arabic[at] ?? has.advance(c))
+                let w = stop.map { $0.at - edge - width } ?? run.delegate.map { $0.calls.getWidth($0.ref) } ?? (isPicture && said == 0xFE0F ? has.picture.advance : arabic[at] ?? has.advance(c, then: said))
                 run.advances.append(w == 0 ? nearer : w + kern + nearer)
                 width += run.advances.last!
                 if !CTFont.isUnseen(c) { last = (run, c) }
@@ -437,21 +439,29 @@ public func CTTypesetterSuggestClusterBreakWithOffset(_ t: CTTypesetter, _ start
 @_foreign public enum CTWritingDirection: Int8, Sendable { case natural = -1, leftToRight, rightToLeft }
 @_foreign public enum CTParagraphStyleSpecifier: UInt32, Sendable { case alignment, firstLineHeadIndent, headIndent, tailIndent, tabStops, defaultTabInterval, lineBreakMode, lineHeightMultiple, maximumLineHeight, minimumLineHeight, lineSpacing, paragraphSpacing, paragraphSpacingBefore, baseWritingDirection }
 @_foreign public struct CTParagraphStyleSetting { public var spec: CTParagraphStyleSpecifier, valueSize: Int, value: UnsafeRawPointer; public init(spec: CTParagraphStyleSpecifier, valueSize: Int, value: UnsafeRawPointer) { (self.spec, self.valueSize, self.value) = (spec, valueSize, value) } }
-public final class CTParagraphStyle: @unchecked Sendable { public let settings: [CTParagraphStyleSpecifier: Data]; let stops: [CTTextTab]?; init(_ s: [CTParagraphStyleSpecifier: Data], _ tabs: [CTTextTab]?) { (settings, stops) = (s, tabs) } }
+public final class CTParagraphStyle: _CFKind, @unchecked Sendable { public var _cfType: CFTypeID { 301 }; public let settings: [CTParagraphStyleSpecifier: Data]; let stops: [CTTextTab]?; init(_ s: [CTParagraphStyleSpecifier: Data], _ tabs: [CTTextTab]?) { (settings, stops) = (s, tabs) } }
+public func CTParagraphStyleGetTypeID() -> CFTypeID { 301 }
+/// What it was made with, or how it is where nobody said; false where there is less room than it takes.
+public func CTParagraphStyleGetValueForSpecifier(_ p: CTParagraphStyle, _ s: CTParagraphStyleSpecifier, _ room: Int, _ value: UnsafeMutableRawPointer) -> Bool {
+    if s == .tabStops {
+        guard room >= MemoryLayout<CFArray>.size else { return false }
+        value.storeBytes(of: Unmanaged.passRetained((p.stops ?? []) as NSArray).toOpaque(), as: UnsafeMutableRawPointer.self)
+        return true
+    }
+    let plain: Data = switch s {
+    case .alignment: Data([CTTextAlignment.natural.rawValue])
+    case .lineBreakMode: Data([CTLineBreakMode.byWordWrapping.rawValue])
+    case .baseWritingDirection: Data([0xFF])
+    default: Data(count: 8)
+    }
+    let d = p.settings[s] ?? plain
+    guard room >= d.count else { return false }
+    d.withUnsafeBytes { value.copyMemory(from: $0.baseAddress!, byteCount: d.count) }
+    return true
+}
 public func CTParagraphStyleCreate(_ s: UnsafePointer<CTParagraphStyleSetting>?, _ n: Int) -> CTParagraphStyle {
     let all = UnsafeBufferPointer(start: s, count: n)
     return CTParagraphStyle(Dictionary(all.map { ($0.spec, Data(bytes: $0.value, count: $0.valueSize)) }) { $1 }, all.first { $0.spec == .tabStops }.map { ($0.value.load(as: CFArray.self) as NSArray).compactMap { $0 as? CTTextTab } })
-}
-public func CTParagraphStyleGetTypeID() -> CFTypeID { 0x435450 }
-extension CTParagraphStyle: _CFKind { public var _cfType: CFTypeID { CTParagraphStyleGetTypeID() } }
-/// Whether that much room is what the value takes; what nobody said is as it is without a style.
-public func CTParagraphStyleGetValueForSpecifier(_ p: CTParagraphStyle, _ s: CTParagraphStyleSpecifier, _ size: Int, _ to: UnsafeMutableRawPointer) -> Bool {
-    if s == .tabStops { guard size == MemoryLayout<CFArray>.size else { return false }; to.storeBytes(of: Unmanaged.passRetained((p.stops ?? []) as NSArray).toOpaque(), as: UnsafeMutableRawPointer.self); return true }
-    let first: Data = switch s { case .alignment: Data([CTTextAlignment.natural.rawValue]); case .lineBreakMode: Data([0]); case .baseWritingDirection: Data([0xFF]); default: Data(count: 8) }
-    let d = p.settings[s] ?? first
-    guard d.count == size else { return false }
-    d.withUnsafeBytes { to.copyMemory(from: $0.baseAddress!, byteCount: size) }
-    return true
 }
 nonisolated(unsafe) public let kCTFontAttributeName = "NSFont" as CFString, kCTParagraphStyleAttributeName = "NSParagraphStyle" as CFString, kCTLigatureAttributeName = "NSLigature" as CFString, kCTForegroundColorAttributeName = "CTForegroundColor" as CFString, kCTForegroundColorFromContextAttributeName = "CTForegroundColorFromContext" as CFString, kCTWritingDirectionAttributeName = "NSWritingDirection" as CFString, kCTKernAttributeName = "NSKern" as CFString, kCTTrackingAttributeName = "CTTracking" as CFString
 nonisolated(unsafe) public let kCTUnderlineStyleAttributeName = "NSUnderline" as CFString, kCTUnderlineColorAttributeName = "NSUnderlineColor" as CFString, kCTBackgroundColorAttributeName = "CTBackgroundColor" as CFString, kCTStrokeWidthAttributeName = "NSStrokeWidth" as CFString, kCTStrokeColorAttributeName = "CTStrokeColor" as CFString

@@ -34,6 +34,8 @@ pub struct Ways {
     pub oldest: String = "",
     // One of those that come with blinkrun
     pub library: bool = false,
+    // The number of the package that it is of, or 0
+    pub package: u32 = 0,
 }
 
 pub struct File {
@@ -510,8 +512,17 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
         let c: ?u32 = s.c.module_named(s.modules[i].name)
         if c != null {
             w.modules[usize(module)].c = c + 1
+            // Its headers include the C library's, and who imports it sees those too.
+            for name in ["Darwin", IN_C] {
+                let under: ?usize = s.index_of(name)
+                if under != null && under != i && order.contains(under) {
+                    let id: u32 = w->module_named(name)
+                    w.modules[usize(module)].exports->push(id)
+                }
+            }
         }
         w.modules[usize(module)].library = s.modules[i].ways.library
+        w.modules[usize(module)].package = s.modules[i].ways.package
         if s.modules[i].name == "XCTest" {
             w.notes_throws = true
         }

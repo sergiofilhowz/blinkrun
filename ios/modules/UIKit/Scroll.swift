@@ -75,11 +75,20 @@ extension UIScrollViewDelegate {
     /// The way that it is scrolled, however little is in it, where its content says so
     var mainWay: NSLayoutConstraint.Axis? { nil }
     private var restingInset: UIEdgeInsets {
-        // Only the ways it goes, but for a screen with bars, which are over it in any case.
-        let safe = contentInsetAdjustmentBehavior == .never ? .zero : safeAreaInsets, across = contentInsetAdjustmentBehavior == .always || contentSize.width > bounds.width || mainWay == .horizontal
-        let down = contentInsetAdjustmentBehavior == .always || contentSize.height > bounds.height || alwaysBounceVertical || mainWay == .vertical || contentInsetAdjustmentBehavior == .automatic && underBars
-        return UIEdgeInsets(top: contentInset.top + (down ? safe.top : 0), left: contentInset.left + (across ? safe.left : 0), bottom: contentInset.bottom + max(down ? safe.bottom : 0, covered), right: contentInset.right + (across ? safe.right : 0))
+        let safe = taken(of: safeAreaInsets)
+        return UIEdgeInsets(top: contentInset.top + safe.top, left: contentInset.left + safe.left, bottom: contentInset.bottom + max(safe.bottom, covered), right: contentInset.right + safe.right)
     }
+    /// What its content keeps clear of by itself: only the ways it goes, but for a screen with bars, which are over it in any case.
+    private func taken(of safe: UIEdgeInsets) -> UIEdgeInsets {
+        guard contentInsetAdjustmentBehavior != .never, safe != .zero else { return .zero }
+        let always = contentInsetAdjustmentBehavior == .always, across = always || contentSize.width > bounds.width || mainWay == .horizontal
+        let down = always || contentSize.height > bounds.height || alwaysBounceVertical || mainWay == .vertical || contentInsetAdjustmentBehavior == .automatic && underBars
+        return UIEdgeInsets(top: down ? safe.top : 0, left: across ? safe.left : 0, bottom: down ? safe.bottom : 0, right: across ? safe.right : 0)
+    }
+    override func hands(_ own: UIEdgeInsets) -> UIEdgeInsets { let t = taken(of: own); return UIEdgeInsets(top: own.top - t.top, left: own.left - t.left, bottom: own.bottom - t.bottom, right: own.right - t.right) }
+    /// What is in it lies elsewhere under what it has made no room for.
+    private func handsOn() { if let down = handed(to: self), down != .zero || wasHanded != down { wasHanded = down; for v in subviews { v.clears(of: down) } } }
+    private var wasHanded = UIEdgeInsets.zero
     /// What of it the keys are over, where it makes room for them by itself
     @_spi(Modules) public var covered: CGFloat = 0
     private var underBars: Bool { for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.navigationController != nil } }; return false }
@@ -127,6 +136,7 @@ extension UIScrollViewDelegate {
     /// What is at the top stays there when a bar comes or goes.
     open override func layoutSubviews() {
         super.layoutSubviews()
+        handsOn()
         if let edges, edges.veils.count > 0 { edges.veils.allObjects.forEach { $0.goes() } }
         let i = restingInset, was = wasInset
         refreshControl?.place(in: self, top: i.top - loose.top)
@@ -371,6 +381,8 @@ extension UIScrollViewDelegate {
     /// Where its menu comes from
     open func menuAttachmentPoint(for c: UIContextMenuConfiguration) -> CGPoint { CGPoint(x: bounds.midX, y: bounds.minY) }
     open var state: State { var s: State = []; if !isEnabled { s.insert(.disabled) }; if isSelected { s.insert(.selected) }; if isHighlighted { s.insert(.highlighted) }; return s }
+    /// A tap opens a menu and does nothing else, and a finger that rests doesn't have to lift for that.
+    var opensMenu: Bool { showsMenuAsPrimaryAction && (self as? UIButton)?.menu != nil }
     /// The finger that it follows, and whether that is on it: seventy points around count too.
     private weak var finger: UITouch?
     open var isTracking: Bool { finger != nil }
@@ -391,7 +403,7 @@ extension UIScrollViewDelegate {
         for (a, e) in actions { look(a, nil, e, &stop); if stop { return } }
     }
     open func sendAction(_ a: UIAction) { a.from = self; a.handler(a) }
-    open func sendAction(_ action: Selector, to target: Any?, for event: UIEvent?) { if let on = target ?? self.target(forAction: action, withSender: self) { action.send(to: on as AnyObject, self, event) } }
+    @objc(sendAction:to:forEvent:) open func sendAction(_ action: Selector, to target: Any?, for event: UIEvent?) { if let on = target ?? self.target(forAction: action, withSender: self) { action.send(to: on as AnyObject, self, event) } }
     open func sendActions(for events: Event) { tell(events, nil) }
     func tell(_ events: Event, _ event: UIEvent?) {
         for one in told where !one.events.isDisjoint(with: events) { sendAction(one.action, to: one.target, for: event) }
@@ -409,6 +421,7 @@ extension UIScrollViewDelegate {
         (finger, isTouchInside) = (t, true)
         guard beginTracking(t, with: event) else { (finger, isTouchInside) = (nil, false); return }
         isHighlighted = true
+        if opensMenu { Frame.after(Menus.rest) { [weak self, weak t] in guard let self, let t, finger === t, isTouchInside, opensMenu, !Menus.isOpen else { return }; (finger, isTouchInside, isHighlighted) = (nil, false, false); tapped() } }
         tell(t.tapCount > 1 ? [.touchDown, .touchDownRepeat] : .touchDown, event)
     }
     open override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {

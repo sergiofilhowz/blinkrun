@@ -135,7 +135,7 @@ open class PKPassLibrary: NSObject, @unchecked Sendable {
     public required init?(coder c: NSCoder) { nil }
     open override func viewDidLoad() { super.viewDidLoad(); unready("Wallet's sheet that adds passes") }
 }
-public struct PKEncryptionScheme: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let ECC_V2 = Self(rawValue: "EV_ECC_v2"), RSA_V2 = Self(rawValue: "EV_RSA_v2") }
+public struct PKEncryptionScheme: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let ECC_V2 = Self(rawValue: "EV_ECC_v2"), RSA_V2 = Self(rawValue: "EV_RSA_v2") }
 @_foreign public enum PKAddPaymentPassStyle: UInt, Sendable { case payment, access }
 open class PKLabeledValue: NSObject, @unchecked Sendable { public let label: String, value: String; public init(label: String, value: String) { (self.label, self.value) = (label, value) } }
 open class PKAddPaymentPassRequestConfiguration: NSObject, @unchecked Sendable {

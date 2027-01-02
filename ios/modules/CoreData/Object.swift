@@ -87,11 +87,16 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
         guard let e = context._modelHere?._entity(of: me) ?? me._entity else { fatalError("An NSManagedObject of class '\(NSStringFromClass(me))' must have a valid NSEntityDescription.") }
         self.init(entity: e, insertInto: context)
     }
-    deinit { _context?._forget(self) }
+    deinit {
+        guard let _context else { return }
+        if !_state.contains(.fault) { willTurnIntoFault(); didTurnIntoFault() }
+        _context._forget(self)
+    }
 
     private final class var _entity: NSEntityDescription? { NSPersistentStoreCoordinator._models.reversed().lazy.compactMap { $0()?._entity(of: self) }.first }
     open class func entity() -> NSEntityDescription {
-        guard let e = _entity else { fatalError("+[\(NSStringFromClass(self)) entity] Failed to find a unique match for an NSEntityDescription to a managed object subclass") }
+        // Apple's gives nothing here, which Swift can't see: what it is asked for is nothing as well.
+        guard let e = _entity else { NSLog("CoreData: error: +[%@ entity] Failed to find a unique match for an NSEntityDescription to a managed object subclass", NSStringFromClass(self)); return NSEntityDescription() }
         return e
     }
     open class func fetchRequest() -> NSFetchRequest<any NSFetchRequestResult> { NSFetchRequest(entityName: _entity?.name ?? NSStringFromClass(self).split(separator: ".").last.map(String.init)!) }
@@ -108,19 +113,23 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
     open var faultingState: Int { isFault ? 1 : 0 }
 
     final var _told: ObservableObjectPublisher?
+    /// Who is asked for its values by those who are told that it has others: it says nothing more of them.
+    nonisolated(unsafe) static var _asked: NSManagedObject?
     /// Something will be different: the property in this place, or any of them if it is below 0.
     open func _willChange(_ i: Int) { _told?.send() }
-    /// It gets other values at once, and not by being set. What those hear then who watch a key of it isn't known yet.
-    final func _changes(by what: String) { if _isWatched(self) { unready("what those are told who watch a key of a managed object that \(what) changes") } }
     /// Tells who watches keys of it, all of them or those in these places, around a change that comes at once. The first key hears first
-    /// that something will be different, and last that it is.
-    final func _tells(_ places: [Int]? = nil, _ change: () -> Void) {
+    /// that something will be different, and last that it is. Who has `nothing` after it has become a fault, and isn't asked.
+    final func _tells(_ places: [Int]? = nil, nothing: Bool = false, _ change: () -> Void) {
         guard let told = _dynamicTold, _isWatched(self) else { change(); return }
         let all = entity._all, names = places.map { $0.map { all[$0].name } } ?? all.map(\.name)
         for n in names { told(self, n, true) }
         change()
         // Whoever heard of it may have been the last to watch.
-        for n in names.reversed() { _dynamicTold?(self, n, false) }
+        for n in names.reversed() { if nothing { _tellsOf(self, n, false, nothing: true) } else { _dynamicTold?(self, n, false) } }
+    }
+    /// Tells of one that comes into a relationship to many, or goes.
+    private func _tellsPart(_ r: NSRelationshipDescription, _ kind: NSKeyValueChange, _ o: NSManagedObject, at: Int?, _ before: Bool) {
+        if _dynamicTold != nil, _isWatched(self) { Foundation._tellsPart(self, r.name, before, kind, at: r.isOrdered ? IndexSet(integer: at ?? 0) : nil, [o]) }
     }
     public final var objectWillChange: ObservableObjectPublisher { if let _told { return _told }; let p = ObservableObjectPublisher(); _told = p; return p }
 
@@ -157,8 +166,15 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
             c._lost(self)
             return
         }
-        (_row, _values) = (r, r.values)
-        _state.remove(.fault)
+        if _dynamicTold != nil, Self._asked !== self, _isWatched(self) {
+            // As long as it is a fault its keys have nothing.
+            _values = entity._nothing
+            _state.remove(.fault)
+            _tells { (_row, _values) = (r, r.values) }
+        } else {
+            (_row, _values) = (r, r.values)
+            _state.remove(.fault)
+        }
         _quietly { awakeFromFetch() }
     }
     final func _quietly(_ f: () -> Void) { let was = _state.contains(.quiet); _state.insert(.quiet); f(); if !was { _state.remove(.quiet) } }
@@ -278,12 +294,12 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
         if _state.contains(.fault) { _fire() }
         let i = r._at
         if r.isToMany {
-            guard case .many(let m?) = _get(i), m.place(o) != nil else { return }
-            _dynamicTold?(self, r.name, true)
+            guard case .many(let m?) = _get(i), let at = m.place(o) else { return }
+            _tellsPart(r, .removal, o, at: at, true)
             _touch(i)
             let c = _own(m, i)
             c.remove(o, ordered: r._keepsOrder)
-            _dynamicTold?(self, r.name, false)
+            _tellsPart(r, .removal, o, at: at, false)
         } else if _one(i) === o {
             _dynamicTold?(self, r.name, true)
             _touch(i)
@@ -296,10 +312,10 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
         let i = r._at
         if r.isToMany {
             guard case .many(let m) = _get(i), m?.place(o) == nil else { return }
-            _dynamicTold?(self, r.name, true)
+            _tellsPart(r, .insertion, o, at: m?.count ?? 0, true)
             _touch(i)
             if let m { _own(m, i).add(o) } else { _values[i] = .many(_Many([o])) }
-            _dynamicTold?(self, r.name, false)
+            _tellsPart(r, .insertion, o, at: m?.count ?? 0, false)
         } else {
             let was = _one(i)
             if was === o { return }
@@ -316,14 +332,32 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
         return m
     }
 
+    /// A set that says whose it is
+    final func _related(_ i: Int) -> NSSet {
+        return _NSFaultingMutableSet(self, i, isThere: _has(i))
+    }
+
+    /// Whether it has the other side of a relationship already
+    final func _has(_ i: Int) -> Bool {
+        if _state.contains(.fault) || i >= _values.count { return false }
+        switch _values[i] { case .link, .links: return false; case .none: return (entity._all[i] as? NSRelationshipDescription)?.isToMany != true; default: return true }
+    }
+
+    /// Has the other sides of these relationships, one after the other.
+    final func _fetchAhead(_ path: ArraySlice<String>) {
+        guard let k = path.first, let i = entity._place(k), let r = entity._all[i] as? NSRelationshipDescription else { return }
+        for o in r.isToMany ? _many(i) : _one(i).map { [$0] } ?? [] { o._fetchAhead(path.dropFirst()) }
+    }
+
     // MARK: By the names
 
     /// As the key gives it
     final func _plain(_ i: Int) -> Any? {
         let p = entity._all[i]
+        if let r = p as? NSRelationshipDescription, r.isToMany, !r.isOrdered { return _related(i) }
         switch _get(i) {
         case .one(let o): return o
-        case .many(let m): return (p as! NSRelationshipDescription).isOrdered ? NSOrderedSet(array: m?.list ?? []) : NSSet(array: m?.list ?? [])
+        case .many(let m): return NSOrderedSet(array: m?.list ?? [])
         case .none where p is NSFetchedPropertyDescription: return _context?._fetched(self, p as! NSFetchedPropertyDescription)
         case let v: return v.plain((p as? NSAttributeDescription)?.attributeType ?? .undefinedAttributeType)
         }
@@ -385,7 +419,9 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
         if isFault { return true }
         switch _values[i] { case .link, .links: return true; case .none: return r.isToMany; case .one(let o): return o.isFault; default: return false }
     }
-    open func objectIDs(forRelationshipNamed key: String) -> [NSManagedObjectID] { entity._place(key).map { i in (entity._all[i] as? NSRelationshipDescription)?.isToMany == true ? _many(i).map(\._id) : _one(i).map { [$0._id] } ?? [] } ?? [] }
+    open func objectIDs(forRelationshipNamed key: String) -> [NSManagedObjectID] { entity._place(key).map { i in (entity._all[i] as? NSRelationshipDescription)?.isToMany == true ? (_has(i) ? _many(i) : _others(i)).map(\._id) : _one(i).map { [$0._id] } ?? [] } ?? [] }
+    /// Who is on the other side of a relationship to many that it hasn't been asked for, which it stays
+    private func _others(_ i: Int) -> [NSManagedObject] { if _state.contains(.fault) { _fire() }; return _context?._members(of: self, entity._all[i] as! NSRelationshipDescription, _values[i]).list ?? [] }
     open func changedValues() -> [String: Any] { Dictionary(_marks.all.filter { isInserted || !_isSame($0) }.map { (entity._all[$0].name, _plain($0) ?? NSNull()) }) { $1 } }
     open func changedValuesForCurrentEvent() -> [String: Any] {
         guard let b = _before else { return [:] }
@@ -447,15 +483,45 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
 }
 extension NSRelationshipDescription { final var _keepsOrder: Bool { isOrdered || entity.managedObjectModel?._isSwiftData ?? false } }
 
+/// What a relationship to many gives, under the name that Apple's has. Its objects are looked for when it is first asked for one of them, and until then
+/// it says so.
+final class _NSFaultingMutableSet: NSSet, @unchecked Sendable {
+    private var of: NSManagedObject!, at = 0, isThere = true
+    convenience init(_ o: NSManagedObject, _ i: Int, isThere: Bool) {
+        self.init()
+        (of, at, self.isThere) = (o, i, isThere)
+        if isThere { _fill(o._many(i)) }
+    }
+    override var _isOurs: Bool { if !isThere { isThere = true; _fill(of._many(at)) }; return true }
+    override var count: Int { _isOurs ? super.count : 0 }
+    override var description: String {
+        let whose = "Relationship '\(of.entity._all[at].name)'", object = "on managed object (0x\(String(UInt(bitPattern: ObjectIdentifier(of)), radix: 16))) \(of.description)"
+        return isThere ? "\(whose) \(object) with objects \(super.description)" : "\(whose) fault \(object)"
+    }
+}
 /// What is at a key of an object, for who wants to change it in place
 private final class LiveSet: NSMutableSet, @unchecked Sendable {
     private var of: NSManagedObject?, at = 0
     convenience init(_ o: NSManagedObject, _ i: Int) { self.init(array: o._many(i)); (of, at) = (o, i) }
     override var _isOurs: Bool { true }
-    override func _changed() { if let of { of._set(at, of._taken(NSSet(set: self), of.entity._all[at])) } }
+    override func _changed() {
+        guard let of else { return }
+        let was = Set(of._many(at) as [AnyHashable]), now = Set(allObjects.compactMap { $0 as? NSManagedObject } as [AnyHashable]), name = of.entity._all[at].name
+        // Some that come, or some that go, are told as such.
+        let kind: NSKeyValueChange = was.isSubset(of: now) ? .insertion : now.isSubset(of: was) ? .removal : .setting, set = { of._set(self.at, of._taken(NSSet(set: self), of.entity._all[self.at])) }
+        if kind == .setting || !_isWatched(of) { set(); return }
+        let some = was.symmetricDifference(now)
+        _tellsPart(of, name, true, kind, some); set(); _tellsPart(of, name, false, kind, some)
+    }
 }
 private final class LiveOrderedSet: NSMutableOrderedSet, @unchecked Sendable {
     private var of: NSManagedObject?, at = 0
     convenience init(_ o: NSManagedObject, _ i: Int) { self.init(array: o._many(i)); (of, at) = (o, i) }
-    override func _changed() { if let of { of._set(at, of._taken(NSOrderedSet(array: array), of.entity._all[at])) } }
+    override func _changed() {
+        guard let of else { return }
+        let set = { of._set(self.at, of._taken(NSOrderedSet(array: self.array), of.entity._all[self.at])) }
+        guard _isWatched(of) else { set(); return }
+        let name = of.entity._all[at].name, (kind, places) = _step(of._many(at), array)
+        if kind == .setting { set() } else { _tellsPart(of, name, true, kind, at: places); set(); _tellsPart(of, name, false, kind, at: places) }
+    }
 }

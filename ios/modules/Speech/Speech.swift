@@ -18,9 +18,13 @@ public struct SFSpeechError: _BridgedStoredNSError, @unchecked Sendable { public
     @objc optional func speechRecognitionTaskWasCancelled(_ t: SFSpeechRecognitionTask)
     @objc optional func speechRecognitionTask(_ t: SFSpeechRecognitionTask, didFinishSuccessfully: Bool)
 }
-open class SFTranscriptionSegment: NSObject, @unchecked Sendable { public let substring = "", substringRange = NSRange(), timestamp = 0.0, duration = 0.0, confidence: Float = 0, alternativeSubstrings: [String] = []; override init() {} }
-open class SFTranscription: NSObject, @unchecked Sendable { public let formattedString = "", segments: [SFTranscriptionSegment] = []; override init() {} }
-open class SFSpeechRecognitionResult: NSObject, @unchecked Sendable { public let bestTranscription = SFTranscription(), transcriptions: [SFTranscription] = [], isFinal = true; override init() {} }
+open class SFTranscriptionSegment: NSObject, @unchecked Sendable { public let substring = "", substringRange = NSRange(), timestamp = 0.0, duration = 0.0, confidence: Float = 0, alternativeSubstrings: [String] = [], voiceAnalytics: SFVoiceAnalytics? = nil; override init() {} }
+open class SFTranscription: NSObject, @unchecked Sendable { public let formattedString = "", segments: [SFTranscriptionSegment] = [], speakingRate = 0.0, averagePauseDuration = 0.0; override init() {} }
+open class SFSpeechRecognitionResult: NSObject, @unchecked Sendable { public let bestTranscription = SFTranscription(), transcriptions: [SFTranscription] = [], isFinal = true, speechRecognitionMetadata: SFSpeechRecognitionMetadata? = nil; override init() {} }
+/// What is said of a voice as it was heard. Nobody ever has one here, as none is heard.
+open class SFSpeechRecognitionMetadata: NSObject, @unchecked Sendable { public let speakingRate = 0.0, averagePauseDuration = 0.0, speechStartTimestamp = 0.0, speechDuration = 0.0, voiceAnalytics: SFVoiceAnalytics? = nil; override init() {} }
+open class SFVoiceAnalytics: NSObject, @unchecked Sendable { public let jitter = SFAcousticFeature(), shimmer = SFAcousticFeature(), pitch = SFAcousticFeature(), voicing = SFAcousticFeature(); override init() {} }
+open class SFAcousticFeature: NSObject, @unchecked Sendable { public let acousticFeatureValuePerFrame: [Double] = [], frameDuration = 0.0; override init() {} }
 open class SFSpeechRecognitionRequest: NSObject, @unchecked Sendable { open var taskHint = SFSpeechRecognitionTaskHint.unspecified, shouldReportPartialResults = true, contextualStrings: [String] = [], requiresOnDeviceRecognition = false, addsPunctuation = false; public override init() { super.init() } }
 open class SFSpeechURLRecognitionRequest: SFSpeechRecognitionRequest, @unchecked Sendable { public let url: URL; public init(url: URL) { self.url = url; super.init() } }
 open class SFSpeechAudioBufferRecognitionRequest: SFSpeechRecognitionRequest, @unchecked Sendable { open func append(_ b: AVAudioPCMBuffer) {}; open func endAudio() {} }

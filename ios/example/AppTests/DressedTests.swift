@@ -85,4 +85,49 @@ import XCTest
         XCTAssertEqual(a.intrinsicContentSize, b.intrinsicContentSize)
         XCTAssertEqual(seen(a).at(70, 16), seen(b).at(70, 16))
     }
+    /// A background's picture lies as its mode says, its view stands behind the words, and its effect is made of what is below.
+    func testWhatABackgroundIsMadeOf() {
+        func button(_ f: (inout UIBackgroundConfiguration) -> Void) -> UIButton {
+            var c = UIButton.Configuration.plain()
+            f(&c.background)
+            let b = UIButton(configuration: c)
+            b.frame = CGRect(x: 0, y: 0, width: 200, height: 100)
+            return b
+        }
+        let middle = seen(button { $0.image = two(20, 20); $0.imageContentMode = .center; $0.cornerRadius = 0 })
+        XCTAssert(isRed(middle.at(95, 50)) && isGreen(middle.at(105, 50)))
+        XCTAssertEqual(middle.at(60, 50).prefix(3).map(Int.init), [255, 255, 255])
+        let own = UIView()
+        own.backgroundColor = UIColor(red: 1, green: 0, blue: 0, alpha: 1)
+        let b = button { $0.customView = own; $0.backgroundInsets = NSDirectionalEdgeInsets(top: 10, leading: 30, bottom: 10, trailing: 0) }, p = seen(b)
+        XCTAssert(isRed(p.at(40, 50)) && !isRed(p.at(20, 50)) && !isRed(p.at(100, 5)))
+        b.configuration?.background.customView = nil
+        b.layoutIfNeeded()
+        XCTAssertNil(own.window)
+        let c = UICollectionViewListCell(frame: CGRect(x: 0, y: 0, width: 200, height: 100)), ground = UIView(frame: c.frame)
+        ground.backgroundColor = UIColor(red: 1, green: 0, blue: 0, alpha: 1)
+        var g = UIBackgroundConfiguration.clear()
+        g.visualEffect = UIBlurEffect(style: .systemThinMaterialLight)
+        g.backgroundInsets.leading = 50
+        c.backgroundConfiguration = g
+        ground.addSubview(c)
+        let q = seen(ground)
+        XCTAssert(isRed(q.at(20, 50)))
+        XCTAssertGreaterThan(q.at(120, 50)[1], 100)
+    }
+    /// The lines of a table in a colour of the app's, or made of what is below them
+    func testATablesLinesAreAsItSays() {
+        final class Rows: NSObject, UITableViewDataSource {
+            func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { 2 }
+            func tableView(_ t: UITableView, cellForRowAt i: IndexPath) -> UITableViewCell { UITableViewCell(style: .default, reuseIdentifier: nil) }
+        }
+        let rows = Rows(), t = UITableView(frame: CGRect(x: 0, y: 0, width: 300, height: 100))
+        (t.dataSource, t.rowHeight, t.separatorInset) = (rows, 40, .zero)
+        t.separatorColor = UIColor(red: 1, green: 0, blue: 0, alpha: 1)
+        XCTAssert(isRed(seen(t).at(150, 39.8)))
+        t.separatorColor = UIColor(red: 0, green: 1, blue: 0, alpha: 1)
+        XCTAssert(isGreen(seen(t).at(150, 39.8)))
+        t.separatorEffect = UIBlurEffect(style: .systemMaterialDark)
+        XCTAssertLessThan(seen(t).at(150, 39.8)[1], 200)
+    }
 }

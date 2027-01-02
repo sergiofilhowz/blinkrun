@@ -65,7 +65,7 @@ open class AVPlayerViewController: UIViewController {
         controls.begins = { [weak self] in if let self, entersFullScreenWhenPlaybackBegins, parent != nil { unready("a film in a part of the screen that takes all of it when it begins (entersFullScreenWhenPlaybackBegins)") as Void } }
         ending = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: nil) { [weak self] n in
             let of = (n.object as? AVPlayerItem).map(ObjectIdentifier.init)
-            DispatchQueue.main.async { if let self, exitsFullScreenWhenPlaybackEnds, presentingViewController != nil, parent == nil, of == player?.currentItem.map(ObjectIdentifier.init) { dismiss(animated: true) } }
+            DispatchQueue.main.async { [weak self] in if let self, exitsFullScreenWhenPlaybackEnds, presentingViewController != nil, parent == nil, of == player?.currentItem.map(ObjectIdentifier.init) { dismiss(animated: true) } }
         }
         controls.choose = { [weak self] in self?.selectSpeed($0) }
         controls.speeds = speeds

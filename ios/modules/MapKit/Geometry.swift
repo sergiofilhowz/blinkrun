@@ -135,7 +135,7 @@ public struct MKError: _BridgedStoredNSError, @unchecked Sendable {
 @_foreign public enum MKUserTrackingMode: Int, Sendable { case none, follow, followWithHeading }
 @_foreign public enum MKFeatureVisibility: Int, Sendable { case adaptive, hidden, visible }
 @_foreign public enum MKOverlayLevel: Int, Sendable { case aboveRoads, aboveLabels }
-@_foreign public struct MKPointOfInterestCategory: Hashable, Sendable {
+@_foreign public struct MKPointOfInterestCategory: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     private static func of(_ s: String) -> Self { Self(rawValue: "MKPOICategory" + s) }

@@ -56,7 +56,7 @@ fn build_app(plan: project::Plan, output: String, io: std::Io) Built!Failure {
     }
     if w.problems.len() > 0 {
         w->check_imports()
-        return Failure{ message: problems_of(w, 50) }
+        return Failure{ message: "${not_compiled(plan)}${problems_of(w, 50)}" }
     }
     let folder: String = try lay_app(plan, output, io)
     let app = App{

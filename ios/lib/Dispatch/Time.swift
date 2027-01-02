@@ -108,6 +108,16 @@ extension DispatchSourceTimer {
 public protocol DispatchSourceRead: DispatchSourceProtocol {}
 public protocol DispatchSourceWrite: DispatchSourceProtocol {}
 public protocol DispatchSourceSignal: DispatchSourceProtocol {}
+public protocol DispatchSourceFileSystemObject: DispatchSourceProtocol {
+    var handle: Int32 { get }
+    var data: DispatchSource.FileSystemEvent { get }
+    var mask: DispatchSource.FileSystemEvent { get }
+}
+extension DispatchSourceFileSystemObject {
+    public var handle: Int32 { return Int32(truncatingIfNeeded: (self as! DispatchSource).handle) }
+    public var data: DispatchSource.FileSystemEvent { return DispatchSource.FileSystemEvent(rawValue: (self as! DispatchSource).data) }
+    public var mask: DispatchSource.FileSystemEvent { return DispatchSource.FileSystemEvent(rawValue: (self as! DispatchSource).mask) }
+}
 public protocol DispatchSourceMemoryPressure: DispatchSourceProtocol {
     var data: DispatchSource.MemoryPressureEvent { get }
     var mask: DispatchSource.MemoryPressureEvent { get }
@@ -194,6 +204,7 @@ public class DispatchSource: DispatchObject, DispatchSourceProtocol, @unchecked 
     public class func makeReadSource(fileDescriptor: Int32, queue: DispatchQueue? = nil) -> any DispatchSourceRead { return FileSource(queue, fileDescriptor, 1) }
     public class func makeWriteSource(fileDescriptor: Int32, queue: DispatchQueue? = nil) -> any DispatchSourceWrite { return FileSource(queue, fileDescriptor, 4) }
     public class func makeSignalSource(signal: Int32, queue: DispatchQueue? = nil) -> any DispatchSourceSignal { return SignalSource(queue, handle: UInt(signal)) }
+    public class func makeFileSystemObjectSource(fileDescriptor: Int32, eventMask: FileSystemEvent, queue: DispatchQueue? = nil) -> any DispatchSourceFileSystemObject { return WatchSource(queue, fileDescriptor, eventMask) }
     public struct MemoryPressureEvent: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
@@ -268,6 +279,18 @@ final class FileSource: DispatchSource, DispatchSourceRead, DispatchSourceWrite,
     }
 }
 final class SignalSource: DispatchSource, DispatchSourceSignal, @unchecked Sendable {}
+/// Of what is done to a file or a folder
+final class WatchSource: DispatchSource, DispatchSourceFileSystemObject, @unchecked Sendable {
+    private var watch: _Watch?
+    init(_ queue: DispatchQueue?, _ file: Int32, _ what: FileSystemEvent) { super.init(queue, handle: UInt(bitPattern: Int(file)), mask: what.rawValue) }
+    override func begin() {
+        watch = _Files.watch(Int32(truncatingIfNeeded: handle)) { [unowned self] in
+            let mine = UInt($0) & mask
+            if mine != 0 { kept |= mine; say() }
+        }
+    }
+    override func end() { if let watch { _Files.stop(watch) }; watch = nil }
+}
 final class UserSource: DispatchSource, DispatchSourceUserDataAdd, DispatchSourceUserDataOr, @unchecked Sendable {
     func add(data: UInt) { kept &+= data; if kept != 0 { say() } }
     func or(data: UInt) { kept |= data; if kept != 0 { say() } }

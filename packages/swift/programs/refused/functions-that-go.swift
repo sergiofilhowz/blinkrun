@@ -28,3 +28,12 @@ func all(_ f: () -> Void, g: @escaping () -> Void, h: @autoclosure () -> Int) ->
     if h() > 1 { return g }
     return f // refused: using non-escaping parameter 'f' in a context expecting an '@escaping' closure
 }
+func alone(_ f: () -> Void) -> () -> Void {
+    f // refused: using non-escaping parameter 'f' in a context expecting an '@escaping' closure
+}
+struct Pair {
+    let f: () -> Void, n: Int
+    init(_ f: () -> Void, _ n: Int) {
+        (self.f, self.n) = (f, n) // refused: assigning non-escaping parameter 'f' to an '@escaping' closure
+    }
+}

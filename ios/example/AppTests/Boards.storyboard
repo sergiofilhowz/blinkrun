@@ -313,6 +313,59 @@
             </objects>
             <point key="canvasLocation" x="0.0" y="0.0"/>
         </scene>
+        <!--Tab Bar Controller-->
+        <scene sceneID="tBs-sc-001">
+            <objects>
+                <tabBarController storyboardIdentifier="tabs" id="tBs-vc-001" sceneMemberID="viewController">
+                    <tabBar key="tabBar" contentMode="scaleToFill" insetsLayoutMarginsFromSafeArea="NO" id="tBs-br-001">
+                        <rect key="frame" x="0.0" y="0.0" width="1000" height="1000"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                    </tabBar>
+                    <connections>
+                        <segue destination="tBs-vc-002" kind="relationship" relationship="viewControllers" id="tBs-sg-001"/>
+                        <segue destination="tBs-vc-003" kind="relationship" relationship="viewControllers" id="tBs-sg-002"/>
+                    </connections>
+                </tabBarController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="tBs-fr-001" userLabel="First Responder" sceneMemberID="firstResponder"/>
+            </objects>
+        </scene>
+        <!--Under the first tab-->
+        <scene sceneID="tBs-sc-002">
+            <objects>
+                <viewController id="tBs-vc-002" customClass="BoardTabbed" customModule="AppTests" customModuleProvider="target" sceneMemberID="viewController">
+                    <view key="view" contentMode="scaleToFill" id="tBs-vw-002">
+                        <rect key="frame" x="0.0" y="0.0" width="393" height="852"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <subviews>
+                            <label opaque="NO" userInteractionEnabled="NO" contentMode="left" text="One" id="tBs-lb-002">
+                                <rect key="frame" x="20" y="100" width="100" height="21"/>
+                                <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMaxY="YES"/>
+                            </label>
+                        </subviews>
+                        <viewLayoutGuide key="safeArea" id="tBs-sa-002"/>
+                    </view>
+                    <tabBarItem key="tabBarItem" title="One" id="tBs-it-002"/>
+                    <connections>
+                        <outlet property="words" destination="tBs-lb-002" id="tBs-ot-002"/>
+                    </connections>
+                </viewController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="tBs-fr-002" userLabel="First Responder" sceneMemberID="firstResponder"/>
+            </objects>
+        </scene>
+        <!--Under the second tab-->
+        <scene sceneID="tBs-sc-003">
+            <objects>
+                <viewController id="tBs-vc-003" customClass="BoardTabbed" customModule="AppTests" customModuleProvider="target" sceneMemberID="viewController">
+                    <view key="view" contentMode="scaleToFill" id="tBs-vw-003">
+                        <rect key="frame" x="0.0" y="0.0" width="393" height="852"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <viewLayoutGuide key="safeArea" id="tBs-sa-003"/>
+                    </view>
+                    <tabBarItem key="tabBarItem" title="Two" id="tBs-it-003"/>
+                </viewController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="tBs-fr-003" userLabel="First Responder" sceneMemberID="firstResponder"/>
+            </objects>
+        </scene>
     </scenes>
     <resources>
         <systemColor name="systemBackgroundColor">

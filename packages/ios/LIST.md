@@ -68,6 +68,6 @@ there. `src/paint/answer.kova` and `src/screen.kova` say how it is asked to.
 - A **filter**: `u` kind, then 0 a blur: `f` sigma; 1 colours: 20 `f`, four rows for red, green, blue and alpha with a column for each and one that is added; 2 a shadow under all: `dx dy sigma`, a colour; 3 light becomes alpha; 4 a **tone**: `f` chroma, four `f`
   `c0…c3`, three `f` to add. With `y` the light of a colour, 0 to 1, each of its parts `x` becomes `c0 + c1 y + c2 y² + c3 y³ + chroma (x − y)` and what is added for it; 5 a threshold: two `f`, and what is as opaque as
   the first or up to the second is wholly there, nothing else is; 6 into linear light; 7 back from it; 8 a shadow of another kind: `dx dy sigma`, a colour, a blend, `u` flags (1 it lies over what casts it, mixed by the blend; 2 it is there alone; 4 it is where
-  what casts it isn't).
+  what casts it isn't); 9 a blur with firm edges: `f` sigma, in a layer that says its bounds, outside of which it sees a mirror image of what is inside.
 - A **glass**: the sigma of a wide blur and of a narrow one, how much the narrow one counts, `f` chroma, `f` soft (a colour that lies far from grey counts less by it), the rest of a tone (`c0…c3`, what is added), how far in from the edge its lens reaches and how
   far that bends at the edge, the light of the line on edges that look up or down and of the glow beside it, how dark the hair around it is at the sides and above and below, `u` 1 where what lies around it shows in the blurs too and not only what it covers.

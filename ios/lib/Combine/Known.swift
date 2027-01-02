@@ -62,7 +62,8 @@ extension Optional.Publisher {
     public func reduce<T>(_ first: T, _ f: (T, Output) -> T) -> Optional<T>.Publisher { .init(output.map { f(first, $0) }) }
 
     public func collect() -> Optional<[Output]>.Publisher { .init(output.map { [$0] } ?? []) }
-    public func count() -> Optional<Int>.Publisher { .init(output == nil ? 0 : 1) }
+    /// Of nothing it says nothing, and not 0: measured.
+    public func count() -> Optional<Int>.Publisher { .init(output.map { _ in 1 }) }
     public func allSatisfy(_ f: (Output) -> Bool) -> Optional<Bool>.Publisher { .init(output.map(f)) }
     public func contains(where f: (Output) -> Bool) -> Optional<Bool>.Publisher { .init(output.map(f)) }
     public func min(by less: (Output, Output) -> Bool) -> Optional<Output>.Publisher { self }
@@ -137,7 +138,8 @@ extension Result.Publisher where Success: Comparable {
 extension Publishers.Sequence {
     public func map<T>(_ f: (Output) -> T) -> Publishers.Sequence<[T], Failure> { .init(sequence: sequence.map(f)) }
     public func compactMap<T>(_ f: (Output) -> T?) -> Publishers.Sequence<[T], Failure> { .init(sequence: sequence.compactMap(f)) }
-    public func replaceNil<T>(with v: T) -> Publishers.Sequence<[T], Failure> where Elements.Element == T? { .init(sequence: sequence.map { $0 ?? v }) }
+    /// What comes of it are optionals still: so Apple's has it.
+    public func replaceNil<T>(with v: T) -> Publishers.Sequence<[Elements.Element], Failure> where Elements.Element == T? { .init(sequence: sequence.map { $0 ?? v }) }
     public func filter(_ f: (Output) -> Bool) -> Publishers.Sequence<[Output], Failure> { .init(sequence: sequence.filter(f)) }
     public func scan<T>(_ first: T, _ f: @escaping (T, Output) -> T) -> Publishers.Sequence<[T], Failure> { var now = first; return .init(sequence: sequence.map { now = f(now, $0); return now }) }
     public func setFailureType<E: Error>(to: E.Type) -> Publishers.Sequence<Elements, E> { .init(sequence: sequence) }

@@ -525,7 +525,7 @@ public struct UIListSeparatorConfiguration: @unchecked Sendable {
     public static let automaticInsets = NSDirectionalEdgeInsets(top: .greatestFiniteMagnitude, leading: .greatestFiniteMagnitude, bottom: .greatestFiniteMagnitude, trailing: .greatestFiniteMagnitude)
     public var topSeparatorVisibility = Visibility.automatic, bottomSeparatorVisibility = Visibility.automatic, topSeparatorInsets = Self.automaticInsets, bottomSeparatorInsets = Self.automaticInsets, color = UIColor.separator, multipleSelectionColor = UIColor.separator
     public init(listAppearance: UICollectionLayoutListConfiguration.Appearance) {}
-    public var visualEffect: UIVisualEffect? { didSet { if visualEffect != nil { unready("the effect of a list's lines") as Void } } }
+    public var visualEffect: UIVisualEffect?
 }
 @MainActor @preconcurrency public struct UICollectionLayoutListConfiguration {
     @_foreign("UICollectionLayoutListAppearance") public nonisolated enum Appearance: Int, Sendable { case plain, grouped, insetGrouped, sidebar, sidebarPlain; var kind: UIListEnvironment { switch self { case .plain: .plain; case .grouped: .grouped; case .insetGrouped: .insetGrouped; case .sidebar: .sidebar; case .sidebarPlain: .sidebarPlain } } }

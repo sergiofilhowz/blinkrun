@@ -116,12 +116,14 @@ public enum vDSP {
     public static func slidingWindowSum<T: vDSPNumber>(_ a: some AccelerateBuffer<T>, usingWindowLength n: Int) -> [T] { a.withUnsafeBufferPointer { a in a.count < n ? [] : (0...a.count - n).map { i in (i..<i + n).reduce(0) { $0 + a[$1] } } } }
     public enum WindowSequence: Sendable { case hanningNormalized, hanningDenormalized, hamming, blackman }
     public static func window<T: vDSPNumber>(ofType: T.Type, usingSequence s: WindowSequence, count n: Int, isHalfWindow half: Bool) -> [T] {
-        (0..<(half ? (n + 1) / 2 : n)).map { k in
-            let x = 2 * T.pi * T(k) / T(n), c = T._wave(x)
-            return switch s { case .hanningNormalized: T(8165) / 10_000 * (1 - c); case .hanningDenormalized: (1 - c) / 2; case .hamming: T(54) / 100 - T(46) / 100 * c; case .blackman: T(42) / 100 - c / 2 + T(8) / 100 * T._wave(2 * x) }
+        (0..<n).map { k in
+            // The second half is the first one again, or nothing.
+            if half, k >= (n + 1) / 2 { return 0 }
+            let x = 2 * Double.pi * Double(min(k, n - k)) / Double(n), c = T(cos(x))
+            return switch s { case .hanningNormalized: T(0.6666666666666666.squareRoot()) * (1 - c); case .hanningDenormalized: (1 - c) / 2; case .hamming: T(54) / 100 - T(46) / 100 * c; case .blackman: T(42) / 100 + T(8) / 100 * T(cos(2 * x)) - c / 2 }
         }
     }
-    public static func formWindow<T: vDSPNumber>(usingSequence s: WindowSequence, result: inout some AccelerateMutableBuffer<T>, isHalfWindow: Bool) { put(window(ofType: T.self, usingSequence: s, count: isHalfWindow ? 2 * result.count : result.count, isHalfWindow: isHalfWindow), &result) }
+    public static func formWindow<T: vDSPNumber>(usingSequence s: WindowSequence, result: inout some AccelerateMutableBuffer<T>, isHalfWindow: Bool) { put(window(ofType: T.self, usingSequence: s, count: result.count, isHalfWindow: isHalfWindow), &result) }
 }
 
 public enum vForce {

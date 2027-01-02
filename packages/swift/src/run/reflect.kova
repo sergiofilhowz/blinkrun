@@ -477,6 +477,10 @@ fn (r: mut Runner)->message_of(info: u64, name: String, what: u64) u64 {
     for at != 0 {
         let shared: bool = what == 5 || what == 7
         let variable: bool = what == 1 || what == 2 || what == 7
+        let put: u64 = r->put_message(at, key, name, what)
+        if put != 0 {
+            return put
+        }
         let decl: u32 = r.m.w->objc_member(r.m.decl_of(at), name, variable, shared)
         if decl != 0 {
             let any: u32 = r.m.w->optional(lang::T_ANY)
@@ -542,7 +546,8 @@ fn (r: mut Runner)->written_name(info: u64, index: u64) String {
 fn (r: mut Runner)->message_holder(info: u64, name: String) u64 {
     var at: u32 = r.m.info_types.get(info) ?? 0
     for at != 0 {
-        if r.m.w->objc_member(r.m.decl_of(at), name, false, false) != 0 {
+        let here: bool = r.m.w->objc_member(r.m.decl_of(at), name, false, false) != 0
+        if here || r->added_in(at, name) != null {
             return r.m->info(at)
         }
         at = r.m.w->superclass(at, lang::NO_GENERICS)

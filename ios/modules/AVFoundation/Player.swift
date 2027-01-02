@@ -9,7 +9,7 @@ open class AVAudioMix: NSObject, @unchecked Sendable { open var inputParameters:
 public final class AVPlayerItemErrorLogEvent: NSObject { public let errorStatusCode = 0, errorDomain = "", errorComment: String? = nil }
 public final class AVPlayerItemErrorLog: NSObject { public let events: [AVPlayerItemErrorLogEvent] = [] }
 public let AVPlayerItemFailedToPlayToEndTimeErrorKey = "AVPlayerItemFailedToPlayToEndTimeErrorKey"
-@_foreign public struct AVAudioTimePitchAlgorithm: Hashable, Sendable { public let rawValue: String; public static let timeDomain = Self(rawValue: "TimeDomain"), spectral = Self(rawValue: "Spectral"), varispeed = Self(rawValue: "Varispeed") }
+@_foreign public struct AVAudioTimePitchAlgorithm: NamedText, Hashable, Sendable { public let rawValue: String; public static let timeDomain = Self(rawValue: "TimeDomain"), spectral = Self(rawValue: "Spectral"), varispeed = Self(rawValue: "Varispeed") }
 
 open class AVPlayerItem: NSObject, @unchecked Sendable {
     @_foreign public enum Status: Int, Sendable { case unknown, readyToPlay, failed }
@@ -38,6 +38,7 @@ open class AVPlayerItem: NSObject, @unchecked Sendable {
     open func seek(to t: CMTime, toleranceBefore: CMTime, toleranceAfter: CMTime, completionHandler f: ((Bool) -> Void)?) { seek(to: t, completionHandler: f) }
     @discardableResult open func seek(to t: CMTime, toleranceBefore: CMTime, toleranceAfter: CMTime) async -> Bool { await withCheckedContinuation { c in seek(to: t) { c.resume(returning: $0) } } }
     @discardableResult open func seek(to t: CMTime) async -> Bool { await withCheckedContinuation { c in seek(to: t) { c.resume(returning: $0) } } }
+    open func cancelPendingSeeks() {}
     open func errorLog() -> AVPlayerItemErrorLog? { nil }
     /// Reads what it is made of, once a player has it.
     @MainActor func start() {
@@ -66,7 +67,7 @@ open class AVPlayerItem: NSObject, @unchecked Sendable {
     @_foreign public enum TimeControlStatus: Int, Sendable { case paused, waitingToPlayAtSpecifiedRate, playing }
     @_foreign public enum Status: Int, Sendable { case unknown, readyToPlay, failed }
     @_foreign public enum ActionAtItemEnd: Int, Sendable { case advance, pause, none }
-    @_foreign public struct WaitingReason: Hashable, Sendable { public let rawValue: String; public static let toMinimizeStalls = Self(rawValue: "AVPlayerWaitingToMinimizeStallsReason"), noItemToPlay = Self(rawValue: "AVPlayerWaitingWithNoItemToPlayReason"), evaluatingBufferingRate = Self(rawValue: "AVPlayerWaitingWhileEvaluatingBufferingRateReason") }
+    @_foreign public struct WaitingReason: NamedText, Hashable, Sendable { public let rawValue: String; public static let toMinimizeStalls = Self(rawValue: "AVPlayerWaitingToMinimizeStallsReason"), noItemToPlay = Self(rawValue: "AVPlayerWaitingWithNoItemToPlayReason"), evaluatingBufferingRate = Self(rawValue: "AVPlayerWaitingWhileEvaluatingBufferingRateReason") }
     private final class Watch: NSObject { let every: Double, queue: DispatchQueue, tell: @Sendable (CMTime) -> Void; var timer: Timer?; init(_ e: Double, _ q: DispatchQueue, _ t: @escaping @Sendable (CMTime) -> Void) { (every, queue, tell) = (e, q, t) } }
     /// Where it was the last time that it began, stopped or went elsewhere, and when that was.
     private var place = 0.0, since = 0.0, speed: Float = 0, ending: Timer?, watches: [Watch] = []

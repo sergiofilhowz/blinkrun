@@ -1163,6 +1163,8 @@ unsigned long long wcstoull(const wchar_t *s, wchar_t **end, int base) { return 
 
 // ---- xlocale.h: whatever is given is "C", since no other can be made ----
 
+#define AS_IN_C(type, call) { __in_c++; type given = call; __in_c--; return given; }
+
 static const char the_locale;
 #define THE_LOCALE ((locale_t)&the_locale)
 locale_t newlocale(int which, const char *name, locale_t from) {
@@ -1179,35 +1181,35 @@ locale_t uselocale(locale_t to) {
     return had;
 }
 const char *querylocale(int which, locale_t of) { return "C"; }
-struct lconv *localeconv_l(locale_t of) { return localeconv(); }
-double strtod_l(const char *s, char **end, locale_t of) { return strtod(s, end); }
-float strtof_l(const char *s, char **end, locale_t of) { return strtof(s, end); }
-long double strtold_l(const char *s, char **end, locale_t of) { return strtold(s, end); }
+struct lconv *localeconv_l(locale_t of) AS_IN_C(struct lconv *, localeconv())
+double strtod_l(const char *s, char **end, locale_t of) AS_IN_C(double, strtod(s, end))
+float strtof_l(const char *s, char **end, locale_t of) AS_IN_C(float, strtof(s, end))
+long double strtold_l(const char *s, char **end, locale_t of) AS_IN_C(long double, strtold(s, end))
 long strtol_l(const char *s, char **end, int base, locale_t of) { return strtol(s, end, base); }
 long long strtoll_l(const char *s, char **end, int base, locale_t of) { return strtoll(s, end, base); }
 unsigned long strtoul_l(const char *s, char **end, int base, locale_t of) { return strtoul(s, end, base); }
 unsigned long long strtoull_l(const char *s, char **end, int base, locale_t of) { return strtoull(s, end, base); }
-double atof_l(const char *s, locale_t of) { return atof(s); }
+double atof_l(const char *s, locale_t of) AS_IN_C(double, atof(s))
 int atoi_l(const char *s, locale_t of) { return atoi(s); }
 long atol_l(const char *s, locale_t of) { return atol(s); }
-int vprintf_l(locale_t of, const char *form, va_list all) { return vprintf(form, all); }
-int vfprintf_l(FILE *f, locale_t of, const char *form, va_list all) { return vfprintf(f, form, all); }
-int vsprintf_l(char *to, locale_t of, const char *form, va_list all) { return vsprintf(to, form, all); }
-int vsnprintf_l(char *to, size_t n, locale_t of, const char *form, va_list all) { return vsnprintf(to, n, form, all); }
-int vasprintf_l(char **to, locale_t of, const char *form, va_list all) { return vasprintf(to, form, all); }
-int vsscanf_l(const char *s, locale_t of, const char *form, va_list all) { return vsscanf(s, form, all); }
+int vprintf_l(locale_t of, const char *form, va_list all) AS_IN_C(int, vprintf(form, all))
+int vfprintf_l(FILE *f, locale_t of, const char *form, va_list all) AS_IN_C(int, vfprintf(f, form, all))
+int vsprintf_l(char *to, locale_t of, const char *form, va_list all) AS_IN_C(int, vsprintf(to, form, all))
+int vsnprintf_l(char *to, size_t n, locale_t of, const char *form, va_list all) AS_IN_C(int, vsnprintf(to, n, form, all))
+int vasprintf_l(char **to, locale_t of, const char *form, va_list all) AS_IN_C(int, vasprintf(to, form, all))
+int vsscanf_l(const char *s, locale_t of, const char *form, va_list all) AS_IN_C(int, vsscanf(s, form, all))
 #define GIVES(call)                \
     va_list all;                   \
     va_start(all, form);           \
     int given = call;              \
     va_end(all);                   \
     return given
-int printf_l(locale_t of, const char *form, ...) { GIVES(vprintf(form, all)); }
-int fprintf_l(FILE *f, locale_t of, const char *form, ...) { GIVES(vfprintf(f, form, all)); }
-int sprintf_l(char *to, locale_t of, const char *form, ...) { GIVES(vsprintf(to, form, all)); }
-int snprintf_l(char *to, size_t n, locale_t of, const char *form, ...) { GIVES(vsnprintf(to, n, form, all)); }
-int asprintf_l(char **to, locale_t of, const char *form, ...) { GIVES(vasprintf(to, form, all)); }
-int sscanf_l(const char *s, locale_t of, const char *form, ...) { GIVES(vsscanf(s, form, all)); }
+int printf_l(locale_t of, const char *form, ...) { GIVES(vprintf_l(of, form, all)); }
+int fprintf_l(FILE *f, locale_t of, const char *form, ...) { GIVES(vfprintf_l(f, of, form, all)); }
+int sprintf_l(char *to, locale_t of, const char *form, ...) { GIVES(vsprintf_l(to, of, form, all)); }
+int snprintf_l(char *to, size_t n, locale_t of, const char *form, ...) { GIVES(vsnprintf_l(to, n, of, form, all)); }
+int asprintf_l(char **to, locale_t of, const char *form, ...) { GIVES(vasprintf_l(to, of, form, all)); }
+int sscanf_l(const char *s, locale_t of, const char *form, ...) { GIVES(vsscanf_l(s, of, form, all)); }
 int strcoll_l(const char *a, const char *b, locale_t of) { return strcoll(a, b); }
 size_t strxfrm_l(char *to, const char *s, size_t n, locale_t of) { return strxfrm(to, s, n); }
 int strcasecmp_l(const char *a, const char *b, locale_t of) { return strcasecmp(a, b); }

@@ -31,6 +31,74 @@ import XCTest
     private func alike(_ a: [Double], _ b: [Double], _ line: UInt = #line) { XCTAssertEqual(a.count, b.count, line: line); for (x, y) in zip(a, b) { XCTAssertEqual(x, y, accuracy: 1e-5, line: line) } }
     private struct Up: KeyframeTrackContent { let to: CGFloat; var body: some KeyframeTrackContent<CGFloat> { LinearKeyframe(to, duration: 1); MoveKeyframe(0) } }
     private struct UpAndOn: Keyframes { typealias Value = CGFloat; var body: some Keyframes<CGFloat> { KeyframeTrack { Up(to: 10); LinearKeyframe(4, duration: 1) } } }
+    private final class Goes: ObservableObject { @Published var on = false; @Published var row: Int? }
+    private struct Went: View {
+        let grouped: Bool
+        @ObservedObject var say: Goes
+        @ViewBuilder private var inner: some View {
+            let v = HStack(spacing: 0) {
+                Color(.sRGB, red: 1, green: 0, blue: 0).frame(width: 30, height: 30)
+                if say.on { Color(.sRGB, red: 0, green: 1, blue: 0).frame(width: 30, height: 30).transition(.identity) }
+            }.padding(10).background(Color(.sRGB, red: 1, green: 1, blue: 0))
+            if grouped { v.geometryGroup() } else { v }
+        }
+        var body: some View {
+            VStack {
+                if say.on { Color.clear.frame(height: 300) }
+                HStack { if say.on { Color.clear.frame(width: 200, height: 1) }; inner; Spacer(minLength: 0) }
+                Spacer(minLength: 0)
+            }
+        }
+    }
+    /// By Apple's answer (ios-stage-1-groups): what is new is where it will be, in a group where that is now; and a ground that goes on under the top comes away from it on its way.
+    func testWhatIsNewInAGroupComesWhereTheGroupIs() throws {
+        func half(_ grouped: Bool) -> Pixels {
+            Frame.stands = CACurrentMediaTime()
+            let say = Goes(), w = UIWindow.ofThePhone()
+            w.rootViewController = UIHostingController(rootView: Went(grouped: grouped, say: say))
+            w.makeKeyAndVisible()
+            w.layoutIfNeeded()
+            withAnimation(.linear(duration: 4)) { say.on = true }
+            w.layoutIfNeeded()
+            Frame.stands! += 2
+            let f = UIGraphicsImageRendererFormat()
+            f.scale = 1
+            defer { w.isHidden = true; Frame.stands = nil }
+            return Pixels(UIGraphicsImageRenderer(bounds: w.bounds, format: f).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: false) })
+        }
+        /// The first and the last point across of a colour, and its top
+        func room(_ p: Pixels, _ c: [UInt8]) -> [Int] {
+            var (x0, x1, y0) = (p.width, -1, p.height)
+            for y in 0..<p.height { for x in 0..<p.width where p.at(CGFloat(x), CGFloat(y)) == c { (x0, x1, y0) = (min(x0, x), max(x1, x), min(y0, y)) } }
+            return [x0, x1, y0]
+        }
+        let red: [UInt8] = [255, 0, 0, 255], green: [UInt8] = [0, 255, 0, 255], yellow: [UInt8] = [255, 255, 0, 255]
+        let plain = half(false), group = half(true)
+        let at = room(plain, red)
+        for (a, b) in zip(room(group, red), at) { XCTAssertEqual(a, b, accuracy: 1) }
+        XCTAssertEqual(room(plain, green)[0], 248, accuracy: 1)
+        // On its way an edge lies between two points.
+        XCTAssertEqual(room(group, green)[0], at[1] + 1, accuracy: 2)
+        XCTAssertEqual(room(group, green)[2], at[2], accuracy: 1)
+        XCTAssertEqual(room(group, yellow)[2], at[2] - 10, accuracy: 1)
+        XCTAssertEqual(room(plain, yellow)[2], 185, accuracy: 2)
+    }
+    private struct Aims: View {
+        @ObservedObject var say: Goes
+        var body: some View { ScrollView { LazyVStack(spacing: 0) { ForEach(0..<100, id: \.self) { Text("Row \($0)").frame(height: 50) } }.scrollTargetLayout() }.scrollPosition(id: $say.row, anchor: .top) }
+    }
+    func testATransactionSaysWhereWhatIsScrolledToStands() async throws {
+        func scroll(_ v: UIView) -> UIScrollView? { v as? UIScrollView ?? v.subviews.lazy.compactMap(scroll).first }
+        let say = Goes(), w = window(Aims(say: say)), v = try XCTUnwrap(scroll(w))
+        defer { w.isHidden = true }
+        withTransaction(\.scrollTargetAnchor, .center) { say.row = 50 }
+        await until { v.contentOffset.y > 0 }
+        let room = v.bounds.height - v.adjustedContentInset.top - v.adjustedContentInset.bottom
+        XCTAssertEqual(v.contentOffset.y + v.adjustedContentInset.top, 2525 - room / 2, accuracy: 0.5)
+        say.row = 20
+        await until { v.contentOffset.y < 1500 }
+        XCTAssertEqual(v.contentOffset.y + v.adjustedContentInset.top, 1000, accuracy: 0.5)
+    }
     func testKeyframesThatAnAppMakesATypeOf() {
         let t = KeyframeTimeline(initialValue: CGFloat(0)) { UpAndOn() }
         XCTAssertEqual(t.duration, 2)
@@ -132,7 +200,8 @@ import XCTest
         w.layoutIfNeeded()
         return w
     }
-    private func seen(_ w: UIWindow) -> Pixels { Pixels(UIGraphicsImageRenderer(size: w.bounds.size, format: .init(for: UITraitCollection(displayScale: 1))).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }) }
+    /// In the screen's own px: made smaller, an edge lies between two of them.
+    private func seen(_ w: UIWindow) -> Pixels { Pixels(UIGraphicsImageRenderer(size: w.bounds.size, format: .init(for: UITraitCollection(displayScale: 3))).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }) }
     /// Where something dark begins on the line at the top.
     private func left(_ w: UIWindow) -> Int? { let p = seen(w); return (0..<300).first { p.at(Double($0) + 0.5, 5)[0] < 128 } }
     private func turn() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }

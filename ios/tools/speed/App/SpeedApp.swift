@@ -13,6 +13,8 @@ struct SpeedApp: App {
         case "words": WordsScreen()
         case "type": TypeScreen()
         case "table": TableScreen().ignoresSafeArea()
+        case "pinned": PinnedScreen()
+        case "grid": GridScreen()
         default: RowsScreen()
         }
     }
@@ -41,7 +43,52 @@ struct RowsScreen: View {
     }
 }
 
-/// The same in UIKit
+/// A stack of sections whose headers stay at the top
+struct PinnedScreen: View {
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                ForEach(0..<1_000) { section in
+                    Section {
+                        ForEach(0..<10) { row in
+                            Label("Row \(row) of \(section)", systemImage: row % 3 == 0 ? "star.fill" : "folder").padding(.vertical, 12)
+                        }
+                    } header: {
+                        Text("Section \(section)").font(.headline).padding(6).frame(maxWidth: .infinity, alignment: .leading).background(.bar)
+                    }
+                }
+            }
+            .padding(.horizontal)
+        }
+    }
+}
+
+/// A grid of sections
+struct GridScreen: View {
+    private let columns = [GridItem(.adaptive(minimum: 90))]
+
+    var body: some View {
+        ScrollView {
+            LazyVGrid(columns: columns, spacing: 12) {
+                ForEach(0..<500) { section in
+                    Section {
+                        ForEach(0..<20) { one in
+                            VStack {
+                                RoundedRectangle(cornerRadius: 12).fill(one % 3 == 0 ? .orange : .teal).frame(height: 60)
+                                Text("\(section).\(one)").font(.caption)
+                            }
+                        }
+                    } header: {
+                        Text("Section \(section)").font(.title3).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+            .padding(.horizontal)
+        }
+    }
+}
+
+/// The list of `RowsScreen` in UIKit
 struct TableScreen: UIViewControllerRepresentable {
     final class Table: UITableViewController {
         override func viewDidLoad() {

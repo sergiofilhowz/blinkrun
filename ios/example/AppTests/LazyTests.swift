@@ -158,4 +158,25 @@ import XCTest
         // A cell that is lower than its row stands in the middle of it, and it is the row that goes to the top.
         XCTAssertEqual(try XCTUnwrap(scroll(in: window)).contentOffset.y, 478, accuracy: 0.34)
     }
+    /// Three columns and two gaps add up to 401.99999999999994, which is the same room as 402: all is in its place at once, and canvases are drawn.
+    func testAGridWhoseColumnsDontAddUp() {
+        final class Count { var drawn = 0, placed = 0 }
+        struct Counting: Layout {
+            let n: Count
+            func sizeThatFits(proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { subviews[0].sizeThatFits(p) }
+            func placeSubviews(in r: CGRect, proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) { n.placed += 1; subviews[0].place(at: r.origin, proposal: p) }
+        }
+        let n = Count(), w = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        w.rootViewController = UIHostingController(rootView: ScrollView {
+            VStack {
+                Counting(n: n) { Canvas { _, _ in n.drawn += 1 }.frame(height: 140) }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) { ForEach(0..<12) { _ in Color.gray.aspectRatio(1, contentMode: .fit) } }
+            }
+        }.ignoresSafeArea(edges: .top))
+        w.isHidden = false
+        w.layoutIfNeeded()
+        XCTAssertEqual(n.drawn, 1)
+        XCTAssertLessThan(n.placed, 10)
+        w.isHidden = true
+    }
 }

@@ -227,11 +227,13 @@ extension UIPrintInteractionControllerDelegate {
     open var printingItems: [Any]? { didSet { if printingItems != nil { (printPageRenderer, printFormatter, printingItem) = (nil, nil, nil) } } }
 
     /// The pages that there are to see
-    private func sheets() -> [UIImage] {
+    fileprivate func sheets(lying: Bool? = nil) -> [UIImage] {
+        let lying = lying ?? (printInfo?.orientation == .landscape)
         func drawn(_ r: UIPrintPageRenderer) -> [UIImage] {
             let all = [UIPrintPaper.usual, UIPrintPaper(CGSize(width: 595.28, height: 841.89)), UIPrintPaper(CGSize(width: 612, height: 792))], p = delegate?.printInteractionController(self, choosePaper: all) ?? all[0]
             printPaper = p
-            if r.paperRect == .zero { r.takes(p) }
+            // What the app has said of the paper itself holds.
+            if r.paperRect == .zero || r.paperRect == gave { r.takes(lying ? UIPrintPaper(CGSize(width: p.paperSize.height, height: p.paperSize.width)) : p); gave = r.paperRect }
             let n = min(r.numberOfPages, 20), b = r.paperRect
             guard n > 0, b.width > 0 else { return [] }
             r.prepare(forDrawingPages: NSRange(location: 0, length: n))
@@ -251,6 +253,7 @@ extension UIPrintInteractionControllerDelegate {
         return (printingItems ?? printingItem.map { [$0] } ?? []).flatMap(pictures)
     }
     private weak var screen: UIViewController?
+    private var gave: CGRect?
     @discardableResult open func present(animated: Bool, completionHandler done: CompletionHandler? = nil) -> Bool { opens(nil, .zero, nil, animated, done) }
     @discardableResult open func present(from r: CGRect, in v: UIView, animated: Bool, completionHandler done: CompletionHandler? = nil) -> Bool { opens(v, r, nil, animated, done) }
     @discardableResult open func present(from b: UIBarButtonItem, animated: Bool, completionHandler done: CompletionHandler? = nil) -> Bool { opens(nil, .zero, b, animated, done) }
@@ -275,54 +278,135 @@ extension UIPrintInteractionControllerDelegate {
 }
 public let UIPrintErrorDomain = "UIPrintErrorDomain"
 
-/// The options of the system's: a printer, which there is none of, how many copies, and the pages
+/// The options of the system's, and under them the pages as they would be. What is chosen shows on those.
 private final class PrintScreen: UITableViewController {
-    private let pages: [UIImage], own: UIPrintInteractionController
+    private var pages: [UIImage], own: UIPrintInteractionController
     let closes: () -> Void
     var left: () -> Void = {}
-    private var copies = 1
-    init(_ p: [UIImage], _ c: UIPrintInteractionController, _ f: @escaping () -> Void) { (pages, own, closes) = (p, c, f); super.init(style: .insetGrouped); title = String(system: "Options") }
+    private var copies = 1, scale = 100, lies: Bool
+    private let under = Under()
+    private enum Row { case printer, copies, range, paper, way, scale, layout }
+    private var rows: [[Row]] { [[.printer], (own.showsNumberOfCopies ? [.copies] : []) + (own.showsPageRange ? [.range] : []) + [.paper] + (own.showsPaperOrientation ? [.way] : []) + [.scale], [.layout]] }
+    init(_ p: [UIImage], _ c: UIPrintInteractionController, _ f: @escaping () -> Void) { (pages, own, closes, lies) = (p, c, f, c.printInfo?.orientation == .landscape); super.init(style: .insetGrouped); title = String(system: "Options") }
     required init?(coder: NSCoder) { nil }
     override func viewDidLoad() {
         super.viewDidLoad()
         navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [unowned self] _ in closes() })
-        navigationItem.rightBarButtonItem = UIBarButtonItem(title: String(system: "Print"))
-        navigationItem.rightBarButtonItem!.isEnabled = false
-        let s = UIScrollView(frame: CGRect(x: 0, y: 0, width: 0, height: 280))
-        var x: CGFloat = 16
-        for (i, p) in pages.enumerated() {
-            let v = UIImageView(image: p), w = 220 * p.size.width / max(1, p.size.height), l = UILabel(frame: CGRect(x: x, y: 250, width: w, height: 20))
-            v.frame = CGRect(x: x, y: 20, width: w, height: 220)
-            (v.layer.shadowOpacity, v.layer.shadowRadius, v.layer.shadowOffset) = (0.2, 4, .zero)
-            (l.text, l.font, l.textColor, l.textAlignment) = (String(system: "Page {0} of {1}", i + 1, pages.count), .systemFont(ofSize: 13), .secondaryLabel, .center)
-            s.addSubview(v)
-            s.addSubview(l)
-            x += w + 16
-        }
-        s.contentSize = CGSize(width: x, height: 280)
-        tableView.tableFooterView = s
+        let p = UIBarButtonItem(image: UIImage(systemName: "printer")), s = UIBarButtonItem(systemItem: .action, primaryAction: UIAction { [unowned self] _ in present(UIActivityViewController(activityItems: pages, applicationActivities: nil), animated: true) })
+        (p.style, p.isEnabled, p.accessibilityLabel) = (.done, false, String(system: "Print"))
+        (p.sharesBackground, s.sharesBackground) = (false, false)
+        navigationItem.rightBarButtonItems = [p, s]
+        tableView.sectionFooterHeight = 0
+        under.show(pages, scale)
+    }
+    override func viewDidAppear(_ a: Bool) { super.viewDidAppear(a); lays() }
+    override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); lays() }
+    /// The pages lie over the end of the list, which goes on under them.
+    private func lays() {
+        guard let v = navigationController?.view else { return }
+        if under.superview == nil { v.addSubview(under); tableView.contentInset.bottom = 308 - view.safeAreaInsets.bottom }
+        under.frame = CGRect(x: 0, y: v.bounds.height - 308, width: v.bounds.width, height: 308)
+        under.isHidden = navigationController?.topViewController !== self
     }
     override func leftByHand() { left() }
-    override func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { own.showsNumberOfCopies ? 2 : 1 }
+    override func numberOfSections(in t: UITableView) -> Int { rows.count }
+    override func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { rows[s].count }
+    override func tableView(_ t: UITableView, heightForRowAt i: IndexPath) -> CGFloat { rows[i.section][i.row] == .layout ? 220 / 3 : 53 }
+    override func tableView(_ t: UITableView, heightForHeaderInSection s: Int) -> CGFloat { s == 0 ? 16 : 35 }
     override func tableView(_ t: UITableView, cellForRowAt i: IndexPath) -> UITableViewCell {
-        let c = UITableViewCell(style: .value1, reuseIdentifier: nil)
-        if i.row == 0 { (c.textLabel!.text, c.detailTextLabel!.text, c.accessoryType) = (String(system: "Printer"), String(system: "No Printer Selected"), .disclosureIndicator); return c }
-        func says() { c.textLabel!.text = "\(copies) \(copies == 1 ? "Copy" : "Copies")" }
-        let s = UIStepper()
-        (s.minimumValue, s.maximumValue, s.value, c.selectionStyle) = (1, 99, Double(copies), .none)
-        s.addAction(UIAction { [unowned self, unowned s] _ in copies = Int(s.value); says() }, for: .valueChanged)
-        c.accessoryView = s
-        says()
+        let row = rows[i.section][i.row], c = UITableViewCell(style: row == .layout ? .subtitle : .value1, reuseIdentifier: nil)
+        func says(_ n: String, _ d: String? = nil, goes: Bool = false) { (c.textLabel!.text, c.detailTextLabel!.text, c.accessoryType, c.selectionStyle) = (n, d, goes ? .disclosureIndicator : .none, goes ? .default : .none) }
+        switch row {
+        case .printer: says(String(system: "Printer"), String(system: "No Printer Selected"), goes: true)
+        case .copies: says(String(system: "Copies")); c.accessoryView = Number(copies, 1...99, by: 1, "") { [unowned self] in copies = $0 }
+        case .range: says(String(system: "Range"), pages.count == 1 ? String(system: "Page {0}", 1) : String(system: "All {0} Pages", pages.count))
+        case .paper: says(String(system: "Paper Size"), own.printPaper.map { abs($0.paperSize.width - 612) < 1 ? "US Letter" : abs($0.paperSize.width - 595.28) < 1 ? "A4" : "\(Int($0.paperSize.width)) \u{d7} \(Int($0.paperSize.height))" } ?? (UIPrintPaper.usual.paperSize.width == 612 ? "US Letter" : "A4"), goes: true)
+        case .way:
+            says(String(system: "Orientation"), String(system: lies ? "Landscape" : "Portrait"))
+            let s = UISegmentedControl(items: ["arrow.up.and.person.rectangle.portrait", "arrow.up.and.person.rectangle.turn.right"].map { UIImage(systemName: $0) ?? UIImage() })
+            (s.frame, s.selectedSegmentIndex) = (CGRect(x: 0, y: 0, width: 262 / 3, height: 32), lies ? 1 : 0)
+            s.addAction(UIAction { [unowned self, unowned s, unowned c] _ in
+                lies = s.selectedSegmentIndex == 1
+                c.detailTextLabel!.text = String(system: lies ? "Landscape" : "Portrait")
+                pages = own.sheets(lying: lies)
+                under.show(pages, scale)
+            }, for: .valueChanged)
+            c.accessoryView = s
+        case .scale: says(String(system: "Scaling")); c.accessoryView = Number(scale, 1...1000, by: 1, "%") { [unowned self] in scale = $0; under.show(pages, scale) }
+        case .layout: says(String(system: "Layout"), String(system: "1 page per sheet"), goes: true); c.detailTextLabel!.textColor = .secondaryLabel
+        }
         return c
     }
     override func tableView(_ t: UITableView, didSelectRowAt i: IndexPath) {
         t.deselectRow(at: i, animated: true)
-        guard i.row == 0 else { return }
+        switch rows[i.section][i.row] {
+        case .printer: break
+        case .paper: unready("the paper of a printer, where there is none")
+        case .layout: unready("several pages on a sheet of paper")
+        default: return
+        }
         let c = UIViewController()
         c.title = String(system: "Printer")
         var none = UIContentUnavailableConfiguration.empty()
         (none.image, none.text, none.secondaryText) = (UIImage(systemName: "printer"), String(system: "No Printers Found"), "There is no printer where this phone is.")
         c.contentUnavailableConfiguration = none
         navigationController?.pushViewController(c, animated: true)
+        lays()
+    }
+    /// A number that is written or counted
+    private final class Number: UIView, UITextFieldDelegate {
+        private let field = UITextField(), stepper = UIStepper(), sign: String, told: (Int) -> Void
+        init(_ n: Int, _ r: ClosedRange<Int>, by: Int, _ sign: String, _ f: @escaping (Int) -> Void) {
+            (self.sign, told) = (sign, f)
+            super.init(frame: CGRect(x: 0, y: 0, width: 178, height: 32))
+            (stepper.minimumValue, stepper.maximumValue, stepper.stepValue, stepper.value) = (Double(r.lowerBound), Double(r.upperBound), Double(by), Double(n))
+            stepper.frame.origin = CGPoint(x: 84, y: 0)
+            (field.frame, field.textAlignment, field.keyboardType, field.backgroundColor, field.delegate) = (CGRect(x: 0, y: 0, width: 76, height: 32), .center, .numberPad, .secondarySystemBackground, self)
+            (field.layer.cornerRadius, field.layer.borderWidth, field.layer.borderColor) = (5, 1 / 3, UIColor.separator.cgColor)
+            stepper.addAction(UIAction { [unowned self] _ in says() }, for: .valueChanged)
+            [field, stepper].forEach(addSubview)
+            field.text = "\(n)\(sign)"
+        }
+        required init?(coder: NSCoder) { nil }
+        private func says() { field.text = "\(Int(stepper.value))\(sign)"; told(Int(stepper.value)) }
+        func textFieldDidEndEditing(_ f: UITextField) { if let n = Double((f.text ?? "").filter(\.isNumber)) { stepper.value = n }; says() }
+    }
+    /// The pages beside one another, each with its number over its foot
+    private final class Under: UIView {
+        private let scroll = UIScrollView(), line = UIView()
+        init() {
+            super.init(frame: .zero)
+            (backgroundColor, line.backgroundColor) = (.systemBackground, .separator)
+            [scroll, line].forEach(addSubview)
+        }
+        required init?(coder: NSCoder) { nil }
+        private var all: [(UIView, UILabel, CGSize)] = []
+        func show(_ pages: [UIImage], _ percent: Int) {
+            all.forEach { $0.0.removeFromSuperview() }
+            all = pages.enumerated().map { i, p in
+                let v = UIView(), one = UIImageView(image: p), l = UILabel(), k = min(242 / max(1, p.size.height), 242 / max(1, p.size.width)), size = CGSize(width: (p.size.width * k).rounded(), height: (p.size.height * k).rounded())
+                (v.backgroundColor, v.layer.shadowOpacity, v.layer.shadowRadius, v.layer.shadowOffset) = (.white, 0.14, 8, .zero)
+                let inside = UIView(frame: CGRect(origin: .zero, size: size)), z = CGFloat(percent) / 100
+                inside.clipsToBounds = true
+                one.frame = CGRect(x: 0, y: 0, width: size.width * z, height: size.height * z)
+                inside.addSubview(one)
+                (l.text, l.font, l.textColor, l.textAlignment, l.backgroundColor, l.clipsToBounds) = (String(system: "Page {0} of {1}", i + 1, pages.count), .systemFont(ofSize: 15, weight: .medium), UIColor(white: 0, alpha: 0.6), .center, UIColor(white: 245 / 255, alpha: 1), true)
+                l.layer.cornerRadius = 16
+                let wide = l.intrinsicContentSize.width + 22
+                l.frame = CGRect(x: (size.width - wide) / 2, y: size.height - 48, width: wide, height: 32)
+                [inside, l].forEach(v.addSubview)
+                scroll.addSubview(v)
+                return (v, l, size)
+            }
+            setNeedsLayout()
+        }
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            (scroll.frame, line.frame) = (bounds, CGRect(x: 0, y: -1, width: bounds.width, height: 1))
+            let wide = all.reduce(CGFloat(all.count - 1) * 16) { $0 + $1.2.width }
+            var x = max(16, (bounds.width - wide) / 2)
+            for (v, _, s) in all { v.frame = CGRect(x: x, y: 16 + (242 - s.height) / 2, width: s.width, height: s.height); x += s.width + 16 }
+            scroll.contentSize = CGSize(width: max(bounds.width, x), height: bounds.height)
+        }
     }
 }

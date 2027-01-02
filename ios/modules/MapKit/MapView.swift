@@ -210,7 +210,7 @@ final class Ground: UIView {
     open var centerCoordinate: CLLocationCoordinate2D { get { sight.center.coordinate } set { setCenter(newValue, animated: false) } }
     open func setCenter(_ c: CLLocationCoordinate2D, animated: Bool) { frees(); shown = nil; go(animated) { s in let far = s.distance; s.center = MKMapPoint(c); s.distance = far } }
     open func regionThatFits(_ r: MKCoordinateRegion) -> MKCoordinateRegion { guard isPlaced else { return r }; var s = sight; (s.heading, s.pitch) = (0, 0); s.show(r.rect); s.center = MKMapPoint(r.center); s.settle(cameraZoomRange, cameraBoundary?.mapRect); return MKCoordinateRegion(s.rect) }
-    open var visibleMapRect: MKMapRect { get { isPlaced ? sight.rect : Self.first } set { setVisibleMapRect(newValue, animated: false) } }
+    open var visibleMapRect: MKMapRect { get { isPlaced ? sight.rect : shown ?? Self.first } set { setVisibleMapRect(newValue, animated: false) } }
     open func setVisibleMapRect(_ r: MKMapRect, animated: Bool) { setVisibleMapRect(r, edgePadding: .zero, animated: animated) }
     open func setVisibleMapRect(_ r: MKMapRect, edgePadding e: UIEdgeInsets, animated: Bool) { frees(); shown = e == .zero ? r : nil; go(animated) { $0.heading = 0; $0.pitch = 0; $0.show(r, edges: e) } }
     open func mapRectThatFits(_ r: MKMapRect) -> MKMapRect { mapRectThatFits(r, edgePadding: .zero) }
@@ -279,12 +279,12 @@ final class Ground: UIView {
     private var spare: [String: [MKAnnotationView]] = [:], kinds: [String: MKAnnotationView.Type] = [:]
     open func register(_ c: AnyClass?, forAnnotationViewWithReuseIdentifier id: String) { kinds[id] = c as? MKAnnotationView.Type }
     open func dequeueReusableAnnotationView(withIdentifier id: String) -> MKAnnotationView? {
-        guard let v = spare[id]?.popLast() else { return nil }
+        guard let v = spare[id]?.popLast() else { return kinds[id].map { $0.init(annotation: nil, reuseIdentifier: id) } }
         v.prepareForReuse()
         return v
     }
     open func dequeueReusableAnnotationView(withIdentifier id: String, for a: any MKAnnotation) -> MKAnnotationView {
-        if let v = dequeueReusableAnnotationView(withIdentifier: id) { v.annotation = a; return v }
+        if spare[id]?.isEmpty == false, let v = dequeueReusableAnnotationView(withIdentifier: id) { v.annotation = a; return v }
         guard let kind = kinds[id] ?? (id == MKMapViewDefaultAnnotationViewReuseIdentifier || id == MKMapViewDefaultClusterAnnotationViewReuseIdentifier ? MKMarkerAnnotationView.self : nil) else { fatalError("unable to dequeue an annotation view with identifier \(id) - must register a class for the identifier") }
         return kind.init(annotation: a, reuseIdentifier: id)
     }

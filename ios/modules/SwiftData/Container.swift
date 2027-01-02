@@ -18,23 +18,23 @@ public protocol DataStoreConfiguration: Hashable {
 /// Where a container keeps what, and whether it may be changed
 public struct ModelConfiguration: DataStoreConfiguration, Identifiable, CustomDebugStringConvertible {
     public struct CloudKitDatabase: Hashable, Sendable {
-        let name: String?, how: Int
-        public static let automatic = Self(name: nil, how: 0), none = Self(name: nil, how: 1)
-        public static func `private`(_ name: String) -> Self { Self(name: name, how: 2) }
+        let _automatic: Bool, _none: Bool, _privateDBName: String?
+        public static let automatic = Self(_automatic: true, _none: false, _privateDBName: nil), none = Self(_automatic: false, _none: true, _privateDBName: nil)
+        public static func `private`(_ name: String) -> Self { Self(_automatic: false, _none: false, _privateDBName: name) }
     }
     public struct GroupContainer: Hashable, Sendable {
-        let name: String?, how: Int
-        public static let automatic = Self(name: nil, how: 0), none = Self(name: nil, how: 1)
-        public static func identifier(_ name: String) -> Self { Self(name: name, how: 2) }
+        let _automatic: Bool, _none: Bool, _identifier: String?
+        public static let automatic = Self(_automatic: true, _none: false, _identifier: nil), none = Self(_automatic: false, _none: true, _identifier: nil)
+        public static func identifier(_ name: String) -> Self { Self(_automatic: false, _none: false, _identifier: name) }
     }
     public let name: String, url: URL, isStoredInMemoryOnly: Bool, allowsSave: Bool, groupContainer: GroupContainer, cloudKitDatabase: CloudKitDatabase
     public var schema: Schema?
-    public var groupAppContainerIdentifier: String? { groupContainer.name }
-    public var cloudKitContainerIdentifier: String? { cloudKitDatabase.name }
+    public var groupAppContainerIdentifier: String? { groupContainer._identifier }
+    public var cloudKitContainerIdentifier: String? { cloudKitDatabase._privateDBName }
     public var id: String { url.absoluteString + name }
     public init(_ name: String? = nil, schema: Schema? = nil, isStoredInMemoryOnly: Bool = false, allowsSave: Bool = true, groupContainer: GroupContainer = .automatic, cloudKitDatabase: CloudKitDatabase = .automatic) {
         let n = name ?? "default"
-        let folder = groupContainer.name.flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }.map { $0.appendingPathComponent("Library/Application Support", isDirectory: true) } ?? URL.applicationSupportDirectory
+        let folder = groupContainer._identifier.flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }.map { $0.appendingPathComponent("Library/Application Support", isDirectory: true) } ?? URL.applicationSupportDirectory
         (self.name, self.schema, self.isStoredInMemoryOnly, self.allowsSave, self.groupContainer, self.cloudKitDatabase) = (n, schema, isStoredInMemoryOnly, allowsSave, groupContainer, cloudKitDatabase)
         url = isStoredInMemoryOnly ? URL(fileURLWithPath: "/dev/null") : folder.appendingPathComponent("\(n).store")
     }
@@ -44,7 +44,10 @@ public struct ModelConfiguration: DataStoreConfiguration, Identifiable, CustomDe
     public init(for types: any PersistentModel.Type..., isStoredInMemoryOnly: Bool = false) { self.init(schema: Schema(types), isStoredInMemoryOnly: isStoredInMemoryOnly) }
     public static func == (a: Self, b: Self) -> Bool { a.id == b.id && a.allowsSave == b.allowsSave }
     public func hash(into h: inout Hasher) { h.combine(id) }
-    public var debugDescription: String { "ModelConfiguration(name: \"\(name)\", url: \(url), isStoredInMemoryOnly: \(isStoredInMemoryOnly), allowsSave: \(allowsSave))" }
+    public var debugDescription: String {
+        ["ModelConfiguration", "name: \(name)", "url: \(url)", "allowsSave: \(allowsSave)", "isStoredInMemoryOnly: \(isStoredInMemoryOnly)", "cloudKitDatabase: \(cloudKitDatabase)", "cloudKitContainerIdentifier: \(cloudKitContainerIdentifier ?? "nil")",
+         "groupContainer: \(groupContainer)", "groupAppContainerIdentifier: \(groupAppContainerIdentifier ?? "nil")", "overrideOptions: nil"].joined(separator: "\n")
+    }
 }
 
 public final class ModelContainer: Equatable, CustomDebugStringConvertible, @unchecked Sendable {
@@ -65,7 +68,7 @@ public final class ModelContainer: Equatable, CustomDebugStringConvertible, @unc
         coordinator = NSPersistentStoreCoordinator(managedObjectModel: model)
         _keyOf = { ($0 as? any PersistentModel)?._$o.objectID }
         for (i, c) in all.enumerated() {
-            if c.cloudKitDatabase.how == 2 { NSLog("SwiftData: there is no CloudKit here: %@ stays on this phone", c.name) }
+            if c.cloudKitDatabase._privateDBName != nil { NSLog("SwiftData: there is no CloudKit here: %@ stays on this phone", c.name) }
             if !c.isStoredInMemoryOnly { try? FileManager.default.createDirectory(at: c.url.deletingLastPathComponent(), withIntermediateDirectories: true) }
             do {
                 if let migrationPlan, !c.isStoredInMemoryOnly { try Moving.run(migrationPlan, c.url, to: model) }
@@ -80,7 +83,7 @@ public final class ModelContainer: Equatable, CustomDebugStringConvertible, @unc
     }
     deinit { main?.end() }
     static func open(_ c: NSPersistentStoreCoordinator, _ u: URL, memory: Bool = false, readOnly: Bool = false, name: String? = nil) throws {
-        try c.addPersistentStore(ofType: memory ? NSInMemoryStoreType : NSSQLiteStoreType, configurationName: name, at: memory ? nil : u, options: [NSMigratePersistentStoresAutomaticallyOption: true, NSInferMappingModelAutomaticallyOption: true, NSPersistentHistoryTrackingKey: true, NSReadOnlyPersistentStoreOption: readOnly])
+        try c.addPersistentStore(ofType: NSSQLiteStoreType, configurationName: name, at: memory ? URL(fileURLWithPath: "/dev/null") : u, options: [NSMigratePersistentStoresAutomaticallyOption: true, NSInferMappingModelAutomaticallyOption: true, NSPersistentHistoryTrackingKey: true, NSPersistentStoreRemoteChangeNotificationPostOptionKey: true].merging(readOnly ? [NSReadOnlyPersistentStoreOption: true] : [:]) { $1 })
     }
     /// The one that views work with. What is done in it is saved by itself.
     @MainActor public var mainContext: ModelContext {
@@ -94,7 +97,7 @@ public final class ModelContainer: Equatable, CustomDebugStringConvertible, @unc
         for s in coordinator.persistentStores {
             let u = s.url
             try coordinator.remove(s)
-            if let u, s.type != NSInMemoryStoreType { try coordinator.destroyPersistentStore(at: u, ofType: NSSQLiteStoreType) }
+            if let u { try coordinator.destroyPersistentStore(at: u, ofType: NSSQLiteStoreType) }
         }
     }
     public static func == (a: ModelContainer, b: ModelContainer) -> Bool { a === b }

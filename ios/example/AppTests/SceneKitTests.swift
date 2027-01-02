@@ -178,6 +178,41 @@ import XCTest
         }
     }
 
+    func testWhatIsClearLiesOverAWall() throws {
+        func two(_ n: String, _ said: [Int], _ node: CGFloat = 1, _ f: (SCNMaterial) -> Void) throws {
+            check(try seen { s, _ in
+                put(s, wall()) { $0.lightingModel = .constant; $0.diffuse.contents = rgb(0.2, 0.5, 0.8) }
+                put(s, wall(1.5), at: SCNVector3(0, 0, 0.5)) { $0.lightingModel = .constant; $0.diffuse.contents = rgb(0.8, 0.5, 0.2); f($0) }.opacity = node
+            }[0], said, n)
+        }
+        // A node that is half there gives half of its light, also where it is added.
+        try two("add", [157, 153, 206], 0.5) { $0.blendMode = .add }
+        try two("max", [149, 127, 204], 0.5) { $0.blendMode = .max }
+        try two("screen", [154, 148, 205], 0.5) { $0.blendMode = .screen }
+        try two("subtract", [0, 91, 201], 0.5) { $0.blendMode = .subtract }
+        // One number says how much there is, and a colour that is clear counts twice.
+        try two("number", [116, 127, 181]) { $0.transparent.contents = 0.25 }
+        try two("dark is clear", [181, 127, 116]) { $0.transparent.contents = rgb(0.25, 0.25, 0.25, 0.5); $0.transparencyMode = .rgbZero }
+        // What shines by itself does so whole where a picture is half there.
+        let f = UIGraphicsImageRendererFormat(); f.scale = 1
+        let faint = UIGraphicsImageRenderer(size: CGSize(width: 16, height: 16), format: f).image { c in rgb(0.8, 0.5, 0.2, 0.5).setFill(); c.fill(CGRect(x: 0, y: 0, width: 16, height: 16)) }
+        try two("picture", [160, 136, 160]) { $0.diffuse.contents = faint; $0.emission.contents = rgb(0.2, 0.2, 0.2) }
+    }
+    func testACameraHasALens() throws {
+        func look(_ n: String, _ said: [[Int]], _ f: (SCNCamera) -> Void) throws {
+            let px = try seen([(48, 48), (4, 4), (48, 4)]) { s, e in
+                f(e.camera!)
+                s.background.contents = rgb(0.2, 0.2, 0.2)
+                put(s, wall(1)) { $0.lightingModel = .constant; $0.diffuse.contents = rgb(0.5, 0.5, 0.5) }
+            }
+            for (a, b) in zip(px, said) { check(a, b, n) }
+        }
+        try look("plain", [[127, 127, 127], [51, 51, 51], [51, 51, 51]]) { _ in }
+        try look("vignette", [[127, 127, 127], [3, 3, 3], [18, 18, 18]]) { $0.vignettingPower = 1; $0.vignettingIntensity = 1 }
+        try look("half a vignette", [[127, 127, 127], [35, 35, 35], [35, 35, 35]]) { $0.vignettingPower = 2; $0.vignettingIntensity = 0.5 }
+        try look("contrast", [[120, 120, 120], [44, 44, 44], [44, 44, 44]]) { $0.contrast = 0.5 }
+        try look("white", [[119, 119, 119], [50, 50, 50], [50, 50, 50]]) { $0.wantsHDR = true; $0.whitePoint = 2 }
+    }
     func testABallWithTwoSides() throws {
         for (n, m, said) in [("all", SCNTransparencyMode.dualLayer, 205), ("nearest", .singleLayer, 171)] {
             let px = try seen { s, _ in lamp(s, .directional, at: SCNVector3(1, 1, 2)); let b = SCNSphere(radius: 1); b.segmentCount = 96; put(s, b) { $0.transparency = 0.5; $0.isDoubleSided = true; $0.transparencyMode = m } }[0]

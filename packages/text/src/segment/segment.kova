@@ -28,26 +28,53 @@ struct Cluster {
     consonant: bool,  // GB9c: a consonant and extenders so far
     linked: bool,  // … with a linker among them
     regional: bool,  // GB12: an odd number of regional indicators
+    newest: bool,  // by the Unicode of an iPhone
 }
 
-fn Cluster.start(c: u32) Cluster {
-    let class: u8 = unicode::grapheme_break(c)
+// What the rules ask of a character: its class, whether a sign ties it to the next, and whether it
+// is a picture.
+struct ClusterTraits {
+    class: u8,
+    conjunct: u8,
+    picture: bool,
+}
+
+fn cluster_traits(c: u32, newest: bool) ClusterTraits {
+    if newest {
+        return ClusterTraits{
+            class: unicode::newer_grapheme_break(c),
+            conjunct: unicode::newer_conjunct_break(c),
+            picture: unicode::is_newer_picture(c),
+        }
+    }
+    return ClusterTraits{
+        class: unicode::grapheme_break(c),
+        conjunct: unicode::conjunct_break(c),
+        picture: unicode::is_pictographic(c),
+    }
+}
+
+fn Cluster.start(c: u32, newest: bool) Cluster {
+    let t: ClusterTraits = cluster_traits(c, newest)
+    let class: u8 = t.class
     return Cluster{
         last: class,
-        pictographic: unicode::is_pictographic(c),
+        pictographic: t.picture,
         joined: false,
-        consonant: unicode::conjunct_break(c) == INCB_CONSONANT,
+        consonant: t.conjunct == INCB_CONSONANT,
         linked: false,
         regional: class == GCB_REGIONAL_INDICATOR,
+        newest: newest,
     }
 }
 
 // True when `c` goes on the cluster, which then holds it.
 fn (s: mut Cluster)->takes(c: u32) bool {
     let last: u8 = s.last
-    let class: u8 = unicode::grapheme_break(c)
-    let conjunct: u8 = unicode::conjunct_break(c)
-    let picture: bool = unicode::is_pictographic(c)
+    let t: ClusterTraits = cluster_traits(c, s.newest)
+    let class: u8 = t.class
+    let conjunct: u8 = t.conjunct
+    let picture: bool = t.picture
     var joins: bool = false
     if last == GCB_CR {
         joins = class == GCB_LF
@@ -97,9 +124,9 @@ fn hangul_joins(last: u8, class: u8) bool {
 }
 
 // The end of the cluster that starts at `at`, which must be inside the text and on a boundary.
-fn cluster_end<T>(text: []T, at: usize, read: fn([]T, usize) utf16::Decoded) usize {
+fn cluster_end<T>(text: []T, at: usize, newest: bool, read: fn([]T, usize) utf16::Decoded) usize {
     let first: utf16::Decoded = read(text, at)
-    var cluster = Cluster.start(first.code_point)
+    var cluster = Cluster.start(first.code_point, newest)
     var end: usize = at + usize(first.length)
     for end < text.len() {
         let next: utf16::Decoded = read(text, end)
@@ -115,14 +142,23 @@ pub fn grapheme_end(units: []u16, at: usize) usize {
     if at + 1 < units.len() && is_plain(u32(units[at])) && is_plain(u32(units[at + 1])) {
         return at + 1
     }
-    return cluster_end(units, at, unit_at)
+    return cluster_end(units, at, false, unit_at)
 }
 
 pub fn grapheme_end_text(text: String, at: usize) usize {
+    return grapheme_end_of(text, at, false)
+}
+
+// The same by the Unicode of an iPhone
+pub fn phone_grapheme_end(text: String, at: usize) usize {
+    return grapheme_end_of(text, at, true)
+}
+
+fn grapheme_end_of(text: String, at: usize, newest: bool) usize {
     if at + 1 < text.len() && is_plain(u32(text[at])) && is_plain(u32(text[at + 1])) {
         return at + 1
     }
-    return cluster_end(text.bytes(), at, utf16::decode_at)
+    return cluster_end(text.bytes(), at, newest, utf16::decode_at)
 }
 
 // Never part of a longer cluster beside another like it.
@@ -160,6 +196,14 @@ fn is_prepend(c: u32) bool {
 }
 
 pub fn grapheme_start_text(text: String, end: usize) usize {
+    return grapheme_start_of(text, end, false)
+}
+
+pub fn phone_grapheme_start(text: String, end: usize) usize {
+    return grapheme_start_of(text, end, true)
+}
+
+fn grapheme_start_of(text: String, end: usize, newest: bool) usize {
     var from: usize = end
     for from > 0 {
         let c: utf16::Decoded = utf16::decode_before(text, from)
@@ -176,7 +220,7 @@ pub fn grapheme_start_text(text: String, end: usize) usize {
         }
     }
     for from < end {
-        let next: usize = grapheme_end_text(text, from)
+        let next: usize = grapheme_end_of(text, from, newest)
         if next >= end {
             return from
         }

@@ -18,6 +18,11 @@ func plainKey(_ key: Any) -> AnyHashable {
     return key as? AnyHashable ?? AnyHashable(boxed(key) ?? SwiftValue(key))
 }
 
+private extension AnyHashable {
+    /// What was given: `plainKey` puts what has no `==` into something that has one.
+    var given: Any { (base as? SwiftValue)?.held ?? base }
+}
+
 /// What Objective-C's `for … in` goes through
 public protocol NSFastEnumeration {}
 extension NSArray: NSFastEnumeration {}
@@ -195,7 +200,7 @@ open class NSArray: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Seque
         let at = "0x" + String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16)
         return "<\(kind) \(at)>(\n" + held.map { (($0 as AnyObject) as? NSObject)?.debugDescription ?? "\($0)" }.joined(separator: ",\n") + "\n)\n"
     }
-    open func description(withLocale locale: Locale?, indent: Int = 0) -> String { String(repeating: "    ", count: indent) + OldStyle.text(held, indent) }
+    open func description(withLocale locale: Any?, indent: Int = 0) -> String { String(repeating: "    ", count: indent) + OldStyle.text(held, indent) }
 }
 
 open class NSMutableArray: NSArray, @unchecked Sendable {
@@ -311,7 +316,7 @@ open class NSDictionary: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, 
     }
     open override var hash: Int { count }
     open override var description: String { OldStyle.text(held, 0) }
-    open func description(withLocale locale: Locale?, indent: Int = 0) -> String { String(repeating: "    ", count: indent) + OldStyle.text(held, indent) }
+    open func description(withLocale locale: Any?, indent: Int = 0) -> String { String(repeating: "    ", count: indent) + OldStyle.text(held, indent) }
     open var descriptionInStringsFileFormat: String { held.sorted { "\($0.key)" < "\($1.key)" }.map { "\(OldStyle.quoted("\($0.key)")) = \(OldStyle.quoted("\($0.value)"));\n" }.joined() }
 }
 
@@ -354,6 +359,8 @@ open class NSSet: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Sequenc
         _modify { yield &own }
     }
     public override init() { own = [] }
+    /// For a set that gets its objects when somebody wants them: `_isOurs` is asked before.
+    public final func _fill(_ all: [Any]) { own = Set(all.map(plainKey)) }
     public init(set: Set<AnyHashable>) { own = set.contains { $0.base is NSObject } ? Set(set.map { plainKey($0.base) }) : set }
     public init(array: [Any]) { own = Set(array.map(plainKey)) }
     public convenience init(set: NSSet) { self.init(set: set.held) }
@@ -367,25 +374,25 @@ open class NSSet: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Sequenc
     public func mutableCopy(with zone: NSZone? = nil) -> Any { NSMutableSet(set: held) }
 
     open var count: Int { own.count }
-    open var allObjects: [Any] { _isOurs ? own.map { $0.base } : Array(objectEnumerator()) }
+    open var allObjects: [Any] { _isOurs ? own.map { $0.given } : Array(objectEnumerator()) }
     open override func value(forKey key: String) -> Any { key.hasPrefix("@") ? value(forKeyPath: key)! : NSSet(array: held.compactMap { keyed($0.base, key) }) }
     open override func value(forKeyPath path: String) -> Any? { many(allObjects, path) { super.value(forKeyPath: $0) } }
     open override func setValue(_ x: Any?, forKey key: String) { for one in held { (one.base as AnyObject as? NSObject)?.setValue(x, forKey: key) } }
-    open func anyObject() -> Any? { held.first?.base }
+    open func anyObject() -> Any? { held.first?.given }
     open func contains(_ x: Any) -> Bool { member(x) != nil }
-    open func member(_ x: Any) -> Any? { own.firstIndex(of: plainKey(x)).map { own[$0].base } }
+    open func member(_ x: Any) -> Any? { own.firstIndex(of: plainKey(x)).map { own[$0].given } }
     public func makeIterator() -> IndexingIterator<[Any]> { allObjects.makeIterator() }
-    open func objectEnumerator() -> NSEnumerator { Listing(own.map { $0.base }) }
+    open func objectEnumerator() -> NSEnumerator { Listing(own.map { $0.given }) }
     open func adding(_ x: Any) -> Set<AnyHashable> { held.union([plainKey(x)]) }
     open func addingObjects(from other: Set<AnyHashable>) -> Set<AnyHashable> { held.union(NSSet(set: other).held) }
     open func addingObjects(from other: [Any]) -> Set<AnyHashable> { held.union(other.map(plainKey)) }
     open func intersects(_ other: Set<AnyHashable>) -> Bool { !held.isDisjoint(with: NSSet(set: other).held) }
     open func isSubset(of other: Set<AnyHashable>) -> Bool { held.isSubset(of: NSSet(set: other).held) }
-    open func enumerateObjects(options: NSEnumerationOptions = [], using f: (Any, UnsafeMutablePointer<ObjCBool>) -> Void) { eachUntilStopped(held) { f($0.base, $1) } }
+    open func enumerateObjects(options: NSEnumerationOptions = [], using f: (Any, UnsafeMutablePointer<ObjCBool>) -> Void) { eachUntilStopped(held) { f($0.given, $1) } }
     open func enumerateObjects(_ f: (Any, UnsafeMutablePointer<ObjCBool>) -> Void) { enumerateObjects(options: [], using: f) }
     open func objects(options: NSEnumerationOptions = [], passingTest f: (Any, UnsafeMutablePointer<ObjCBool>) -> Bool) -> Set<AnyHashable> {
         var out = Set<AnyHashable>()
-        eachUntilStopped(held) { if f($0.base, $1) { out.insert($0) } }
+        eachUntilStopped(held) { if f($0.given, $1) { out.insert($0) } }
         return out
     }
     open func sortedArray(using all: [NSSortDescriptor]) -> [Any] { NSArray(array: allObjects).sortedArray(using: all) }
@@ -404,8 +411,8 @@ open class NSMutableSet: NSSet, @unchecked Sendable {
     private func become(_ all: Set<AnyHashable>) {
         if _isOurs { held = all; _changed(); return }
         let before = held
-        for x in before.subtracting(all) { remove(x.base) }
-        for x in all.subtracting(before) { add(x.base) }
+        for x in before.subtracting(all) { remove(x.given) }
+        for x in all.subtracting(before) { add(x.given) }
     }
     open func addObjects(from all: [Any]) { if _isOurs { for x in all { held.insert(plainKey(x)) }; _changed() } else { for x in all { add(x) } } }
     open func remove(_ x: Any) { held.remove(plainKey(x)); _changed() }
@@ -414,7 +421,7 @@ open class NSMutableSet: NSSet, @unchecked Sendable {
     open func intersect(_ o: Set<AnyHashable>) { become(held.intersection(NSSet(set: o).held)) }
     open func minus(_ o: Set<AnyHashable>) { become(held.subtracting(NSSet(set: o).held)) }
     open func setSet(_ o: Set<AnyHashable>) { become(NSSet(set: o).held) }
-    open func filter(using p: NSPredicate) { become(held.filter { p.evaluate(with: $0.base) }) }
+    open func filter(using p: NSPredicate) { become(held.filter { p.evaluate(with: $0.given) }) }
 }
 open class NSCountedSet: NSMutableSet, @unchecked Sendable {
     private var times: [AnyHashable: Int] = [:]
@@ -551,7 +558,7 @@ open class NSSortDescriptor: NSObject, NSCopying, @unchecked Sendable {
     }
     open override func isEqual(_ o: Any?) -> Bool { (o as? NSSortDescriptor).map { $0.key == key && $0.ascending == ascending && $0.selector == selector && $0.keyPath == keyPath } ?? false }
     open override var hash: Int { (key ?? "").hashValue }
-    open override var description: String { "(\(key ?? keyPath.map { "\($0)" } ?? "(null)"), \(ascending ? "ascending" : "descending"), \(selector?.name ?? "compare:"))" }
+    open override var description: String { "(\(key ?? keyPath.map { "\($0)" } ?? "(null)"), \(ascending ? "ascending" : "descending"), NO, \(selector?.name ?? "compare:"))" }
 }
 /// What is in an optional that is known only as anything
 func _plainOptional(_ v: Any) -> Any? { if case Optional<Any>.some(let x) = v as Any? { return x is NSNull ? nil : x }; return nil }
@@ -588,7 +595,12 @@ enum OldStyle {
         let t = text(v, indent)
         return v is NSArray || v is NSDictionary || v is [Any] || v is [AnyHashable: Any] ? String(repeating: "    ", count: indent) + t : t
     }
-    static func set(_ all: [Any], _ indent: Int) -> String { list(all, String(repeating: "    ", count: indent), indent, "{(", ")}") }
+    /// A set has its objects as they say themselves, where a list puts them between quotes.
+    static func set(_ all: [Any], _ indent: Int) -> String {
+        let pad = String(repeating: "    ", count: indent)
+        func one(_ v: Any) -> String { v is NSObject && !(v is String || v is NSNumber || v is NSDate || v is NSData || v is NSArray || v is NSDictionary || v is NSSet) ? Formatted.shown(v, nil) : whole(v, indent + 1) }
+        return "{(\n" + all.map { "\(pad)    \(one($0))" }.joined(separator: ",\n") + (all.isEmpty ? "" : "\n") + pad + ")}"
+    }
     static func quoted(_ s: String) -> String {
         if !s.isEmpty, s.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 || $0 >= 65 && $0 <= 90 || $0 >= 97 && $0 <= 122 }) { return s }
         var out = "\""
