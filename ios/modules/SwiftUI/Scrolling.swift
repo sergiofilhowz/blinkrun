@@ -29,6 +29,7 @@ extension UIScrollView {
 
 final class HostingScrollView: UIScrollView {
     weak var node: (any Scrolls)?
+    override var revealsByItself: Bool { true }
     override func layoutSubviews() {
         super.layoutSubviews()
         // A field that stays under a large title goes up with it, and a finger has to find it there.

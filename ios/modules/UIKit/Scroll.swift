@@ -101,6 +101,8 @@ extension UIScrollViewDelegate {
     private var wasHanded = UIEdgeInsets.zero
     /// What of it the keys are over, where it makes room for them by itself
     @_spi(Modules) public var covered: CGFloat = 0
+    /// Who scrolls it sees to it that what has the focus is in sight.
+    @_spi(Modules) open var revealsByItself: Bool { false }
     private var underBars: Bool { for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.navigationController != nil && c.automaticallyAdjustsScrollViewInsets } }; return false }
     /// What of the room around it goes with the content, as a large title does.
     @_spi(Modules) public var loose = UIEdgeInsets.zero

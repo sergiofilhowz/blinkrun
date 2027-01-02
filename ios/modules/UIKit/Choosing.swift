@@ -29,14 +29,17 @@ import CoreGraphics
     func menuComes(_ a: any UIEditMenuInteractionAnimating)
     func menuGoes(_ a: any UIEditMenuInteractionAnimating)
     /// Whether a finger there may begin, and that one did or is done.
-    func begins(at p: CGPoint) -> Bool
+    func begins(at p: CGPoint, held: Bool) -> Bool
     func ends()
+    /// A finger beside what is chosen, where there is no caret
+    func unchoose()
     /// Whether the handles are drawn by somebody else.
     var drawsEnds: Bool { get }
 }
 extension Choice {
     func unit(_ i: Int, _ g: UITextGranularity) -> NSRange? { nil }
-    func begins(at p: CGPoint) -> Bool { true }
+    func begins(at p: CGPoint, held: Bool) -> Bool { true }
+    func unchoose() { chosen = NSRange(location: 0, length: 0) }
     func ends() {}
     func menuComes(_ a: any UIEditMenuInteractionAnimating) {}
     func menuGoes(_ a: any UIEditMenuInteractionAnimating) {}
@@ -106,7 +109,7 @@ extension Choosable {
         guard own.takesChoice, let f = tap.fingers.first else { return }
         // The button that clears it, or one of the app's beside the words, has the finger for itself.
         if let v = own.field.hitTest(f.location(in: own.field), with: nil), v !== own.field, v is UIControl { return }
-        guard own.begins(at: f.location(in: own.field)) else { return }
+        guard own.begins(at: f.location(in: own.field), held: false) else { return }
         defer { own.ends() }
         let p = f.location(in: own.field), had = own.keeper.isFirstResponder && CACurrentMediaTime() - came > 0.05
         switch f.tapCount {
@@ -131,7 +134,7 @@ extension Choosable {
         }
     }
     private func inside(_ p: CGPoint) -> Bool { own.parts(own.chosen).contains { $0.contains(p) } }
-    private func clear() { close(); own.chosen = NSRange(location: 0, length: 0) }
+    private func clear() { close(); own.unchoose() }
     /// Chooses a word without the menu.
     func takes(wordAt p: CGPoint) {
         let w = word(index(p))
@@ -149,7 +152,7 @@ extension Choosable {
         let p = f.location(in: own.field)
         if isItems { if hold.state != .changed { isItems = false }; return }
         if hold.state == .began, let t = own as? UITextView, let i = t.item(at: p) { isItems = true; return t.opens(i) }
-        if hold.state == .began, !own.begins(at: p) { isItems = true; return }
+        if hold.state == .began, !own.begins(at: p, held: true) { isItems = true; return }
         defer { if hold.state != .began, hold.state != .changed { own.ends() } }
         if hold.state == .began, own.keeper.isFirstResponder, own.chosen.length > 0, inside(p), let ends {
             // Near an end the finger has that, and elsewhere the words themselves, if the app gives them.

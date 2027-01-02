@@ -93,7 +93,8 @@ private final class Paper: UIView, UITextInput {
         tap(115, 130, 2, in: w)
         XCTAssertEqual(p.picked, NSRange(location: 19, length: 4))
         XCTAssertTrue(seen(UIStandardTextCursorView.self).isEmpty)
-        XCTAssertEqual(seen(UIStandardTextSelectionHandleView.self).map { $0.frame.midX.rounded() }, [51, 90])
+        XCTAssertEqual(seen(UIStandardTextSelectionHandleView.self).map(\.frame), [CGRect(x: 50, y: 20, width: 16.5, height: 20), CGRect(x: 89, y: 20, width: 16.5, height: 20)])
+        XCTAssertTrue(p.interactions.contains { ($0 as? UITextSelectionDisplayInteraction)?.isActivated == true })
         XCTAssertEqual(seen(UIStandardTextSelectionHighlightView.self).first?.selectionRects.map(\.rect), [CGRect(x: 50, y: 20, width: 40, height: 20)])
         // The app chooses by itself.
         p.selectedTextRange = p.textRange(from: Paper.Spot(4), to: Paper.Spot(30))
@@ -112,9 +113,18 @@ private final class Paper: UIView, UITextInput {
     /// Words that are only read have no caret, but are chosen.
     func testWordsThatAreOnlyRead() {
         let hears = Hears(), (w, p) = shown(.nonEditable, hears)
+        // One tap only takes the focus, and the one who has a say in it is asked and hears nothing else.
+        tap(115, 130, in: w)
+        XCTAssertTrue(p.isFirstResponder)
+        XCTAssertTrue(p.told.isEmpty)
+        XCTAssertEqual(hears.all, ["may"])
         tap(115, 130, 2, in: w)
         XCTAssertEqual(p.picked, NSRange(location: 19, length: 4))
+        XCTAssertFalse(hears.all.contains("begins"))
         XCTAssertTrue(p.subviews.filter { $0 is UIStandardTextCursorView }.allSatisfy(\.isHidden))
+        // Beside it nothing is chosen any more.
+        tap(245, 105, in: w)
+        XCTAssertEqual(p.picked.length, 0)
     }
     /// An app that looks after fingers itself has the caret and the handles, and may bring its own.
     func testOnlyWhatIsSeenOfAChoice() {
@@ -125,6 +135,7 @@ private final class Paper: UIView, UITextInput {
         d.cursorView = bar
         p.addInteraction(d)
         p.picked = NSRange(location: 3, length: 0)
+        d.isActivated = false
         XCTAssertTrue(bar.isHidden)
         d.isActivated = true
         XCTAssertEqual(bar.frame, CGRect(x: 30, y: 0, width: 2, height: 20))
