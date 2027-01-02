@@ -50,11 +50,11 @@ import CoreGraphics
              lifted: { [weak v] in shown.map { [$0.controller.view] } ?? v.map { [$0] } ?? [] }, shown: shown, gone: gone)
     }
     /// The menu of a selection: a row over the point, or under it where there is no room.
-    static func words(_ m: UIMenu, at r: CGRect, of v: UIView, by who: AnyObject?, gone: (() -> Void)? = nil) {
+    static func words(_ m: UIMenu, at r: CGRect, of v: UIView, by who: AnyObject?, over: Bool? = nil, gone: (() -> Void)? = nil) {
         guard let w = v.window else { gone?(); return }
         close()
         let s = MenuStage(m, v.convert(r, to: w), in: w, inRow: true)
-        (s.who, s.gone) = (who, gone)
+        (s.who, s.gone, s.over) = (who, gone, over)
         now = s
         w.addSubview(s)
         s.layoutIfNeeded()
@@ -72,6 +72,8 @@ final class MenuStage: UIView {
     private var corner: CGPoint?
     private var panels: [MenuPanel] = [], cells: MenuCells?
     var row: CGRect { cells?.frame ?? .zero }
+    /// Whether the row is wished over what it is for, or under it, where there is room.
+    var over: Bool?
     var lift: ((DisplayList, CGFloat) -> Void)? { didSet { setNeedsDisplay(); setNeedsLayout() } }
     var looks: (own: Menus.Lifted, zero: CGPoint)?
     /// What the app shows instead, on a plate that has the lifted thing's corners
@@ -207,7 +209,7 @@ final class MenuStage: UIView {
     private var room: CGRect { let safe = window?.safeAreaInsets ?? .zero; return CGRect(x: 0, y: safe.top, width: bounds.width, height: min(bounds.maxY - safe.bottom, Keyboard.top(in: window)) - safe.top) }
     private func place() {
         let safe = window?.safeAreaInsets ?? .zero, all = room
-        if let cells { return cells.place(from, in: all) }
+        if let cells { return cells.place(from, in: all, wished: over) }
         guard let first = panels.first else { return }
         // In the middle of what is in the middle of the screen, else along the side of it that is farther from there.
         let most = bounds.width - margin - MenuPanel.wide, off = from.midX - bounds.midX
@@ -743,13 +745,13 @@ final class MenuCells: UIView {
         func page(_ name: String, _ x: CGFloat) -> NSObject { AskedPiece(self, .button, name, CGRect(x: x, y: 4, width: 36, height: 36)) }
         return [AskedPiece(self, .collectionView, bounds, in: shown.map(\.asked)), page("Previous Page", -31), page("Next Page", bounds.width - 4)]
     }
-    func place(_ from: CGRect, in room: CGRect) {
+    func place(_ from: CGRect, in room: CGRect, wished: Bool?) {
         let most = room.width - 32, high: CGFloat = 44, size: CGFloat = 36
         func wide(_ n: Int) -> CGFloat { all[0..<n].reduce(8 + (n < all.count ? size - 1 / 3 : 0)) { $0 + $1.wide } + CGFloat(max(0, n - 1)) / 3 }
         let n = (1...max(1, all.count)).last { $0 <= all.count && wide($0) <= most } ?? min(1, all.count), w = wide(n)
         shown = Array(all[0..<n])
         // Under what is in the upper half of the screen, and over the rest.
-        let over = min(from.minY - 16, room.maxY) - high, under = from.maxY + 15, up = under + high > room.maxY || from.midY > (superview?.bounds.midY ?? 0) && over >= room.minY
+        let over = min(from.minY - 16, room.maxY) - high, under = from.maxY + 15, up = under + high > room.maxY || (wished ?? (from.midY > (superview?.bounds.midY ?? 0))) && over >= room.minY
         let x = max(room.minX + 47 / 3, min(room.maxX - 16 - w, from.midX - w / 2 + 4))
         frame = CGRect(x: (x * 3).rounded() / 3, y: ((up ? over : under) * 3).rounded() / 3, width: w, height: high)
         var at: CGFloat = 4

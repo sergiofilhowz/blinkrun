@@ -47,6 +47,10 @@ import Foundation
     open func updateRange(_ range: NSRange, with text: NSAttributedString, reason: TextUpdateReason, forContextWithIdentifier: UUID) {}
     open func updateForReflowedTextInContextWithIdentifier(_ id: UUID) {}
 }
+extension NSAttributedString.Key {
+    /// Words that they have to leave alone
+    public nonisolated static let writingToolsExclusionAttributeName = NSAttributedString.Key("NSWritingToolsExclusion")
+}
 /// What was said before, for a keyboard that knows of it; no message comes here.
 @MainActor @preconcurrency open class UIConversationContext: NSObject {
     open var threadIdentifier: String?, selfIdentifiers: Set<String> = [], responsePrimaryRecipientIdentifiers: Set<String> = [], isJunk = false
