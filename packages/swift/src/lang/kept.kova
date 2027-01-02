@@ -1,7 +1,6 @@
-// What an app keeps: `@NSManaged` of Core Data and `@Model` of SwiftData, whose values are in no
-// field of the object. The reading, the writing and the functions that change a relationship are
-// written here in Swift; what they do is the module's. A layer of Core Animation keeps an
-// `@NSManaged` by its name.
+// What an app keeps: `@NSManaged` of Core Data and of layers, and `@Model` of SwiftData, whose
+// values are in no field of the object. The reading, the writing and the functions that change a
+// relationship are written here in Swift; what they do is the module's.
 
 // Whether a declaration says `@NSManaged`
 fn (w: Program).is_managed(mods: u32) bool {

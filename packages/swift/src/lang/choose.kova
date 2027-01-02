@@ -96,11 +96,14 @@ fn (w: mut Program)->look_in(type: u32, name: u32, by_type: bool, file: u32) {
             if above != 0 && w.types.kind(above) != Kd.Meta {
                 let from: usize = w.s.choices.len()
                 w->look_in(above, name, by_type, file)
-                if t.kind == Kd.Param || t.kind == Kd.Member || (t.kind == Kd.Any && !by_type) {
-                    // `T: Shape`: a `Self` that `Shape` gives is a `T`. So it is of an
-                    // `any P & Shape`.
+                // `T: Shape`: a `Self` that `Shape` gives is a `T`. That of an `any P`, whose
+                // objects are of `Shape`, is an `any P`.
+                let is_any: bool = t.kind == Kd.Any && !by_type
+                if t.kind == Kd.Param || t.kind == Kd.Member || is_any {
                     for i in from..<w.s.choices.len() {
-                        if w.s.choices[i].base == above {
+                        let one: u32 = w->type_of(w.s.choices[i].decl)
+                        let same: bool = !is_any || w.types.has(one, HAS_DYNAMIC)
+                        if w.s.choices[i].base == above && same {
                             w.s.choices[i].base = type
                         }
                     }

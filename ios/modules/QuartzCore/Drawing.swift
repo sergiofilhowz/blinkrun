@@ -143,7 +143,7 @@ extension CALayer {
     nonisolated(unsafe) static var lastScale: CGFloat = 3
     private func show(into list: DisplayList, scale: CGFloat, under: CATransform3D?) {
         // What is drawn is kept: it is drawn for the size that the layer has, and not for one on the way there.
-        if !animations.isEmpty { if movesOwn { setNeedsDisplay() }; displayIfNeeded() }
+        if !animations.isEmpty { displayIfNeeded() }
         let undo = animations.isEmpty || Self.isStill ? nil : enact(Frame.time)
         defer { undo?() }
         guard !isHidden, !away, opacity > 0, hasTime else { return }

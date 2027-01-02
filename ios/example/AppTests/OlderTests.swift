@@ -187,4 +187,31 @@ import XCTest
         XCTAssertEqual(Bool(truncating: 2), true)
         XCTAssertTrue(NSNumber(value: 1) == 1)
     }
+    func testAScannerThatPutsWhatItFindsSomewhere() {
+        let s = Scanner(string: "ff 12 -3.5 name: rest")
+        var hex: UInt64 = 0, whole = 0, real = 0.0, word: NSString?
+        XCTAssertTrue(s.scanHexInt64(&hex)); XCTAssertEqual(hex, 255)
+        XCTAssertTrue(s.scanInt(&whole)); XCTAssertEqual(whole, 12)
+        XCTAssertTrue(s.scanDouble(&real)); XCTAssertEqual(real, -3.5)
+        XCTAssertFalse(s.scanInt(&whole)); XCTAssertEqual(whole, 12)
+        XCTAssertTrue(s.scanUpTo(":", into: &word)); XCTAssertEqual(word, "name")
+        XCTAssertTrue(s.scanString(":", into: nil)); XCTAssertFalse(s.isAtEnd)
+    }
+    func testPlacesAndMeasuresByTheirOldNames() {
+        let i = NSIndexPath(row: 3, section: 2)
+        XCTAssertEqual(i.row, 3); XCTAssertEqual(i.section, 2); XCTAssertEqual(i as IndexPath, IndexPath(item: 3, section: 2))
+        XCTAssertEqual(CGRectMake(1, 2, 3, 4), CGRect(x: 1, y: 2, width: 3, height: 4))
+        XCTAssertTrue(CGPointMake(1, 2).equalTo(CGPoint(x: 1, y: 2))); XCTAssertEqual(CGSizeMake(5, 6).height, 6)
+    }
+    /// A value by its name becomes what the variable is.
+    func testANumberByItsNameIsCut() {
+        final class Kinds: NSObject { @objc var real: CGFloat = 0, whole = 0, small: Int16 = 0, on = false, any: NSNumber? }
+        let k = Kinds()
+        k.setValue(7, forKey: "real"); XCTAssertEqual(k.real, 7)
+        k.setValue(2.5, forKey: "real"); XCTAssertEqual(k.value(forKey: "real") as? Double, 2.5)
+        k.setValue(3.9, forKey: "whole"); XCTAssertEqual(k.whole, 3)
+        k.setValue(9, forKey: "small"); XCTAssertEqual(k.small, 9)
+        k.setValue(1, forKey: "on"); XCTAssertTrue(k.on)
+        k.setValue(2.5, forKey: "any"); XCTAssertEqual(k.any, 2.5)
+    }
 }

@@ -88,6 +88,7 @@ public func CGVectorMake(_ dx: CGFloat, _ dy: CGFloat) -> CGVector { CGVector(dx
     public func encode(to encoder: any Encoder) throws { var all = encoder.unkeyedContainer(); try all.encode(dx); try all.encode(dy) }
 }
 
+
 @_foreign public enum CGRectEdge: UInt32, Sendable { case minXEdge, minYEdge, maxXEdge, maxYEdge }
 
 @_foreign public struct CGRect: Hashable, Codable, CustomDebugStringConvertible, Sendable {

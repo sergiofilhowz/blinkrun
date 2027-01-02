@@ -2014,15 +2014,30 @@ fn (m: mut Maker)->call_named(node: u32, n: lang::Node, name: lang::Node, c: Nam
     }
     let v: Val = m->call(r, args.clone(), self)
     m->write_back(writes)
-    if (
-        m.w.types.has(whole, lang::HAS_DYNAMIC)
-        && m.kind_of(self.type) == lang::Kd.Any
-        && m.is_class(r.self_type)
-    ) {
-        // The `Self` that `Shape` gives is an `any P` where it is asked of an `any P & Shape`.
-        return m->convert(v, m->type_of_node(node))
+    if is_member && m.w.types.has(whole, lang::HAS_DYNAMIC) {
+        return m->as_itself(p, pack, v)
     }
     return v
+}
+
+// What a method that gives `Self` gave, called on an `any P` whose objects are of the method's
+// class: an `any P` too.
+fn (m: mut Maker)->as_itself(p: lang::Pick, pack: u32, v: Val) Val {
+    let base: u32 = m->base_type(p)
+    if m.kind_of(base) != lang::Kd.Any {
+        return v
+    }
+    let whole: u32 = m.w->type_of(p.decl)
+    let g: u32 = m.w->generics_of(p.decl)
+    let type: u32 = m->type_with(m.w.types.result(whole), g, pack, base)
+    if type == v.type {
+        return v
+    }
+    let of: u32 = m.w.unwrapped(type)
+    if of != 0 {
+        return m->cast(v, of)
+    }
+    return m->unwrap(m->cast(v, type), code::TRAP_CAST)
 }
 
 // Whether a call of it does nothing that could end what it is called on.

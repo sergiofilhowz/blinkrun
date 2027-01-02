@@ -2196,10 +2196,7 @@ fn (w: Program).catches_all(items: u32) bool {
     }
     for x in w.p.tree.items(items) {
         let i: Node = w.node(x)
-        if (
-            i.b == 0
-            && (i.a == 0 || w.node(i.a).kind == Nk.Binding || w.node(i.a).kind == Nk.Discard)
-        ) {
+        if i.b == 0 && (i.a == 0 || w.takes_errors(i.a)) {
             return true
         }
     }

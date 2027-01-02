@@ -90,12 +90,10 @@ open class AVAsset: NSObject, AVAsynchronousKeyValueLoading, _AssetOfFile, @unch
     open var preferredTransform: CGAffineTransform { tracks.first { $0.mediaType == .video }?.preferredTransform ?? .identity }
     open func tracks(withMediaType t: AVMediaType) -> [AVAssetTrack] { tracks.filter { $0.mediaType == t } }
 }
-public protocol _OfFile {}
-extension _OfFile where Self: AVAsset {
-    /// What is at a URL is an `AVURLAsset`, also for who asks for no more than an asset.
-    public init(url: URL) { self = AVURLAsset(url: url, options: nil) as! Self }
-}
-extension AVAsset: _OfFile {}
+/// `AVAsset(url:)` makes an asset of the other class, which only what a protocol gives to a class can do.
+public protocol _OfURL {}
+extension AVAsset: _OfURL {}
+extension _OfURL where Self: AVAsset { public init(url: URL) { self = AVURLAsset(url: url, options: nil) as! Self } }
 open class AVURLAsset: AVAsset, @unchecked Sendable {
     public let url: URL, resourceLoader = AVAssetResourceLoader()
     public init(url: URL, options: [String: Any]?) { self.url = url; super.init() }

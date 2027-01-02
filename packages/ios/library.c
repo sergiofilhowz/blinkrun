@@ -1167,6 +1167,9 @@ IN_A_ROW modules_MetalPerformanceShaders_MetalPerformanceShaders_swift[] = {
 IN_A_ROW modules_MetalKit_MetalKit_swift[] = {
 #embed "../../ios/modules/MetalKit/MetalKit.swift" suffix(,)
 10};
+IN_A_ROW modules_Metal_Processor_swift[] = {
+#embed "../../ios/modules/Metal/Processor.swift" suffix(,)
+10};
 IN_A_ROW modules_Metal_Metal_swift[] = {
 #embed "../../ios/modules/Metal/Metal.swift" suffix(,)
 10};
@@ -1268,6 +1271,9 @@ IN_A_ROW modules_ImageIO_Keys_swift[] = {
 10};
 IN_A_ROW modules_ImageIO_ImageIO_swift[] = {
 #embed "../../ios/modules/ImageIO/ImageIO.swift" suffix(,)
+10};
+IN_A_ROW modules_ImageIO_HeicWriting_swift[] = {
+#embed "../../ios/modules/ImageIO/HeicWriting.swift" suffix(,)
 10};
 IN_A_ROW modules_ImageIO_Files_swift[] = {
 #embed "../../ios/modules/ImageIO/Files.swift" suffix(,)
@@ -3931,6 +3937,7 @@ static const struct {
     {"modules/HomeKit/HomeKit.swift", modules_HomeKit_HomeKit_swift, sizeof modules_HomeKit_HomeKit_swift - 1},
     {"modules/IOSurface/IOSurface.swift", modules_IOSurface_IOSurface_swift, sizeof modules_IOSurface_IOSurface_swift - 1},
     {"modules/ImageIO/Files.swift", modules_ImageIO_Files_swift, sizeof modules_ImageIO_Files_swift - 1},
+    {"modules/ImageIO/HeicWriting.swift", modules_ImageIO_HeicWriting_swift, sizeof modules_ImageIO_HeicWriting_swift - 1},
     {"modules/ImageIO/ImageIO.swift", modules_ImageIO_ImageIO_swift, sizeof modules_ImageIO_ImageIO_swift - 1},
     {"modules/ImageIO/Keys.swift", modules_ImageIO_Keys_swift, sizeof modules_ImageIO_Keys_swift - 1},
     {"modules/ImageIO/Notes.swift", modules_ImageIO_Notes_swift, sizeof modules_ImageIO_Notes_swift - 1},
@@ -3965,6 +3972,7 @@ static const struct {
     {"modules/MessageUI/MessageUI.swift", modules_MessageUI_MessageUI_swift, sizeof modules_MessageUI_MessageUI_swift - 1},
     {"modules/Messages/Messages.swift", modules_Messages_Messages_swift, sizeof modules_Messages_Messages_swift - 1},
     {"modules/Metal/Metal.swift", modules_Metal_Metal_swift, sizeof modules_Metal_Metal_swift - 1},
+    {"modules/Metal/Processor.swift", modules_Metal_Processor_swift, sizeof modules_Metal_Processor_swift - 1},
     {"modules/MetalKit/MetalKit.swift", modules_MetalKit_MetalKit_swift, sizeof modules_MetalKit_MetalKit_swift - 1},
     {"modules/MetalPerformanceShaders/MetalPerformanceShaders.swift", modules_MetalPerformanceShaders_MetalPerformanceShaders_swift, sizeof modules_MetalPerformanceShaders_MetalPerformanceShaders_swift - 1},
     {"modules/MetricKit/MetricKit.swift", modules_MetricKit_MetricKit_swift, sizeof modules_MetricKit_MetricKit_swift - 1},

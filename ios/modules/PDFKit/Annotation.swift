@@ -81,6 +81,14 @@ open nonisolated class PDFAnnotation: NSObject, NSCopying, @unchecked Sendable {
         (dict, id, page) = (PDFDict(d.all, d.file), n, p)
         // A note is an icon of one size, whatever room the file gives it.
         if d.file != nil, d.name("Subtype") == "Text", let b = d.box("Rect") { dict.all["Rect"] = .box(CGRect(x: b.minX, y: b.maxY - 24, width: 24, height: 24)) }
+        guard d.file != nil else { return }
+        // What the file leaves open is there for who asks.
+        if d.all["F"] == nil { dict.all["F"] = .whole(0) }
+        switch d.name("Subtype") {
+        case "FreeText"? where PDFBorder.read(d) == nil: dict.all["Border"] = .numbers([0, 0, 1])
+        case "Stamp"? where d.all["Name"] == nil: dict.all["Name"] = .name("Draft")
+        default: break
+        }
     }
     public init(bounds b: CGRect, forType t: PDFAnnotationSubtype, withProperties o: [AnyHashable: Any]?) {
         (id, dict) = (nil, PDFDict(["Type": .name("Annot"), "Subtype": .name(Self.bare(t.rawValue)), "Rect": .box(b), "F": .whole(4), "T": .words(""), "M": PDFFile.date(Date())]))
@@ -159,7 +167,7 @@ open nonisolated class PDFAnnotation: NSObject, NSCopying, @unchecked Sendable {
         default: value(field(k), k)
         }
     }
-    open var annotationKeyValues: [AnyHashable: Any] { Dictionary(uniqueKeysWithValues: (Array(dict.all.keys.filter { $0 != "P" }) + (page == nil ? [] : ["P"])).compactMap { k in ["Parent", "AP", "Type"].contains(k) ? nil : value(forAnnotationKey: PDFAnnotationKey(rawValue: "/" + k)).map { ("/" + k as AnyHashable, $0) } }) }
+    open var annotationKeyValues: [AnyHashable: Any] { Dictionary(uniqueKeysWithValues: (Array(dict.all.keys.filter { $0 != "P" }) + (page == nil || dict.file != nil && dict.all["P"] == nil ? [] : ["P"])).compactMap { k in ["Parent", "AP", "Type"].contains(k) || k == "BS" && dict.file != nil && dict.all["Border"] != nil ? nil : value(forAnnotationKey: PDFAnnotationKey(rawValue: "/" + k)).map { ("/" + (k == "BS" && dict.file != nil ? "Border" : k) as AnyHashable, $0) } }) }
 
     // MARK: What every one has
 
@@ -192,7 +200,7 @@ open nonisolated class PDFAnnotation: NSObject, NSCopying, @unchecked Sendable {
         guard let n = (d ?? dict).numbers(k) else { return nil }
         return switch n.count {
         case 1: UIColor(white: n[0], alpha: 1)
-        case 3: UIColor(red: n[0], green: n[1], blue: n[2], alpha: 1)
+        case 3: dict.file == nil ? UIColor(red: n[0], green: n[1], blue: n[2], alpha: 1) : CGColor(colorSpace: CGColorSpaceCreateDeviceRGB(), components: n + [1]).map { UIColor(cgColor: $0) }
         case 4: dict.file == nil || (d ?? dict).file == nil ? UIColor(red: n[0], green: n[1], blue: n[2], alpha: n[3]) : UIColor(cgColor: CGColor(genericCMYKCyan: n[0], magenta: n[1], yellow: n[2], black: n[3], alpha: 1))
         default: nil
         }
@@ -382,6 +390,12 @@ open nonisolated class PDFAnnotation: NSObject, NSCopying, @unchecked Sendable {
     }
     private func own(_ c: CGContext) {
         let b = bounds, rim = border, wide = rim?.lineWidth ?? 1, ink = color.cgColor
+        // Around a link and a text a line of one is as thin as the screen has any (measured).
+        func around() {
+            guard let rim, rim.lineWidth > 0 else { return }
+            let w = rim.lineWidth <= 1 ? 1 / max(1e-3, hypot(c.ctm.a, c.ctm.b)) : rim.lineWidth
+            c.stroke(b.insetBy(dx: w / 2, dy: w / 2), width: w)
+        }
         c.saveGState()
         defer { c.restoreGState() }
         c.setStrokeColor(ink)
@@ -431,9 +445,10 @@ open nonisolated class PDFAnnotation: NSObject, NSCopying, @unchecked Sendable {
             for p in paths ?? [] { c.setLineWidth(rim == nil && curves != nil ? p.lineWidth : wide); c.addPath(p.cgPath); c.strokePath() }
         case "FreeText"?:
             if dict.all["C"] != nil { c.setFillColor(ink); c.fill(b) }
-            if let rim, rim.lineWidth > 0 { c.setStrokeColor((fontColor ?? .black).cgColor); c.stroke(b.insetBy(dx: wide / 2, dy: wide / 2)) }
+            c.setStrokeColor(CGColor(gray: 0, alpha: 1))
+            around()
             if let s = contents { letters(s, b.insetBy(dx: max(rim?.lineWidth ?? 0, 0) + 2, dy: max(rim?.lineWidth ?? 0, 0) + 2), c) }
-        case "Link"?: if let rim, rim.lineWidth > 0, dict.all["C"] != nil { c.stroke(b.insetBy(dx: wide / 2, dy: wide / 2)) }
+        case "Link"?: if dict.all["C"] != nil { around() }
         case "Text"?:
             // A sheet with a corner folded
             let w = (b.width - 1) * 0.84, h = b.height - 1, r = CGRect(x: b.midX - w / 2, y: b.minY + 0.5, width: w, height: h), fold = CGPoint(x: r.maxX - w / 4, y: r.minY + h / 4)

@@ -114,15 +114,24 @@ open class RunLoop: NSObject, @unchecked Sendable {
             if stopped || (isMain && _Main.hasWork) || sources.contains(where: { $0.source.isSignaled && covers($0.modes, mode) }) || blocks.contains(where: { covers($0.modes, mode) }) { return }
             let time = min(until, nextTime(mode) ?? .max)
             if _now(0) >= time { return }
-            let me = _currentStack()
+            let me = _currentStack(), lent = rests
             rests = me
             if isMain { _Main.rests = me }
             _wakeAt(me, time == .max ? 0 : time)
             _park()
-            rests = 0
+            rests = lent
             if isMain { _Main.rests = 0 }
             _wakeAt(me, 0)
         }
+    }
+    /// For a stack that waits by itself, in the default mode: who gives this loop something to do wakes that stack, which serves it then.
+    func lend(to stack: Int) { (rests, currentMode) = (stack, .default) }
+    /// Does what there is to do. When there may be more, if that is known
+    func serve() -> (did: Bool, next: UInt64?) {
+        let had = blocks.contains { covers($0.modes, .default) }
+        doBlocks(.default)
+        let served = serveSources(.default), rang = ring(.default)
+        return (had || served || rang, nextTime(.default))
     }
     private func doBlocks(_ mode: Mode) {
         if blocks.isEmpty { return }

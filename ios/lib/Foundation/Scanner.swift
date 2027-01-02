@@ -122,4 +122,6 @@ extension Scanner {
     @discardableResult public func scanDouble(_ to: UnsafeMutablePointer<Double>?) -> Bool { give(scanDouble(), to) }
     @discardableResult public func scanHexInt32(_ to: UnsafeMutablePointer<UInt32>?) -> Bool { give(scanUInt64(representation: .hexadecimal).map { UInt32(clamping: $0) }, to) }
     @discardableResult public func scanHexInt64(_ to: UnsafeMutablePointer<UInt64>?) -> Bool { give(scanUInt64(representation: .hexadecimal), to) }
+    @discardableResult public func scanHexFloat(_ to: UnsafeMutablePointer<Float>?) -> Bool { give(scanFloat(representation: .hexadecimal), to) }
+    @discardableResult public func scanHexDouble(_ to: UnsafeMutablePointer<Double>?) -> Bool { give(scanDouble(representation: .hexadecimal), to) }
 }

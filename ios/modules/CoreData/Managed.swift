@@ -17,7 +17,7 @@ public final class _Place {
 }
 
 extension NSManagedObject {
-    public class func _placed(_ name: String) -> _Place { _Place(name) }
+    public final class func _placed(_ name: String) -> _Place { _Place(name) }
     public final func _managed(_ p: _Place) -> String? { if case .text(let s) = _get(p(self)) { return s }; return nil }
     public final func _managed(_ p: _Place) -> String { _managed(p) ?? "" }
     private final func whole(_ p: _Place) -> Int64 { if case .whole(let n) = _get(p(self)) { return n }; return 0 }

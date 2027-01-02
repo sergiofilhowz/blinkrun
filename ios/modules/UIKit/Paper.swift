@@ -29,7 +29,7 @@ open nonisolated class UIGraphicsRenderer: NSObject, @unchecked Sendable {
 
 public nonisolated final class UIGraphicsImageRendererFormat: UIGraphicsRendererFormat, @unchecked Sendable {
     @_foreign public enum Range: Int, Sendable { case unspecified = -1, automatic, extended, standard }
-    public var scale: CGFloat = 3, opaque = false, preferredRange = Range.automatic
+    public var scale = Phone.current.scale, opaque = false, preferredRange = Range.automatic
     public var prefersExtendedRange: Bool { get { preferredRange == .extended } set { preferredRange = newValue ? .extended : .standard } }
     public internal(set) var supportsHighDynamicRange = false
     public convenience init(for traits: UITraitCollection) { self.init(); if traits.displayScale > 0 { scale = traits.displayScale } }

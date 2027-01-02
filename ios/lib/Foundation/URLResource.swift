@@ -124,7 +124,7 @@ extension URL {
     /// Nothing is promised here: what isn't there yet, iCloud's, is none of ours.
     public func checkPromisedItemIsReachable() throws -> Bool { try checkResourceIsReachable() }
     public func promisedItemResourceValues(forKeys keys: Set<URLResourceKey>) throws -> URLResourceValues { try resourceValues(forKeys: keys) }
-    private func missing() -> CocoaError { var info = CocoaError.file(_native_error(), path, reading: true).userInfo; info[NSURLErrorKey] = self; return CocoaError(.fileReadNoSuchFile, userInfo: info) }
+    private func missing() -> CocoaError { let e = CocoaError.file(_native_error(), path, reading: true); var info = e.userInfo; info[NSURLErrorKey] = self; return CocoaError(e.code, userInfo: info) }
 
     public func resourceValues(forKeys keys: Set<URLResourceKey>) throws -> URLResourceValues {
         guard isFileURL else { return URLResourceValues() }
@@ -151,7 +151,8 @@ extension URL {
             case .isWritableKey: v = _native_access(p, 2) == 0
             case .isExecutableKey: v = _native_access(p, 1) == 0
             case .isExcludedFromBackupKey: v = _native_mark(p, URL.backup) != nil
-            case .creationDateKey, .addedToDirectoryDateKey: v = Files.date(s, 14)
+            case .creationDateKey: v = Files.made(p, s)
+            case .addedToDirectoryDateKey: v = Files.date(s, 14)
             case .contentAccessDateKey: v = Files.date(s, 8)
             case .contentModificationDateKey: v = Files.date(s, 10)
             case .attributeModificationDateKey: v = Files.date(s, 12)
@@ -188,6 +189,7 @@ extension URL {
             switch k {
             case .isExcludedFromBackupKey: _ = _native_set_mark(p, URL.backup, values.isExcludedFromBackup ?? false ? [1] : nil)
             case .isUserImmutableKey: if values.isUserImmutable ?? false { unready("a file that nobody may change") }
+            case .creationDateKey: if let d = values.creationDate { Files.setMade(p, d) }
             case .contentModificationDateKey: if let d = values.contentModificationDate { written = Files.nanoseconds(d); times = true }
             case .contentAccessDateKey: if let d = values.contentAccessDate { read = Files.nanoseconds(d); times = true }
             case .nameKey: if let n = values.name { let to = deletingLastPathComponent().appendingPathComponent(n); try FileManager.default.moveItem(atPath: p, toPath: to.path); self = to }
