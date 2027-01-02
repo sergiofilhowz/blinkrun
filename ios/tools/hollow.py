@@ -20,6 +20,7 @@ CONDITION = re.compile(r"\bXCT(?:Assert\w*|Unwrap|Fail)\b|#(?:expect|require)\b|
 HELPER = re.compile(r"\b(?:assert\w*Snapshots?\w*|verifySnapshot|FBSnapshotVerify\w+|expectNoDifference|assertInline\w+|assert[A-Z]\w*|expect[A-Z]\w*|verify[A-Z]\w*)\s*\(")
 PICTURE = re.compile(r"\bassert\w*Snapshots?\w*|\bverifySnapshot|\bFBSnapshotVerify\w+|\.image\(|CIAreaMaximum|pngData\(\)|dataProvider|perceptual", re.I)
 WAIT = re.compile(r"\b(?:sleep\(|Thread\.sleep\(forTimeInterval:\s*|sleep\(for:\s*\.seconds\()([\d.]+)\)")
+TYPE = re.compile(r"\b(?:class|struct|extension|actor|enum)\s+(?!func\b|var\b|let\b)([\w.]+)[^{};]*?\{")
 TEST = re.compile(r"(@Test\b[^\n]*(?:\n\s*(?:@|\.|\)|arguments)[^\n]*)*\s*)?\bfunc\s+(`[^`]+`|\w+)\s*(?:<[^>{]*>)?\(")
 
 
@@ -51,6 +52,19 @@ def body(text, at):
     return None
 
 
+def holders(text):
+    """Where the body of each type begins and ends, with its name"""
+    opened, found, named = [], [], {m.end() - 1: m.group(1).split(".")[-1] for m in TYPE.finditer(text)}
+    for m in re.finditer(r"[{}]", text):
+        if m.group(0) == "{":
+            opened.append(m.start())
+        elif opened:
+            first = opened.pop()
+            if first in named:
+                found.append((first, m.start(), named[first]))
+    return found
+
+
 def tests(folder):
     found = collections.defaultdict(list)
     for f in pathlib.Path(folder).rglob("*.swift"):
@@ -59,13 +73,14 @@ def tests(folder):
         text = plain(f.read_text(errors="replace"))
         if "XCTest" not in text and "Testing" not in text:
             continue
+        types = holders(text)
         for m in TEST.finditer(text):
             name = m.group(2).strip("`")
             if m.group(1) or name.startswith("test"):
                 b = body(text, m.end() - 1)
                 if b:
-                    types = re.findall(r"\b(?:class|struct|extension|actor|enum)\s+([\w.]+)", text[: m.start()])
-                    found[name].append((types[-1].split(".")[-1] if types else "", f, text.count("\n", 0, m.start()) + 1, *b))
+                    around = [t for t in types if t[0] < m.start() < t[1]]
+                    found[name].append((max(around)[2] if around else "", f, text.count("\n", 0, m.start()) + 1, *b))
     return found
 
 
@@ -79,7 +94,8 @@ def main():
             continue
         words = re.findall(r"\w+", name.split("(")[0])
         all_ = written.get(words[-1], []) if words else []
-        ours = [t for t in all_ if len(words) > 1 and t[0] == words[-2]] or all_
+        # One that a class has from the one above it is found if only one has it.
+        ours = [t for t in all_ if t[0] == (words[-2] if len(words) > 1 else "")] or (all_ if len(all_) == 1 else [])
         if not ours:
             unknown += 1
             if n == "0":
