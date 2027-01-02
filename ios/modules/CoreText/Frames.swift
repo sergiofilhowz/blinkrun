@@ -159,17 +159,20 @@ public func CTLineCreateTruncatedLine(_ l: CTLine, _ width: Double, _ kind: CTLi
     if Double(l.width - l.tail) <= width { return l }
     let room = CGFloat(width) - (token?.width ?? 0)
     guard room >= 0 else { return nil }
-    let n = l.text.length, whole = l.text.string as NSString, u = Array(l.text.string.utf16), pens = l.pens
+    let n = l.text.length, u = Array(l.text.string.utf16), pens = l.pens
+    // Where letters end, a syllable of an Indian script being one.
+    var ends: [Int] = [0]
+    for c in l.text.string { ends.append(ends.last! + c.utf16.count) }
     // As much from each end as fits into its share of the room, no letter cut, and no blanks beside what stands for the rest.
     var head = 0, end = n
     if kind != .start {
         let most = kind == .middle ? room / 2 : room
-        while head < n, pens[NSMaxRange(whole.rangeOfComposedCharacterSequence(at: head))] <= most + 1e-6 { head = NSMaxRange(whole.rangeOfComposedCharacterSequence(at: head)) }
+        head = ends.last { pens[$0] <= most + 1e-6 } ?? 0
         while head > 0, LineEnds.isBlank(u[head - 1]) { head -= 1 }
     }
     if kind != .end {
         let most = kind == .middle ? room / 2 : room
-        while end > head, pens[n] - pens[whole.rangeOfComposedCharacterSequence(at: end - 1).location] <= most + 1e-6 { end = whole.rangeOfComposedCharacterSequence(at: end - 1).location }
+        end = ends.first { $0 >= head && pens[n] - pens[$0] <= most + 1e-6 } ?? n
         while end < n, LineEnds.isBlank(u[end]) { end += 1 }
     }
     // The letters stay where they stood beside each other; the token is a part of its own, whose letters are counted on from where it stands.
@@ -177,9 +180,9 @@ public func CTLineCreateTruncatedLine(_ l: CTLine, _ width: Double, _ kind: CTLi
     var parts = [l.runs.map { $0.part { $0 < head } }, dots, l.runs.map { $0.part { $0 >= end } }]
     if let ways = l.ways, head < end, end <= n {
         var kept: [(runs: [CTRun], level: UInt8)] = []
-        let runs = l.runs.sorted { $0.start < $1.start }
+        let runs = l.runs.map(\.toCut).sorted { $0.start < $1.start }
         for run in runs { kept.append(([run.part { $0 < head }], ways.levels[run.start])) }
-        kept.append((dots, ways.dots(for: head..<end, of: 0..<n)))
+        kept.append((dots, ways.token(for: head..<end, of: 0..<n)))
         for run in runs { kept.append(([run.part { $0 >= end }], ways.levels[run.start])) }
         kept.removeAll { $0.runs.allSatisfy(\.glyphs.isEmpty) }
         parts = Ways.order(kept.map(\.level)).map { kept[$0].runs }

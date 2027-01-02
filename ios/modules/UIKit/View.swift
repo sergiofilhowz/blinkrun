@@ -708,6 +708,8 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     open var lineBreakMode = NSLineBreakMode.byTruncatingTail { didSet { setNeedsDisplay() } }
     open var adjustsFontSizeToFitWidth = false { didSet { setNeedsDisplay() } }
     open var minimumScaleFactor: CGFloat = 0 { didSet { setNeedsDisplay() } }
+    /// Words run past in a focused button of a television alone.
+    open var enablesMarqueeWhenAncestorFocused = false
     open var preferredMaxLayoutWidth: CGFloat = 0 { didSet { if preferredMaxLayoutWidth != oldValue { resized() } } }
     open var allowsDefaultTighteningForTruncation = false { didSet { setNeedsDisplay() } }
     open var baselineAdjustment = UIBaselineAdjustment.alignBaselines { didSet { setNeedsDisplay() } }
@@ -866,6 +868,7 @@ extension UIFont {
     }
     public let contentView = UIView()
     override open var part: AskedPart? { AskedPart(nil, contentView.subviews, byPlace: true) }
+    public convenience init() { self.init(effect: nil) }
     public init(effect: UIVisualEffect?) { self.effect = effect; super.init(frame: .zero); addSubview(contentView); tell() }
     public required init?(coder: NSCoder) { super.init(coder: coder); addSubview(contentView); coder.nib?.read(self) }
     open override func layoutSubviews() { super.layoutSubviews(); contentView.frame = bounds }

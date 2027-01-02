@@ -384,6 +384,8 @@ final class BarButton: UIControl {
         if !gone.isEmpty { trail = left + [BarPiece(cells: [dots()])] }
     }
     private var fitted: CGFloat = 0
+    /// There is nothing in its row: no button, and no title, which may be under it.
+    var isFree: Bool { !inPlace && lead.isEmpty && trail.isEmpty && naming == nil && topItem?.titleView == nil && (isLarge && up < tall - 10 || title?.isEmpty != false) }
     override open var part: AskedPart? {
         var all: [NSObject] = (lead + trail).flatMap(\.cells).map { $0.item.customView ?? $0 }
         if let (s, _, r) = asks { all.append(AskedPiece(self, .staticText, s.string, r)) }
@@ -607,20 +609,25 @@ final class BarButton: UIControl {
     /// It went up with the keys.
     var isOverKeys = false
     func changed() { dressed = false; setNeedsLayout() }
-    /// One of a stack is told as large as the screen. What holds its pieces of glass is there as views within views.
     override open var part: AskedPart? {
-        guard let window else { return nil }
-        func other(_ r: CGRect, _ inside: [NSObject] = []) -> NSObject { AskedPiece(self, .other, r, in: inside) }
-        let low = superview is ToolGround, all = low ? convert(window.bounds, from: window) : bounds, top = low ? window.safeAreaInsets.top : 0, side: CGFloat = low ? 0 : 16
-        let room = CGRect(x: all.minX + side, y: all.minY + top, width: all.width - 2 * side, height: all.height - top)
-        var held: [NSObject] = pieces.compactMap { $0 }.map { p in
-            other(p.frame, p.cells.map { c in
-                let r = c.frame.insetBy(dx: 0, dy: 5), one: NSObject = c.item.customView ?? c
-                return other(CGRect(x: c.frame.minX - 5, y: c.frame.minY, width: c.frame.width + 10, height: c.frame.height), [other(r, [other(r, [one])])])
+        // One of a stack is told as large as the screen.
+        let low = superview is ToolGround, all = window.map { low ? convert($0.bounds, from: nil) : bounds } ?? bounds
+        return AskedPart(.toolbar, Asked.isDeep ? [shelled(all, low)] : subviews, frame: convert(all, to: nil), symbol: "Toolbar")
+    }
+    /// What is between the bar and its buttons: the glass, the room of each on it, and what it is made of
+    private func shelled(_ all: CGRect, _ low: Bool) -> NSObject {
+        let top = low ? window?.safeAreaInsets.top ?? 0 : 0, beside: CGFloat = low ? 0 : 16
+        let r = CGRect(x: all.minX + beside, y: all.minY + top, width: all.width - 2 * beside, height: all.height - top)
+        func box(_ r: CGRect, _ inside: [NSObject]) -> AskedPiece { AskedPiece(self, .other, r, in: inside) }
+        var on: [NSObject] = pieces.compactMap { $0 }.map { p in
+            let side: CGFloat = p.frame.height == 44 ? 4 : 5
+            return box(mirrored(p.frame), p.cells.map { c in
+                let at = low ? c.part?.frame.map { convert($0, from: nil) } ?? c.frame : c.frame.insetBy(dx: 0, dy: 5)
+                return box(c.frame.insetBy(dx: -side, dy: 0), [box(at, [box(at, [c.item.customView ?? c])])])
             })
         }
-        if let seat { held.append(seat) }
-        return AskedPart(.toolbar, [other(all, [other(room, [other(room, [other(CGRect(origin: room.origin, size: .zero), held)])])])], frame: convert(all, to: nil), symbol: "Toolbar")
+        if let seat, seat.superview === self { on.insert(box(seat.frame, [box(seat.frame, [seat])]), at: min(seatAt, on.count)) }
+        return box(all, [box(r, [box(r, [box(CGRect(origin: r.origin, size: .zero), on)])])])
     }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { Asked.isOn ? (String(system: "Toolbar"), nil, []) : nil }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
@@ -760,9 +767,10 @@ extension UINavigationControllerDelegate {
         required init?(coder: NSCoder) { unready() }
         /// The bar at the bottom is there even if nobody sees it.
         override var part: AskedPart? {
-            var all: [NSObject] = [room]
+            func box(_ inside: [NSObject] = []) -> AskedPiece { AskedPiece(self, .other, bounds, in: inside) }
+            var all: [NSObject] = [Asked.isDeep && own.outer == nil ? box([room]) : room]
             if !own.isNavigationBarHidden, !own.navigationBar.isAway, own.outer == nil { all.insert(own.navigationBar, at: 0) }
-            if !own.toolbar.isHidden { all.append(own.toolbar) } else if own.outer == nil { all.append(AskedPiece(self, .toolbar, String(system: "Toolbar"), name: "Toolbar", in: [AskedPiece(self, .other, bounds, in: [])])) }
+            if !own.toolbar.isHidden { all.append(own.toolbar) } else if own.outer == nil { all.append(AskedPiece(self, .toolbar, String(system: "Toolbar"), name: "Toolbar", in: Asked.isDeep ? [box()] : [])) }
             return AskedPart(.other, all)
         }
         /// How it looked until now; and while one screen makes room for the other.

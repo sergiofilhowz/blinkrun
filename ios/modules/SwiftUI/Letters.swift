@@ -23,10 +23,22 @@ final class LaidLine: @unchecked Sendable {
             var r = NSRange()
             _ = text.attributes(at: at, effectiveRange: &r)
             while NSMaxRange(r) < stop, text.attribute(.tightened, at: NSMaxRange(r) - 1, effectiveRange: nil) != nil, text.attribute(.tightened, at: NSMaxRange(r), effectiveRange: nil) != nil { r.length += 1 }
-            let end = min(stop, max(at + 1, NSMaxRange(r)))
-            runs.append((at..<end, (at..<end).filter { $0 == at || lines.advances[$0] != 0 && units[$0] & 0xFC00 != 0xDC00 }, false))
+            let end = min(stop, max(at + 1, NSMaxRange(r))), own = text.attribute(.font, at: at, effectiveRange: nil) as? UIFont ?? font
+            // What another font of the phone writes is a run of its own, be it only the blank between two words.
+            var writer: String?, i = at
+            while i < end {
+                let two = units[i] & 0xFC00 == 0xD800 && i + 1 < end, c = two ? 0x10000 + (UInt32(units[i] & 0x3FF) << 10 | UInt32(units[i + 1] & 0x3FF)) : UInt32(units[i]), next = i + (two ? 2 : 1)
+                // What belongs to a letter, as to an emoji, has no width.
+                if i == at || lines.advances[i] != 0, let one = own.writer(of: c, then: next < end ? UInt32(units[next]) : nil) {
+                    if let was = writer, was != one, i > at { runs.append((at..<i, [], false)); at = i }
+                    writer = one
+                }
+                i = next
+            }
+            runs.append((at..<end, [], false))
             at = end
         }
+        for k in runs.indices { let r = runs[k].range; runs[k].letters = r.filter { $0 == r.lowerBound && (units[$0] != 0x200D || r.count == 1) || (lines.advances[$0] != 0 || (0xE31..<0xE4F).contains(units[$0])) && units[$0] & 0xFC00 != 0xDC00 } }
         if let ways = lines.ways, !line.range.isEmpty {
             // The blanks at the end of a line go as its paragraph does, past the last word.
             var end = stop
@@ -38,28 +50,34 @@ final class LaidLine: @unchecked Sendable {
             }
             let plain = runs
             runs = all.flatMap { r, back in
-                let own = plain.map { ($0.range.clamped(to: r), $0.letters.filter(r.contains), back) }.filter { !$0.0.isEmpty }
+                let own = plain.map { ($0.range.clamped(to: r), back ? $0.letters.filter(r.contains).reversed() : $0.letters.filter(r.contains), back) }.filter { !$0.0.isEmpty }
                 return back ? own.reversed() : own
             }
         }
         // The hyphen of a word that was cut is a letter too, after the units of its line.
-        if line.hyphen != nil, let last = runs.popLast() { runs.append((last.range.lowerBound..<line.range.upperBound + 1, last.letters + [line.range.upperBound], last.isLeftward)) }
+        if line.hyphen != nil, let last = runs.popLast() { runs.append((last.range.lowerBound..<line.range.upperBound + 1, last.isLeftward ? [line.range.upperBound] + last.letters : last.letters + [line.range.upperBound], last.isLeftward)) }
         self.runs = runs
     }
     var all: Range<Int> { line.range.lowerBound..<line.range.upperBound + (line.hyphen == nil ? 0 : 1) }
-    /// What is seen of a blank at the end of a line ends where its room does.
-    private func seen(_ from: CGFloat, _ to: CGFloat) -> CGFloat { min(to, max(line.full, from)) - from }
+    /// What a line has of a blank at its end ends where its room does; the blank itself is as wide as any.
+    private func seen(_ from: CGFloat, _ to: CGFloat, _ font: UIFont?) -> CGFloat { (font == nil ? min(to, max(line.full, from)) : to) - from }
     func bounds(_ r: Range<Int>, of font: UIFont?) -> Text.Layout.TypographicBounds {
+        var b = whole(r, of: font)
+        // Letters that another font writes are as high as that one's.
+        if let font, !r.isEmpty, r.upperBound <= line.range.upperBound { let h = font.heights(of: (text.string as NSString).substring(with: NSRange(r)).unicodeScalars.lazy.map(\.value), up: font.ascentOfFile, for: font); (b.ascent, b.descent, b.leading) = (h.up, h.down, h.lead) }
+        return b
+    }
+    private func whole(_ r: Range<Int>, of font: UIFont?) -> Text.Layout.TypographicBounds {
         var b = Text.Layout.TypographicBounds()
         if let all = Optional(lines.parts(r.clamped(to: line.range))), !all.isEmpty {
-            let from = all.map(\.from).min()!
-            (b.origin, b.width) = (CGPoint(x: origin.x + from, y: origin.y), seen(from, all.map(\.to).max()!))
+            let from = max(all.map(\.from).min()!, font == nil ? 0 : -.infinity)
+            (b.origin, b.width) = (CGPoint(x: origin.x + from, y: origin.y), seen(from, all.map(\.to).max()!, font))
             (b.ascent, b.descent, b.leading) = font.map { ($0.ascentOfFile, $0.descentOfFile, $0.leadingOfFile) } ?? (line.ascent, line.descent, 0)
             return b
         }
         let cut = r.upperBound > line.range.upperBound, from = cut && r.lowerBound >= line.range.upperBound ? line.hyphen ?? line.width : r.isEmpty && r.lowerBound >= line.range.upperBound ? line.width : lines.pens[r.lowerBound]
         b.origin = CGPoint(x: origin.x + from, y: origin.y)
-        b.width = r.isEmpty ? 0 : cut ? line.width - from : seen(from, lines.pens[r.upperBound - 1] + lines.advances[r.upperBound - 1])
+        b.width = r.isEmpty ? 0 : cut ? line.width - from : seen(from, lines.pens[r.upperBound - 1] + lines.advances[r.upperBound - 1], font)
         (b.ascent, b.descent, b.leading) = font.map { ($0.ascentOfFile, $0.descentOfFile, $0.leadingOfFile) } ?? (line.ascent, line.descent, 0)
         return b
     }
@@ -111,8 +129,13 @@ extension Text {
             public subscript(i: Int) -> RunSlice { RunSlice(run: run, indices: i..<i + 1) }
             public subscript(r: Range<Int>) -> RunSlice { RunSlice(run: run, indices: r) }
             public subscript<T: TextAttribute>(key: T.Type) -> T? { run[key] }
-            func unit(_ i: Int) -> Int { i < run.letters.count ? run.letters[i] : run.units.upperBound }
-            var units: Range<Int> { unit(indices.lowerBound)..<unit(indices.upperBound) }
+            /// The letters of a run that is read from the right come from the left, as they are seen.
+            var units: Range<Int> {
+                let all = run.letters
+                if run.layoutDirection == .rightToLeft { return (indices.upperBound > all.count || indices.isEmpty ? run.units.lowerBound : all[indices.upperBound - 1])..<(indices.lowerBound > 0 && indices.lowerBound <= all.count ? all[indices.lowerBound - 1] : run.units.upperBound) }
+                func unit(_ i: Int) -> Int { i < all.count ? all[i] : run.units.upperBound }
+                return unit(indices.lowerBound)..<unit(indices.upperBound)
+            }
             public var typographicBounds: TypographicBounds {
                 let l = run.line.of
                 var b = l.bounds(units, of: l.font(at: run.units.lowerBound))
@@ -153,7 +176,7 @@ extension TextBox {
         let lines = all.aligned(width, e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0, room: proposal.width)
         return Text.Layout(lines: lines.lines.enumerated().map { n, line in
             let k = max(1, e.displayScale), at = CGPoint(x: line.x, y: (lines.lines[0].baseline * k).rounded() / k + line.baseline - lines.lines[0].baseline)
-            if n == lines.lines.count - 1, lines.truncated {
+            if n == lines.lines.count - 1, line.gone != nil {
                 let (cut, one) = text.ending(lines, line, e.words)
                 if let own = one.lines.first { return Text.Layout.Line(of: LaidLine(cut, one, own, at: at, e.words, e, spot.size)) }
             }

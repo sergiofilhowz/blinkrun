@@ -194,4 +194,22 @@ import XCTest
         XCTAssertEqual(held.last, 36.667, accuracy: 0.01)
         XCTAssertEqual(UIFont.preferredFont(forTextStyle: .extraLargeTitle).leading, -0.961, accuracy: 0.001)
     }
+    /// Letters are as wide as Apple's between whole sizes too, where what comes to each of them for the size is a whole number of 2048ths.
+    func testSizesBetweenWholePoints() {
+        func wide(_ f: UIFont) -> CGFloat { NSAttributedString(string: "Small enough to fit", attributes: [.font: f]).size().width }
+        func design(_ d: UIFontDescriptor.SystemDesign, _ s: CGFloat) -> UIFont { UIFont(descriptor: UIFont.systemFont(ofSize: s).fontDescriptor.withDesign(d)!, size: s) }
+        for (size, wide17) in [(6.75, 64.214), (13.25, 115.601), (17.5, 146.229), (20.75, 168.582), (21.75, 175.384), (28.25, 225.586), (36.25, 287.115)] as [(CGFloat, CGFloat)] { XCTAssertEqual(wide(.systemFont(ofSize: size)), wide17, accuracy: 0.002, "\(size)") }
+        for (size, wide17) in [(10, 91.978), (12, 108.258), (15.5, 137.060), (21.5, 184.799), (34, 285.084)] as [(CGFloat, CGFloat)] { XCTAssertEqual(wide(design(.serif, size)), wide17, accuracy: 0.02, "\(size)") }
+    }
+    /// A feature of a font by the numbers that Apple's tables have for it
+    func testFeaturesByTheirNumbers() {
+        func wide(_ s: String, _ kind: Int?, _ which: Int = 0) -> CGFloat {
+            let d = UIFont.systemFont(ofSize: 17).fontDescriptor, f = UIFont(descriptor: kind.map { k in d.addingAttributes([.featureSettings: [[UIFontDescriptor.FeatureKey.type: k, .selector: which]]]) } ?? d, size: 17)
+            return NSAttributedString(string: s, attributes: [.font: f]).size().width
+        }
+        XCTAssertLessThan(wide("1111", nil), wide("0000", nil) - 4)
+        XCTAssertEqual(wide("1111", kNumberSpacingType, kMonospacedNumbersSelector), wide("0000", kNumberSpacingType, kMonospacedNumbersSelector), accuracy: 0.001)
+        XCTAssertEqual(wide("1111", kNumberSpacingType, kProportionalNumbersSelector), wide("1111", nil), accuracy: 0.001)
+        XCTAssertEqual([kStylisticAltSixOnSelector, kStylisticAltTwentyOffSelector, kUpperCaseSmallCapsSelector, kContextualAlternatesOffSelector], [12, 41, 1, 1])
+    }
 }

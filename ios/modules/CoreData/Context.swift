@@ -344,7 +344,10 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         undoManager?.removeAllActions()
         (_inserted, _updated, _deleted, waiting, fresh, removed, refreshed, invalid, unspread) = (_Many(), _Many(), _Many(), _Many(), _Many(), _Many(), _Many(), _Many(), [])
         (known, moved, kept, _pins) = ([:], [:], [], [:])
-        for o in all { o._changes(by: "reset()"); (o._context, o._held) = (nil, nil); (o._values, o._row, o._before, o._marks) = ([], nil, nil, _Marks()); o._state = [.fault, .gone] }
+        for o in all {
+            let lose = { (o._context, o._held) = (nil, nil); (o._values, o._row, o._before, o._marks) = ([], nil, nil, _Marks()); o._state = [.fault, .gone] }
+            if o._state.contains(.fault) { lose() } else { o._tells(nil, lose) }
+        }
         NotificationCenter.default.post(name: .NSManagedObjectContextObjectsDidChange, object: self, userInfo: [NSInvalidatedAllObjectsKey: NSMutableArray(array: all.map(\._id)), Self.whose: _PFWeakReference(self)])
     }
     /// With `mergeChanges`, what was set here stays as it was set and the rest becomes what the store has.
@@ -377,15 +380,16 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         (o._row, o._values) = (r, all)
     }
     private final func fault(_ o: NSManagedObject) {
-        o._changes(by: "refresh(_:mergeChanges:)")
         o.willTurnIntoFault()
         o._willChange(-1)
-        _updated.remove(o, ordered: true)
-        if o._state.contains(.deleted) { _deleted.remove(o, ordered: true) }
-        waiting.remove(o, ordered: true)
-        (o._values, o._row, o._before, o._marks) = ([], nil, nil, _Marks())
-        o._state.subtract([.updated, .deleted])
-        o._state.insert(.fault)
+        o._tells {
+            _updated.remove(o, ordered: true)
+            if o._state.contains(.deleted) { _deleted.remove(o, ordered: true) }
+            waiting.remove(o, ordered: true)
+            (o._values, o._row, o._before, o._marks) = ([], nil, nil, _Marks())
+            o._state.subtract([.updated, .deleted])
+            o._state.insert(.fault)
+        }
         o.didTurnIntoFault()
     }
     open func refreshAllObjects() { for o in registeredObjects where !o.isFault && !o.isInserted { refresh(o, mergeChanges: true) } }
@@ -511,7 +515,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         }
     }
     private final func derive(_ o: NSManagedObject) {
-        for (i, p) in o.entity._all.enumerated() { if let d = p as? NSDerivedAttributeDescription, let e = d.derivationExpression { let now = _Kept(e._derived(o), as: d); if !_Kept.same(o._values[i], now) { o._changes(by: "a derived attribute"); o._values[i] = now } } }
+        for (i, p) in o.entity._all.enumerated() { if let d = p as? NSDerivedAttributeDescription, let e = d.derivationExpression { let now = _Kept(e._derived(o), as: d); if !_Kept.same(o._values[i], now) { o._tells([i]) { o._values[i] = now } } } }
     }
     /// Saves into the context above, whose objects become as they are here.
     private final func up(_ parent: NSManagedObjectContext) throws {
@@ -528,6 +532,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         for o in _updated.list where o.isUpdated { if let id = parent._identify(o._id._key) { let p = parent._object(id); if p._state.contains(.fault) { p._fire() }; if p._state.isDisjoint(with: [.gone, .deleted]) { there.append((o, p)) } } }
         for (o, p) in there {
             func over(_ x: NSManagedObject) -> NSManagedObject? { parent._identify(x._id._key).map { parent._object($0) } }
+            var all: [(Int, _Kept)] = []
             for i in p._state.contains(.inserted) && o._state.contains(.inserted) ? Array(o._values.indices) : o._marks.all {
                 let now: _Kept
                 switch o._values[i] {
@@ -538,10 +543,11 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
                 case let v: now = v
                 }
                 // The other side is saved by itself.
-                p._changes(by: "saving a context below its own")
                 p._touch(i)
-                p._values[i] = now
+                all.append((i, now))
             }
+            // Who watches it hears only of what is different.
+            p._tells(_isWatched(p) ? all.filter { !_Kept.same(p._get($0.0), $0.1) }.map(\.0) : nil) { for (i, now) in all { p._values[i] = now } }
         }
         for o in _deleted.list { if let id = parent._identify(o._id._key) { parent.delete(parent._object(id)) } }
         parent.processPendingChanges()
