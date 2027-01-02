@@ -626,7 +626,7 @@ struct Trouble: Error {
         }
     }
     public func screenshot() -> XCUIScreenshot {
-        if way.isApp { _step("Find the \(words)"); return app.picture("Screenshot of \(words)") }
+        if way.isApp { _step("Find the \(words)"); return app.picture("Screenshot of \(words)").app() }
         _step("Checking existence of `\(words)`")
         let all = app.picture("Screenshot of \(words)")
         return (try? find()).map { all.part($0.frame) } ?? all
