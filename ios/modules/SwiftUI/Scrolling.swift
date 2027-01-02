@@ -140,8 +140,9 @@ class ScrollNode: OneNode, Scrolls {
         if let m: ScrollDismissesKeyboardMode = env.told("scrollDismissesKeyboard") { view.keyboardDismissMode = m == .immediately ? .onDrag : m == .interactively ? .interactive : .none }
         if let b: ScrollBounceBehavior = env.told("scrollBounceBehavior") { view.alwaysBounceVertical = b == .always && a.contains(.vertical) } else { view.alwaysBounceVertical = a.contains(.vertical) }
         behavior = env.told("scrollTargetBehavior")
+        if let any = behavior as? AnyScrollTargetBehavior { behavior = any.own }
         view.isPagingEnabled = behavior is PagingScrollTargetBehavior
-        view.decelerationRate = behavior is ViewAlignedScrollTargetBehavior ? .fast : .normal
+        view.decelerationRate = behavior?.properties(context: ScrollTargetBehaviorPropertiesContext(environment: env)).limitsScrolls == true ? .fast : .normal
         phases = (env[told: "onScrollPhaseChange"] ?? []).compactMap { ($0 as? [Any])?.first }
         wants = (env[told: "defaultScrollAnchor"] ?? []).compactMap { $0 as? [Any] }.map { ($0.count > 1 ? $0[1] as? ScrollAnchorRole : nil, $0[0] as? UnitPoint) }
         refresh = env[told: "refreshable"]?.first as? @Sendable () async -> Void
