@@ -32,7 +32,7 @@ import CoreGraphics
     }
     public required init?(coder: NSCoder) { plan = coder.nib?.collectionLayout ?? UICollectionViewFlowLayout(); super.init(coder: coder); begins(); coder.nib?.read(self) }
     /// A list has a ground of its own.
-    private func dyes() { if plan.kind != kind { kind = plan.kind; traitOverrides.listEnvironment = kind }; if let c = plan.ground { backgroundColor = c; isPlanDyed = true } else if isPlanDyed { backgroundColor = .systemBackground; isPlanDyed = false } }
+    private func dyes() { if plan.kind != kind { kind = plan.kind; has { $0.listEnvironment = self.kind } }; if let c = plan.ground { backgroundColor = c; isPlanDyed = true } else if isPlanDyed { backgroundColor = .systemBackground; isPlanDyed = false } }
     private var isPlanDyed = false, kind = UIListEnvironment.none
 
     // MARK: Who tells it
@@ -209,7 +209,7 @@ import CoreGraphics
             switch a.representedElementCategory {
             case .cell:
                 guard let source else { fatalError("a collection without a data source has no cells") }
-                let c = ghost?.at == i ? made(for: i) : source.collectionView(self, cellForItemAt: real(i))
+                let c = ghost?.at == i ? made(for: i) : UIView.cradled(traitCollection) { source.collectionView(self, cellForItemAt: real(i)) }
                 guard c.collection === self else { fatalError("the cell returned from -collectionView:cellForItemAtIndexPath: does not have a reuseIdentifier - cells must be retrieved by calling -dequeueReusableCellWithReuseIdentifier:forIndexPath:") }
                 c.edits = edits
                 if c.isSelected != picked.contains(i) { c.isSelected = picked.contains(i) }
@@ -238,7 +238,7 @@ import CoreGraphics
         if let was = v.look, was !== a, was.looks(like: a), was.row == a.row, v.key == a.key { v.look = a; return }
         let wasRow = v.look?.row
         // Among sections of other kinds each row says itself what it is in.
-        if let k = a.row?.look.conf.appearance.kind, k != v.kind, k != kind || v.kind != .none { v.kind = k; v.traitOverrides.listEnvironment = k }
+        if let k = a.row?.look.conf.appearance.kind, k != v.kind, k != kind || v.kind != .none { v.kind = k; v.has { $0.listEnvironment = k } }
         (v.look, v.key) = (a, a.key)
         if CATransform3DIsIdentity(a.transform3D) {
             if !CATransform3DIsIdentity(v.transform3D) { v.transform3D = CATransform3DIdentity }

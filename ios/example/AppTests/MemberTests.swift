@@ -67,7 +67,7 @@ import XCTest
         let w = window(), l = UILabel()
         l.font = .preferredFont(forTextStyle: .body)
         w.rootViewController!.view.addSubview(l)
-        w.rootViewController!.view.traitOverrides.preferredContentSizeCategory = .accessibilityLarge
+        w.rootViewController!.view.traitOverrides.preferredContentSizeCategory = .accessibilityLarge; l.updateTraitsIfNeeded()
         XCTAssertEqual(l.font.pointSize, 17)
         l.adjustsFontForContentSizeCategory = true
         XCTAssertEqual(l.font.pointSize, 33)

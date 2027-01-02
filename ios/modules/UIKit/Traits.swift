@@ -7,13 +7,13 @@ import CoreGraphics
 @_foreign public nonisolated enum UISceneCaptureState: Int, Sendable { case unspecified = -1, inactive, active }
 @_foreign public nonisolated enum UINSToolbarItemPresentationSize: Int, Sendable { case unspecified = -1, regular, small, large }
 
-public nonisolated enum UITraitDisplayGamut: UITraitDefinition { public static let defaultValue = UIDisplayGamut.P3 }
-public nonisolated enum UITraitForceTouchCapability: UITraitDefinition { public static let defaultValue = UIForceTouchCapability.unavailable }
-public nonisolated enum UITraitActiveAppearance: UITraitDefinition { public static let defaultValue = UIUserInterfaceActiveAppearance.active }
-public nonisolated enum UITraitSceneCaptureState: UITraitDefinition { public static let defaultValue = UISceneCaptureState.inactive }
+public nonisolated enum UITraitDisplayGamut: UITraitDefinition { public static let defaultValue = UIDisplayGamut.unspecified }
+public nonisolated enum UITraitForceTouchCapability: UITraitDefinition { public static let defaultValue = UIForceTouchCapability.unknown }
+public nonisolated enum UITraitActiveAppearance: UITraitDefinition { public static let defaultValue = UIUserInterfaceActiveAppearance.unspecified }
+public nonisolated enum UITraitSceneCaptureState: UITraitDefinition { public static let defaultValue = UISceneCaptureState.unspecified }
 public nonisolated enum UITraitToolbarItemPresentationSize: UITraitDefinition { public static let defaultValue = UINSToolbarItemPresentationSize.unspecified }
 public nonisolated enum UITraitTypesettingLanguage: UITraitDefinition { public static let defaultValue: Locale.Language? = nil }
-public nonisolated enum UITraitImageDynamicRange: UITraitDefinition { public static let defaultValue = UIImage.DynamicRange.standard }
+public nonisolated enum UITraitImageDynamicRange: UITraitDefinition { public static let defaultValue = UIImage.DynamicRange.unspecified }
 
 extension UIMutableTraits {
     public var displayGamut: UIDisplayGamut { get { self[UITraitDisplayGamut.self] } set { self[UITraitDisplayGamut.self] = newValue } }
@@ -24,7 +24,7 @@ extension UIMutableTraits {
     public var typesettingLanguage: Locale.Language? { get { self[UITraitTypesettingLanguage.self] } set { self[UITraitTypesettingLanguage.self] = newValue } }
     public var imageDynamicRange: UIImage.DynamicRange { get { self[UITraitImageDynamicRange.self] } set { self[UITraitImageDynamicRange.self] = newValue } }
     public var userInterfaceIdiom: UIUserInterfaceIdiom { get { self[UITraitUserInterfaceIdiom.self] } set { self[UITraitUserInterfaceIdiom.self] = newValue } }
-    public var layoutDirection: UIUserInterfaceLayoutDirection { get { self[UITraitLayoutDirection.self] } set { self[UITraitLayoutDirection.self] = newValue } }
+    public var layoutDirection: UITraitEnvironmentLayoutDirection { get { self[UITraitLayoutDirection.self] } set { self[UITraitLayoutDirection.self] = newValue } }
     public var accessibilityContrast: UIAccessibilityContrast { get { self[UITraitAccessibilityContrast.self] } set { self[UITraitAccessibilityContrast.self] = newValue } }
     public var legibilityWeight: UILegibilityWeight { get { self[UITraitLegibilityWeight.self] } set { self[UITraitLegibilityWeight.self] = newValue } }
 }
@@ -37,14 +37,14 @@ extension UITraitCollection {
     public var typesettingLanguage: Locale.Language? { self[UITraitTypesettingLanguage.self] }
     public var imageDynamicRange: UIImage.DynamicRange { self[UITraitImageDynamicRange.self] }
 
-    public convenience init(userInterfaceIdiom v: UIUserInterfaceIdiom) { self.init { $0.userInterfaceIdiom = v } }
-    public convenience init(verticalSizeClass v: UIUserInterfaceSizeClass) { self.init { $0.verticalSizeClass = v } }
-    public convenience init(layoutDirection v: UIUserInterfaceLayoutDirection) { self.init { $0.layoutDirection = v } }
-    public convenience init(accessibilityContrast v: UIAccessibilityContrast) { self.init { $0.accessibilityContrast = v } }
-    public convenience init(userInterfaceLevel v: UIUserInterfaceLevel) { self.init { $0.userInterfaceLevel = v } }
-    public convenience init(legibilityWeight v: UILegibilityWeight) { self.init { $0.legibilityWeight = v } }
-    public convenience init(displayGamut v: UIDisplayGamut) { self.init { $0.displayGamut = v } }
-    public convenience init(forceTouchCapability v: UIForceTouchCapability) { self.init { $0.forceTouchCapability = v } }
-    public convenience init(activeAppearance v: UIUserInterfaceActiveAppearance) { self.init { $0.activeAppearance = v } }
+    public convenience init(userInterfaceIdiom v: UIUserInterfaceIdiom) { self.init(UITraitUserInterfaceIdiom.self, v) }
+    public convenience init(verticalSizeClass v: UIUserInterfaceSizeClass) { self.init(UITraitVerticalSizeClass.self, v) }
+    public convenience init(layoutDirection v: UITraitEnvironmentLayoutDirection) { self.init(UITraitLayoutDirection.self, v) }
+    public convenience init(accessibilityContrast v: UIAccessibilityContrast) { self.init(UITraitAccessibilityContrast.self, v) }
+    public convenience init(userInterfaceLevel v: UIUserInterfaceLevel) { self.init(UITraitUserInterfaceLevel.self, v) }
+    public convenience init(legibilityWeight v: UILegibilityWeight) { self.init(UITraitLegibilityWeight.self, v) }
+    public convenience init(displayGamut v: UIDisplayGamut) { self.init(UITraitDisplayGamut.self, v) }
+    public convenience init(forceTouchCapability v: UIForceTouchCapability) { self.init(UITraitForceTouchCapability.self, v) }
+    public convenience init(activeAppearance v: UIUserInterfaceActiveAppearance) { self.init(UITraitActiveAppearance.self, v) }
     public static var systemTraitsAffectingImageLookup: [any UITraitDefinition.Type] { [UITraitUserInterfaceIdiom.self, UITraitDisplayScale.self, UITraitDisplayGamut.self, UITraitLayoutDirection.self, UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self, UITraitUserInterfaceLevel.self, UITraitLegibilityWeight.self, UITraitHorizontalSizeClass.self, UITraitVerticalSizeClass.self] }
 }

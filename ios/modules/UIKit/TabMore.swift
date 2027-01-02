@@ -14,11 +14,11 @@ final class TabAccessoryPlate: UIView {
     private let cut = UIView()
     /// The app's own
     let content: UIView
-    var stands = UITabAccessory.Environment.regular { didSet { if stands != oldValue { traitOverrides.tabAccessoryEnvironment = stands } } }
+    var stands = UITabAccessory.Environment.regular { didSet { if stands != oldValue { has { $0.tabAccessoryEnvironment = self.stands } } } }
     init(_ v: UIView) {
         content = v
         super.init(frame: .zero)
-        traitOverrides.tabAccessoryEnvironment = stands
+        has { $0.tabAccessoryEnvironment = self.stands }
         cut.clipsToBounds = true
         addSubview(cut)
         cut.addSubview(v)

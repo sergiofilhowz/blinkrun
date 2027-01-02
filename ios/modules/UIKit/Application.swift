@@ -60,10 +60,15 @@ public nonisolated struct Phone: Sendable {
         }
     }
     private var made: UITraitCollection?
+    /// What is the same for every phone here
+    private static func rest(_ t: inout any UIMutableTraits) {
+        (t.accessibilityContrast, t.legibilityWeight, t.userInterfaceLevel, t.listEnvironment, t.tabAccessoryEnvironment) = (.normal, .regular, .base, .none, .none)
+        (t.displayGamut, t.forceTouchCapability, t.activeAppearance, t.sceneCaptureState, t.imageDynamicRange) = (.P3, .unavailable, .active, .inactive, .standard)
+    }
     public var traitCollection: UITraitCollection {
         let tall = (Turning.wasLying ?? Phone.current.isLying) && Phone.current.idiom != .pad ? UIUserInterfaceSizeClass.compact : .regular
         if let made, made.userInterfaceStyle == style, made.verticalSizeClass == tall, made.preferredContentSizeCategory == words { return made }
-        let new = UITraitCollection { $0.userInterfaceStyle = self.style; $0.displayScale = self.scale; $0.preferredContentSizeCategory = self.words; $0.horizontalSizeClass = Phone.current.idiom == .pad ? .regular : .compact; $0.verticalSizeClass = tall; $0[UITraitUserInterfaceIdiom.self] = Phone.current.idiom; $0.layoutDirection = UIApplication.way }
+        let new = UITraitCollection { $0.userInterfaceStyle = self.style; $0.displayScale = self.scale; $0.preferredContentSizeCategory = self.words; $0.horizontalSizeClass = Phone.current.idiom == .pad ? .regular : .compact; $0.verticalSizeClass = tall; $0[UITraitUserInterfaceIdiom.self] = Phone.current.idiom; $0.layoutDirection = UIApplication.way == .rightToLeft ? .rightToLeft : .leftToRight; Self.rest(&$0) }
         made = new
         return new
     }
@@ -324,7 +329,7 @@ extension UIApplication {
     func has(_ w: UIWindow, _ on: Bool) { there.removeAll { $0.window == nil || !on && $0.window === w }; if on, !windows.contains(w) { there.append(There(window: w)) } }
     open var keyWindow: UIWindow? { windows.first(where: \.isKeyWindow) }
     open var traitCollection: UITraitCollection { let all = (traitOverrides as! TraitChanges).all; return all.isEmpty ? screen.traitCollection : screen.traitCollection.modifyingTraits { t in for one in all.values { one(&t) } } }
-    open lazy var traitOverrides: any UITraitOverrides = TraitChanges { [weak self] in self?.windows.forEach { $0.traitsMayHaveChanged() } }
+    open lazy var traitOverrides: any UITraitOverrides = TraitChanges { [weak self] in self?.windows.forEach { $0.traitsTurn() } }
     open var coordinateSpace: any UICoordinateSpace { screen.coordinateSpace }
     open var interfaceOrientation: UIInterfaceOrientation { Phone.way }
     open var sizeRestrictions: UISceneSizeRestrictions? { nil }

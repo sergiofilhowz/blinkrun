@@ -47,7 +47,7 @@ import CoreGraphics
     private func begins() {
         alwaysBounceVertical = true
         if backgroundColor == nil { backgroundColor = style == .plain ? .systemBackground : .systemGroupedBackground }
-        traitOverrides.listEnvironment = style == .plain ? .plain : style == .grouped ? .grouped : .insetGrouped
+        has { $0.listEnvironment = style == .plain ? .plain : style == .grouped ? .grouped : .insetGrouped }
         _ = (sides, carrier)
     }
     public override convenience init(frame: CGRect) { self.init(frame: frame, style: .plain) }
@@ -296,7 +296,7 @@ import CoreGraphics
         var c: UITableViewCell!
         UIView.performWithoutAnimation {
             guard let source else { fatalError("a table without a data source has no cells") }
-            c = source.tableView(self, cellForRowAt: i)
+            c = UIView.cradled(traitCollection) { source.tableView(self, cellForRowAt: i) }
             c.table = self
             c.settle()
             if toldSays.has("tableView:indentationLevelForRowAt:") { c.indentationLevel = told!.tableView(self, indentationLevelForRowAt: i) }
