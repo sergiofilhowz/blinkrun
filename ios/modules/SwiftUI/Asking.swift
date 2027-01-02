@@ -113,9 +113,9 @@ extension ScreenBox {
             if env.told["stackName"] != nil { return [shell(whole, [all.first, hasBack ? own.first?.page(whole) : shells(2, whole, content), row([])].compactMap { $0 })] }
             let page = shell(whole, content, byPlace: true)
             // What a search finds would lie over the page, in a place of its own. Who was pushed on an old one is in a stack once more.
-            if isSought { all.append(shells(2, whole, [shells(2, whole, [page]), shells(3, whole, [])])) } else if isOld, hasBack { all.append(shells(3, whole, [shells(3, whole, [page]), row([])])) } else { all.append(shells(3, whole, [page])) }
+            if isSought { all.append(shells(2, whole, [shell(whole, [page]), shells(3, whole, [])])) } else if isOld, hasBack { all.append(shells(3, whole, [shells(3, whole, [page]), row([])])) } else { all.append(shells(3, whole, [page])) }
             all.append(row(low))
-            return isColumn || isOld || isApart ? [shells(2, whole, [shells(isApart ? 4 : 2, whole, all), row([])]), shells(2, whole, [])] : [shell(whole, all)]
+            return isColumn || isOld || isApart ? [shell(whole, [shells(2, whole, [shells(isApart ? 4 : 2, whole, all), row([])]), shells(2, whole, [])])] : [shell(whole, all)]
         }
         all += [piece(.other, in: content, byPlace: true), row(low)]
         // An old `NavigationView` and a view with columns are another controller around this one, with a row of its own, and who is pushed is in a third.

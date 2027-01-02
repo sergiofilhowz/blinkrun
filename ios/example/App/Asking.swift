@@ -43,17 +43,18 @@ struct OverView: View {
     @State private var sheet = false
     @State private var cover = false
     @State private var low = false
+    @State private var pressed = 0
     var body: some View {
         VStack(spacing: 20) {
             Text("Behind it")
-            Button("Below") {}
+            Button("Below") { pressed += 1 }.accessibilityValue("\(pressed)")
             Menu("Menu") { Button("One") {}; Button("Two") {} }
             Button("Sheet") { sheet = true }
             Button("Cover") { cover = true }
             Button("Low") { low = true }
         }
         .sheet(isPresented: $low) { Text("On the low one").presentationDetents([.medium, .large]).presentationBackgroundInteraction(.enabled) }
-        .sheet(isPresented: $sheet) { Text("On the sheet") }
+        .sheet(isPresented: $sheet) { VStack(spacing: 60) { Text("On the sheet"); Button("Away") { sheet = false } } }
         .fullScreenCover(isPresented: $cover) { Text("On the cover") }
     }
 }
