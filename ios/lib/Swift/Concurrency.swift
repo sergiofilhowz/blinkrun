@@ -40,17 +40,36 @@ enum _Main {
     static var rests = 0
     // Who has lent the thread to the one after it
     static var lenders: [Int] = []
-    static var hasWork: Bool { return first < entries.count && !serving }
+    // Who had the thread, and waits for something else
+    static var gone: Set<Int> = []
+    // Those of them that go on, and since when. On a phone another thread puts them in the line, which takes it a moment: what the main thread
+    // asks for at once comes before them, and what it asks for after some work doesn't.
+    static var called: [(stack: Int, at: UInt64)] = []
+    // Whether that is one of those: it goes on
+    static func calls(_ stack: Int) -> Bool {
+        if gone.isEmpty || gone.remove(stack) == nil { return false }
+        called.append((stack, _now(0)))
+        if rests != 0 { _wake(rests) }
+        return true
+    }
+    static func lineUp(until: UInt64) {
+        var n = 0
+        while n < called.count, called[n].at <= until { let stack = called[n].stack; entries.append { lend(stack, parked: true) }; n += 1 }
+        if n > 0 { called.removeFirst(n) }
+    }
+    static var hasWork: Bool { return (first < entries.count || !called.isEmpty) && !serving }
     static var hasHook: Bool { return _Hook.isThere && _Hook.isMain }
     // Whether the one that has the thread does the pool's work there
     static var pooled = false
     static func add(_ entry: @escaping () -> Void) {
+        if !called.isEmpty { lineUp(until: _now(0) &- 10_000) }
         entries.append(entry)
         if rests != 0 { _wake(rests) }
     }
     // Does what there is now, and not what that brings. Nothing of it does this again meanwhile.
     static func serve() -> Bool {
         if !hasWork { return false }
+        if !called.isEmpty { lineUp(until: .max) }
         serving = true
         for _ in first ..< entries.count {
             let one = entries[first]!
@@ -144,6 +163,21 @@ func _leaveMain() {
 func _goOn() {
     if _Tasks.chosen { _Tasks.comeBack() }
     if _Main.hasHook { _leaveMain() }
+}
+// Waits until it is woken, and maybe no longer. Who does so on the main thread is in its line again once that is there: see `called`.
+func _waits() {
+    if !_onMain() || _Main.lenders.isEmpty || _Main.hasHook || _Tasks.chosen {
+        _giveMain()
+        _park()
+        return _goOn()
+    }
+    let me = _currentStack()
+    _Main.gone.insert(me)
+    _giveMain()
+    _park()
+    // A time that came is nobody's call.
+    if _Main.gone.remove(me) != nil { return }
+    while _mainAt() != me { _park() }
 }
 // Others may have the main thread, or the actor, while this one waits.
 func _giveMain() {
@@ -271,6 +305,7 @@ enum _Tasks {
 }
 // Lets one go on that waits
 func _rouse(_ stack: Int) {
+    if _Main.calls(stack) { return }
     if _Tasks.chosen, let one = _Tasks.away.removeValue(forKey: stack) { return _Tasks.ask(one.0, one.serial, stack, one.job) }
     _wake(stack)
 }
@@ -444,9 +479,7 @@ class _Job {
     func wait() {
         if done { return }
         waiting.append(_currentStack())
-        _giveMain()
-        while !done { _park() }
-        _goOn()
+        while !done { _waits() }
     }
 }
 final class _Work<Success>: _Job {
@@ -570,10 +603,8 @@ func _sleep(_ until: UInt64) throws {
         if job?.cancelled ?? false { throw CancellationError() }
         job?.sleeping = me
         _wakeAt(me, until)
-        _giveMain()
-        _park()
+        _waits()
         job?.sleeping = 0
-        _goOn()
     }
     if job?.cancelled ?? false { throw CancellationError() }
 }
@@ -662,9 +693,7 @@ final class _Group<Child> {
         while finished.isEmpty {
             if running.isEmpty { return nil }
             waiter = _currentStack()
-            _giveMain()
-            _park()
-            _goOn()
+            _waits()
         }
         return finished.removeFirst()
     }
@@ -675,9 +704,7 @@ final class _Group<Child> {
     func drain() async {
         while !running.isEmpty {
             waiter = _currentStack()
-            _giveMain()
-            _park()
-            _goOn()
+            _waits()
         }
         finished = []
     }
@@ -830,9 +857,7 @@ final class _Resumer<T> {
     func wait() -> Result<T, any Error> {
         if result == nil {
             stack = _currentStack()
-            _giveMain()
-            while result == nil { _park() }
-            _goOn()
+            while result == nil { _waits() }
         }
         return result!
     }
@@ -1473,10 +1498,10 @@ final class _Stream<Element> {
         call?(cancelled)
         let all = waiters
         waiters = []
-        for one in all { _wake(one) }
+        for one in all where !_Main.calls(one) { _wake(one) }
     }
     func wake() {
-        if !waiters.isEmpty { _wake(waiters.removeFirst()) }
+        if !waiters.isEmpty { let one = waiters.removeFirst(); if !_Main.calls(one) { _wake(one) } }
     }
     func next() throws -> Element? {
         let me = _currentStack()
@@ -1489,10 +1514,8 @@ final class _Stream<Element> {
             if job?.cancelled ?? false { end(nil, true); return nil }
             waiters.append(me)
             job?.sleeping = me
-            _giveMain()
-            _park()
+            _waits()
             job?.sleeping = 0
-            _goOn()
             waiters.removeAll(where: { $0 == me })
         }
         return items.removeFirst()
