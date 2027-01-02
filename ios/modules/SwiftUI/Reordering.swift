@@ -15,6 +15,12 @@ public struct ReorderDifference<ItemID: Hashable, CollectionID: Hashable> {
     }
     public let sources: [ItemID], destination: Destination
 }
+extension ReorderDifference: Equatable {}
+extension ReorderDifference: Hashable {}
+extension ReorderDifference.Destination: Equatable {}
+extension ReorderDifference.Destination: Hashable {}
+extension ReorderDifference.Destination.Position: Equatable {}
+extension ReorderDifference.Destination.Position: Hashable {}
 extension ReorderDifference: Sendable where ItemID: Sendable, CollectionID: Sendable {}
 extension ReorderDifference.Destination: Sendable where ItemID: Sendable, CollectionID: Sendable {}
 extension ReorderDifference.Destination.Position: Sendable where ItemID: Sendable {}

@@ -11,7 +11,6 @@ that we don't have, which public.py names.
 """
 import concurrent.futures, glob, json, os, re, subprocess, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import public
 from public import KEPT, ROOT, SDK, fetch, page
 
 # What the language gives by itself, or only says of a type how it is kept.
@@ -81,11 +80,14 @@ def main():
         if not 0 <= n < len(asked): continue
         (found if re.search(r"does not conform|requires that|cannot convert value of type|requires the types|inherit", m) else odd).setdefault(n, m)
     # A page may leave out on what it depends that an `Array` is a `DataProtocol`. So if ours is one under a condition, that is it.
-    public.ours()
+    given = {}
+    for d in ("modules", "lib"):
+        for f in glob.glob(f"{ROOT}/{d}/**/*.swift", recursive=True):
+            for name, ups in re.findall(r"^\s*(?:nonisolated |@\w+ )*extension\s+([\w.]+)\s*:\s*([^{\n]*?)\s+where\b", open(f).read(), re.M): given.setdefault(re.sub(r"^(Swift|Foundation|SwiftUI)\.", "", name), set()).update(re.findall(r"\w+", ups))
     by, hidden = {}, 0
     for n in sorted(found):
         p, name, _, above, _, what, where = asked[n]
-        if not where and not above and what.split(".")[-1] in public.conf.get(name.split(".")[-1], ()):
+        if not where and not above and what.split(".")[-1] in given.get(name, ()):
             hidden += 1
             if "--odd" in sys.argv: print(f"  ? {name}: {what}, here under a condition that the page doesn't tell")
             continue
