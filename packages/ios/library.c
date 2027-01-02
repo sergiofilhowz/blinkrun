@@ -906,6 +906,9 @@ IN_A_ROW modules_SwiftUI_AsyncImage_swift[] = {
 IN_A_ROW modules_SwiftUI_Asking_swift[] = {
 #embed "../../ios/modules/SwiftUI/Asking.swift" suffix(,)
 10};
+IN_A_ROW modules_SwiftUI_Arranged_swift[] = {
+#embed "../../ios/modules/SwiftUI/Arranged.swift" suffix(,)
+10};
 IN_A_ROW modules_SwiftUI_Animation_swift[] = {
 #embed "../../ios/modules/SwiftUI/Animation.swift" suffix(,)
 10};
@@ -4224,6 +4227,7 @@ static const struct {
     {"modules/SwiftUI/Accessibility.swift", modules_SwiftUI_Accessibility_swift, sizeof modules_SwiftUI_Accessibility_swift - 1},
     {"modules/SwiftUI/Alerting.swift", modules_SwiftUI_Alerting_swift, sizeof modules_SwiftUI_Alerting_swift - 1},
     {"modules/SwiftUI/Animation.swift", modules_SwiftUI_Animation_swift, sizeof modules_SwiftUI_Animation_swift - 1},
+    {"modules/SwiftUI/Arranged.swift", modules_SwiftUI_Arranged_swift, sizeof modules_SwiftUI_Arranged_swift - 1},
     {"modules/SwiftUI/Asking.swift", modules_SwiftUI_Asking_swift, sizeof modules_SwiftUI_Asking_swift - 1},
     {"modules/SwiftUI/AsyncImage.swift", modules_SwiftUI_AsyncImage_swift, sizeof modules_SwiftUI_AsyncImage_swift - 1},
     {"modules/SwiftUI/Bars.swift", modules_SwiftUI_Bars_swift, sizeof modules_SwiftUI_Bars_swift - 1},
