@@ -85,6 +85,9 @@ import CoreGraphics
         guard autoresizesSubviews else { return }
         for one in subviews where !one.autoresizingMask.isEmpty { one.follow(old, bounds.size) }
     }
+    /// Where its upper view's new sizes brought it, before that was put on whole pixels: the next one goes on from there.
+    private var followed: Followed?
+    private final class Followed { let exact: CGRect, given: CGRect; init(_ e: CGRect, _ g: CGRect) { (exact, given) = (e, g) } }
     private func follow(_ old: CGSize, _ new: CGSize) {
         func fit(_ at: CGFloat, _ size: CGFloat, _ was: CGFloat, _ now: CGFloat, _ before: Bool, _ own: Bool, _ after: Bool) -> (CGFloat, CGFloat) {
             let parts = (before ? at : 0) + (own ? size : 0) + (after ? was - at - size : 0), extra = now - was, count = CGFloat([before, own, after].count { $0 })
@@ -92,10 +95,18 @@ import CoreGraphics
             func share(_ part: CGFloat) -> CGFloat { parts > 0 ? extra * part / parts : extra / count }
             return (at + (before ? share(at) : 0), size + (own ? share(size) : 0))
         }
-        let m = autoresizingMask, f = frame
+        let m = autoresizingMask, now = frame, f = followed?.given == now ? followed!.exact : now
         let (x, w) = fit(f.minX, f.width, old.width, new.width, m.contains(.flexibleLeftMargin), m.contains(.flexibleWidth), m.contains(.flexibleRightMargin))
         let (y, h) = fit(f.minY, f.height, old.height, new.height, m.contains(.flexibleTopMargin), m.contains(.flexibleHeight), m.contains(.flexibleBottomMargin))
-        frame = CGRect(x: x, y: y, width: w, height: h)
+        func isWhole(_ v: CGFloat) -> Bool { v == v.rounded(.down) }
+        if isWhole(x), isWhole(w), isWhole(y), isWhole(h), w >= 0, h >= 0 { followed = nil; frame = CGRect(x: x, y: y, width: w, height: h); return }
+        // It begins on a pixel, and as many whole ones as fit up to where it ended are its own.
+        let px = max(1, traitCollection.displayScale)
+        func down(_ v: CGFloat) -> CGFloat { (v * px + 0.001).rounded(.down) / px }
+        func pixels(_ at: CGFloat, _ size: CGFloat, _ goes: Bool) -> (CGFloat, CGFloat) { let a = down(at); return goes ? (a, max(0, down(at + size - a))) : (at, size) }
+        let (a, c) = pixels(x, w, old.width != new.width), (b, d) = pixels(y, h, old.height != new.height)
+        frame = CGRect(x: a, y: b, width: c, height: d)
+        followed = Followed(CGRect(x: x, y: y, width: w, height: h), frame)
     }
     open func convert(_ p: CGPoint, to view: UIView?) -> CGPoint { layer.convert(p, to: (view ?? window)?.layer) }
     open func convert(_ p: CGPoint, from view: UIView?) -> CGPoint { layer.convert(p, from: (view ?? window)?.layer) }

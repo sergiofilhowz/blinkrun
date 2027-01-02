@@ -47,7 +47,7 @@ import CoreGraphics
     open func removeFromPrintPageRenderer() { printPageRenderer?.leaves(self) }
     open var pageCount: Int { 0 }
     /// Where its content is on a page of the whole work. The space above the first and below the last is there once, the other on each page.
-    open func rect(forPageAt i: Int) -> CGRect {
+    open func rectForPage(at i: Int) -> CGRect {
         guard let r = printPageRenderer?.middle else { return .zero }
         var b = r.inset(by: perPageContentInsets)
         b = CGRect(x: b.minX + contentInsets.left, y: b.minY, width: max(0, b.width - contentInsets.left - contentInsets.right), height: max(0, b.height))
@@ -60,7 +60,7 @@ import CoreGraphics
     open func copy(with zone: NSZone? = nil) -> Any { let f = blank(); (f.maximumContentHeight, f.maximumContentWidth, f.contentInsets, f.perPageContentInsets, f.startPage) = (maximumContentHeight, maximumContentWidth, contentInsets, perPageContentInsets, startPage); return f }
     fileprivate func blank() -> UIPrintFormatter { UIPrintFormatter() }
     /// The room that each page has, and how wide all are. Without a page there is nothing to fill.
-    fileprivate var room: (first: CGFloat, next: CGFloat, width: CGFloat)? { let a = rect(forPageAt: startPage), b = rect(forPageAt: startPage + 1); return a.width > 0 && b.height > 0 ? (a.height, b.height, a.width) : nil }
+    fileprivate var room: (first: CGFloat, next: CGFloat, width: CGFloat)? { let a = rectForPage(at: startPage), b = rectForPage(at: startPage + 1); return a.width > 0 && b.height > 0 ? (a.height, b.height, a.width) : nil }
 }
 /// Words
 @MainActor @preconcurrency open class UISimpleTextPrintFormatter: UIPrintFormatter {
@@ -171,7 +171,7 @@ import CoreGraphics
         for f in printFormattersForPage(at: i) ?? [] { drawPrintFormatter(f, forPageAt: i) }
         if footerHeight > 0 { drawFooterForPage(at: i, in: CGRect(x: p.minX, y: p.maxY - footerHeight, width: p.width, height: footerHeight)) }
     }
-    open func drawPrintFormatter(_ f: UIPrintFormatter, forPageAt i: Int) { f.draw(in: f.rect(forPageAt: i), forPageAt: i) }
+    open func drawPrintFormatter(_ f: UIPrintFormatter, forPageAt i: Int) { f.draw(in: f.rectForPage(at: i), forPageAt: i) }
     open func drawHeaderForPage(at i: Int, in r: CGRect) {}
     open func drawContentForPage(at i: Int, in r: CGRect) {}
     open func drawFooterForPage(at i: Int, in r: CGRect) {}
