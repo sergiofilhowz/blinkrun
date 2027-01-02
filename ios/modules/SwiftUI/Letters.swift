@@ -176,7 +176,7 @@ extension TextBox {
         let lines = all.aligned(width, e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0, room: proposal.width)
         return Text.Layout(lines: lines.lines.enumerated().map { n, line in
             let k = max(1, e.displayScale), at = CGPoint(x: line.x, y: (lines.lines[0].baseline * k).rounded() / k + line.baseline - lines.lines[0].baseline)
-            if n == lines.lines.count - 1, lines.truncated {
+            if n == lines.lines.count - 1, line.gone != nil {
                 let (cut, one) = text.ending(lines, line, e.words)
                 if let own = one.lines.first { return Text.Layout.Line(of: LaidLine(cut, one, own, at: at, e.words, e, spot.size)) }
             }

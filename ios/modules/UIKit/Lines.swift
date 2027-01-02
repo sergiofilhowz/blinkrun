@@ -22,7 +22,7 @@ import CoreGraphics
     }
     /// `width` is without the spaces it was broken at, `full` with them as far as there is room, `whole` with all. `hyphen` is where the one stands that a cut word ends in; `ending` how a paragraph ends
     /// that has one line because its style says so. `named` is the room that a font by name wants under it. `uncut` is how wide a line with dots would be that broke as others do. `hang` is how far the blanks of a line that is read from the right go out past its left end.
-    public struct Line { public var page = 0, range: Range<Int>, x: CGFloat = 0, top: CGFloat, height: CGFloat, ascent: CGFloat, descent: CGFloat, width: CGFloat, below: CGFloat, gap: CGFloat, after: CGFloat, full: CGFloat, whole: CGFloat, hang: CGFloat = 0, space: Space?, hyphen: CGFloat?, ending: NSLineBreakMode?, gone: Range<Int>?, indent: CGFloat, named: CGFloat, edge: CGFloat?, lead: CGFloat, uncut: CGFloat = 0; public var baseline: CGFloat { top + height - below } }
+    public struct Line { public var page = 0, range: Range<Int>, x: CGFloat = 0, top: CGFloat, height: CGFloat, ascent: CGFloat, descent: CGFloat, width: CGFloat, below: CGFloat, gap: CGFloat, after: CGFloat, full: CGFloat, whole: CGFloat, hang: CGFloat = 0, isShorn = false, space: Space?, hyphen: CGFloat?, ending: NSLineBreakMode?, gone: Range<Int>?, indent: CGFloat, named: CGFloat, edge: CGFloat?, lead: CGFloat, uncut: CGFloat = 0; public var baseline: CGFloat { top + height - below } }
     /// The ground and the borders of a table or a cell, `deep` ones in others. `whole` is a table with its margins.
     struct Box { var rect: CGRect, whole: CGRect?, border: [CGFloat], inks: [CGColor], ground: CGColor?, deep: Int }
     private(set) var boxes: [Box] = []
@@ -374,6 +374,11 @@ import CoreGraphics
                     // What begins past the edge stands at it.
                     if wrapped { for k in i + 1..<max(i + 1, end) { pens[k] = room - 0.001 } }
                     close(at, end, wrapped ? room - 0.001 : seen, indent, last: true, cut: true)
+                // Where not even the dots fit, words that are drawn have none: their letters stop at the edge.
+                case _ where wrapped && !way.isOlder && !way.isNewer && !way.isLabel && (one(at: at)?.font.advance(0x2026) ?? 0) > room:
+                    for k in i + 1..<max(i + 1, end) { pens[k] = room - 0.001 }
+                    close(at, end, room - 0.001, indent, last: true, cut: true)
+                    if refused == nil { lines[lines.count - 1].isShorn = true }
                 case let mode:
                     let uncut = min(room - 0.001, wrapped && spot > at ? pens[spot] : seen), kept = shorter(at..<end, mode), isView = !way.isOlder && !way.isNewer
                     close(at, end, min(room, isView ? kept.asked : kept.width), indent, last: true, cut: true, gone: kept.gone)

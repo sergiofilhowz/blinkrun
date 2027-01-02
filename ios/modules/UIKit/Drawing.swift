@@ -26,7 +26,9 @@ extension NSAttributedString {
             let k = scale ?? max(1, UITraitCollection.current.displayScale), x = p.x + line.x, top = apart ? (line.top * k - 0.01).rounded(.up) / k : line.top, y = ((p.y + line.baseline - line.top + top) * k).rounded() / k
             mark(t, line, CGPoint(x: x, y: y), usual, color, into: list)
             if line.gone != nil { cut(t, line, CGPoint(x: x, y: y), usual, color, tint, into: list); continue }
+            if line.isShorn { list.save(); list.clip(.rect(CGRect(x: x, y: y - line.ascent - line.height, width: line.width, height: 3 * line.height))) }
             write(units, line.range, t, end: line.width, x, y, usual, color, tint, line, into: list)
+            if line.isShorn { list.restore() }
         }
     }
     /// What stands before an item of a list, which looks as its first letter does.

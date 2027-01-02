@@ -545,6 +545,17 @@ import XCTest
         XCTAssertEqual([200, 216, 232].map { wide("これは日本語の文章で、長いです。", $0) }, [198.667, 198.667, 215], accuracy: 0.34)
         XCTAssertEqual([184, 200].map { wide("abc漢字def仮名ghi交じり文", $0) }, [177, 177], accuracy: 0.34)
     }
+    /// Where not even the dots fit, a word is broken by letters, and the last of them stop at the edge.
+    func testAColumnThatIsNarrowerThanTheDots() {
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 100)), h = UIHostingController(rootView: Text("One").font(.system(size: 40)).frame(width: 22, height: 96).ignoresSafeArea())
+        (w.rootViewController, w.isHidden) = (h, false)
+        w.layoutIfNeeded()
+        let p = Pixels(UIGraphicsImageRenderer(size: w.bounds.size, format: .init(for: UITraitCollection(displayScale: 1))).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) })
+        let dark = (0..<100).map { (x: Int) in (50..<98).filter { (y: Int) in p.at(CGFloat(x), CGFloat(y))[0] < 128 }.count }
+        XCTAssertGreaterThan(dark[39..<61].max()!, 15, "\(dark)")
+        XCTAssertEqual(dark[62...].max(), 0, "\(dark)")
+        XCTAssertEqual(dark[..<39].max(), 0, "\(dark)")
+    }
     /// Of two text views with one layout the first one knows all of the text, and the other none.
     func testViewsThatShareALayout() {
         let store = NSTextStorage(string: words, attributes: [.font: font]), m = NSLayoutManager(), all = [60, 400].map { NSTextContainer(size: CGSize(width: 200, height: $0)) }
