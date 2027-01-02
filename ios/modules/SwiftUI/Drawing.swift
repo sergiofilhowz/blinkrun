@@ -553,7 +553,7 @@ extension Marked {
         case "contrast": let c = number(0), t = (1 - c) / 2; change(.colors([c, 0, 0, 0, t, 0, c, 0, 0, t, 0, 0, c, 0, t, 0, 0, 0, 1, 0]))
         case "saturation": change(.saturation(number(0)))
         case "grayscale": change(.saturation(1 - max(0, min(1, number(0)))))
-        case "luminanceToAlpha": change(.luminance)
+        case "luminanceToAlpha": change(.lightness)
         case "colorInvert": change(.colors([-1, 0, 0, 0, 1, 0, -1, 0, 0, 1, 0, 0, -1, 0, 1, 0, 0, 0, 1, 0]))
         case "colorMultiply": let c = (v[0] as! Color).resolve(in: e); change(.colors([CGFloat(c.red), 0, 0, 0, 0, 0, CGFloat(c.green), 0, 0, 0, 0, 0, CGFloat(c.blue), 0, 0, 0, 0, 0, CGFloat(c.opacity), 0]))
         case "hueRotation": change(.hue((v[0] as! Angle).radians))
@@ -880,11 +880,26 @@ extension GraphicsContext {
                 case .layer(let marks, let t, let share, let inverse): layers.append((marks, t, share, inverse))
                 }
             }
+            /// What the layers leave of it
+            func finish() {
+                if !layers.isEmpty {
+                    for (marks, t, share, inverse) in layers {
+                        list.layer(opacity: share, blend: inverse ? .destinationOut : .destinationIn)
+                        list.transform(t)
+                        write(marks, pen, e, in: room.applying(t.inverted()))
+                        list.restore()
+                    }
+                    list.restore()
+                }
+                list.restore()
+            }
             // How it is mixed with what is there is for what the layers leave of it.
-            if !layers.isEmpty { list.layer(blend: one.blend.own) }
+            // A symbol is drawn as it is, whatever the mode.
+            let isSymbol = if case .symbol = one.mark { true } else { false }, mode: CGBlendMode = isSymbol ? .normal : one.blend.own
+            if !layers.isEmpty { list.layer(blend: mode) }
             // One shape alone needs no layer to be faint or to be mixed with what is there.
-            let alone: Bool = switch one.mark { case .fill, .stroke, .image, .symbol: one.filters.isEmpty; default: false }
-            let blend = layers.isEmpty ? one.blend.own : .normal, layer = !alone && (!one.filters.isEmpty || one.opacity < 1 || blend != .normal) || { if case .layer = one.mark { true } else { false } }()
+            let alone: Bool = switch one.mark { case .fill, .stroke, .image: one.filters.isEmpty; case .symbol: one.filters.allSatisfy { $0.turn == nil }; default: false }
+            let blend = layers.isEmpty ? mode : .normal, layer = !alone && (!one.filters.isEmpty || one.opacity < 1 || blend != .normal) || { if case .layer = one.mark { true } else { false } }()
             // With what is behind it, and the filters are for that.
             if case .fill(let p, let s, let style) = one.mark, case .backdrop = s.own, layers.isEmpty, one.transform.isIdentity || one.clips.isEmpty {
                 if one.opacity < 1 || blend != .normal { list.layer(opacity: one.opacity, blend: blend) }
@@ -895,6 +910,15 @@ extension GraphicsContext {
             }
             // What is turned on the way is a picture of its own, and the filters before that are for what is in it.
             var turns = 0
+            // Other colours are made of each mark of a layer, before they are mixed.
+            if layer, case .layer(let marks) = one.mark, !one.filters.isEmpty, one.filters.allSatisfy({ $0.turn == nil && $0.parts(e).allSatisfy(\.isTint) }), marks.allSatisfy({ $0.blend == .normal }) {
+                list.layer(opacity: one.opacity, blend: blend)
+                list.transform(one.transform)
+                write(marks.map { Drawn(mark: $0.mark, opacity: $0.opacity, blend: $0.blend, transform: $0.transform, clips: $0.clips, filters: $0.filters + one.filters) }, pen, e, in: room.applying(one.transform.inverted()))
+                list.restore()
+                finish()
+                continue
+            }
             if layer {
                 let steps = one.filters.split(omittingEmptySubsequences: false) { $0.turn != nil }.map(Array.init), ways = one.filters.compactMap(\.turn)
                 list.layer(opacity: one.opacity, blend: blend, filters: steps.last!.flatMap { $0.parts(e) })
@@ -929,24 +953,17 @@ extension GraphicsContext {
             case .layer(let marks): write(marks, pen, e, in: room.applying(one.transform.inverted()))
             case .symbol(let s, let r):
                 guard s.size.width > 0, s.size.height > 0 else { break }
-                list.transform(CGAffineTransform(a: r.width / s.size.width, b: 0, c: 0, d: r.height / s.size.height, tx: r.minX, ty: r.minY))
-                // It is drawn as it is, whatever the mode, and each part of it is as faint as the canvas.
-                list.append(s.list, each: share)
+                // Each part of it is as faint as the canvas, and goes through its filters.
+                let whole = DisplayList()
+                whole.transform(CGAffineTransform(a: r.width / s.size.width, b: 0, c: 0, d: r.height / s.size.height, tx: r.minX, ty: r.minY))
+                whole.append(s.list)
+                list.append(whole, each: share, layer ? [] : one.filters.flatMap { $0.parts(e) })
             case .letters(let l, let units, let moved): l.write(units, moved, pen)
             case .core(let c): c.write(into: list)
             }
             for _ in 0..<turns { list.restore() }
             if layer || !layers.isEmpty { list.restore() }
-            if !layers.isEmpty {
-                for (marks, t, share, inverse) in layers {
-                    list.layer(opacity: share, blend: inverse ? .destinationOut : .destinationIn)
-                    list.transform(t)
-                    write(marks, pen, e, in: room.applying(t.inverted()))
-                    list.restore()
-                }
-                list.restore()
-            }
-            list.restore()
+            finish()
         }
     }
     /// A shading as a style, for what asks for one.

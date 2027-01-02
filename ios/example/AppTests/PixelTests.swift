@@ -453,9 +453,38 @@ import XCTest
         XCTAssertGreaterThan(words.height, 40)
         // Black lies over blue, and both are half there
         for (at, blue, all) in [(30.0, 128, 128), (25, 64, 191)] { XCTAssertEqual(Int(p.at(at, at == 30 ? 35 : 20)[2]), blue, accuracy: 2); XCTAssertEqual(Int(p.at(at, at == 30 ? 35 : 20)[3]), all, accuracy: 2) }
-        XCTAssertTrue(left[0].isInfinite)
+        XCTAssertEqual(left[0], CGRect(x: 0, y: 0, width: 60, height: 90))
         XCTAssertEqual(left[1], CGRect(x: 0, y: 0, width: 60, height: 90))
-        XCTAssertEqual(left[2], CGRect(x: 14, y: 4, width: 8, height: 8))
+        XCTAssertEqual(left[2], CGRect(x: 4, y: 4, width: 8, height: 8))
+    }
+    /// Each part of a symbol goes through the filters by itself; a colour that a filter has goes into linear light with the filter; and black made of light is as opaque as that is bright.
+    func testFiltersOfACanvas() throws {
+        var left: [CGRect] = []
+        let p = try picture(Canvas { c, size in
+            var l = c
+            l.addFilter(.shadow(color: Color(red: 1, green: 0, blue: 0), radius: 0, x: 10, y: 0))
+            l.blendMode = .multiply
+            l.draw(l.resolveSymbol(id: "two")!, at: .zero, anchor: .topLeading)
+            l = c
+            l.addFilter(.colorMultiply(Color(white: 0.5)), options: .linearColor)
+            l.fill(Path(CGRect(x: 0, y: 40, width: 20, height: 20)), with: .color(.white))
+            l = c
+            l.addFilter(.luminanceToAlpha)
+            l.fill(Path(CGRect(x: 20, y: 40, width: 20, height: 20)), with: .color(Color.white.opacity(0.5)))
+            l = c
+            l.scaleBy(x: 2, y: 2)
+            l.clipToLayer { $0.addFilter(.blur(radius: 1)); $0.fill(Path(CGRect(x: 10, y: 10, width: 5, height: 5)), with: .color(.red)); $0.fill(Path(CGRect(x: 0, y: 0, width: 5, height: 5)), with: .color(.clear)) }
+            left.append(l.clipBoundingRect)
+            l.drawLayer { left.append($0.clipBoundingRect) }
+        } symbols: {
+            ZStack(alignment: .topLeading) { Color(red: 1, green: 1, blue: 0); Color.black.frame(width: 10, height: 10) }.frame(width: 40, height: 40).tag("two")
+        }.frame(width: 60, height: 60))
+        XCTAssertEqual(p.at(5, 5), [0, 0, 0, 255])
+        XCTAssertEqual(p.at(15, 5), [255, 0, 0, 255])
+        XCTAssertEqual(p.at(25, 5), [255, 255, 0, 255])
+        XCTAssertEqual(Int(p.at(10, 50)[0]), 128, accuracy: 1)
+        XCTAssertEqual(p.at(30, 50), [0, 0, 0, 255])
+        XCTAssertEqual(left, [CGRect(x: 7, y: 7, width: 11, height: 11), CGRect(x: 7, y: 7, width: 11, height: 11)])
     }
     /// The layer of a picture's view says which part of it there is to see, and how its px are mixed.
     func testAPartOfAPicture() {

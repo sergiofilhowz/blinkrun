@@ -64,6 +64,10 @@ public enum ListFilter {
         let (r, g, b): (CGFloat, CGFloat, CGFloat) = (0.2126, 0.7152, 0.0722), t = 1 - s
         return .colors([r * t + s, g * t, b * t, 0, 0, r * t, g * t + s, b * t, 0, 0, r * t, g * t, b * t + s, 0, 0, 0, 0, 0, 1, 0])
     }
+    /// Black that is as opaque as a colour is light, however opaque that was; `luminance` counts what is half gone for half.
+    public static var lightness: ListFilter { .colors([CGFloat](repeating: 0, count: 15) + [0.2126, 0.7152, 0.0722, 0, 0]) }
+    /// It makes other colours of colours, and leaves how opaque they are.
+    public var isTint: Bool { switch self { case .toLinear, .fromLinear: true; case .colors(let m): Array(m[15...]) == [0, 0, 0, 1, 0]; default: false } }
 }
 /// What a material makes of a colour: how light it is goes through a curve (four numbers, for 1 and its powers), what is colourful stays so by `chroma`, and `add` goes on top.
 public struct ListTone {
@@ -370,6 +374,44 @@ public final class DisplayList: @unchecked Sendable {
             default: break
             }
             i += 2 + n
+        }
+    }
+
+    /// Another whose parts go through filters, each by itself: a shadow of one falls on those below it.
+    public func append(_ other: DisplayList, each share: CGFloat, _ filters: [ListFilter]) {
+        guard !filters.isEmpty else { return append(other, each: share) }
+        if other.open != 0 { unready("a part of a drawing that doesn't end") }
+        fonts.merge(other.fonts) { a, _ in a }
+        images.merge(other.images) { a, _ in a }
+        if other.isBeyond { isBeyond = true }
+        // What is said of the place and the clip of what comes now, for each `save` that is open.
+        var said: [[UInt32]] = [[]], i = 0
+        while i < other.words.count {
+            let code = other.words[i], from = i
+            i += 2 + Int(other.words[i + 1])
+            switch code {
+            case 1: said.append([])
+            case 2: if said.count > 1 { said.removeLast() }
+            case 3, 4: said[said.count - 1] += other.words[from..<i]
+            default:
+                if code == 5 || code == 6 {
+                    var deep = 1
+                    while deep > 0 {
+                        let c = other.words[i]
+                        if c == 1 || c == 5 || c == 6 { deep += 1 } else if c == 2 { deep -= 1 }
+                        i += 2 + Int(other.words[i + 1])
+                    }
+                } else if code == 15 {
+                    // Two ways to go on, of which the painter takes one
+                    i += Int(other.words[i - 1])
+                    i += 2 + Int(other.words[i + 1])
+                    i += Int(other.words[i - 1])
+                }
+                layer(opacity: share, filters: filters)
+                for s in said { words += s }
+                words += other.words[from..<i]
+                restore()
+            }
         }
     }
 
