@@ -111,3 +111,10 @@ extension View {
     public nonisolated func scrollInputBehavior(_ b: ScrollInputBehavior, for input: ScrollInputKind) -> some View { kept("scrollInputBehavior", b, input) }
     public nonisolated func webViewScrollInputBehavior(_ b: ScrollInputBehavior, for input: ScrollInputKind) -> some View { kept("webViewScrollInputBehavior", b, input) }
 }
+
+// MARK: What opens by itself under something that is carried
+
+public struct SpringLoadingBehavior: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), enabled = Self(own: 1), disabled = Self(own: 2) }
+extension View { public nonisolated func springLoadingBehavior(_ b: SpringLoadingBehavior) -> some View { kept("springLoadingBehavior", b) } }
+extension TabContent { public nonisolated func springLoadingBehavior(_ b: SpringLoadingBehavior) -> some TabContent<TabValue> { told { $0.springLoadingBehavior(b) } } }
+extension EnvironmentValues { public var springLoadingBehavior: SpringLoadingBehavior { told("springLoadingBehavior") ?? .automatic } }
