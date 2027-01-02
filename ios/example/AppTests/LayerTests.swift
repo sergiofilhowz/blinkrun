@@ -302,6 +302,23 @@ import XCTest
         check(p, 20, 50, [255, 255, 255])
         XCTAssertGreaterThan(p.at(80, 50)[2], 200)
     }
+    /// The first thing that is added is the last that happens to a mark: it is turned, and what comes out of that is blurred or moved.
+    func testACanvasTurnsItsMarksAndTakesWhatIsBehindThem() {
+        let p = canvas { c, _ in
+            var t = ProjectionTransform(CGAffineTransform(translationX: 40, y: 0))
+            t.m13 = 0.0025
+            c.addFilter(.projectionTransform(t))
+            c.fill(Path(CGRect(x: 0, y: 0, width: 40, height: 100)), with: .color(.red))
+        }
+        // 40 at the left, and 80 / 1.1 at the right.
+        check(p, 38, 50, [255, 255, 255]); check(p, 42, 50, [255, 56, 60]); check(p, 71, 50, [255, 56, 60]); check(p, 75, 50, [255, 255, 255])
+        let q = canvas { c, _ in
+            c.fill(Path(CGRect(x: 0, y: 0, width: 50, height: 100)), with: .color(.red))
+            c.addFilter(.colorInvert())
+            c.fill(Path(CGRect(x: 20, y: 20, width: 20, height: 20)), with: .backdrop)
+        }
+        check(q, 30, 30, [0, 199, 195]); check(q, 30, 60, [255, 56, 60])
+    }
     func testACanvasHasItsViewsAndClips() {
         let r = ImageRenderer(content: Canvas { c, _ in
             XCTAssertNil(c.resolveSymbol(id: "none"))
