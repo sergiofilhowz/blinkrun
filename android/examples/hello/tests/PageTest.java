@@ -30,6 +30,7 @@ public class PageTest extends InstrumentationTestCase {
         });
         until("the page: " + said, () -> said.contains("finished") && said.contains("ran 42")); until("a frame: " + said, () -> said.contains("a frame"));
         n.runOnMainSync(() -> w[0].evaluateJavascript("document.getElementById('d').offsetHeight + location.host", v -> sum[0] = v)); until("an answer", () -> sum[0] != null); assertEquals("\"200example.com\"", sum[0]);
+        for (int i = 0; i < 40 && !"1".equals(sum[0]); i++) { SystemClock.sleep(50); sum[0] = null; n.runOnMainSync(() -> w[0].evaluateJavascript("performance.getEntriesByType('paint').length", v -> sum[0] = v)); until("an answer", () -> sum[0] != null); } assertEquals("painted", "1", sum[0]);
         int[] at = new int[2]; w[0].getLocationOnScreen(at); int blue = 0, x = at[0] + 30; float d = a.getResources().getDisplayMetrics().density; int y = at[1] + (int) (150 * d);      // the bar with the title may lie over its first lines
         for (int i = 0; i < 40 && blue != 0xff0000ff; i++) { SystemClock.sleep(100); blue = n.getUiAutomation().takeScreenshot().getPixel(x, y); } assertEquals("blue", Integer.toHexString(0xff0000ff), Integer.toHexString(blue));
         assertEquals("green below", Integer.toHexString(0xff00aa00), Integer.toHexString(n.getUiAutomation().takeScreenshot().getPixel(x, at[1] + (int) (260 * d))));

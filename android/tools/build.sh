@@ -10,7 +10,7 @@ need "$H/ready" "the system in $H: blinkrun android setup"
 # What the host compiles against: the system's own classes, hidden members included
 [ -f "$O/stubs.jar" ] || python3 -I tools/stubs.py "$O/stubs.jar" "$H/root/system/framework/framework.jar" "$H/root/apex/com.android.art/javalib/core-libart.jar" "$H/root/apex/com.android.permission/javalib/framework-permission-s.jar" "$H/root/apex/com.android.tethering/javalib/framework-connectivity.jar"
 # initial-exec: a thread variable asked for in the ordinary way takes a lock the first time, and that lock is a futex, which is us
-"$CC" -O2 -Wall -shared -fPIC -ftls-model=initial-exec -o "$TO/libkovashim.so" shim/binder.c shim/clock.c shim/crash.c -ldl & A=$!; "$CC" -O2 -Wall -shared -fPIC -o "$TO/libkovanatives.so" shim/natives.c shim/gles.c & B=$!
+"$CC" -O2 -Wall -shared -fPIC -ftls-model=initial-exec -o "$TO/libkovashim.so" shim/binder.c shim/clock.c shim/crash.c shim/frames.c -ldl & A=$!; "$CC" -O2 -Wall -shared -fPIC -o "$TO/libkovanatives.so" shim/natives.c shim/gles.c & B=$!
 rm -rf "$O/classes" "$O/device.jar"; mkdir -p "$O/classes"
 "$J/javac" -nowarn -Xlint:none -source 17 -target 17 -proc:none -cp "$O/stubs.jar" -d "$O/classes" host/src/kova/*.java > "$O/javac.txt" 2>&1 || { grep -A2 error "$O/javac.txt"; exit 1; }
 "$J/java" -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 36 --classpath "$O/stubs.jar" --lib "$SDK/platforms/android-36/android.jar" --output "$O/device.jar" $(find "$O/classes" -name '*.class' | sort)
