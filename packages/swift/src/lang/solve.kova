@@ -461,7 +461,7 @@ const SC_FORCED: u32 = 42
 
 const SC_USER: u32 = 38
 
-const SC_FUNCTION: u32 = 34
+pub const SC_FUNCTION: u32 = 34
 
 const SC_LITERAL: u32 = 29
 
