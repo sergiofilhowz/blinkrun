@@ -61,6 +61,8 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @
         public mutating func appendLiteral(_ s: String) { if !s.isEmpty { pieces.append(.own(s)) } }
         public mutating func appendInterpolation(_ s: String) { say(s) }
         public mutating func appendInterpolation(_ t: Text) { pieces.append(.text(t)) }
+        /// What the colour is called.
+        @MainActor public mutating func appendInterpolation(accessibilityName color: Color) { say(UIColor(color).accessibilityName) }
         public mutating func appendInterpolation(_ i: Image) { pieces.append(.text(Text(i))) }
         public mutating func appendInterpolation(_ a: AttributedString) { pieces.append(.text(Text(a))) }
         public mutating func appendInterpolation(_ r: LocalizedStringResource) { pieces.append(.text(Text(r))) }

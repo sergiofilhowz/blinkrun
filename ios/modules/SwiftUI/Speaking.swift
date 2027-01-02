@@ -14,6 +14,11 @@ final class Voiced: UIAccessibilityElement {
     var isOfLabel = false
     /// It goes with another: a picture with the words of its label, or what somebody who listens heard already.
     var isMore = false
+    /// Where a finger is to be put for it, if not in its middle
+    var active: CGPoint?
+    override var accessibilityActivationPoint: CGPoint { get { active ?? super.accessibilityActivationPoint } set { active = newValue } }
+    /// What else there is to say of it, each by its key
+    var pieces: [(id: String, of: AXCustomContent)] = []
     override var part: AskedPart? {
         guard box?.env.isTurned == true else { return more }
         var p = more ?? AskedPart()
@@ -47,6 +52,7 @@ final class Voiced: UIAccessibilityElement {
     override func accessibilityDecrement() { step?(.decrement) }
     override func accessibilityPerformEscape() -> Bool { guard let escape else { return false }; escape(); return true }
 }
+extension Voiced: AXCustomContentProvider { var accessibilityCustomContent: [AXCustomContent]! { get { pieces.map(\.of) } set { pieces = (newValue ?? []).map { ($0.label, $0) } } } }
 extension Voiced: Lettered {
     var lettering: [Lettering] { box?.lettering ?? [] }
     /// A button is looked at as a whole, but for one that is a row.
@@ -125,6 +131,7 @@ extension Box {
     func voice(_ dress: (Voiced) -> Void) -> Voiced {
         let v = voiced ?? Voiced(self)
         voiced = v
+        (v.active, v.pieces) = (nil, [])
         (v.accessibilityLabel, v.accessibilityValue, v.accessibilityHint, v.accessibilityIdentifier, v.accessibilityTraits, v.act, v.step, v.accessibilityCustomActions, v.more, v.isOfLabel, v.isMore) = (nil, nil, nil, nil, env.isEnabled ? [] : .notEnabled, nil, nil, nil, nil, false, false)
         dress(v)
         return v
@@ -251,6 +258,25 @@ extension Marked {
                 guard more?.kind == .stepper, let name, !name.isEmpty else { return }
                 for case let b as Voiced in more?.inside ?? [] { b.accessibilityIdentifier = "\(name)-\(b.accessibilityIdentifier ?? "")" }
             }
+        case "accessibilityActivationPoint":
+            // A part of what it is said of, or so far into it.
+            return each {
+                guard let v = $0 as? Voiced else { return }
+                let r = v.accessibilityFrame
+                let p = (values[0] as? UnitPoint).map { CGPoint(x: r.minX + r.width * $0.x, y: r.minY + r.height * $0.y) } ?? (values[0] as? CGPoint).map { CGPoint(x: r.minX + $0.x, y: r.minY + $0.y) }
+                v.active = p
+                if Asked.isOn { v.more = v.more ?? AskedPart(); v.more!.point = p }
+            }
+        case "accessibilityCustomContent":
+            let key = values[0] as! AccessibilityCustomContentKey, value = values[1] as? Text
+            return each {
+                guard let v = $0 as? Voiced else { return }
+                v.pieces.removeAll { $0.id == key.id }
+                guard let value else { return }
+                let one = AXCustomContent(label: key.label.words, value: value.words)
+                one.importance = values[2] as! AXCustomContent.Importance
+                v.pieces.append((key.id, one))
+            }
         case "accessibilityInputLabels": return each { $0.accessibilityUserInputLabels = (values[0] as? [Text])?.map(\.words) }
         case "accessibilityAddTraits":
             let more = UIAccessibilityTraits(values[0] as! AccessibilityTraits)
@@ -264,6 +290,7 @@ extension Marked {
         case "accessibilityAdjustableAction": return each { ($0 as? Voiced)?.step = values[0] as? (AccessibilityAdjustmentDirection) -> Void; $0.accessibilityTraits.insert(.adjustable) }
         case "accessibilityActions":
             let acts = ((node as? any Sided)?.beside.flatMap { $0.spoken() } ?? []).compactMap { ($0 as? Voiced)?.pressed }
+            if values.count > 1, let c = values[1] as? AccessibilityActionCategory, !c.own.isEmpty { for a in acts { a.category = c.own } }
             return acts.isEmpty ? own.spoken() : each { $0.accessibilityCustomActions = ($0.accessibilityCustomActions ?? []) + acts }
         case "accessibilityAction":
             let f = values[1] as! () -> Void

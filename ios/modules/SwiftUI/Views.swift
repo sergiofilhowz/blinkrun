@@ -78,6 +78,7 @@ nonisolated public struct EmptyModifier: ViewModifier { public typealias Body = 
 
 /// A view with one more thing said of it: the modifier's name and what it was given.
 public struct Kept<Content: View>: Basic { let content: Content, name: String, values: [Any]; nonisolated init(_ c: Content, _ n: String, _ v: [Any]) { (content, name, values) = (c, n, v) } }
+extension ModifiedContent where Content: View, Modifier == AccessibilityAttachmentModifier { var kept: Kept<Content> { Kept(content, modifier.name, modifier.values) } }
 extension View {
     @_spi(Modules) public nonisolated func kept(_ name: String = #function, _ values: Any...) -> Kept<Self> { Kept(self, name, values) }
     public nonisolated func modifier<M>(_ m: M) -> ModifiedContent<Self, M> { ModifiedContent(content: self, modifier: m) }
