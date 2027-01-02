@@ -14,6 +14,8 @@ extension VisualEffect {
     private nonisolated func with(_ n: String, _ v: any Sendable...) -> ChangedEffect<Self> { ChangedEffect(own: self, name: n, values: v) }
     public nonisolated func offset(x: CGFloat = 0, y: CGFloat = 0) -> some VisualEffect { with("offset", CGSize(width: x, height: y)) }
     public nonisolated func offset(_ s: CGSize) -> some VisualEffect { with("offset", s) }
+    public nonisolated func transformEffect(_ t: CGAffineTransform) -> some VisualEffect { with("transformEffect", t) }
+    public nonisolated func blendMode(_ m: BlendMode) -> some VisualEffect { with("blendMode", m) }
     public nonisolated func opacity(_ o: Double) -> some VisualEffect { with("opacity", o) }
     public nonisolated func scaleEffect(_ k: CGFloat, anchor: UnitPoint = .center) -> some VisualEffect { with("scaleEffect", k, anchor) }
     public nonisolated func scaleEffect(x: CGFloat = 1, y: CGFloat = 1, anchor: UnitPoint = .center) -> some VisualEffect { with("scaleEffect", x, y, anchor) }
@@ -107,7 +109,7 @@ extension View {
     public nonisolated func colorInvert() -> some View { kept("colorInvert") }
     public nonisolated func luminanceToAlpha() -> some View { kept("luminanceToAlpha") }
     /// Windows that aren't in use have duller materials on a Mac; an iPhone's are always in use.
-    public nonisolated func materialActiveAppearance(_ a: MaterialActiveAppearance) -> some View { self }
+    public nonisolated func materialActiveAppearance(_ a: MaterialActiveAppearance) -> some View { environment(\.materialActiveAppearance, a) }
     public nonisolated func colorMultiply(_ c: Color) -> some View { kept("colorMultiply", c) }
     public nonisolated func hueRotation(_ a: Angle) -> some View { kept("hueRotation", a) }
     public nonisolated func blendMode(_ m: BlendMode) -> some View { kept("blendMode", m) }
@@ -327,13 +329,22 @@ extension View {
 }
 public struct NavigationBarItem: Sendable { public enum TitleDisplayMode: Sendable { case automatic, inline, large } }
 public struct ToolbarTitleDisplayMode: Sendable { let own: NavigationBarItem.TitleDisplayMode; public static let automatic = Self(own: .automatic), inline = Self(own: .inline), large = Self(own: .large), inlineLarge = Self(own: .large) }
-public struct ToolbarPlacement: Equatable, Sendable { let own: Int; public static let navigationBar = Self(own: 0), tabBar = Self(own: 1), bottomBar = Self(own: 2), automatic = Self(own: 3) }
+public struct ToolbarPlacement: Equatable, Sendable { let own: Int; public static let navigationBar = Self(own: 0), tabBar = Self(own: 1), bottomBar = Self(own: 2), automatic = Self(own: 3); public static var statusBar: Self { Self(own: 4) } }
 public struct ButtonRepeatBehavior: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), enabled = Self(own: 1), disabled = Self(own: 2) }
 public struct ContentShapeKinds: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let interaction = Self(rawValue: 1), dragPreview = Self(rawValue: 2), contextMenuPreview = Self(rawValue: 4), hoverEffect = Self(rawValue: 8), accessibility = Self(rawValue: 16) }
 public enum PopoverAttachmentAnchor { case rect(Anchor<CGRect>.Source), point(UnitPoint) }
 public struct PresentationDetent: Hashable, Sendable { let own: Int, value: CGFloat; var kind: Kind? = nil; public static let medium = Self(own: 0, value: 0), large = Self(own: 1, value: 0); public static func fraction(_ f: CGFloat) -> Self { Self(own: 2, value: f) }; public static func height(_ h: CGFloat) -> Self { Self(own: 3, value: h) } }
 public struct PresentationAdaptation: Sendable { let own: Int; public static let automatic = Self(own: 0), none = Self(own: 1), popover = Self(own: 2), sheet = Self(own: 3), fullScreenCover = Self(own: 4) }
 public struct SensoryFeedback: Equatable, Sendable { let name: String, strength: Double; init(_ n: String, _ s: Double = 1) { (name, strength) = (n, s) }; public enum Flexibility: Sendable { case rigid, solid, soft }; public enum Weight: Sendable { case light, medium, heavy }; public static let success = Self("success"), warning = Self("warning"), error = Self("error"), selection = Self("selection"), increase = Self("increase"), decrease = Self("decrease"), start = Self("start"), stop = Self("stop"), alignment = Self("alignment"), levelChange = Self("levelChange"), impact = Self("impact"), pathComplete = Self("pathComplete"); public static func impact(weight: Weight = .medium, intensity: Double = 1) -> Self { Self("impact \(weight)", intensity) }; public static func impact(flexibility: Flexibility, intensity: Double = 1) -> Self { Self("impact \(flexibility)", intensity) } }
+/// What only Vision Pro answers a finger with. A phone keeps still.
+extension SensoryFeedback {
+    public struct PressFeedback: Hashable, Sendable { let name: String; public static let button = Self(name: "button"), buttonIconOnly = Self(name: "buttonIconOnly"), slider = Self(name: "slider"), tab = Self(name: "tab"), toggle = Self(name: "toggle") }
+    public struct ReleaseFeedback: Hashable, Sendable { let name: String; public static let slider = Self(name: "slider") }
+    public struct SelectionFeedback: Hashable, Sendable { let name: String; public static let `default` = Self(name: ""), minimum = Self(name: "minimum"), maximum = Self(name: "maximum"), on = Self(name: "on"), off = Self(name: "off") }
+    public static func press(_ feedback: PressFeedback) -> SensoryFeedback { SensoryFeedback("press \(feedback.name)") }
+    public static func release(_ feedback: ReleaseFeedback) -> SensoryFeedback { SensoryFeedback("release \(feedback.name)") }
+    public static func selection(_ feedback: SelectionFeedback) -> SensoryFeedback { feedback == .default ? .selection : SensoryFeedback("selection \(feedback.name)") }
+}
 
 /// A view that hears a publisher.
 public struct SubscriptionView<PublisherType: Publisher, Content: View>: View where PublisherType.Failure == Never {

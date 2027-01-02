@@ -430,7 +430,7 @@ import CoreGraphics
             across()
             guard goal != contentOffset else { return setContentOffset(contentOffset, animated: true) }
             // What is on the way turns out to be larger or smaller than thought.
-            glide(0.3, along: { bow(0.42, 0, 0.58, 1, at: $0 / 0.3) }, to: { [weak self] in self.flatMap { c in c.isThere(i) ? p == [] ? goal : c.target(i, p) : nil } })
+            glides(to: { [weak self] in self.flatMap { c in c.isThere(i) ? p == [] ? goal : c.target(i, p) : nil } })
             return
         }
         stops()
@@ -566,10 +566,10 @@ import CoreGraphics
     }
     func lines(of c: UICollectionViewCell) {
         guard let row = c.row, row.role == .cell, let i = c.key?.path else { return c.lines(over: nil, under: nil) }
-        let w = c.bounds.width, h = c.bounds.height, next = cell(IndexPath(item: i.item + 1, section: i.section)), bare = c.isMarked || next?.isMarked == true && !edits || c.isCarried, flip = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let w = c.bounds.width, h = c.bounds.height, next = cell(IndexPath(item: i.item + 1, section: i.section)), both = c.isMarked && next?.isMarked == true && edits, bare = (c.isMarked || next?.isMarked == true) && !both || c.isCarried, flip = effectiveUserInterfaceLayoutDirection == .rightToLeft
         let (a, b) = row.line(i, c, over: true), (x, y) = row.line(i, c, over: false)
         func line(_ e: NSDirectionalEdgeInsets, _ y: CGFloat) -> CGRect { CGRect(x: flip ? e.trailing : e.leading, y: y, width: max(0, w - e.leading - e.trailing), height: 1) }
-        c.lines(over: a && !c.isMarked ? line(b, 0) : nil, under: x && !bare ? line(y, h - 1) : nil, row.look.conf.separatorConfiguration.color, row.look.conf.separatorConfiguration.visualEffect)
+        c.lines(over: a && !c.isMarked ? line(b, 0) : nil, under: x && !bare ? line(y, h - 1) : nil, both ? row.look.conf.separatorConfiguration.multipleSelectionColor : row.look.conf.separatorConfiguration.color, row.look.conf.separatorConfiguration.visualEffect)
     }
     func lines(around c: UICollectionViewCell) {
         guard c.row != nil else { return }
@@ -637,13 +637,13 @@ import CoreGraphics
             self.leaving = { k in k.kind == nil ? l.layoutAttributesForItem(at: k.path) : before[k].map { let b = $0.copy() as! UICollectionViewLayoutAttributes; b.alpha = 0; return b } }
             self.tile()
             (self.entering, self.leaving) = (nil, nil)
-        }) { _ in
+        }) { all in
             self.parting -= 1
             self.isMoving = false
             ends()
             self.setNeedsLayout()
             self.layoutIfNeeded()
-            done?(true)
+            done?(all)
         }
     }
     /// The layout that a finger is turning into another
@@ -786,12 +786,12 @@ import CoreGraphics
                 if let a { self.put(v, a) } else { v.alpha = 0 }
             }
             over()
-        }) { _ in
+        }) { all in
             self.parting -= 1
             for g in gone { self.gone(g.1, g.0) }
             self.setNeedsLayout()
             self.layoutIfNeeded()
-            done?(true)
+            done?(all)
         }
     }
     /// Where something begins that is seen after a change
@@ -927,7 +927,8 @@ extension UICollectionView: Laden, DropPlaces {
         s.allowsMoveOperation = d.collectionView(self, dragSessionAllowsMoveOperation: s)
         d.collectionView(self, dragSessionWillBegin: s)
     }
-    func cargoState(_ i: IndexPath, _ on: Int) { cellForItem(at: i)?.dragStateDidChange(.init(rawValue: on)!) }
+    func cargoState(_ i: IndexPath, _ on: Int) { guard let c = cellForItem(at: i) else { return }; c.drags = on == 0 ? .none : on == 1 ? .lifting : .dragging; c.dragStateDidChange(.init(rawValue: on)!) }
+    func aims(_ i: IndexPath?, _ on: Bool) { for v in shown.values { if let c = v as? UICollectionViewCell { c.aimed = !on ? .none : c.key?.path == i && i != nil ? .targeted : .notTargeted } } }
     var rowMenus: RowMenus { menus }
     func cargoMoves(_ i: IndexPath) -> Bool { canMove(i) }
     var isDock: Bool { dropDelegate != nil }
@@ -1027,10 +1028,12 @@ extension UICollectionView: Menued {
         return nil
     }
     func rowSwipes(_ i: IndexPath, began: Bool) { if let c = cellForItem(at: i) { lines(around: c) } }
-    func rowMenu(_ i: IndexPath, at p: CGPoint) -> UIContextMenuConfiguration? { delegate?.collectionView(self, contextMenuConfigurationForItemsAt: [i], point: p) ?? delegate?.collectionView(self, contextMenuConfigurationForItemAt: i, point: p) }
+    func rowMenu(_ i: IndexPath, at p: CGPoint) -> UIContextMenuConfiguration? { delegate?.collectionView(self, contextMenuConfigurationForItemsAt: rowsChosen(with: i), point: p) ?? delegate?.collectionView(self, contextMenuConfigurationForItemAt: i, point: p) }
+    /// All that are chosen, if it is one of them
+    func rowsChosen(with i: IndexPath) -> [IndexPath] { let all = indexPathsForSelectedItems ?? []; return all.count > 1 && all.contains(i) ? all : [i] }
     func rowsLetGo() { touchesCancelled([], with: nil) }
-    func rowPreview(_ i: IndexPath, _ c: UIContextMenuConfiguration) -> UITargetedPreview? { delegate?.collectionView(self, contextMenuConfiguration: c, highlightPreviewForItemAt: i) }
-    func rowLeaves(_ i: IndexPath, _ c: UIContextMenuConfiguration) -> UITargetedPreview? { delegate?.collectionView(self, contextMenuConfiguration: c, dismissalPreviewForItemAt: i) }
+    func rowPreview(_ i: IndexPath, _ c: UIContextMenuConfiguration) -> UITargetedPreview? { delegate?.collectionView(self, contextMenuConfiguration: c, highlightPreviewForItemAt: i) ?? delegate?.collectionView(self, previewForHighlightingContextMenuWithConfiguration: c) }
+    func rowLeaves(_ i: IndexPath, _ c: UIContextMenuConfiguration) -> UITargetedPreview? { delegate?.collectionView(self, contextMenuConfiguration: c, dismissalPreviewForItemAt: i) ?? delegate?.collectionView(self, previewForDismissingContextMenuWithConfiguration: c) }
     func rowMenu(_ c: UIContextMenuConfiguration, tapped a: MenuMoves) { delegate?.collectionView(self, willPerformPreviewActionForMenuWith: c, animator: a) }
     func rowMenu(_ c: UIContextMenuConfiguration, comes: Bool, _ a: MenuMoves) { if comes { delegate?.collectionView(self, willDisplayContextMenu: c, animator: a) } else { delegate?.collectionView(self, willEndContextMenuInteraction: c, animator: a) } }
     func rowMoves(_ i: IndexPath, at p: CGPoint) -> Bool { guard sides?.open == nil, let c = cellForItem(at: i) as? UICollectionViewListCell, c.handlePlace?.contains(convert(p, to: c)) == true else { return false }; return canMove(i) }

@@ -58,6 +58,18 @@ import CoreGraphics
         s.comes(out: away)
     }
     /// The menu of a view that is held, which is lifted as the app says, and from where it says, and isn't where it was as long as it is there.
+    /// Where others are chosen with it they lie under it, and a number says how many they are.
+    static func open(_ m: UIMenu, of p: UITargetedPreview, with others: [UITargetedPreview], number: Int, by who: AnyObject?, gone: @escaping () -> Void) {
+        let all = others.filter { $0.view.window != nil }
+        open(m, of: p, by: who, shown: nil, gone: gone)
+        guard let s = now, s.who === who, !all.isEmpty else { return }
+        s.number = number
+        s.others = all.map { p in
+            let v = p.view, zero = v.convert(CGPoint.zero, to: nil), own = p.parameters.visiblePath?.cgPath
+            v.layer.away = true
+            return (Lifted(path: own, ground: p.parameters.backgroundColor ?? .clear, shadow: p.parameters.shadowPath?.cgPath) { [weak v] in v?.layer.away = $0 }, zero, v.convert(own?.boundingBoxOfPath ?? v.bounds, to: nil), { [weak v] list, scale in list.save(); list.transform(CGAffineTransform(translationX: zero.x, y: zero.y)); v?.layer.writeOwn(into: list, scale: scale); list.restore() }, { [weak v] in v.map { [$0] } ?? [] })
+        }
+    }
     static func open(_ m: UIMenu, of p: UITargetedPreview, by who: AnyObject?, shown: Shown?, gone: @escaping () -> Void) {
         let v = p.view, t = p.target, own = p.parameters.visiblePath?.cgPath, ground = p.parameters.backgroundColor ?? .clear, shade = p.parameters.shadowPath?.cgPath
         let hides = { [weak v] (away: Bool) -> Void in v?.layer.away = away }, lifted = { [weak v] () -> [NSObject] in shown.map { [$0.controller.view] } ?? v.map { [$0] } ?? [] }
@@ -107,6 +119,11 @@ final class MenuStage: UIView {
     var over: Bool?
     var lift: ((DisplayList, CGFloat) -> Void)? { didSet { setNeedsDisplay(); setNeedsLayout() } }
     var looks: (own: Menus.Lifted, zero: CGPoint)?
+    /// What is chosen with it and lies under it, each where it is in the window; and the number of them all.
+    var others: [(own: Menus.Lifted, zero: CGPoint, from: CGRect, lift: (DisplayList, CGFloat) -> Void, holds: () -> [NSObject])] = [] { didSet { setNeedsDisplay() } }
+    var number = 0
+    /// How they lie on each other, the upper one first: turned by so much, and so far from it. Of one picture of Apple's with three; more than that aren't shown.
+    private static let fan: [(turn: CGFloat, by: CGPoint)] = [(0.0759, .zero), (-0.0697, CGPoint(x: 6.3, y: -2.35)), (0.0495, CGPoint(x: -2.4, y: 7.1))]
     /// What the app shows instead, on a plate with rounder corners than a lifted thing has
     var shown: Menus.Shown? { didSet { if let shown { shows(shown) } } }
     private var plate: UIView?
@@ -152,7 +169,16 @@ final class MenuStage: UIView {
         // The glass is views inside views too, which a test sees.
         let glass = box(r, [box(r, [box(r, [box(r, [box(r, [box(cap)])]), box(r, [box(cap)])])])])
         let plate = box(whole, [box(r, [box(r, [box(r), list]), glass])])
-        return AskedPart(.other, lift == nil ? [box(bounds, [plate])] : [box(bounds), box(bounds, [AskedPiece(self, .other, String(system: "Preview"), raised.offsetBy(dx: 0, dy: moved), in: lifted?() ?? []), plate])])
+        return AskedPart(.other, lift == nil ? [box(bounds, [plate])] : [box(bounds), box(bounds, previews + [plate])])
+    }
+    private var previews: [NSObject] {
+        let name = String(system: "Preview"), held = lifted?() ?? []
+        if others.isEmpty { return [AskedPiece(self, .other, name, raised.offsetBy(dx: 0, dy: moved), in: held)] }
+        var all: [NSObject] = [AskedPiece(self, .other, name, fanned(0, from), in: held)]
+        for (i, o) in others.enumerated() where i + 1 < Self.fan.count { all.append(AskedPiece(self, .other, name, fanned(i + 1, o.from), in: o.holds())) }
+        let b = badge
+        all.insert(AskedPiece(self, .other, b, in: [AskedPiece(self, .staticText, "\(number)", b.insetBy(dx: 6, dy: 0))]), at: min(2, all.count))
+        return all
     }
     /// It scrolls, if there is more than it has room for, and has the bars of that, each of them twice. They stay out of its round corners.
     private func bars(_ r: CGRect) -> [NSObject] {
@@ -175,6 +201,7 @@ final class MenuStage: UIView {
     func leaves() {
         isUserInteractionEnabled = false
         looks?.own.hides(false)
+        for o in others { o.own.hides(false) }
         if let c = shown?.controller {
             c.beginAppearanceTransition(false, animated: false)
             c.endAppearanceTransition()
@@ -281,9 +308,10 @@ final class MenuStage: UIView {
             return CGRect(x: max(16, min(bounds.width - 16 - w, ((mid.x - w / 2) * 3).rounded() / 3)), y: max(a.minY + 16, min(a.maxY - 16 - h, ((mid.y - h / 2) * 3).rounded() / 3)), width: w, height: h)
         }
         // It stays off the edges of the screen, which a row as wide as that is made smaller for.
-        let k = min(1 + min(0.15, 26 / max(1, from.width, from.height)), max(0.1, (bounds.width - 32) / max(1, from.width))), w = (from.width * k * 3).rounded(.up) / 3, h = (from.height * k * 3).rounded(.up) / 3, a = room
+        let (w, h) = { ($0.width, $0.height) }(larger(from)), a = room
         return CGRect(x: max(16, min(bounds.width - 16 - w, ((from.midX - w / 2) * 3).rounded() / 3)), y: max(a.minY + 16, min(a.maxY - 16 - h, ((from.midY - h / 2) * 3).rounded() / 3)), width: w, height: h)
     }
+    private func larger(_ r: CGRect) -> CGSize { let k = min(1 + min(0.15, 26 / max(1, r.width, r.height)), max(0.1, (bounds.width - 32) / max(1, r.width))); return CGSize(width: (r.width * k * 3).rounded(.up) / 3, height: (r.height * k * 3).rounded(.up) / 3) }
     private var room: CGRect { let safe = window?.safeAreaInsets ?? .zero; return CGRect(x: 0, y: safe.top, width: bounds.width, height: min(bounds.maxY - safe.bottom, Keyboard.top(in: window)) - safe.top) }
     private func place() {
         let safe = window?.safeAreaInsets ?? .zero, all = room
@@ -367,8 +395,34 @@ final class MenuStage: UIView {
     }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard let lift else { return }
+        // Several are still seen where they are, faintly.
+        for l in others.isEmpty ? [] : [lift] + others.map(\.lift) { list.layer(opacity: 0.5); l(list, scale); list.restore() }
         list.fill(.rect(bounds), .color(CGColor(gray: 0, alpha: traitCollection.userInterfaceStyle == .dark ? 0.48 : 0.2)))
-        let r = raised.offsetBy(dx: 0, dy: moved), k = r.width / max(1, from.width), there = CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: r.midX - from.midX * k, ty: r.midY - from.midY * k)
+        guard !others.isEmpty else { return paint(looks, from, raised.offsetBy(dx: 0, dy: moved), lift, into: list, scale) }
+        let r = raised.offsetBy(dx: 0, dy: moved), all: [(looks: (own: Menus.Lifted, zero: CGPoint)?, from: CGRect, lift: (DisplayList, CGFloat) -> Void)] = [(looks, from, lift)] + others.map { (($0.own, $0.zero), $0.from, $0.lift) }
+        for (i, o) in all.enumerated().reversed() where i < Self.fan.count {
+            let (turn, by) = Self.fan[i], one = larger(o.from)
+            list.save()
+            list.transform(CGAffineTransform(translationX: r.midX + by.x, y: r.midY + by.y).rotated(by: turn))
+            paint(o.looks, o.from, CGRect(x: -one.width / 2, y: -one.height / 2, width: one.width, height: one.height), o.lift, into: list, scale)
+            list.restore()
+        }
+        let b = badge, mid = CGPoint(x: b.midX, y: b.midY), f = UIFont.systemFont(ofSize: 17), words = NSAttributedString(string: "\(number)", attributes: [.font: f]), l = words.lines(width: b.width, atMost: 1, font: f)
+        list.shadow(.rounded(b, b.height / 2), .zero, sigma: 3, CGColor(gray: 0, alpha: 0.2))
+        list.fill(.rounded(b, b.height / 2), .color(CGColor(gray: 1, alpha: 1)))
+        list.fill(.rounded(b.insetBy(dx: 1, dy: 1), b.height / 2 - 1), .color(Looks.ink(.systemBlue, traitCollection)))
+        words.write(l, at: CGPoint(x: mid.x - l.size.width / 2, y: mid.y - l.size.height / 2), font: f, color: CGColor(gray: 1, alpha: 1), into: list)
+    }
+    /// The number's place: the corner of the one on top
+    private var badge: CGRect {
+        let r = raised, turn = Self.fan[0].turn, corner = CGPoint(x: r.width / 2, y: -r.height / 2).applying(CGAffineTransform(rotationAngle: turn)), f = UIFont.systemFont(ofSize: 17)
+        let w = max(25, (("\(number)" as NSString).size(withAttributes: [.font: f]).width + 12).rounded(.up))
+        return CGRect(x: r.midX + corner.x - w / 2, y: r.midY + moved + corner.y - 12.5, width: w, height: 25)
+    }
+    /// How the one at this place lies, as a test sees it
+    private func fanned(_ i: Int, _ f: CGRect) -> CGRect { let (turn, by) = Self.fan[i], s = larger(f), r = raised; return CGRect(x: -s.width / 2, y: -s.height / 2, width: s.width, height: s.height).applying(CGAffineTransform(translationX: r.midX + by.x, y: r.midY + moved + by.y).rotated(by: turn)) }
+    private func paint(_ looks: (own: Menus.Lifted, zero: CGPoint)?, _ from: CGRect, _ r: CGRect, _ lift: (DisplayList, CGFloat) -> Void, into list: DisplayList, _ scale: CGFloat) {
+        let k = r.width / max(1, from.width), there = CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: r.midX - from.midX * k, ty: r.midY - from.midY * k)
         func placed(_ p: CGPath?) -> Outline? { looks.flatMap { l in p?.copy(using: [CGAffineTransform(translationX: l.zero.x, y: l.zero.y).concatenating(there)]) }.map { Outline.path($0) } }
         let shape = shown == nil ? placed(looks?.own.path) ?? .rounded(r, looks?.own.round ?? 15, smooth: true) : .rounded(r, 32, smooth: true), shade = CGColor(gray: 0, alpha: 0.3), ground = looks.map { Looks.ink($0.own.ground, traitCollection) }, isBare = shown == nil && (ground?.alpha ?? 0) < 1 && looks?.own.shadow == nil
         if isBare { list.layer(filters: [.shadow(.zero, 22, shade)]) } else { list.shadow(placed(looks?.own.shadow) ?? shape, .zero, sigma: 22, shade, hollow: looks?.own.shadow == nil) }
@@ -449,7 +503,7 @@ struct Growth {
 /// One menu: rows on a plate of glass.
 final class MenuPanel: UIView {
     static let wide: CGFloat = 250, most: CGFloat = 520, edge: CGFloat = 10, under: CGFloat = 0.972
-    private enum Part { case row(UIMenuElement), title(String, top: Bool), line, gap, cells([UIMenuElement], MenuTiles.Kind), near, head(UIMenu) }
+    private enum Part { case row(UIMenuElement), title(String, top: Bool), document(UIDocumentProperties), line, gap, cells([UIMenuElement], MenuTiles.Kind), near, head(UIMenu) }
     private unowned let stage: MenuStage
     private let room = Room(), marked: Bool
     private final class Room: UIScrollView { var scrolls: (() -> Void)?; override func layoutSubviews() { super.layoutSubviews(); scrolls?() } }
@@ -471,7 +525,7 @@ final class MenuPanel: UIView {
         var all: [Part] = [], late: [UIDeferredMenuElement] = []
         func line() {
             switch all.last {
-            case nil, .line?, .gap?, .title(_, top: true)?: break
+            case nil, .line?, .gap?, .title(_, top: true)?, .document?: break
             case .cells(_, .palette)?: all.append(.gap)
             default: all.append(.line)
             }
@@ -498,7 +552,7 @@ final class MenuPanel: UIView {
                 line()
             }
         }
-        if inside { all = [.head(m), .line] } else if !m.title.isEmpty { all = [.title(m.title, top: true)] }
+        if inside { all = [.head(m), .line] } else if let d = m.head { all = [.document(d)] } else if !m.title.isEmpty { all = [.title(m.title, top: true)] }
         gather(m)
         switch all.last { case .line?, .gap?: all.removeLast(); default: break }
         marked = all.contains { if case .row(let e) = $0 { return e.isOn }; return false }
@@ -519,6 +573,7 @@ final class MenuPanel: UIView {
             case .head(let m): let r = MenuRow(head: m, s); (v, h) = (r, r.fit(Self.wide))
             case .title(let t, let top): let l = MenuTitle(t, top: top, left: marked ? 43 : 28, right: nests ? 40 : 28); (v, h) = (l, l.fit(Self.wide))
             case .cells(let all, let k): let t = MenuTiles(all, k, s); (v, h) = (t, t.high)
+            case .document(let d): (v, h) = (DocumentHead(d), DocumentHead.high)
             case .gap: (v, h) = (nil, 20)
             case .near: (v, h) = (nil, 10)
             case .line: (v, h) = (nil, isHead ? 20 : 21)
@@ -638,7 +693,7 @@ final class MenuPanel: UIView {
     /// The other way around, but for the titles: each stays over what it is the title of, and the one that leads back over all.
     private var upward: [(part: Part, view: UIView?, high: CGFloat)] {
         var first = isInside ? 2 : 0
-        if case .title(_, top: true)? = parts.first?.part { first = 1 }
+        switch parts.first?.part { case .title(_, top: true)?, .document?: first = 1; default: break }
         var all: [(part: Part, view: UIView?, high: CGFloat)] = [], group = all
         for p in parts.dropFirst(first) {
             switch p.part {
@@ -983,7 +1038,7 @@ final class MenuCells: UIView {
     }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let dark = traitCollection.userInterfaceStyle == .dark
-        Looks.glass(into: list, Looks.capsule(bounds), open: true, dark: dark)
+        Looks.glass(into: list, Looks.capsule(bounds), dark: dark)
         for c in shown.dropFirst() { list.fill(.rect(CGRect(x: edge(c), y: 13, width: 1, height: bounds.height - 26)), .color(CGColor(gray: dark ? 1 : 0, alpha: dark ? 0.13 : 0.1))) }
         guard arrow.superview != nil else { return }
         list.fill(.ellipse(round), .color(CGColor(gray: dark ? 1 : 0, alpha: dark ? 0.052 : 0.041)))

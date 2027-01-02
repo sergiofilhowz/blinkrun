@@ -1,6 +1,6 @@
 import CoreGraphics
 
-@_foreign public nonisolated struct UILayoutPriority: Hashable, Sendable {
+@_foreign public nonisolated struct UILayoutPriority: RawRepresentable, Hashable, Sendable {
     public let rawValue: Float
     public init(_ v: Float) { rawValue = v }
     public init(rawValue: Float) { self.rawValue = rawValue }
@@ -38,7 +38,7 @@ import CoreGraphics
         public static let transitionFlipFromLeft = Self(rawValue: 1 << 20), transitionFlipFromRight = Self(rawValue: 2 << 20), transitionCurlUp = Self(rawValue: 3 << 20), transitionCurlDown = Self(rawValue: 4 << 20), transitionCrossDissolve = Self(rawValue: 5 << 20)
         public static let transitionFlipFromTop = Self(rawValue: 6 << 20), transitionFlipFromBottom = Self(rawValue: 7 << 20), preferredFramesPerSecond60 = Self(rawValue: 3 << 24), preferredFramesPerSecond30 = Self(rawValue: 7 << 24)
         /// What is due is done before a change goes in and before it is over.
-        public static let flushUpdates = Self(rawValue: 1 << 29)
+        public static let flushUpdates = Self(rawValue: 1 << 28)
     }
     /// The seventh has no name: what the keyboard goes by, and a hand that lets go.
     @_foreign public nonisolated enum AnimationCurve: Int, Sendable { case easeInOut, easeIn, easeOut, linear, _keys = 7 }
@@ -63,7 +63,7 @@ import CoreGraphics
         layer = (Self.layerClass as! CALayer.Type).init()
         super.init()
         begins(.zero)
-        coder.nib?.read(self)
+        if let n = coder.nib { n.read(self) } else if coder.allowsKeyedCoding, coder.containsValue(forKey: "UIBounds") { unpacks(coder) }
     }
 
     // MARK: Place
@@ -210,9 +210,23 @@ import CoreGraphics
     final var isDye = false { didSet { if isDye != oldValue { grounds() } } }
     private var ownTint: UIColor?
     final var givenTint: UIColor? { ownTint }
-    open var tintColor: UIColor! { get { ownTint ?? superview?.tintColor ?? Catalogue.accent ?? .systemBlue } set { ownTint = newValue; tintColorDidChange() } }
-    open var tintAdjustmentMode = TintAdjustmentMode.automatic
-    open func tintColorDidChange() { for one in subviews where one.ownTint == nil { one.tintColorDidChange() } }
+    open var tintColor: UIColor! {
+        get { guard UIView.someGrey else { return ownTint ?? superview?.tintColor ?? Catalogue.accent ?? .systemBlue }; return tintAdjustmentMode == .dimmed ? saidTint.greyed : saidTint }
+        set { ownTint = newValue; tintColorDidChange() }
+    }
+    private var saidTint: UIColor { ownTint ?? superview?.saidTint ?? Catalogue.accent ?? .systemBlue }
+    /// Whether anything ever had a tint that is grey, or says that it has none
+    private static var someGrey = false, tellsAll = false
+    private var ownMode = TintAdjustmentMode.automatic
+    /// Asked, it says what comes of what is said of it and of what it is in.
+    open var tintAdjustmentMode: TintAdjustmentMode {
+        get { ownMode != .automatic ? ownMode : isGreyed ? .dimmed : superview?.tintAdjustmentMode ?? .normal }
+        set { ownMode = newValue; if newValue != .automatic { UIView.someGrey = true }; modeChanged() }
+    }
+    /// An alert or a sheet is over it.
+    final var isGreyed = false { didSet { if isGreyed != oldValue { UIView.someGrey = true; if ownMode == .automatic { modeChanged() } } } }
+    private func modeChanged() { let was = UIView.tellsAll; UIView.tellsAll = true; tintColorDidChange(); UIView.tellsAll = was }
+    open func tintColorDidChange() { for one in subviews where UIView.tellsAll ? one.ownMode == .automatic : one.ownTint == nil { one.tintColorDidChange() } }
     open var contentMode = ContentMode.scaleToFill { didSet { if contentMode != oldValue { layer.contentsGravity = contentMode.gravity } } }
     open var clearsContextBeforeDrawing = true, tag = 0
     open var semanticContentAttribute = UISemanticContentAttribute.unspecified { didSet { if semanticContentAttribute != oldValue { goesTheOtherWay() } } }
@@ -279,14 +293,14 @@ import CoreGraphics
     open func layoutSublayers(of layer: CALayer) {
         guard layer === self.layer else { return }
         seen {
-            begins()
+            beginsTurn()
             guard looksAtModels else { return lays() }
             hears(.layout, { $0.setNeedsLayout() }, lays)
         }
     }
-    open func turns(_ layer: CALayer) { if layer === self.layer { seen { begins() } } }
+    open func turns(_ layer: CALayer) { if layer === self.layer { seen { beginsTurn() } } }
     /// The first thing in its turn, before it lays out what is in it: measured, each view does all of this before those in it do any.
-    private func begins() {
+    private func beginsTurn() {
         hearsOfEdges()
         if saysProperties { bringOwnProperties() }
         controller?.appears()
@@ -394,6 +408,7 @@ import CoreGraphics
     open var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric) }
     open func invalidateIntrinsicContentSize() {
         if !translatesAutoresizingMaskIntoConstraints { superview?.tiesChanged() }
+        Keyboard.grew(self)
         if isHosted { Self.hosts[ObjectIdentifier(self)]?() }
     }
     /// It stands in a tree of SwiftUI, which hears when it wants another size.
@@ -524,9 +539,9 @@ import CoreGraphics
     @objc(pointInside:withEvent:) open func point(inside p: CGPoint, with event: UIEvent?) -> Bool { bounds.contains(p) }
     @objc(hitTest:withEvent:) open func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
         let reach = layer.reach
-        guard isUserInteractionEnabled, !isHidden, alpha >= 0.01 || reach != .going && layer.presentation()!.opacity >= 0.01, point(inside: p, with: event) else { return nil }
+        guard isUserInteractionEnabled, !isHidden, alpha >= 0.01 || reach != .going && layer.asShown().opacity >= 0.01, point(inside: p, with: event) else { return nil }
         if reach == .alone { return self }
-        for one in subviews.reversed() { if let hit = one.hitTest(one.layer.reach == .going ? one.convert(p, from: self) : p.applying(one.layer.presentation()!.toSuper.inverted()), with: event) { return hit } }
+        for one in subviews.reversed() { if let hit = one.hitTest(one.layer.reach == .going ? one.convert(p, from: self) : p.applying(one.layer.asShown().toSuper.inverted()), with: event) { return hit } }
         return self
     }
     open private(set) var gestureRecognizers: [UIGestureRecognizer]?
@@ -602,7 +617,7 @@ import CoreGraphics
 
     /// What moves only when its layer is told so by `Motion`.
     open func action(for layer: CALayer, forKey event: String) -> (any CAAction)? {
-        guard let m = Motion.now, Self.areAnimationsEnabled, showsSomewhere, let a = m.action(event, on: layer) else { return NSNull() }
+        guard let m = Motion.now, Self.areAnimationsEnabled, let a = m.action(event, on: layer) else { return NSNull() }
         return a
     }
     public class func performWithoutAnimation(_ actions: () -> Void) {
@@ -696,7 +711,8 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     public var coordinateSpace: any UICoordinateSpace { self }
     /// Whoever types in here stops. Whether nobody does any more.
     @discardableResult public func endEditing(_ force: Bool) -> Bool {
-        guard let one = window?.first, let v = one as? UIView, v === self || v.isDescendant(of: self) else { return true }
+        // What stands over the keys has its focus where the one stands who brought it.
+        guard let one = window?.first ?? windowOfResponder?.first, let v = one as? UIView, v === self || v.isDescendant(of: self) || self is UIWindow else { return true }
         return one.resignFirstResponder()
     }
     /// What a finger of who hears the screen finds at a place: the one on top that says something.
@@ -735,11 +751,13 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     /// Moves that are on, and the symbol that goes as another one comes: SymbolEffects.swift
     var moving: SymbolMoving?, swap: (old: UIImage, way: SymbolSwap)?
     open override func tintColorDidChange() { super.tintColorDidChange(); setNeedsDisplay() }
+    override func traitsMayHaveChanged() { super.traitsMayHaveChanged(); if adjustsImageSizeForAccessibilityContentSizeCategory { changed() } }
     public init(image: UIImage? = nil) { super.init(frame: CGRect(origin: .zero, size: image?.size ?? .zero)); self.image = image; isUserInteractionEnabled = false; if image?.images != nil { run() } }
     public convenience init(image: UIImage?, highlightedImage h: UIImage?) { self.init(image: image); highlightedImage = h }
-    open var adjustsImageSizeForAccessibilityContentSizeCategory = false
+    open var adjustsImageSizeForAccessibilityContentSizeCategory = false { didSet { if adjustsImageSizeForAccessibilityContentSizeCategory != oldValue { changed() } } }
     open var preferredImageDynamicRange = UIImage.DynamicRange.unspecified
-    open var imageDynamicRange: UIImage.DynamicRange { .standard }
+    /// What it is told, as Apple's simulator has it, whatever the picture is.
+    open var imageDynamicRange: UIImage.DynamicRange { preferredImageDynamicRange == .unspecified ? .standard : preferredImageDynamicRange }
 
     // MARK: One after the other
     open var animationImages: [UIImage]? { didSet { if runs != nil { stopAnimating() } } }
@@ -772,9 +790,10 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     private var now: UIImage? { runs.flatMap { r in frames.map { $0[min($0.count - 1, Int(((Frame.time - r.at) / lasts).truncatingRemainder(dividingBy: 1) * Double($0.count) + 1e-6))] } } }
     public override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
-    private var shown: UIImage? { if animationImages != nil, let now { return now }; let i = isHighlighted ? highlightedImage ?? image : image; return preferredSymbolConfiguration.flatMap { c in i?.symbolName == nil ? nil : i?.applyingSymbolConfiguration(c) } ?? i }
+    private var shown: UIImage? { if animationImages != nil, let now { return now }; let i = isHighlighted ? highlightedImage ?? image : image; return preferredSymbolConfiguration.flatMap { c in i?.symbolName == nil ? nil : i?.applyingSymbolConfiguration(c) } ?? (adjustsImageSizeForAccessibilityContentSizeCategory ? i?.grown(traitCollection) : i) }
     /// All of what it shows, with what of a symbol is over and under the letters
     var whole: CGSize { shown?.size ?? .zero }
+    open override func sizeThatFits(_ size: CGSize) -> CGSize { (shown ?? animationImages?.first)?.size ?? super.sizeThatFits(size) }
     /// It is lined up by what its picture is lined up by: a symbol's badge and what of it is over or under the capitals of its line stay out of that.
     open override var alignmentRectInsets: UIEdgeInsets { shown?.alignmentRectInsets ?? .zero }
     open override var intrinsicContentSize: CGSize { (shown ?? animationImages?.first).map { i in let s = i.size, e = i.alignmentRectInsets; return CGSize(width: s.width - e.left - e.right, height: s.height - e.top - e.bottom) } ?? super.intrinsicContentSize }
@@ -803,6 +822,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     /// One of them is there: words that an app gave a look of their own, or plain ones.
     private var plain: String?, rich: NSAttributedString?
+    var isRich: Bool { rich != nil }
     open var text: String? { get { rich?.string ?? plain } set { guard rich != nil || newValue != plain else { return }; remembers(); (plain, rich) = (newValue, nil); resized() } }
     open var attributedText: NSAttributedString? { get { rich ?? plain.map { NSAttributedString(string: $0, attributes: [.font: font as Any, .foregroundColor: textColor as Any]) } } set { remembers(); (plain, rich) = (nil, newValue); resized() } }
     /// How it was, for a transition that is added once it is another.

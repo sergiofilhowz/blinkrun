@@ -56,8 +56,15 @@ extension UICollectionViewDataSourcePrefetching { public func collectionView(_ c
     /// Two fingers that open a cell into a window of its own; a phone has one window, and asks for none.
     func collectionView(_ c: UICollectionView, sceneActivationConfigurationForItemAt: IndexPath, point: CGPoint) -> UIWindowScene.ActivationConfiguration?
     func collectionView(_ c: UICollectionView, contextMenuConfigurationForItemAt: IndexPath, point: CGPoint) -> UIContextMenuConfiguration?
+    // Apple's collections don't ask for these any more: a finger that rests on an item only chooses it.
+    func collectionView(_ c: UICollectionView, shouldShowMenuForItemAt: IndexPath) -> Bool
+    func collectionView(_ c: UICollectionView, canPerformAction: Selector, forItemAt: IndexPath, withSender: Any?) -> Bool
+    func collectionView(_ c: UICollectionView, performAction: Selector, forItemAt: IndexPath, withSender: Any?)
     func collectionView(_ c: UICollectionView, contextMenuConfiguration: UIContextMenuConfiguration, highlightPreviewForItemAt: IndexPath) -> UITargetedPreview?
     func collectionView(_ c: UICollectionView, contextMenuConfiguration: UIContextMenuConfiguration, dismissalPreviewForItemAt: IndexPath) -> UITargetedPreview?
+    // Both as they were while a menu was of one item only
+    func collectionView(_ c: UICollectionView, previewForHighlightingContextMenuWithConfiguration: UIContextMenuConfiguration) -> UITargetedPreview?
+    func collectionView(_ c: UICollectionView, previewForDismissingContextMenuWithConfiguration: UIContextMenuConfiguration) -> UITargetedPreview?
     func collectionView(_ c: UICollectionView, willPerformPreviewActionForMenuWith: UIContextMenuConfiguration, animator: any UIContextMenuInteractionCommitAnimating)
     func collectionView(_ c: UICollectionView, willDisplayContextMenu: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?)
     func collectionView(_ c: UICollectionView, willEndContextMenuInteraction: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?)
@@ -92,8 +99,13 @@ extension UICollectionViewDelegate {
     public func collectionView(_ c: UICollectionView, contextMenuConfigurationForItemsAt: [IndexPath], point: CGPoint) -> UIContextMenuConfiguration? { nil }
     public func collectionView(_ c: UICollectionView, sceneActivationConfigurationForItemAt: IndexPath, point: CGPoint) -> UIWindowScene.ActivationConfiguration? { nil }
     public func collectionView(_ c: UICollectionView, contextMenuConfigurationForItemAt: IndexPath, point: CGPoint) -> UIContextMenuConfiguration? { nil }
+    public func collectionView(_ c: UICollectionView, shouldShowMenuForItemAt: IndexPath) -> Bool { false }
+    public func collectionView(_ c: UICollectionView, canPerformAction: Selector, forItemAt: IndexPath, withSender: Any?) -> Bool { false }
+    public func collectionView(_ c: UICollectionView, performAction: Selector, forItemAt: IndexPath, withSender: Any?) {}
     public func collectionView(_ c: UICollectionView, contextMenuConfiguration: UIContextMenuConfiguration, highlightPreviewForItemAt: IndexPath) -> UITargetedPreview? { nil }
     public func collectionView(_ c: UICollectionView, contextMenuConfiguration: UIContextMenuConfiguration, dismissalPreviewForItemAt: IndexPath) -> UITargetedPreview? { nil }
+    public func collectionView(_ c: UICollectionView, previewForHighlightingContextMenuWithConfiguration: UIContextMenuConfiguration) -> UITargetedPreview? { nil }
+    public func collectionView(_ c: UICollectionView, previewForDismissingContextMenuWithConfiguration: UIContextMenuConfiguration) -> UITargetedPreview? { nil }
     public func collectionView(_ c: UICollectionView, willPerformPreviewActionForMenuWith: UIContextMenuConfiguration, animator: any UIContextMenuInteractionCommitAnimating) {}
     public func collectionView(_ c: UICollectionView, willDisplayContextMenu: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?) {}
     public func collectionView(_ c: UICollectionView, willEndContextMenuInteraction: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?) {}

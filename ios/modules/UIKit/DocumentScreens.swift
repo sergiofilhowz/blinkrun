@@ -9,7 +9,7 @@ extension UIDocument {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public init(_ rawValue: String) { self.rawValue = rawValue }
-        public static let `default` = Self(rawValue: "default")
+        public static let `default` = Self(rawValue: "UIDocumentCreationIntentDefault")
     }
 }
 
@@ -83,7 +83,7 @@ extension UIDocument {
     }
 }
 
-public let UIDocumentBrowserErrorDomain = "UIDocumentBrowserErrorDomain"
+public let UIDocumentBrowserErrorDomain = "com.apple.DocumentManager"
 @_foreign public struct UIDocumentBrowserError: _BridgedStoredNSError, @unchecked Sendable {
     public let _nsError: NSError
     public init(_nsError e: NSError) { _nsError = e }

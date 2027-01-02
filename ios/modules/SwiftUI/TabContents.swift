@@ -57,14 +57,20 @@ extension TabSection where Header == Text, Content: TabContent, Footer == EmptyV
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, @TabContentBuilder<TabValue> content: () -> Content) { self.content = content() }
 }
 
+extension View {
+    /// Buttons that are rows after those of the section
+    public nonisolated func sectionActions<V: View>(@ViewBuilder content: () -> V) -> some View { kept("sectionActions", AnyView(content())) }
+}
 /// What is said of tabs, as a view would be told it. Of a sidebar nothing is said on a phone, which has none.
 extension TabContent {
     private nonisolated func told<V: View>(_ v: V) -> TupleTabContent<TabValue, V> { TupleTabContent(own: v) }
     public nonisolated func customizationID(_ s: String) -> some TabContent<TabValue> { self }
     public nonisolated func customizationBehavior(_ b: TabCustomizationBehavior, for all: AdaptableTabBarPlacement...) -> some TabContent<TabValue> { self }
     public nonisolated func defaultVisibility(_ v: Visibility, for all: AdaptableTabBarPlacement...) -> some TabContent<TabValue> { self }
-    public nonisolated func tabPlacement(_ p: TabPlacement) -> some TabContent<TabValue> { self }
+    public nonisolated func tabPlacement(_ p: TabPlacement) -> some TabContent<TabValue> { told(AnyView(self).kept("tabPlacement", p)) }
     public nonisolated func sectionActions<V: View>(@ViewBuilder content: () -> V) -> some TabContent<TabValue> { self }
+    /// Whether the section that it is in is open at first where tabs are at the side, which they are on no phone
+    public nonisolated func defaultSectionExpansion(_ expansion: TabSectionExpansion) -> some TabContent<TabValue> { self }
     public nonisolated func hidden(_ off: Bool = true) -> some TabContent<TabValue> { off ? nil : self }
     public nonisolated func disabled(_ off: Bool) -> some TabContent<TabValue> { told(AnyView(self).disabled(off)) }
     public nonisolated func springLoadingBehavior(_ b: SpringLoadingBehavior) -> some TabContent<TabValue> { told(AnyView(self).springLoadingBehavior(b)) }
@@ -87,3 +93,5 @@ extension TabContent {
     public nonisolated func contextMenu<V: View>(@ViewBuilder menuItems: () -> V) -> some TabContent<TabValue> { told(AnyView(self).contextMenu(menuItems: menuItems)) }
     public nonisolated func swipeActions<V: View>(edge: HorizontalEdge = .trailing, allowsFullSwipe: Bool = true, @ViewBuilder content: () -> V) -> some TabContent<TabValue> { self }
 }
+
+public struct TabSectionExpansion: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), collapsed = Self(own: 1), expanded = Self(own: 2) }

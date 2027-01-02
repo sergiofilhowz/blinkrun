@@ -73,3 +73,11 @@ extension UIAccessibility {
     public static func requestGuidedAccessSession(enabled: Bool, completionHandler: @escaping (Bool) -> Void) { DispatchQueue.main.async { completionHandler(false) } }
     public static func configureForGuidedAccess(features: UIGuidedAccessAccessibilityFeature, enabled: Bool, completionHandler: @escaping (Bool, (any Error)?) -> Void) { DispatchQueue.main.async { completionHandler(false, NSError(domain: "UIGuidedAccessErrorDomain", code: 0)) } }
 }
+extension UIImage {
+    /// As large as it is with the largest sizes of text, where whoever shows it lets it grow: by as much as lines do, to whole points. Signs go by the text anyway.
+    func grown(_ t: UITraitCollection) -> UIImage {
+        guard t.preferredContentSizeCategory.isAccessibilityCategory, symbolName == nil, size.width > 0, let c = cgImage else { return self }
+        let k = UIFontMetrics.default.scaledValue(for: size.width, compatibleWith: t).rounded(.up) / size.width, i = UIImage(cgImage: c, scale: scale / k, orientation: imageOrientation)
+        return renderingMode == .automatic ? i : i.withRenderingMode(renderingMode)
+    }
+}

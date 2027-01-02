@@ -3,6 +3,7 @@
 
     ios/tools/public.py SwiftUI            what an iPhone has and we haven't, by the type it belongs to
     ios/tools/public.py SwiftUI --strict   also what we have only on another type that isn't above its own
+    ios/tools/public.py SwiftUI --old      instead of these what is deprecated, which older apps still use and an iPhone still does
     ios/tools/public.py SwiftUI --exact    the same, and our compiler is asked whether each member is on the very type that it stands on
     ios/tools/public.py SwiftUI --paths    the paths of their pages, one in a line (for ios/tools/stubs.py)
     ios/tools/public.py Foundation --only='/(nsurl|http)'   only what has such a path, for a module that is shared out
@@ -15,7 +16,7 @@ Functions are compared with the labels of their arguments; ours may have more, i
 stands on any type of ours counts, unless it is an `init`: so without --strict this is a lower bound, and with it there is now and
 then one that is there after all. It knows a type by the last part of its name alone (`Reason`, `Status`), and takes a variable of the same
 name anywhere for a member, so it misses some too: --exact finds those. It needs packages/swift built for release (or CHECK=<binary>), and
-says nothing of labels, of subscripts, of what an extension of another module's type has and of what is a protocol's own, as `.automatic`. What is deprecated on iOS, or isn't for it, or came after the system that is imitated here, is left out.
+says nothing of labels, of subscripts, of what an extension of another module's type has and of what is a protocol's own, as `.automatic`. What is deprecated on iOS (without --old), or isn't for it, or came after the system that is imitated here, is left out.
 """
 import collections, concurrent.futures, glob, hashlib, json, os, re, subprocess, sys, tempfile, time, urllib.parse, urllib.request
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -227,7 +228,7 @@ def main():
     def look(n, own, whole=None):
         kind, path, title = n.get("type"), n.get("path") or "", n.get("title", "")
         if kind in ("struct", "class", "enum", "protocol"): own, whole = title.split(".")[-1].split("<")[0], (title.split("<")[0], path + "/")
-        if kind in ("struct", "class", "enum", "protocol", "typealias", "associatedtype", "method", "init", "func", "op", "subscript", "property", "case", "var", "macro") and path not in seen and not n.get("deprecated") and "/bundleresources/" not in path:
+        if kind in ("struct", "class", "enum", "protocol", "typealias", "associatedtype", "method", "init", "func", "op", "subscript", "property", "case", "var", "macro") and path not in seen and bool(n.get("deprecated")) == ("--old" in sys.argv) and "/bundleresources/" not in path:
             seen.add(path)
             # An article names members of other types too: whose one is stands in its path.
             up = path.split("/")[3:-1]
@@ -269,7 +270,8 @@ def main():
         d = json.load(open(page(p)))
         systems = d["metadata"].get("platforms")
         phone = next((s for s in systems or [] if s["name"] == "iOS"), None)
-        if systems and (phone is None or phone.get("deprecatedAt") or phone.get("deprecated") or phone.get("unavailable")): continue
+        if systems and (phone is None or phone.get("unavailable")): continue
+        if bool(phone and (phone.get("deprecatedAt") or phone.get("deprecated"))) != ("--old" in sys.argv): continue
         if phone and [int(n) for n in re.findall(r"\d+", phone.get("introducedAt", "0"))] > SDK: continue
         said = next(("".join(t["text"] for t in q["tokens"]) for s in d.get("primaryContentSections", []) if s.get("kind") == "declarations" for q in s["declarations"] if "iOS" in (q.get("platforms") or ["iOS"])), None)
         # Without a declaration it isn't in Swift, or is a word of a property list.

@@ -13,7 +13,9 @@ import XCTest
                    NotificationCenter.default.addObserver(of: f, for: .textDidChange) { _ in heard.append("changes") },
                    NotificationCenter.default.addObserver(of: f, for: .textDidEndEditing) { heard.append("ends, \($0.reason == .committed)") },
                    NotificationCenter.default.addObserver(of: UIScreen.self, for: .keyboardWillShow) { heard.append("keys as wide as \(Int($0.endFrame.width))") }]
-        f.becomeFirstResponder(); f.insertText("a"); f.resignFirstResponder()
+        f.becomeFirstResponder(); f.insertText("a")
+        await until { heard.contains { $0.hasPrefix("keys") } }
+        f.resignFirstResponder()
         await until { heard.contains { $0.hasPrefix("ends") } }
         XCTAssertEqual(heard.filter { !$0.hasPrefix("keys") }, ["begins", "changes", "ends, true"])
         XCTAssert(heard.contains("keys as wide as \(Int(w.bounds.width))"), "\(heard)")

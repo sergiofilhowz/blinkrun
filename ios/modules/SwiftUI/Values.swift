@@ -36,6 +36,11 @@ public enum VerticalEdge: Int8, CaseIterable, Sendable { case top, bottom; publi
 public struct EdgeInsets: Hashable, Sendable {
     /// As much at each edge as keeps clear of the corners at both of its ends too.
     public func inset(by c: RectangleCornerInsets) -> EdgeInsets { EdgeInsets(top: top + max(c.topLeading.height, c.topTrailing.height), leading: leading + max(c.topLeading.width, c.bottomLeading.width), bottom: bottom + max(c.bottomLeading.height, c.bottomTrailing.height), trailing: trailing + max(c.topTrailing.width, c.bottomTrailing.width)) }
+    /// Only at some of them
+    public func inset(by corners: RectangleCornerInsets, edges: Edge.Set) -> EdgeInsets {
+        let all = inset(by: corners)
+        return EdgeInsets(top: edges.contains(.top) ? all.top : top, leading: edges.contains(.leading) ? all.leading : leading, bottom: edges.contains(.bottom) ? all.bottom : bottom, trailing: edges.contains(.trailing) ? all.trailing : trailing)
+    }
     public var top: CGFloat, leading: CGFloat, bottom: CGFloat, trailing: CGFloat
     public init() { (top, leading, bottom, trailing) = (0, 0, 0, 0) }
     public init(top: CGFloat, leading: CGFloat, bottom: CGFloat, trailing: CGFloat) { (self.top, self.leading, self.bottom, self.trailing) = (top, leading, bottom, trailing) }
@@ -130,7 +135,10 @@ extension ShapeStyle where Self == PlaceholderTextShapeStyle { public static var
 extension ShapeStyle where Self == LinkShapeStyle { public static var link: Self { Self() } }
 extension ShapeStyle where Self == WindowBackgroundShapeStyle { public static var windowBackground: Self { Self() } }
 public struct MaterialActiveAppearance: Equatable, Sendable { let kind: Int; public static let automatic = Self(kind: 0), active = Self(kind: 1), matchWindow = Self(kind: 3); @available(iOS, unavailable) public static let inactive = Self(kind: 2) }
-public struct Material: ShapeStyle { let level: Int; public static let ultraThin = Self(level: 0), thin = Self(level: 1), regular = Self(level: 2), thick = Self(level: 3), ultraThick = Self(level: 4), bar = Self(level: 5) }
+public struct Material: ShapeStyle { let level: Int; /// An iPhone's are always in use
+    public func materialActiveAppearance(_ a: MaterialActiveAppearance) -> Material { self }
+    public static let ultraThin = Self(level: 0), thin = Self(level: 1), regular = Self(level: 2), thick = Self(level: 3), ultraThick = Self(level: 4), bar = Self(level: 5) }
+extension ShapeStyle { public func materialActiveAppearance(_ a: MaterialActiveAppearance) -> some ShapeStyle { self } }
 extension ShapeStyle where Self == Material { public static var ultraThinMaterial: Self { .ultraThin }; public static var thinMaterial: Self { .thin }; public static var regularMaterial: Self { .regular }; public static var thickMaterial: Self { .thick }; public static var ultraThickMaterial: Self { .ultraThick }; public static var bar: Self { .bar } }
 
 // (Said apart, as Apple does: in an app of the main actor, what a type's own list has decides whether `extension Color` is on it.)

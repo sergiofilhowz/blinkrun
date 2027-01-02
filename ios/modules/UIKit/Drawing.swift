@@ -38,12 +38,17 @@ extension NSAttributedString {
     }
     /// What of a room laid out lines cover: as far as their letters have ink and a point around that, to whole px. All of it if they have none.
     @_spi(Modules) @MainActor public func inked(_ t: TextLines, at p: CGPoint, font usual: UIFont, apart: Bool = false, scale: CGFloat? = nil) -> CGRect {
-        let list = DisplayList(), k = scale ?? max(1, UITraitCollection.current.displayScale)
-        list.inked = .null
-        write(t, at: p, font: usual, ink: .color(.black), apart: apart, scale: scale, into: list)
-        guard let r = list.inked, !r.isNull else { return CGRect(origin: p, size: t.size) }
+        let k = scale ?? max(1, UITraitCollection.current.displayScale)
+        guard let r = covered(t, at: p, font: usual, apart: apart, scale: scale) else { return CGRect(origin: p, size: t.size) }
         let x = ((r.minX - 1) * k).rounded(.down) / k, y = ((r.minY - 1) * k).rounded(.down) / k
         return CGRect(x: x, y: y, width: ((r.maxX + 1) * k).rounded(.up) / k - x, height: ((r.maxY + 1) * k).rounded(.up) / k - y)
+    }
+    /// What the letters themselves cover, if anything
+    @_spi(Modules) @MainActor public func covered(_ t: TextLines, at p: CGPoint, font usual: UIFont, apart: Bool = true, scale: CGFloat? = nil) -> CGRect? {
+        let list = DisplayList()
+        list.inked = .null
+        write(t, at: p, font: usual, ink: .color(.black), apart: apart, scale: scale, into: list)
+        return list.inked.flatMap { $0.isNull ? nil : $0 }
     }
     /// What stands before an item of a list, which looks as its first letter does.
     @MainActor func mark(_ t: TextLines, _ line: TextLines.Line, _ p: CGPoint, _ usual: UIFont, _ color: Ink, into list: DisplayList) {
@@ -151,7 +156,7 @@ extension NSAttributedString {
         func own(_ i: Ink) -> Ink { if case .below(let all, _) = i { return .below(all, CGRect(x: x + from, y: y - line.ascent, width: stop - from, height: line.ascent + line.descent)) }; return i }
         let main = held.map { own($0.make(HeldInk.room)) } ?? ink(a[.foregroundColor]).map { .color($0) } ?? (a[.link] != nil ? .color(tint ?? UIColor.tintColor.cgColor) : color)
         if let one = a[.attachment] as? NSTextAttachment {
-            let b = one.room(a, range.lowerBound, 1e7), at = CGRect(x: x + from + b.minX, y: y - b.maxY, width: b.width, height: b.height)
+            let b = one.room(a, range.lowerBound, 1e7), at = CGRect(x: x + from + b.minX + (one.lineLayoutPadding > 0 ? max(0, (stop - from - b.minX - b.width) / 2) : 0), y: y - b.maxY, width: b.width, height: b.height)
             let plain: CGColor? = ink(a[.foregroundColor]) ?? { if case .color(let c) = held == nil ? color : main { c } else { nil } }()
             // A sign among words has their ink, whatever it is made of.
             if plain == nil, let i = one.image(for: b, attributes: a, location: Mark(range.lowerBound), textContainer: nil), i.symbolName != nil || i.renderingMode == .alwaysTemplate {

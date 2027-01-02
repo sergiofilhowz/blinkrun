@@ -1,6 +1,9 @@
 // Between SwiftUI and UIKit.
 
-public struct UIViewRepresentableContext<Representable: UIViewRepresentable> { public let coordinator: Representable.Coordinator; public var transaction = Transaction(), environment = EnvironmentValues(); public func animate(changes: () -> Void, completion: (() -> Void)? = nil) { changes(); completion?() } }
+public struct UIViewRepresentableContext<Representable: UIViewRepresentable> { public let coordinator: Representable.Coordinator; public var transaction = Transaction(), environment = EnvironmentValues()
+    /// As the change moves that led here.
+    @MainActor public func animate(changes: () -> Void, completion: (() -> Void)? = nil) { transaction.changes(changes, completion) }
+}
 @MainActor @preconcurrency public protocol UIViewRepresentable: View where Body == Never {
     associatedtype UIViewType: UIView
     associatedtype Coordinator = Void
@@ -16,7 +19,13 @@ public struct UIViewRepresentableContext<Representable: UIViewRepresentable> { p
 public struct _ProposedSize: Equatable, Sendable { var width: CGFloat?, height: CGFloat? }
 extension UIViewRepresentable { public static func dismantleUIView(_ v: UIViewType, coordinator: Coordinator) {}; public func _overrideSizeThatFits(_ size: inout CGSize, in proposedSize: _ProposedSize, uiView: UIViewType) {}; public func sizeThatFits(_ p: ProposedViewSize, uiView: UIViewType, context: Context) -> CGSize? { nil }; public var body: Never { unready("the body of \(Self.self)") } }
 extension UIViewRepresentable where Coordinator == Void { public func makeCoordinator() {} }
-public struct UIViewControllerRepresentableContext<Representable: UIViewControllerRepresentable> { public let coordinator: Representable.Coordinator; public var transaction = Transaction(), environment = EnvironmentValues() }
+extension Transaction {
+    @MainActor func changes(_ f: () -> Void, _ done: (() -> Void)?) { if let animation, !disablesAnimations { UIView.animate(animation, changes: f, completion: done) } else { f(); done?() } }
+}
+public struct UIViewControllerRepresentableContext<Representable: UIViewControllerRepresentable> { public let coordinator: Representable.Coordinator; public var transaction = Transaction(), environment = EnvironmentValues()
+    /// As the change moves that led here.
+    @MainActor public func animate(changes: () -> Void, completion: (() -> Void)? = nil) { transaction.changes(changes, completion) }
+}
 @MainActor @preconcurrency public protocol UIViewControllerRepresentable: View where Body == Never {
     associatedtype UIViewControllerType: UIViewController
     associatedtype Coordinator = Void
@@ -32,13 +41,28 @@ extension UIViewControllerRepresentable where Coordinator == Void { public func 
 
 public struct UIHostingConfiguration<Content: View, Background: View>: UIContentConfiguration {
     let content: Content, under: Background
-    var edges = EdgeInsets(top: 11, leading: 16, bottom: 11, trailing: 16)
+    /// What an app says of its margins. Those that it says nothing of are the margins of what it is put in.
+    var top: CGFloat?, leading: CGFloat?, bottom: CGFloat?, trailing: CGFloat?
+    /// The least that it is wide and high. A row of a table is as high as a finger needs, if nobody says otherwise.
+    var least: (width: CGFloat?, height: CGFloat?) = (nil, nil)
     public nonisolated func margins(_ e: Edge.Set = .all, _ n: CGFloat) -> Self { margins(e, EdgeInsets(top: n, leading: n, bottom: n, trailing: n)) }
-    public nonisolated func margins(_ e: Edge.Set = .all, _ i: EdgeInsets) -> Self { var c = self; if e.contains(.top) { c.edges.top = i.top }; if e.contains(.leading) { c.edges.leading = i.leading }; if e.contains(.bottom) { c.edges.bottom = i.bottom }; if e.contains(.trailing) { c.edges.trailing = i.trailing }; return c }
-    public nonisolated func minSize(width: CGFloat? = nil, height: CGFloat? = nil) -> Self { self }
-    public nonisolated func background<B: View>(@ViewBuilder content b: () -> B) -> UIHostingConfiguration<Content, B> { UIHostingConfiguration<Content, B>(content: content, under: b(), edges: edges) }
+    public nonisolated func margins(_ e: Edge.Set = .all, _ i: EdgeInsets) -> Self {
+        var c = self
+        if e.contains(.top) { c.top = i.top }
+        if e.contains(.leading) { c.leading = i.leading }
+        if e.contains(.bottom) { c.bottom = i.bottom }
+        if e.contains(.trailing) { c.trailing = i.trailing }
+        return c
+    }
+    public nonisolated func minSize(width: CGFloat? = nil, height: CGFloat? = nil) -> Self { var c = self; c.least = (width, height); return c }
+    public nonisolated func background<B: View>(@ViewBuilder content b: () -> B) -> UIHostingConfiguration<Content, B> { UIHostingConfiguration<Content, B>(content: content, under: b(), top: top, leading: leading, bottom: bottom, trailing: trailing, least: least) }
+    public nonisolated func background<S: ShapeStyle>(_ style: S) -> UIHostingConfiguration<Content, _UIHostingConfigurationBackgroundView<S>> { background { _UIHostingConfigurationBackgroundView(style: style) } }
     public func makeContentView() -> UIView & UIContentView { HostContent(self) }
     public func updated(for state: any UIConfigurationState) -> Self { self }
+}
+public struct _UIHostingConfigurationBackgroundView<S: ShapeStyle>: View {
+    let style: S
+    public var body: some View { Rectangle().fill(style) }
 }
 extension UIHostingConfiguration where Background == EmptyView { public nonisolated init(@ViewBuilder content: () -> Content) { (self.content, under) = (content(), EmptyView()) } }
 

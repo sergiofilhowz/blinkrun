@@ -7,7 +7,7 @@ public struct ProposedViewSize: Equatable, Sendable {
 }
 public protocol LayoutValueKey { associatedtype Value; static var defaultValue: Value { get } }
 /// One of the views that a layout places. The tree will answer for it.
-@MainActor public protocol Placed: AnyObject { func size(_ p: ProposedViewSize) -> CGSize; func dimensions(_ p: ProposedViewSize) -> ViewDimensions; func put(_ at: CGPoint, _ anchor: UnitPoint, _ p: ProposedViewSize); func value(_ k: ObjectIdentifier) -> Any?; var priority: Double { get }; var spacing: ViewSpacing { get } }
+@MainActor public protocol Placed: AnyObject { func size(_ p: ProposedViewSize) -> CGSize; func dimensions(_ p: ProposedViewSize) -> ViewDimensions; func put(_ at: CGPoint, _ anchor: UnitPoint, _ p: ProposedViewSize); func value(_ k: ObjectIdentifier) -> Any?; var priority: Double { get }; var spacing: ViewSpacing { get }; var said: ContainerValues { get } }
 public struct LayoutSubview: Equatable {
     let own: any Placed
     public static func == (a: Self, b: Self) -> Bool { a.own === b.own }
@@ -15,6 +15,7 @@ public struct LayoutSubview: Equatable {
     public subscript<K: LayoutValueKey>(key: K.Type) -> K.Value { ask { $0.value(ObjectIdentifier(key)) } as? K.Value ?? K.defaultValue }
     public var priority: Double { ask { $0.priority } }
     public var spacing: ViewSpacing { ask { $0.spacing } }
+    public var containerValues: ContainerValues { ask { $0.said } }
     public func sizeThatFits(_ p: ProposedViewSize) -> CGSize { ask { $0.size(p) } }
     public func dimensions(in p: ProposedViewSize) -> ViewDimensions { ask { $0.dimensions(p) } }
     public func place(at p: CGPoint, anchor: UnitPoint = .topLeading, proposal: ProposedViewSize) { ask { $0.put(p, anchor, proposal) } }
@@ -93,6 +94,16 @@ public struct GeometryProxy: Sendable {
     let own: Spot
     /// What a window's own buttons take of each corner. A phone has none.
     public var containerCornerInsets: RectangleCornerInsets { RectangleCornerInsets() }
+    /// How round its corners are to be to lie in those of the shape around it, if there is one that says how round its own are.
+    public var concentricCornerRadii: RectangleCornerRadii? { concentricCornerRadii(in: CGRect(origin: .zero, size: size)) }
+    public func concentricCornerRadii(in frame: CGRect) -> RectangleCornerRadii? {
+        let own = own
+        own.asked = true
+        return MainActor.assumeIsolated { own.box.flatMap { b in
+            let w = Within(box: b, shift: b.frame.origin, mirrored: b.env.layoutDirection == .rightToLeft ? b.frame.width : nil)
+            return w.around(frame)?.shape is any RoundedRectangularShape ? w.corners(frame) : nil
+        } }
+    }
     public func frame(in s: some CoordinateSpaceProtocol) -> CGRect { frame(in: s.coordinateSpace) }
     @_disfavoredOverload public func frame(in s: CoordinateSpace) -> CGRect { let own = own, size = size; if s != .local { own.asked = true }; return MainActor.assumeIsolated { own.box?.frame(in: s) ?? CGRect(origin: .zero, size: size) } }
     public func bounds(of s: NamedCoordinateSpace) -> CGRect? { let own = own; own.asked = true; return MainActor.assumeIsolated { own.box.flatMap { me in s == .scrollView ? me.scrolledRoom : sequence(first: me, next: \.over).compactMap { $0 as? Marked }.first { $0.name == "coordinateSpace" && ($0.values[0] as? NamedCoordinateSpace) == s }.map { $0.converted(to: me) } } } }
@@ -100,15 +111,26 @@ public struct GeometryProxy: Sendable {
         let own = own
         return MainActor.assumeIsolated {
             // Of a view that was made anew meanwhile: where it last was. Who asks is asked again once the new one is in its place.
-            let r = own.box.map { me in a.spot.box?.converted(to: me) ?? { a.at.offsetBy(dx: -$0.minX, dy: -$0.minY) }(me.frame(in: .global)) } ?? a.at
-            func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: r.minX + x, y: r.minY + y) }
-            let v = a.source.values
-            return UnsafeGiven(v: a.source.name == "bounds" ? r as! T : a.source.name == "rect" ? (v[0] as! CGRect).offsetBy(dx: r.minX, dy: r.minY) as! T : a.source.name == "point" ? point((v[0] as! CGPoint).x, (v[0] as! CGPoint).y) as! T : point((v[0] as! UnitPoint).x * r.width, (v[0] as! UnitPoint).y * r.height) as! T)
+            let v = a.source.values, me = own.box
+            func part(_ r: CGRect) -> CGRect {
+                guard let me else { return r.offsetBy(dx: a.at.minX, dy: a.at.minY) }
+                if let b = a.spot.box { return b.converted(r.offsetBy(dx: b.frame.minX, dy: b.frame.minY), to: me) }
+                let here = me.frame(in: .global)
+                return r.offsetBy(dx: a.at.minX - here.minX, dy: a.at.minY - here.minY)
+            }
+            func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { part(CGRect(x: x, y: y, width: 0, height: 0)).origin }
+            let size = a.spot.box?.frame.size ?? a.at.size
+            return UnsafeGiven(v: a.source.name == "bounds" ? part(CGRect(origin: .zero, size: size)) as! T : a.source.name == "rect" ? part(v[0] as! CGRect) as! T : a.source.name == "point" ? point((v[0] as! CGPoint).x, (v[0] as! CGPoint).y) as! T : point((v[0] as! UnitPoint).x * size.width, (v[0] as! UnitPoint).y * size.height) as! T)
         }.v
     }
-    /// The parts of a screen that folds.
-    public struct ReservedRegion: Sendable { public enum Kind: Sendable { case division, occlusion }; public struct Options: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let includeInactive = Self(rawValue: 1) }; public let frame: CGRect, kind: Kind }
-    public func reservedRegions(kind: ReservedRegion.Kind, options: ReservedRegion.Options = [], layoutDirectionBehavior: LayoutDirectionBehavior = .mirrors) -> [ReservedRegion] { [] }
+    public func reservedRegions(kind: ReservedRegion.Kind, options: ReservedRegion.QueryOptions = [], layoutDirectionBehavior: LayoutDirectionBehavior = .mirrors) -> [ReservedRegion] { [] }
+}
+/// What of a view something else has for itself: the fold of a screen, a camera in it.
+public struct ReservedRegion: Identifiable, Sendable {
+    public struct ID: Hashable, Sendable { let own: Int }
+    public struct Kind: Hashable, Sendable { let own: Int; public static let occlusion = Self(own: 0), division = Self(own: 1) }
+    public struct QueryOptions: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let includeInactive = Self(rawValue: 1) }
+    public let id: ID, kind: Kind, frame: CGRect, margins: EdgeInsets, isActive: Bool
 }
 public struct GeometryReader<Content: View>: Basic { public var content: (GeometryProxy) -> Content; public nonisolated init(@ViewBuilder content: @escaping (GeometryProxy) -> Content) { self.content = content } }
 

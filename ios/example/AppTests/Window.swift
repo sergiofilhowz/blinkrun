@@ -6,6 +6,8 @@ extension UIWindow {
     /// A window that is made of a frame alone has no scene. It never has the keys, and the view of its controller keeps 54 points
     /// clear at the top and none below, whatever its size.
     static func ofThePhone() -> UIWindow { UIWindow(windowScene: UIApplication.shared.connectedScenes.first as! UIWindowScene) }
+    /// A part of it. Without a scene nothing of a window is drawn, and nothing in it moves.
+    static func ofThePhone(_ r: CGRect) -> UIWindow { let w = ofThePhone(); w.frame = r; return w }
 }
 /// Who comes is told that it is there when it has been laid out, and after the main queue had its turn.
 /// However long that layout takes, and however many more it asks for: what has been put into the queue at its end comes before what is

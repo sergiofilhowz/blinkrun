@@ -373,7 +373,8 @@ fn (r: mut Reader)->glass() Glass {
     var g = Glass{
         wide: math::clamp(r->number(), 0.0, 200.0),
         narrow: math::clamp(r->number(), 0.0, 200.0),
-        share: r->share(),
+        up: r->share(),
+        down: r->share(),
         chroma: r->number(),
         soft: r->number(),
         curve: r->curve(),
@@ -382,25 +383,21 @@ fn (r: mut Reader)->glass() Glass {
         bend: r->number(),
         line: r->number(),
         glow: r->number(),
-        side: r->number(),
-        cap: r->number(),
-        open: false,
-        picks: 0.0,
+        side: [r->number(), r->number()],
+        cap: [r->number(), r->number()],
         hue_wide: 0.0,
         hue_narrow: 0.0,
         hue_share: 0.0,
+        tint: null,
     }
-    let ways: u32 = r->word()
-    g.open = (ways & 1) != 0
-    if (ways & 2) != 0 {
-        g.picks = 1.0
-    } else if (ways & 4) != 0 {
-        g.picks = -1.0
-    }
-    if (ways & 8) != 0 {
+    let more: u32 = r->word()
+    if (more & 1) != 0 {
         g.hue_wide = math::clamp(r->number(), 0.0, 200.0)
         g.hue_narrow = math::clamp(r->number(), 0.0, 200.0)
         g.hue_share = r->share()
+    }
+    if (more & 2) != 0 {
+        g.tint = Light3{ r: r->share(), g: r->share(), b: r->share() }
     }
     return g
 }

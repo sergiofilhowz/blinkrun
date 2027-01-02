@@ -3,7 +3,7 @@
 
 // Several screens of which one shows: chosen from a row of glass at the bottom, or by turning pages.
 
-public struct TabRole: Hashable, Sendable { let own: Int; public static let search = Self(own: 0) }
+public struct TabRole: Hashable, Sendable { let own: Int; public static let search = Self(own: 0); public static var prominent: Self { Self(own: 1) } }
 nonisolated public struct Tab<Value: Hashable, Content: View, Label: View>: TabContent, Basic {
     public typealias TabValue = Value
     let value: Value?, role: TabRole?, content: Content, label: Label
@@ -74,7 +74,7 @@ extension TabView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env
 
 /// What the row shows of a tab.
 struct TabFace: Equatable {
-    var words = "", picture: String?, own: Image?, badge: String?, isSearch = false
+    var words = "", picture: String?, own: Image?, badge: String?, isSearch = false, isPinned = false
     /// What is carried opens a tab that it rests over, unless the app says otherwise.
     var springs = SpringLoadingBehavior.enabled
     /// What is told of its badge: a number is one of things.
@@ -94,9 +94,16 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
     /// The last of five leads to those that have no room: to their list, and to the one over it that was chosen last. The app's own choice doesn't hear of that.
     private var more: Node?, inMore = false, over: Int?, asked: Int?
     private var most: Int { faces.count > 5 ? 4 : faces.count }
-    /// The tabs as they stand in the row: that to search in is always there, and is the last before "More" if it had no room.
+    /// The tabs as they stand in the row: that to search in is always there, and is the last before "More" if it had no room. So are those that are pinned, in front of it.
     private var order: [Int] = []
-    private func ordered() -> [Int] { let all = Array(faces.indices); guard all.count > 5, let s = all.first(where: { faces[$0].isSearch }), s > 3 else { return all }; return all[..<3] + [s] + all[3...].filter { $0 != s } }
+    private func ordered() -> [Int] {
+        let all = Array(faces.indices)
+        guard all.count > 5 else { return all }
+        let stay = all.filter { faces[$0].isPinned && !faces[$0].isSearch } + (all.first { faces[$0].isSearch }.map { $0 > 3 || faces.contains { $0.isPinned } ? [$0] : [] } ?? []), rest = all.filter { !stay.contains($0) }
+        guard !stay.isEmpty else { return all }
+        let n = max(0, 4 - stay.count)
+        return rest.prefix(n) + stay + rest.dropFirst(n)
+    }
     private func place(_ i: Int) -> Int { order.firstIndex(of: i) ?? i }
     private var overSeat: SeatNode? { over == nil ? nil : more?.seat }
     /// The tab that shows, if it isn't the list of the others
@@ -184,6 +191,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
         if let v = said(b, "badge")?.values.first { f.badge = (v as? Int).map { $0 == 0 ? nil : Text("\($0)").words } ?? (v as? Text)?.words ?? (v as? LocalizedStringKey)?.words(Whereabouts()) }
         if b.env.springLoadingBehavior == .disabled { f.springs = .disabled }
         f.isSearch = (said(b, "tabRole")?.values.first as? TabRole) == .search
+        f.isPinned = (said(b, "tabPlacement")?.values.first as? TabPlacement) == .pinned
         return f
     }
     override func again() {

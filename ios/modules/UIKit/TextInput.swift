@@ -12,7 +12,7 @@ import CoreGraphics
 @_foreign public nonisolated enum UITextSmartInsertDeleteType: Int, Sendable { case `default`, no, yes }
 @_foreign public nonisolated enum UITextInlinePredictionType: Int, Sendable { case `default`, no, yes }
 @_foreign public nonisolated struct UITextContentType: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let URL = Self(rawValue: "url"), username = Self(rawValue: "username"), password = Self(rawValue: "password"), newPassword = Self(rawValue: "new-password"), oneTimeCode = Self(rawValue: "one-time-code"), emailAddress = Self(rawValue: "email"), name = Self(rawValue: "name")
-    public static let givenName = Self(rawValue: "given-name"), familyName = Self(rawValue: "family-name"), middleName = Self(rawValue: "additional-name"), namePrefix = Self(rawValue: "honorific-prefix"), nameSuffix = Self(rawValue: "honorific-suffix"), nickname = Self(rawValue: "nickname"), jobTitle = Self(rawValue: "organization-title"), organizationName = Self(rawValue: "organization"), location = Self(rawValue: "location"), fullStreetAddress = Self(rawValue: "street-address"), streetAddressLine1 = Self(rawValue: "address-line1"), streetAddressLine2 = Self(rawValue: "address-line2"), addressCity = Self(rawValue: "address-level2"), addressState = Self(rawValue: "address-level1"), addressCityAndState = Self(rawValue: "address-level1+2"), sublocality = Self(rawValue: "address-level3"), countryName = Self(rawValue: "country-name"), postalCode = Self(rawValue: "postal-code"), telephoneNumber = Self(rawValue: "tel"), creditCardNumber = Self(rawValue: "cc-number"), creditCardName = Self(rawValue: "cc-name"), creditCardGivenName = Self(rawValue: "cc-given-name"), creditCardMiddleName = Self(rawValue: "cc-additional-name"), creditCardFamilyName = Self(rawValue: "cc-family-name"), creditCardSecurityCode = Self(rawValue: "cc-csc"), creditCardExpiration = Self(rawValue: "cc-exp"), creditCardExpirationMonth = Self(rawValue: "cc-exp-month"), creditCardExpirationYear = Self(rawValue: "cc-exp-year"), creditCardType = Self(rawValue: "cc-type"), birthdate = Self(rawValue: "bday"), birthdateDay = Self(rawValue: "bday-day"), birthdateMonth = Self(rawValue: "bday-month"), birthdateYear = Self(rawValue: "bday-year"), dateTime = Self(rawValue: "date-time"), flightNumber = Self(rawValue: "flight-number"), cellularEID = Self(rawValue: "cellular-eid"), cellularIMEI = Self(rawValue: "cellular-imei"), cellularIMEI1 = Self(rawValue: "cellular-imei1"), cellularIMEI2 = Self(rawValue: "cellular-imei2"), cellularNAL = Self(rawValue: "cellular-nal"), shipmentTrackingNumber = Self(rawValue: "shipment-tracking-number") }
+    public static let givenName = Self(rawValue: "given-name"), familyName = Self(rawValue: "family-name"), middleName = Self(rawValue: "additional-name"), namePrefix = Self(rawValue: "honorifix-prefix"), nameSuffix = Self(rawValue: "honorifix-suffix"), nickname = Self(rawValue: "nickname"), jobTitle = Self(rawValue: "organization-title"), organizationName = Self(rawValue: "organization"), location = Self(rawValue: "location"), fullStreetAddress = Self(rawValue: "street-address"), streetAddressLine1 = Self(rawValue: "address-line1"), streetAddressLine2 = Self(rawValue: "address-line2"), addressCity = Self(rawValue: "address-level2"), addressState = Self(rawValue: "address-level1"), addressCityAndState = Self(rawValue: "address-level1+2"), sublocality = Self(rawValue: "address-level3"), countryName = Self(rawValue: "country-name"), postalCode = Self(rawValue: "postal-code"), telephoneNumber = Self(rawValue: "tel"), creditCardNumber = Self(rawValue: "cc-number"), creditCardName = Self(rawValue: "cc-name"), creditCardGivenName = Self(rawValue: "cc-given-name"), creditCardMiddleName = Self(rawValue: "cc-additional-name"), creditCardFamilyName = Self(rawValue: "cc-family-name"), creditCardSecurityCode = Self(rawValue: "cc-csc"), creditCardExpiration = Self(rawValue: "cc-exp"), creditCardExpirationMonth = Self(rawValue: "cc-exp-month"), creditCardExpirationYear = Self(rawValue: "cc-exp-year"), creditCardType = Self(rawValue: "cc-type"), birthdate = Self(rawValue: "bday"), birthdateDay = Self(rawValue: "bday-day"), birthdateMonth = Self(rawValue: "bday-month"), birthdateYear = Self(rawValue: "bday-year"), dateTime = Self(rawValue: "date-time"), flightNumber = Self(rawValue: "flight-number"), cellularEID = Self(rawValue: "cellular-eid"), cellularIMEI = Self(rawValue: "cellular-imei"), cellularIMEI1 = Self(rawValue: "cellular-imei1"), cellularIMEI2 = Self(rawValue: "cellular-imei2"), cellularNAL = Self(rawValue: "cellular-nal"), shipmentTrackingNumber = Self(rawValue: "shipment-tracking-number") }
 @_foreign public nonisolated enum UIWritingToolsBehavior: Int, Sendable { case none = -1, `default`, complete, limited }
 @_foreign public nonisolated enum UITextMathExpressionCompletionType: Int, Sendable { case `default`, no, yes }
 
@@ -54,6 +54,13 @@ extension UITextInputTraits {
     public var enablesReturnKeyAutomatically: Bool { get { false } set {} }
     public var isSecureTextEntry: Bool { get { false } set {} }
     public var textContentType: UITextContentType! { get { nil } set {} }
+}
+/// Who writes with keys or puts words down with a finger is a person, and a text view asks its delegate first. A program that writes into it knows what it does.
+@MainActor enum Writer {
+    private(set) static var isPerson = false
+    static func person(_ f: () -> Void) { let was = isPerson; isPerson = true; defer { isPerson = was }; f() }
+    static func writes(_ s: String, in i: any UIKeyInput) { person { i.insertText(s) } }
+    static func erases(in i: any UIKeyInput) { person { i.deleteBackward() } }
 }
 @MainActor @preconcurrency public protocol UIKeyInput: UITextInputTraits { var hasText: Bool { get }; func insertText(_ text: String); func deleteBackward() }
 
@@ -314,6 +321,11 @@ extension UIInputViewAudioFeedback { public var enableInputClicksWhenVisible: Bo
         tell(Self.menuFrameDidChangeNotification)
         tell(Self.didShowMenuNotification)
     }
+    private weak var place: UIView?
+    private var spot = CGRect.zero
+    /// Where it is to come, before it is shown
+    public func setTargetRect(_ r: CGRect, in v: UIView) { (spot, place) = (r, v) }
+    public func setMenuVisible(_ on: Bool, animated: Bool) { if on { if let place { showMenu(from: place, rect: spot) } } else { hideMenu() } }
     public func hideMenu(from: UIView) { hideMenu() }
     public func hideMenu() { if isMenuVisible { Menus.close() } }
     public func update() {}
@@ -558,6 +570,7 @@ extension UITextViewDelegate {
         textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: t)
         (marked, beneath) = (nil, nil)
         changes.removeAllActions()
+        step = nil
         held = was
         if was != now { inputDelegate?.selectionWillChange(self); held = now; learn(); inputDelegate?.selectionDidChange(self); choosing.shows(); tells(change: false) }
         if _isWatched(self), bounds.width > 0 { measured() }
@@ -593,7 +606,11 @@ extension UITextViewDelegate {
     private var ownLinks: [NSAttributedString.Key: Any]?, ownMarks: [NSAttributedString.Key: Any]?
     /// How links look, whatever is said of them in the text: as what can be tapped, if the app doesn't say it.
     open var linkTextAttributes: [NSAttributedString.Key: Any]! { get { ownLinks ?? [.foregroundColor: tintColor!] } set { ownLinks = newValue; laying.links = linkTextAttributes; setNeedsDisplay() } }
-    open var textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0), allowsEditingTextAttributes = false, clearsOnInsertion = false, usesStandardTextScaling = false
+    open var textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0), allowsEditingTextAttributes = false, usesStandardTextScaling = false
+    /// All of it is chosen, and it has the keys, as soon as it says so and is on a screen; a finger chooses all of it again. What is written first takes its place.
+    open var clearsOnInsertion = false { didSet { if clearsOnInsertion != oldValue { clears() } } }
+    private func clears() { if clearsOnInsertion, window != nil { selectAll(nil); becomeFirstResponder() } }
+    open override func didMoveToWindow() { super.didMoveToWindow(); clears() }
     @_foreign public nonisolated enum BorderStyle: Int, Sendable { case none; @available(iOS, unavailable) case roundedRect }
     open var isFindInteractionEnabled = false { didSet {
         guard isFindInteractionEnabled != oldValue else { return }
@@ -628,7 +645,7 @@ extension UITextViewDelegate {
     open override var inputAccessoryView: UIView? { get { ownBar } set { ownBar = newValue } }
     open var selectedRange: NSRange { get { picked } set { if isLent { return }; let whole = textStorage.length, at = min(max(0, newValue.location), whole); move(to: NSRange(location: at, length: min(newValue.length, whole - at))) } }
     private func move(to r: NSRange) { if r != picked { moves(to: r); tells(change: false) } }
-    func moves(to r: NSRange) { guard r != picked else { return }; leans = nil; inputDelegate?.selectionWillChange(self); picked = r; learn(); inputDelegate?.selectionDidChange(self); choosing.shows() }
+    func moves(to r: NSRange) { guard r != picked else { return }; (leans, step) = (nil, nil); inputDelegate?.selectionWillChange(self); picked = r; learn(); inputDelegate?.selectionDidChange(self); choosing.shows() }
     func tells(change: Bool) { if change { said() } else { told?.textViewDidChangeSelection(self) } }
     /// The lines go by the view's width, and its content is as tall as they are.
     open override func layoutSubviews() {
@@ -673,7 +690,7 @@ extension UITextViewDelegate {
         let h = laying.usedRect(for: textContainer).maxY + textContainerInset.top + textContainerInset.bottom, s = CGSize(width: bounds.width, height: h.rounded(.up))
         if super.contentSize != s { super.contentSize = s }
     }
-    open override var isScrollEnabled: Bool { didSet { if isScrollEnabled != oldValue { fit(); invalidateIntrinsicContentSize(); setNeedsLayout() } } }
+    open override var isScrollEnabled: Bool { didSet { if isScrollEnabled != oldValue { clipsToBounds = isScrollEnabled; fit(); invalidateIntrinsicContentSize(); setNeedsLayout() } } }
     /// The text has the room that the view has: without an end below where it scrolls, and else as high as the view, which leaves out what doesn't fit.
     private func fit() {
         if textContainer.heightTracksTextView == isScrollEnabled { textContainer.heightTracksTextView = !isScrollEnabled; if isScrollEnabled { textContainer.size.height = .greatestFiniteMagnitude } }
@@ -685,11 +702,8 @@ extension UITextViewDelegate {
     private var corner: CGPoint { CGPoint(x: textContainerInset.left, y: textContainerInset.top - laying.head) }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         fit()
-        for one in found {
-            let p = CGMutablePath()
-            for r in parts(one.range) where r.intersects(bounds) { p.addRoundedRect(in: r, cornerWidth: 3, cornerHeight: 3) }
-            list.fill(.path(p), .color(Looks.ink(one.isNow ? .systemYellow : .systemYellow.withAlphaComponent(0.3), traitCollection)))
-        }
+        let holes = found.isEmpty ? [] : found.flatMap { parts($0.range) }.filter { $0.intersects(bounds) }.map { $0.insetBy(dx: -2 / 3.0, dy: 0) }, isDark = traitCollection.userInterfaceStyle == .dark
+        for r in holes { list.fill(.rounded(r, 5.5), .color(UIColor(white: isDark ? 0.2 : 1, alpha: 1).cgColor)) }
         if isFirstResponder, picked.length > 0, !choosing.isQuiet {
             // One shape, since the pieces of two lines touch.
             let p = CGMutablePath()
@@ -717,7 +731,29 @@ extension UITextViewDelegate {
             }
             ctx.write(into: list)
         }
+        if !found.isEmpty { veil(holes, isDark, into: list) }
         if isFirstResponder, isEditable, picked.length == 0 { Looks.caret(into: list, in: edge(picked.location), of: self) }
+    }
+    /// While words are found all else is darker, and the one that it is at stands over it in yellow.
+    private func veil(_ holes: [CGRect], _ isDark: Bool, into list: DisplayList) {
+        list.layer()
+        list.fill(.rect(bounds), .color(UIColor(white: 0, alpha: isDark ? 0.48 : 0.2).cgColor))
+        for r in holes { list.fill(.rounded(r, 5.5), .color(.black), blend: .destinationOut) }
+        list.restore()
+        for one in found where one.isNow {
+            for r in parts(one.range) where r.intersects(bounds) {
+                let r = r.insetBy(dx: -4, dy: -3), ground = Outline.rounded(r, 6)
+                list.shadow(ground, .zero, sigma: 6, UIColor(white: 0, alpha: 0.15).cgColor)
+                list.fill(ground, .color(UIColor(displayP3Red: 1, green: 221 / 255.0, blue: 0, alpha: 1).cgColor))
+            }
+            let ctx = CGContext(marksIn: bounds.size), was = laying.marks
+            laying.marks = was + [(one.range, [.foregroundColor: UIColor.black])]
+            seen { UIGraphicsPushContext(ctx); laying.drawGlyphs(forGlyphRange: one.range, at: corner); UIGraphicsPopContext() }
+            laying.marks = was
+            list.layer(opacity: 0.75)
+            ctx.write(into: list)
+            list.restore()
+        }
     }
     // MARK: Words marked as with a pen
     /// How those look that have no colours by name
@@ -750,7 +786,21 @@ extension UITextViewDelegate {
         if line.minY < top { contentOffset.y = max(-i.top, line.minY - i.top) } else if line.maxY > bottom { contentOffset.y = min(max(-i.top, contentSize.height + i.bottom - bounds.height), line.maxY + i.bottom - bounds.height) }
     }
 
-    private lazy var changes = UndoManager()
+    private lazy var changes = { let c = Changes(); c.of = self; return c }()
+    /// What goes back with one step leaves all chosen that came back.
+    private final class Changes: UndoManager {
+        weak var of: UITextView?
+        override func undoNestedGroup() {
+            of?.back = nil
+            if let of { of.looksOnce { super.undoNestedGroup() } } else { super.undoNestedGroup() }
+            if let of, let (r, n) = of.back, n > 1 { of.move(to: r) }
+            of?.back = nil
+        }
+    }
+    private var back: (range: NSRange, count: Int)?
+    /// The last letters that were written one after the other, or taken away: they go back all at once.
+    private final class Step { var old: NSAttributedString, new: NSRange; init(_ o: NSAttributedString, _ n: NSRange) { (old, new) = (o, n) } }
+    private var step: Step?
     open override var undoManager: UndoManager? { changes }
     open override var canBecomeFirstResponder: Bool { (isEditable || isSelectable) && isUserInteractionEnabled }
     @discardableResult open override func becomeFirstResponder() -> Bool {
@@ -771,27 +821,51 @@ extension UITextViewDelegate {
     }
 
     // MARK: Typing
-    private func put(_ s: String, in r: NSRange, asking: Bool = true, looks: NSAttributedString? = nil, bare: Bool = false, marks: Bool = false) {
-        if asking, told?.textView(self, shouldChangeTextInRanges: [NSValue(range: r)], replacementText: s) == false { return }
+    private func put(_ s: String, in r: NSRange, asking: Bool = true, looks: NSAttributedString? = nil, bare: Bool = false, marks: Bool = false, typed: Bool = false) {
+        if asking, !typed || Writer.isPerson, told?.textView(self, shouldChangeTextInRanges: [NSValue(range: r)], replacementText: s) == false { return }
         if let marked, marked != r { unmarkText() }
         // A menu that is open goes as soon as somebody writes.
         choosing.close()
-        let old = beneath ?? textStorage.attributedSubstring(from: r), new = NSRange(location: r.location, length: s.utf16.count), words = NSMutableAttributedString(string: s, attributes: bare ? [:] : typingAttributes)
+        let was = picked, old = beneath ?? textStorage.attributedSubstring(from: r), new = NSRange(location: r.location, length: s.utf16.count), words = NSMutableAttributedString(string: s, attributes: bare ? [:] : typingAttributes)
         looks?.enumerateAttributes(in: NSRange(location: 0, length: new.length)) { a, r, _ in words.addAttributes(a, range: r) }
         inputDelegate?.textWillChange(self)
         textStorage.replaceCharacters(in: r, with: words)
         inputDelegate?.textDidChange(self)
         (marked, beneath) = marks && new.length > 0 ? (new, old) : (nil, nil)
-        if marked == nil, old.length + new.length > 0 { changes.registerUndo(withTarget: self) { $0.restore(old, in: new) } }
-        move(to: NSRange(location: NSMaxRange(new), length: 0))
+        let last = step
+        if marked == nil, old.length + new.length > 0 {
+            if typed, let last, old.length == 0, last.new.length > 0, r.location == NSMaxRange(last.new) { last.new.length += new.length }
+            else if typed, let last, new.length == 0, last.new.length == 0, NSMaxRange(r) == last.new.location {
+                let all = NSMutableAttributedString(attributedString: old); all.append(last.old)
+                (last.old, last.new.location) = (all, r.location)
+            } else {
+                let now = Step(old, new)
+                changes.registerUndo(withTarget: self) { $0.restore(now.old, in: now.new) }
+                step = typed ? now : nil
+            }
+        }
+        let kept = step, to = NSRange(location: NSMaxRange(new), length: 0)
+        // At the end of the words it went back with them, and that is told too.
+        moves(to: to)
+        if to != was { tells(change: false) }
+        step = kept
         said()
         if isFirstResponder { showCaret() }
     }
     private func restore(_ t: NSAttributedString, in r: NSRange) {
+        let isBack = changes.isUndoing
+        step = nil
+        guard NSMaxRange(r) <= textStorage.length, told?.textView(self, shouldChangeTextInRanges: [NSValue(range: r)], replacementText: t.string) != false else { return }
         let old = textStorage.attributedSubstring(from: r), new = NSRange(location: r.location, length: t.length)
         textStorage.replaceCharacters(in: r, with: t)
         changes.registerUndo(withTarget: self) { $0.restore(old, in: new) }
-        move(to: NSRange(location: NSMaxRange(new), length: 0))
+        // What comes back is chosen, and after what is done again one writes on.
+        moves(to: isBack ? new : NSRange(location: NSMaxRange(new), length: 0))
+        tells(change: false); tells(change: false)
+        if isBack {
+            let was = back.map { one in one.range.location >= NSMaxRange(r) ? NSRange(location: one.range.location + new.length - r.length, length: one.range.length) : one.range }
+            back = (was.map { NSUnionRange($0, new) } ?? new, (back?.count ?? 0) + 1)
+        }
         said()
     }
     /// They take their looks along.
@@ -807,14 +881,31 @@ extension UITextViewDelegate {
         moves(to: NSRange(location: NSMaxRange(new), length: 0))
         setNeedsLayout()
     }
-    private func said() { setNeedsLayout(); told?.textViewDidChange(self); NotificationCenter.default.post(name: UITextView.textDidChangeNotification, object: self) }
+    private func said() { setNeedsLayout(); told?.textViewDidChange(self); NotificationCenter.default.post(name: UITextView.textDidChangeNotification, object: self); findsAnew() }
+    /// Where somebody looks for words, those of another text are others. Of several changes in a row only the last one counts.
+    private var looks = (holds: 0, again: false)
+    private func findsAnew() { if looks.holds > 0 { looks.again = true } else { findInteraction?.changed() } }
+    final func looksOnce(_ f: () -> Void) {
+        looks.holds += 1
+        f()
+        looks.holds -= 1
+        if looks.holds == 0, looks.again { looks.again = false; findsAnew() }
+    }
     open var hasText: Bool { textStorage.length > 0 }
-    open func insertText(_ s: String) { put(s, in: marked ?? picked) }
+    /// Words that are taken away take the blank before them along, where another would be left beside it.
+    private func alone(_ r: NSRange) -> NSRange {
+        let all = textStorage.string as NSString, end = NSMaxRange(r)
+        guard smartInsertDeleteType != .no, r.location > 0, r.length > 0, all.character(at: r.location - 1) == 0x20 else { return r }
+        let words = all.substring(with: r), after = all.substring(from: end).first
+        func isWord(_ c: Character?) -> Bool { c.map { $0.isLetter || $0.isNumber } ?? false }
+        return isWord(words.first) && isWord(words.last) && (after.map { $0.isWhitespace || $0.isPunctuation } ?? true) ? NSRange(location: r.location - 1, length: r.length + 1) : r
+    }
+    open func insertText(_ s: String) { put(s, in: marked ?? picked, typed: true) }
     open func deleteBackward() {
-        if let marked { return put("", in: marked) }
-        guard picked.length == 0 else { return put("", in: picked) }
+        if let marked { return put("", in: marked, typed: true) }
+        guard picked.length == 0 else { return put("", in: alone(picked), typed: true) }
         guard picked.location > 0 else { return }
-        put("", in: (textStorage.string as NSString).rangeOfComposedCharacterSequence(at: picked.location - 1))
+        put("", in: (textStorage.string as NSString).rangeOfComposedCharacterSequence(at: picked.location - 1), typed: true)
     }
     open override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         // Who isn't being written in does none of it but to find.
@@ -865,15 +956,17 @@ extension UITextViewDelegate {
     open override func makeTextWritingDirectionLeftToRight(_ sender: Any?) { turn(.leftToRight) }
     open override func makeTextWritingDirectionRightToLeft(_ sender: Any?) { turn(.rightToLeft) }
     /// The words alone, as one writes here.
-    open override func pasteAndMatchStyle(_ sender: Any?) { if isEditable, let all = UIPasteboard.general.strings, !all.isEmpty { insertText(apart(all, at: picked)) } }
+    open override func pasteAndMatchStyle(_ sender: Any?) { if isEditable, let all = UIPasteboard.general.strings, !all.isEmpty { pastes(apart(all, at: picked)) } }
     open override func find(_ sender: Any?) { findInteraction?.presentFindNavigator(showingReplace: false) }
     open override func findAndReplace(_ sender: Any?) { findInteraction?.presentFindNavigator(showingReplace: true) }
     open override func findNext(_ sender: Any?) { findInteraction?.findNext() }
     open override func findPrevious(_ sender: Any?) { findInteraction?.findPrevious() }
     open override func useSelectionForFind(_ sender: Any?) { if picked.length > 0 { findInteraction?.searchText = (text as NSString).substring(with: picked) } }
     open override func copy(_ sender: Any?) { if picked.length > 0 { UIPasteboard.general.string = (text as NSString).substring(with: picked) } }
-    open override func cut(_ sender: Any?) { copy(sender); if isEditable { put("", in: picked) } }
-    open override func paste(_ sender: Any?) { if isEditable, let all = UIPasteboard.general.strings, !all.isEmpty { insertText(apart(all, at: picked)) } }
+    open override func cut(_ sender: Any?) { copy(sender); if isEditable { put("", in: alone(picked)) } }
+    open override func paste(_ sender: Any?) { if isEditable, let all = UIPasteboard.general.strings, !all.isEmpty { pastes(apart(all, at: picked)) } }
+    /// Words that come from elsewhere: the delegate is asked, and they go back by themselves.
+    func pastes(_ s: String) { put(s, in: marked ?? picked) }
     // Chosen in the menu, that one comes back.
     open override func selectAll(_ sender: Any?) { selectedRange = NSRange(location: 0, length: textStorage.length); if sender is UICommand { choosing.open() } }
     open override func select(_ sender: Any?) { move(to: choosing.word(picked.location)); if sender is UICommand { choosing.open() } }
@@ -881,6 +974,7 @@ extension UITextViewDelegate {
     // MARK: As the keyboard sees it
     open weak var inputDelegate: (any UITextInputDelegate)?
     open lazy var tokenizer: any UITextInputTokenizer = _UITextInputControllerTokenizer(textInput: self)
+    open var textInputView: UIView { self }
     private func at(_ p: UITextPosition) -> Int { (p as! Place).at }
     private func range(_ r: UITextRange) -> NSRange { (r as? Span)?.range ?? NSRange(location: at(r.start), length: at(r.end) - at(r.start)) }
     open func text(in r: UITextRange) -> String? { (text as NSString).substring(with: range(r)) }
@@ -1222,7 +1316,19 @@ extension UITextFieldDelegate {
     open var placeholder: String? { get { holder?.string } set { holder = newValue.map { NSAttributedString(string: $0) } } }
     open var attributedPlaceholder: NSAttributedString? { get { holder } set { holder = newValue } }
     private var holder: NSAttributedString?
-    open var textAlignment = NSTextAlignment.natural, clearsOnBeginEditing = false, allowsEditingTextAttributes = false, clearsOnInsertion = false
+    /// Of words that look by themselves it is the side of the first of them.
+    open var textAlignment: NSTextAlignment {
+        get { (first(.paragraphStyle) as? NSParagraphStyle)?.alignment ?? ownSide }
+        set {
+            ownSide = newValue
+            if let looks { looks.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: looks.length)) { p, r, _ in if let p = (p as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle { p.alignment = newValue; looks.addAttribute(.paragraphStyle, value: p, range: r) } } }
+            redo()
+        }
+    }
+    private var ownSide = NSTextAlignment.natural
+    open var clearsOnBeginEditing = false, allowsEditingTextAttributes = false
+    /// Before it has the keys it means nothing: whoever taps puts the caret somewhere, and writes on from there.
+    open var clearsOnInsertion = false { didSet { if clearsOnInsertion, !oldValue, isFirstResponder { selectAll(nil) } } }
     open var borderStyle = BorderStyle.none { didSet { if borderStyle != oldValue { grounds(); setNeedsDisplay() } } }
     /// Some words as they look: a secret as its points, and smaller where they may be and have no room.
     private func dressed(_ shown: String, _ room: CGFloat? = nil) -> NSAttributedString {
@@ -1245,7 +1351,10 @@ extension UITextFieldDelegate {
     }
     /// How far words that are longer than their room are pushed to the left while somebody writes, so that the caret is seen.
     private var push: CGFloat = 0
+    /// While a finger on it is what begins the writing
+    final var stays = false
     private func follows() {
+        if stays { return }
         let was = push, room = box.width
         defer { if push != was { setNeedsDisplay(); choosing.shows() } }
         guard isEditing, room > 0, !words.isEmpty else { return push = 0 }
@@ -1276,6 +1385,9 @@ extension UITextFieldDelegate {
     @discardableResult open override func becomeFirstResponder() -> Bool {
         if isFirstResponder { return true }
         guard delegate?.textFieldShouldBeginEditing(self) != false, super.becomeFirstResponder() else { return false }
+        if clearsOnBeginEditing, !words.isEmpty, delegate?.textFieldShouldClear(self) != false { text = "" }
+        // A finger finds the caret at the end and takes it from there, which is told of before anything begins.
+        if stays { moves(to: NSRange(location: words.utf16.count, length: 0)); tells(change: false) }
         follows()
         choosing.comes()
         setNeedsLayout()
@@ -1293,6 +1405,7 @@ extension UITextFieldDelegate {
         delegate?.textFieldDidEndEditing(self, reason: .committed)
         sendActions(for: .editingDidEnd)
         NotificationCenter.default.post(name: UITextField.textDidEndEditingNotification, object: self, userInfo: [UITextField.didEndEditingReasonUserInfoKey: DidEndEditingReason.committed.rawValue])
+        Keyboard.gives()
         return true
     }
     func may(_ s: String, in r: NSRange) -> Bool { delegate?.textField(self, shouldChangeCharactersInRanges: [NSValue(range: r)], replacementString: s) != false }
@@ -1370,6 +1483,7 @@ extension UITextFieldDelegate {
 
     open weak var inputDelegate: (any UITextInputDelegate)?
     open lazy var tokenizer: any UITextInputTokenizer = _UITextInputControllerTokenizer(textInput: self)
+    open var textInputView: UIView { self }
     private func at(_ p: UITextPosition) -> Int { (p as! Place).at }
     private func range(_ r: UITextRange) -> NSRange { (r as? Span)?.range ?? NSRange(location: at(r.start), length: at(r.end) - at(r.start)) }
     open func text(in r: UITextRange) -> String? { let r = range(r), a = max(r.location, heads.count); return (words as NSString).substring(with: NSRange(location: a, length: max(0, NSMaxRange(r) - a))) }
@@ -1620,7 +1734,7 @@ extension UITextFieldDelegate {
     open var isTextDragActive: Bool { Dragging.now?.words?.own === self }
     open var isTextDropActive: Bool { TextDrop.over === self }
     open var textDragOptions: UITextDragOptions = [] { didSet { if textDragOptions.contains(.stripTextColorFromPreviews) { unready("words that are carried without their colours") as Void } } }
-    public nonisolated static let textDidBeginEditingNotification = Notification.Name("UITextFieldTextDidBeginEditingNotification"), textDidChangeNotification = Notification.Name("UITextFieldTextDidChangeNotification"), textDidEndEditingNotification = Notification.Name("UITextFieldTextDidEndEditingNotification"), didEndEditingReasonUserInfoKey = "UITextFieldDidEndEditingReasonKey"
+    public nonisolated static let textDidBeginEditingNotification = Notification.Name("UITextFieldTextDidBeginEditingNotification"), textDidChangeNotification = Notification.Name("UITextFieldTextDidChangeNotification"), textDidEndEditingNotification = Notification.Name("UITextFieldTextDidEndEditingNotification"), didEndEditingReasonUserInfoKey = "UITextFieldEndEditingReasonKey"
 }
 
 extension UIView { fileprivate func px(_ v: CGFloat, _ way: FloatingPointRoundingRule = .toNearestOrAwayFromZero) -> CGFloat { let k = max(1, traitCollection.displayScale); return (v * k).rounded(way) / k } }

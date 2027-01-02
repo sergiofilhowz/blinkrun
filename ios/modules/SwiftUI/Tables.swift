@@ -289,11 +289,28 @@ extension ForEach: TableRowContent where Content: TableRowContent {
     public nonisolated init<V>(_ data: Data, @TableRowBuilder<V> content: @escaping (Data.Element) -> Content) where Data.Element: Identifiable, ID == Data.Element.ID, V == Content.TableRowValue { self.init(data: data, id: { $0.id }, content: content) }
     public nonisolated init<V>(_ data: Data, id: KeyPath<Data.Element, ID>, @TableRowBuilder<V> content: @escaping (Data.Element) -> Content) where V == Content.TableRowValue { self.init(data: data, id: { $0[keyPath: id] }, content: content) }
 }
+extension ForEach where Data.Element: Identifiable, ID == Data.Element.ID, Content == TableRow<Data.Element> { public nonisolated init(_ data: Data) { self.init(data: data, id: { $0.id }, content: { TableRow($0) }) } }
 extension ForEach: Rowed where Content: TableRowContent { func rows(_ c: @escaping CellOf) -> AnyView { let f = content; return AnyView(ForEach<Data, ID, AnyView>(data: data, id: id) { SwiftUI.rows(f($0), c) }) } }
-extension OutlineGroup: TableRowContent where Parent: TableRowContent, Parent == Leaf, Subgroup == DisclosureTableRow<Parent, OutlineSubgroupChildren>, Data.Element: Identifiable, Data.Element == Parent.TableRowValue {
+extension OutlineGroup: TableRowContent where Parent: TableRowContent, Parent == Leaf, Parent == Subgroup, Data.Element == Parent.TableRowValue {
     public typealias TableRowValue = Data.Element
     public typealias TableRowBody = Never
     public var tableRowBody: Never { return fatalError() }
+}
+extension OutlineGroup: Rowed where Parent: TableRowContent, Parent == Leaf, Parent == Subgroup, Data.Element == Parent.TableRowValue { func rows(_ c: @escaping CellOf) -> AnyView { AnyView(InOneColumn(own: Self.tree(all, c))) } }
+extension OutlineGroup where Parent: TableRowContent, Parent == Leaf {
+    fileprivate static func tree(_ all: [One], _ c: @escaping CellOf) -> AnyView {
+        AnyView(ForEach(all) { one in
+            let row = SwiftUI.rows(one.leaf(), c)
+            if let inner = one.under { DisclosureGroup { tree(inner(), c) } label: { row } } else { row }
+        })
+    }
+}
+extension OutlineGroup where Data.Element: Identifiable, ID == Data.Element.ID, Parent == TableRow<Data.Element>, Leaf == TableRow<Data.Element>, Subgroup == TableRow<Data.Element> {
+    /// Its rows are those of the table, each with what is in it under it.
+    public nonisolated init<DataElement>(_ data: Data, children: KeyPath<DataElement, Data?>) where ID == DataElement.ID, DataElement: Identifiable, DataElement == Data.Element {
+        func all(_ d: Data) -> [One] { d.map { e in One(id: e.id, leaf: { TableRow(e) }, inner: nil, under: e[keyPath: children].map { d in { all(d) } }) } }
+        self.all = all(data)
+    }
 }
 extension OutlineSubgroupChildren: TableRowContent { public typealias TableRowValue = Never; public typealias TableRowBody = Never; public var tableRowBody: Never { return fatalError() } }
 extension Optional: TableRowContent where Wrapped: TableRowContent { public typealias TableRowBody = Never; public var tableRowBody: Never { return fatalError() } }
@@ -346,6 +363,10 @@ extension Section where Parent == Text, Content: TableRowContent, Footer == Empt
 public struct Table<Value, Rows: TableRowContent, Columns: TableColumnContent>: Basic where Value == Rows.TableRowValue, Rows.TableRowValue == Columns.TableRowValue { let choice: Choice?, own: Rows, all: Columns; var order: Ordering? = nil, custom: ((String) -> Visibility)? = nil }
 extension Table: Made {
     func made(_ n: Node) -> some View {
+        if let s = n.env.told["tableStyle"]?.first as? any TableStyle, !(s is any SystemTable) { AnyView(styled(s)) } else { plain(n) }
+    }
+    private func styled<S: TableStyle>(_ s: S) -> any View { Styled(kind: "tableStyle", style: s) { $0.makeBody(configuration: TableStyleConfiguration(own: AnyView(self))) } }
+    @ViewBuilder private func plain(_ n: Node) -> some View {
         let all = columns(all).filter { c in let said = c.id.flatMap { custom?($0) } ?? .automatic; return (said == .automatic ? c.shows : said) != .hidden }
         if n.env.horizontalSizeClass == .regular {
             let heads = n.env.told("tableColumnHeaders") as Visibility? != .hidden
@@ -487,12 +508,18 @@ extension Table { public nonisolated init<Sort: SortComparator>(selection: Bindi
 extension Table { public nonisolated init<Sort: SortComparator>(of: Value.Type, selection: Binding<Set<Value.ID>>, sortOrder: Binding<[Sort]>, columnCustomization: Binding<TableColumnCustomization<Value>>, @TableColumnBuilder<Value, Sort> columns: () -> Columns, @TableRowBuilder<Value> rows: () -> Rows) where Columns.TableColumnSortComparator == Sort { (choice, own, all) = (Choice(selection), rows(), columns()); order = Ordering(sortOrder); custom = { columnCustomization.wrappedValue[visibility: $0] } } }
 
 /// How a table looks where it is one
-@MainActor @preconcurrency public protocol TableStyle {}
-public struct AutomaticTableStyle: TableStyle { public nonisolated init() {} }
-public struct InsetTableStyle: TableStyle { public nonisolated init() {}; public nonisolated init(alternatesRowBackgrounds: Bool) {} }
+@MainActor @preconcurrency public protocol TableStyle {
+    associatedtype Body: View
+    typealias Configuration = TableStyleConfiguration
+    @ViewBuilder func makeBody(configuration: Configuration) -> Body
+}
+public struct TableStyleConfiguration { let own: AnyView }
+private protocol SystemTable {}
+public struct AutomaticTableStyle: TableStyle, SystemTable { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { c.own } }
+public struct InsetTableStyle: TableStyle, SystemTable { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { c.own }; @available(iOS, unavailable) public nonisolated init(alternatesRowBackgrounds: Bool) {} }
 extension TableStyle where Self == AutomaticTableStyle { public nonisolated static var automatic: Self { Self() } }
-extension TableStyle where Self == InsetTableStyle { public nonisolated static var inset: Self { Self() }; public nonisolated static func inset(alternatesRowBackgrounds: Bool) -> Self { Self() } }
+extension TableStyle where Self == InsetTableStyle { public nonisolated static var inset: Self { Self() }; @available(iOS, unavailable) public nonisolated static func inset(alternatesRowBackgrounds: Bool) -> Self { Self() } }
 extension View {
-    public nonisolated func tableStyle<S: TableStyle>(_ s: S) -> some View { self }
+    public nonisolated func tableStyle<S: TableStyle>(_ s: S) -> some View { kept("tableStyle", s) }
     public nonisolated func tableColumnHeaders(_ v: Visibility) -> some View { kept("tableColumnHeaders", v) }
 }

@@ -89,6 +89,41 @@ extension ToolbarContent {
     /// It reaches the edge of its glass.
     public nonisolated func contentMarginsRemoved(_ removed: Bool = true) -> some ToolbarContent { ToolbarPart(content: self, look: PartLook(isFlush: removed)) }
 }
+/// What a bar shows of an item once something more is said of it
+public struct ToolbarWorn<Own: View>: CustomizableToolbarContent, Basic { let own: Own }
+extension ToolbarWorn: Made { func made(_ n: Node) -> some View { own } }
+/// In which of a bar's two ways an item can stand. No phone has a bar along its side: there all of them are as they were.
+public struct ToolbarItemAxisBehavior: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), horizontalOnly = Self(own: 1), verticalPreferred = Self(own: 2) }
+public struct ToolbarVerticalBehavior: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), disabled = Self(own: 1) }
+public struct ToolbarVerticalCompressionBehavior: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), prefersTabBar = Self(own: 1), prefersToolbarItems = Self(own: 2) }
+extension ToolbarContent {
+    public nonisolated func hidden(_ hidden: Bool = true) -> some ToolbarContent { ToolbarWorn(own: hidden ? nil : Optional(self)) }
+    public nonisolated func matchedTransitionSource(id: some Hashable, in namespace: Namespace.ID) -> some ToolbarContent { ToolbarWorn(own: kept("matchedTransitionSource", ZoomKey(id: AnyHashable(id), space: namespace), SourceLook())) }
+    public nonisolated func axisBehavior(_ behavior: ToolbarItemAxisBehavior) -> some ToolbarContent { self }
+}
+extension CustomizableToolbarContent {
+    public nonisolated func sharedBackgroundVisibility(_ v: Visibility) -> some CustomizableToolbarContent { ToolbarPart(content: self, look: PartLook(glass: v)) }
+    public nonisolated func visibilityPriority(_ priority: ToolbarItemVisibilityPriority) -> some CustomizableToolbarContent { ToolbarPart(content: self, look: PartLook(rank: priority.rank)) }
+    public nonisolated func contentMarginsRemoved(_ removed: Bool = true) -> some CustomizableToolbarContent { ToolbarPart(content: self, look: PartLook(isFlush: removed)) }
+    public nonisolated func hidden(_ hidden: Bool = true) -> some CustomizableToolbarContent { ToolbarWorn(own: hidden ? nil : Optional(self)) }
+    public nonisolated func matchedTransitionSource(id: some Hashable, in namespace: Namespace.ID) -> some CustomizableToolbarContent { ToolbarWorn(own: kept("matchedTransitionSource", ZoomKey(id: AnyHashable(id), space: namespace), SourceLook())) }
+    public nonisolated func axisBehavior(_ behavior: ToolbarItemAxisBehavior) -> some CustomizableToolbarContent { self }
+    public nonisolated func defaultCustomization() -> some CustomizableToolbarContent { self }
+    public nonisolated func defaultCustomization(_ defaultVisibility: Visibility = .automatic, options: ToolbarCustomizationOptions = []) -> some CustomizableToolbarContent {
+        if defaultVisibility == .hidden || !options.isEmpty { let _: Never = unready("an item of a bar that is hidden at first, or always in the menu of its bar (defaultCustomization)") }
+        return self
+    }
+}
+public struct ToolbarCustomizationOptions: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static var alwaysAvailable: Self { Self(rawValue: 1) } }
+/// The bar of a container itself: that of the tabs at the side, which no phone has.
+public struct ContentToolbarPlacement: Hashable, Sendable { let own: Int; public static let tabViewSidebar = Self(own: 0) }
+extension View {
+    /// What is always in the menu at the end of the bar at the top
+    public nonisolated func toolbarOverflowMenu<C: View>(@ViewBuilder content: () -> C) -> some View { let c = content(); return toolbar { ToolbarOverflowMenu { c } } }
+    public nonisolated func toolbarVerticalBehavior(_ behavior: ToolbarVerticalBehavior) -> some View { self }
+    public nonisolated func toolbarVerticalCompressionBehavior(_ behavior: ToolbarVerticalCompressionBehavior) -> some View { self }
+    public nonisolated func contentToolbar<Content: View>(for placement: ContentToolbarPlacement, @ViewBuilder content: () -> Content) -> some View { self }
+}
 
 // MARK: The title
 

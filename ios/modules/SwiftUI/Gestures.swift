@@ -105,7 +105,7 @@ extension View {
     public nonisolated func focusEffectDisabled(_ d: Bool = true) -> some View { kept("focusEffectDisabled", d) }
     public nonisolated func focused<V: Hashable>(_ b: FocusState<V>.Binding, equals: V) -> some View { kept("focused", Focuses(b, equals)) }
     public nonisolated func focused(_ b: FocusState<Bool>.Binding) -> some View { kept("focused", Focuses(b, true)) }
-    public nonisolated func containerValue<V>(_ path: WritableKeyPath<ContainerValues, V>, _ v: V) -> some View { kept("containerValue", path, v) }
+    public nonisolated func containerValue<V>(_ path: WritableKeyPath<ContainerValues, V>, _ v: V) -> some View { kept("containerValue", SaidOfItself(path: path, value: v)) }
     /// Where the focus goes when it is moved by a remote control or the like. On an iPhone nothing gets it by this, neither when a
     /// view comes nor later, whatever the priority: a field has to be asked for.
     public nonisolated func defaultFocus<V: Hashable>(_ b: FocusState<V>.Binding, _ v: V, priority: DefaultFocusEvaluationPriority = .automatic) -> some View { kept("defaultFocus", b, v) }
